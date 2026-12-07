@@ -1115,8 +1115,15 @@ impl EffectWindow {
             }
             EffectDecision::EntryChoice(bound) => {
                 let revision = self.next_revision(expected)?;
-                let linked = self.linked_return_work.is_some();
-                if linked {
+                let scheme_choice = self.pending_scheme_choice_decision()?.as_ref() == Some(bound);
+                let attached_choice = !scheme_choice
+                    && self.pending_attached_choice_decision()?.as_ref() == Some(bound);
+                let linked =
+                    !scheme_choice && !attached_choice && self.linked_return_work.is_some();
+                if scheme_choice || attached_choice {
+                    // Validated by equality against `pending_scheme_choice_decision` /
+                    // `pending_attached_choice_decision`.
+                } else if linked {
                     if self.linked_return_decision()?.as_ref() != Some(frame) {
                         return Err(EffectError::WrongResolutionFrame);
                     }
@@ -1134,6 +1141,38 @@ impl EffectWindow {
                 }
                 let mut next = self.clone();
                 next.revision = revision;
+                if scheme_choice {
+                    let pending = next
+                        .pending_scheme_choices
+                        .pop_front()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let append = next.apply_scheme_choice(pending, choice, turn)?;
+                    if matches!(next.pending_work, Some(PendingWork::Checks(_))) {
+                        return next.progress_checks(CheckJournal::default(), append, turn);
+                    }
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        append,
+                    );
+                }
+                if attached_choice {
+                    next.prune_stale_attached_choices();
+                    let pending = next
+                        .pending_attached_choices
+                        .pop_front()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    next.apply_attached_choice(pending, choice, bound)?;
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        RulesJournal::default(),
+                    );
+                }
                 if linked {
                     next.linked_return_work
                         .as_mut()
@@ -1189,6 +1228,11 @@ impl EffectWindow {
                 if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_life_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
+                if self.pending_token_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_token_replacement(expected, bound, actor, reply)
             }
             EffectDecision::OptionalEffect(bound)
                 if self.pending_optional_damage_redirect().is_some() =>

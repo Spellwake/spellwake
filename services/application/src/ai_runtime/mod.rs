@@ -20,8 +20,9 @@ pub use affordances::{
 };
 pub use codex_app_server::{CodexAppServerConfig, CodexAppServerProvider, HOSTED_CODEX_EXECUTABLE};
 pub use codex_vision::{
-    CodexVisionClient, CodexVisionConfig, VisionArtCropBox, VisionExtractedCard,
-    VisionExtractedFace, VisionImportError,
+    CodexVisionClient, CodexVisionConfig, TerraStandardizeResult, TerraStandardizeStatus,
+    VisionArtCropBox, VisionExtractedCard, VisionExtractedFace, VisionImportError,
+    merge_set_rules_plugin,
 };
 pub use driver::{AiRuntimeConfig, AiRuntimeService};
 pub use knowledge::{

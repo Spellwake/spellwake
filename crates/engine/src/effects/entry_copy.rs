@@ -6,6 +6,9 @@ use crate::program::{EntryCopyRule, Supertype};
 pub(super) struct EntryCopyResult {
     pub(super) definition: Arc<Program>,
     pub(super) extra_counters: usize,
+    /// Non-copiable typed entry counters granted by the copy replacement itself (CR 614.1c / 707.2,
+    /// e.g. `Dominion Saboteur`), kept off `definition.entry_counter_abilities` so later clones do not inherit them.
+    pub(super) extra_typed_counters: Vec<(CounterKind, RulesInteger)>,
     pub(super) on_copy_rider: Option<(Box<ExecutableBody>, ObjectId)>,
     pub(super) until_end_of_turn: bool,
     pub(super) until_turned_face_down: bool,
@@ -196,6 +199,9 @@ impl EntryCopyPool {
         Ok(EntryCopyResult {
             definition,
             extra_counters: previous.map_or(0, |copy| copy.extra_counters),
+            extra_typed_counters: previous
+                .map(|copy| copy.extra_typed_counters.clone())
+                .unwrap_or_default(),
             on_copy_rider: previous.and_then(|copy| copy.on_copy_rider.clone()),
             until_end_of_turn: previous.is_some_and(|copy| copy.until_end_of_turn),
             until_turned_face_down: previous.is_some_and(|copy| copy.until_turned_face_down),
@@ -243,7 +249,11 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::FirstTargetController
                 | crate::program::ControllerFilter::EnchantedPlayer
                 | crate::program::ControllerFilter::PlayerToLeft
-                | crate::program::ControllerFilter::PlayerToRight => false,
+                | crate::program::ControllerFilter::PlayerToRight
+                | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
+                | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
+                | crate::program::ControllerFilter::NextPlayerInDirection(_)
+                | crate::program::ControllerFilter::YourTeam => false,
             };
             if !ctrl_ok {
                 return false;
@@ -389,6 +399,9 @@ impl EntryCopyPool {
             .ok_or(EffectError::InconsistentProgram)?
             .clone();
         let mut extra_counters = previous.map_or(0, |copy| copy.extra_counters);
+        let mut extra_typed_counters = previous
+            .map(|copy| copy.extra_typed_counters.clone())
+            .unwrap_or_default();
         if *rule == EntryCopyRule::ControlledCreatureOrPlaneswalker {
             Arc::make_mut(&mut definition)
                 .supertypes
@@ -738,6 +751,13 @@ impl EntryCopyPool {
                 def.entry_counter_abilities.push(ability.clone());
             }
             if let Some(world) = &self.world {
+                if spec.copy_counters_from_copied {
+                    for (kind, count) in world.state.all_permanent_counters(donor) {
+                        if count.is_positive() {
+                            extra_typed_counters.push((kind, count));
+                        }
+                    }
+                }
                 let donor_controller = self.snapshots.get(&donor).and_then(|snap| snap.controller);
                 for (cond, kind, count) in &spec.conditional_counters {
                     if *count == 0 {
@@ -918,6 +938,7 @@ impl EntryCopyPool {
         Ok(EntryCopyResult {
             definition,
             extra_counters,
+            extra_typed_counters,
             on_copy_rider,
             until_end_of_turn,
             until_turned_face_down,
@@ -963,6 +984,8 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::CastFromGraveyard
                 | SourceStateExpr::CastDuringMainPhase
                 | SourceStateExpr::Bargained
+                | SourceStateExpr::PaidEmergeCost
+                | SourceStateExpr::EscapeExiledCreatureHadKeyword(_)
                 | SourceStateExpr::GiftPromised
                 | SourceStateExpr::Cleaved
                 | SourceStateExpr::EvidenceCollected
@@ -970,6 +993,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::PaidAlternative
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
+                | SourceStateExpr::PlayedFromZone(_)
                 | SourceStateExpr::KickedIndex(_)
         ),
         ValueExpr::EventValue(kind) => matches!(

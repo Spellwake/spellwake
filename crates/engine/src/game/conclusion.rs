@@ -16,6 +16,75 @@ pub enum GameConclusionCause {
     },
 }
 
+/// Exact rules-engine classification of how a winner won a concluded game.
+///
+/// Used by milestone and activity emitters so concessions never masquerade as
+/// skill finishes (`zero_life`, `deck_out`, `poison`, `alt_win_effect`, or
+/// `commander_damage`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WinCause {
+    /// Opponent(s) reached 0 or less life (CR 704.5a).
+    ZeroLife,
+    /// Opponent conceded (CR 104.3a).
+    Concession,
+    /// Opponent attempted to draw from an empty library (CR 704.5b).
+    DeckOut,
+    /// Opponent reached 10 or more poison counters (CR 704.5c).
+    Poison,
+    /// A card's win-the-game or opponent-loses-the-game effect ended the game.
+    AltWinEffect {
+        /// Primary English card name of the winning effect source, when known.
+        source_card_name: Option<String>,
+    },
+    /// Opponent reached 21+ combat damage from a single commander (CR 704.6c).
+    CommanderDamage,
+}
+
+impl WinCause {
+    /// Stable wire/fact label for this win cause.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::ZeroLife => "zero_life",
+            Self::Concession => "concession",
+            Self::DeckOut => "deck_out",
+            Self::Poison => "poison",
+            Self::AltWinEffect { .. } => "alt_win_effect",
+            Self::CommanderDamage => "commander_damage",
+        }
+    }
+
+    /// True for every legitimate rules finish except concession.
+    pub const fn is_non_concession(&self) -> bool {
+        !matches!(self, Self::Concession)
+    }
+
+    /// Classify a set of committed `PlayerLossReason` values into the highest-signal `WinCause`.
+    pub fn from_loss_reasons(reasons: &BTreeSet<crate::occurrence::PlayerLossReason>) -> Self {
+        use crate::occurrence::PlayerLossReason;
+        if reasons.contains(&PlayerLossReason::Conceded) {
+            return Self::Concession;
+        }
+        if reasons.contains(&PlayerLossReason::Effect) {
+            return Self::AltWinEffect {
+                source_card_name: None,
+            };
+        }
+        if reasons
+            .iter()
+            .any(|r| matches!(r, PlayerLossReason::CommanderCombatDamage(_)))
+        {
+            return Self::CommanderDamage;
+        }
+        if reasons.contains(&PlayerLossReason::TenPoisonCounters) {
+            return Self::Poison;
+        }
+        if reasons.contains(&PlayerLossReason::FailedDraw) {
+            return Self::DeckOut;
+        }
+        Self::ZeroLife
+    }
+}
+
 /// Privately constructed terminal result owned by one accepted root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameConclusion {
@@ -411,5 +480,87 @@ impl GameState {
             next,
             facts,
         })
+    }
+
+    /// Classify the exact rules-engine `WinCause` for a concluded game with a winner.
+    ///
+    /// Returns `None` if the game has not concluded or ended in a draw.
+    pub fn classify_win_cause(&self, journal: &RulesJournal) -> Option<(SeatId, WinCause)> {
+        let conclusion = self.conclusion.as_ref()?;
+        let GameOutcome::Winner(winner) = conclusion.outcome() else {
+            return None;
+        };
+        let cause = match conclusion.cause() {
+            GameConclusionCause::Conceded { .. } => WinCause::Concession,
+            GameConclusionCause::WonByEffect { source, .. } => {
+                let source_card_name = self
+                    .execution
+                    .current_characteristics(*source)
+                    .ok()
+                    .flatten()
+                    .and_then(|chars| {
+                        let names: Vec<&str> =
+                            chars.current_names.iter().map(|n| n.as_str()).collect();
+                        if names.is_empty() {
+                            None
+                        } else {
+                            Some(names.join(" // "))
+                        }
+                    });
+                WinCause::AltWinEffect { source_card_name }
+            }
+            GameConclusionCause::CheckedLosses { players } => {
+                let mut combined = BTreeSet::new();
+                for record in &journal.records {
+                    if let crate::occurrence::RulesRecord::Event(event) = record {
+                        for occurrence in &event.occurrences {
+                            if let crate::occurrence::RulesOccurrence::PlayerLost {
+                                player,
+                                reasons,
+                            } = &occurrence.value
+                                && players.contains(player)
+                            {
+                                combined.extend(reasons.iter().copied());
+                            }
+                        }
+                    }
+                }
+                WinCause::from_loss_reasons(&combined)
+            }
+        };
+        Some((winner, cause))
+    }
+}
+
+#[cfg(test)]
+mod win_cause_tests {
+    use super::*;
+    use crate::occurrence::PlayerLossReason;
+
+    #[test]
+    fn loss_reason_priority_distinguishes_all_six_causes() {
+        let mut reasons = BTreeSet::new();
+        reasons.insert(PlayerLossReason::NonpositiveLife);
+        assert_eq!(WinCause::from_loss_reasons(&reasons), WinCause::ZeroLife);
+        assert!(WinCause::from_loss_reasons(&reasons).is_non_concession());
+
+        reasons.insert(PlayerLossReason::FailedDraw);
+        assert_eq!(WinCause::from_loss_reasons(&reasons), WinCause::DeckOut);
+
+        reasons.insert(PlayerLossReason::TenPoisonCounters);
+        assert_eq!(WinCause::from_loss_reasons(&reasons), WinCause::Poison);
+
+        reasons.insert(PlayerLossReason::Effect);
+        assert_eq!(
+            WinCause::from_loss_reasons(&reasons),
+            WinCause::AltWinEffect {
+                source_card_name: None
+            }
+        );
+
+        reasons.insert(PlayerLossReason::Conceded);
+        let concession = WinCause::from_loss_reasons(&reasons);
+        assert_eq!(concession, WinCause::Concession);
+        assert!(!concession.is_non_concession());
     }
 }

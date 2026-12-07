@@ -27,6 +27,8 @@ export const stripInline = style({
   maxWidth: "520px",
   marginInline: "auto",
 });
+const phone = ':root[data-device="phone"] &';
+
 export const stripLink = style({
   position: "relative",
   flex: 1,
@@ -34,11 +36,14 @@ export const stripLink = style({
   placeItems: "center",
   minHeight: `max(64px, ${TOUCH_TARGET})`,
   color: shellTokens.ink,
+  fontFamily: shellTokens.serif,
   fontSize: "24px",
+  fontWeight: 500,
   textDecoration: "none",
   selectors: {
     "&[aria-current=page]": { color: shellTokens.active },
     "&:focus-visible": focus,
+    [phone]: { fontSize: "17px" },
   },
 });
 /** The desktop header's gold line and diamond, carried onto the strip. */
@@ -101,7 +106,9 @@ export const dockItem = style({
   padding: "0 17px",
   borderRadius: "999px",
   color: shellTokens.ink,
+  fontFamily: shellTokens.serif,
   fontSize: "21px",
+  fontWeight: 500,
   textDecoration: "none",
   whiteSpace: "nowrap",
   selectors: {

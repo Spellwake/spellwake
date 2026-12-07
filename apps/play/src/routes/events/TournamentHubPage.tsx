@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage/table primitives (remove raw HTML <table>, inline hex styles, and badge soup).
 /**
  * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
  * User review: Very bad design — must be completely reworked from scratch to match Spellwake's
@@ -134,8 +135,8 @@ export function TournamentHubPage(): ReactElement {
           <div>
             <h1 className={s.pageTitle}>
               {isCommanderPods
-                ? "Sunday Commander Bracket 4 Tournament"
-                : "Friday Night Bloomburrow Keeper Draft"}
+                ? "Commander Bracket 4"
+                : "Bloomburrow Keeper Draft"}
             </h1>
             <p className={s.pageSub}>
               {STRUCTURE_LABELS[structure]} · Round 2 of 3 ·{" "}

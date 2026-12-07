@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 /// Bitmask over [`CardType`] supporting any subset or union without heap allocation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct CardTypeMask(u16);
+pub struct CardTypeMask(u32);
 
 impl CardTypeMask {
     /// Empty mask (matches no types when used as a forbidden set, or any type when used as an `any_of` set).
@@ -30,6 +30,13 @@ impl CardTypeMask {
     pub const INSTANT: Self = Self(1 << 7);
     pub const SORCERY: Self = Self(1 << 8);
     pub const STICKERS: Self = Self(1 << 9);
+    pub const EMBLEM: Self = Self(1 << 10);
+    pub const PLANE: Self = Self(1 << 11);
+    pub const PHENOMENON: Self = Self(1 << 12);
+    pub const SCHEME: Self = Self(1 << 13);
+    pub const CONSPIRACY: Self = Self(1 << 14);
+    pub const DUNGEON: Self = Self(1 << 15);
+    pub const HELPER_CARD: Self = Self(1 << 16);
     /// Every permanent card type (artifact, battle, creature, enchantment, land, planeswalker).
     pub const PERMANENT: Self = Self(
         Self::BATTLE.0
@@ -54,6 +61,13 @@ impl CardTypeMask {
             CardType::Instant => Self::INSTANT,
             CardType::Sorcery => Self::SORCERY,
             CardType::Stickers => Self::STICKERS,
+            CardType::Emblem => Self::EMBLEM,
+            CardType::Plane => Self::PLANE,
+            CardType::Phenomenon => Self::PHENOMENON,
+            CardType::Scheme => Self::SCHEME,
+            CardType::Conspiracy => Self::CONSPIRACY,
+            CardType::Dungeon => Self::DUNGEON,
+            CardType::HelperCard => Self::HELPER_CARD,
         }
     }
 
@@ -77,7 +91,7 @@ impl CardTypeMask {
 
     /// Raw bit representation.
     #[must_use]
-    pub const fn bits(self) -> u16 {
+    pub const fn bits(self) -> u32 {
         self.0
     }
 
@@ -105,7 +119,7 @@ impl CardTypeMask {
         if self.is_empty() {
             return true;
         }
-        let mut present = 0u16;
+        let mut present = 0u32;
         for kind in types {
             present |= Self::from_card_type(*kind).0;
         }
@@ -130,6 +144,7 @@ impl SupertypeMask {
     pub const ONGOING: Self = Self(1 << 2);
     pub const SNOW: Self = Self(1 << 3);
     pub const WORLD: Self = Self(1 << 4);
+    pub const ELITE: Self = Self(1 << 5);
 
     /// Convert a single [`Supertype`] to its mask bit.
     #[must_use]
@@ -140,6 +155,7 @@ impl SupertypeMask {
             Supertype::Ongoing => Self::ONGOING,
             Supertype::Snow => Self::SNOW,
             Supertype::World => Self::WORLD,
+            Supertype::Elite => Self::ELITE,
         }
     }
 
@@ -506,6 +522,82 @@ impl std::fmt::Debug for ExactNameKey {
     }
 }
 
+/// Fixed-capacity `Copy` case-insensitive English card-name substring key for [`ObjectClause`].
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NameSubstringKey {
+    len: u8,
+    bytes: [u8; MAX_EXACT_NAME_BYTES],
+}
+
+impl NameSubstringKey {
+    /// Validate and store a non-empty UTF-8 substring (1..=64 bytes) for card-name matching.
+    #[must_use]
+    pub fn from_substring(substr: &str) -> Option<Self> {
+        let trimmed = substr.trim();
+        let raw = trimmed.as_bytes();
+        if raw.is_empty() || raw.len() > MAX_EXACT_NAME_BYTES {
+            return None;
+        }
+        let len = u8::try_from(raw.len()).ok()?;
+        let mut bytes = [0u8; MAX_EXACT_NAME_BYTES];
+        bytes[..raw.len()].copy_from_slice(raw);
+        Some(Self { len, bytes })
+    }
+
+    /// Borrow the stored card-name substring.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
+    }
+
+    /// Check whether `haystack` contains the stored substring case-insensitively.
+    #[must_use]
+    pub fn matches_str(self, haystack: &str) -> bool {
+        let needle = self.as_str();
+        if needle.is_empty() {
+            return false;
+        }
+        if needle.is_ascii() && haystack.is_ascii() {
+            let needle_bytes = needle.as_bytes();
+            return haystack
+                .as_bytes()
+                .windows(needle_bytes.len())
+                .any(|window| window.eq_ignore_ascii_case(needle_bytes));
+        }
+        haystack.to_lowercase().contains(&needle.to_lowercase())
+    }
+
+    /// Match directly against `names` when `NameRules` is unavailable (case-insensitively).
+    #[must_use]
+    pub fn matches_names(self, names: &spellwake_contracts::names::ObjectNames) -> bool {
+        names.iter().any(|held| self.matches_str(held.as_str()))
+    }
+
+    /// Match against `names` using `name_rules` (honoring interchangeable names, case-insensitively).
+    #[must_use]
+    pub fn matches_with_rules(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        name_rules: &spellwake_contracts::names::NameRules,
+    ) -> bool {
+        if self.matches_names(names) {
+            return true;
+        }
+        name_rules.groups().iter().any(|group| {
+            group.iter().any(|n| self.matches_str(n.as_str()))
+                && group
+                    .iter()
+                    .any(|n| names.iter().any(|held| held.as_str() == n.as_str()))
+        })
+    }
+}
+
+impl std::fmt::Debug for NameSubstringKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NameSubstringKey({:?})", self.as_str())
+    }
+}
+
 /// Subtype predicate covering creature, land, artifact, and enchantment subtypes without allocation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SubtypeFilter {
@@ -754,6 +846,19 @@ pub enum ControllerFilter {
     PlayerToLeft,
     /// Controlled by the active player immediately to the right (previous in turn order) of the acting player.
     PlayerToRight,
+    /// Controlled by the active player immediately to the left (next in turn order) of the current
+    /// `ForEachPlayer` loop player (or `controller` when outside a loop).
+    PlayerToLeftOfLoopPlayer,
+    /// Controlled by the active player immediately to the right (previous in turn order) of the current
+    /// `ForEachPlayer` loop player (or `controller` when outside a loop).
+    PlayerToRightOfLoopPlayer,
+    /// Controlled by the next active player in the seating direction bound in `BindingId`
+    /// (`OptionIndex(0)` = left, `OptionIndex(1)` = right), relative to the current
+    /// `ForEachPlayer` loop player (or `controller` when outside a loop).
+    NextPlayerInDirection(crate::toolbox::BindingId),
+    /// Controlled by a player on the acting/resolving player's team (CR 102.3 / CR 805.2).
+    /// In non-team games, equivalent to `You`.
+    YourTeam,
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -881,6 +986,12 @@ pub enum SourceRelation {
     OtherThanAbilitySourceSharingName,
     /// Must share a name with a secret/face-up Conspiracy agenda slot on the source.
     MatchesNamedAgendaSlot,
+    /// Matches only the permanent recorded as chosen by the ability source (`entry_chosen_permanent`).
+    ChosenBySource,
+    /// Excludes objects that have been phased out by this ability's source permanent (Ferris Wheel).
+    NotPhasedOutWithSelf,
+    /// Excludes objects that have been phased out by this exact bound source permanent incarnation.
+    NotPhasedOutWithBound(ObjectId),
 }
 
 /// Power or toughness bound on a creature.
@@ -1265,6 +1376,10 @@ impl ObjectFilterFlags {
     pub const GREATEST_STAT_PER_CONTROLLER: Self = Self::lo_bit(120);
     /// Scope `GREATEST_*` / `LEAST_*` stat comparisons globally across all matching objects in the zone regardless of controller.
     pub const GREATEST_STAT_GLOBAL: Self = Self::lo_bit(121);
+    /// Scope `GREATEST_*` / `LEAST_*` stat comparisons across all matching objects in the zone controlled by any opponent of the evaluating controller.
+    pub const GREATEST_STAT_OPPONENTS: Self = Self::lo_bit(122);
+    /// Card or spell has printed offspring (CR 702.175).
+    pub const HAS_OFFSPRING: Self = Self::lo_bit(123);
 
     pub const DOUBLE_FACED: Self = Self::hi_bit(0);
     pub const FORETOLD: Self = Self::hi_bit(1);
@@ -1393,6 +1508,12 @@ impl ObjectFilterFlags {
     pub const WARPED: Self = Self::hi_bit(123);
     /// Creature that was eligible to attack during a declare attackers step this turn (e.g. Season of the Witch).
     pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
+    /// Permanent that could produce any type of mana (W/U/B/R/G/C) that the trigger subject could produce (CR 106.7, e.g. Mana Web).
+    pub const COULD_PRODUCE_ANY_MANA_OF_TRIGGER_SUBJECT: Self = Self::hi_bit(125);
+    /// Object that dealt combat damage to any player during the current combat phase.
+    pub const DEALT_COMBAT_DAMAGE_TO_PLAYER_THIS_COMBAT: Self = Self::hi_bit(126);
+    /// Object that dealt any damage (combat or noncombat) to any player during the current combat phase.
+    pub const DEALT_DAMAGE_TO_PLAYER_THIS_COMBAT: Self = Self::hi_bit(127);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1614,6 +1735,10 @@ pub enum DynamicBoundValue {
     TriggerSubjectStat(FilterStatKind),
     /// Number of colored mana symbols matching `colors` in the candidate object's mana cost.
     CandidateColorManaSymbols(ColorMask),
+    /// Number of coin flips won during the most recent `Instruction::FlipCoins` in this resolution.
+    CoinFlipsWon,
+    /// Number of coin flips lost during the most recent `Instruction::FlipCoins` in this resolution.
+    CoinFlipsLost,
 }
 
 impl DynamicBoundValue {
@@ -1707,6 +1832,8 @@ pub enum RelationReference {
     AnotherSameControllerPermanent,
     /// Top card of the resolving controller's library (e.g. Crown of Convergence).
     ControllerTopLibraryCard,
+    /// Top card of any player's library (e.g. Skybreen).
+    AnyTopLibraryCard,
     /// Another object (`oid != id`) in the most recently moved/revealed/exiled set.
     AnotherInLastMoved,
     /// Another object (`oid != id`) in the `ExecEnv` object set bound at `BindingId`.
@@ -1719,6 +1846,19 @@ pub enum RelationReference {
     ConvokedSource,
     /// Cards that were spliced onto the resolving spell's targeted spell (CR 702.47, e.g. Minamo's Meddling).
     SplicedOntoTargetSpell,
+    /// Any permanent on the battlefield matching optional card type and controller relation
+    /// (e.g. "a creature you control" for Invoke Prejudice).
+    BattlefieldMatching {
+        card_type: Option<CardType>,
+        controller: ControllerFilter,
+        exclude_self: bool,
+    },
+    /// Any card in a graveyard matching optional card type and graveyard owner relation
+    /// (e.g. "a card in your graveyard").
+    GraveyardMatching {
+        card_type: Option<CardType>,
+        owner: ControllerFilter,
+    },
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
@@ -1830,13 +1970,27 @@ pub struct StackTargetedByFilter {
     pub source_exact_name: Option<ExactNameFingerprint>,
 }
 
+/// Direction of an [`AttachedHostFilter`] predicate on an [`ObjectClause`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AttachmentDirection {
+    /// The candidate permanent is attached to a battlefield permanent matching the filter.
+    #[default]
+    AttachedToHost,
+    /// A battlefield permanent matching the filter is attached to the candidate permanent.
+    HasAttached,
+}
+
 /// Compositional predicate on the battlefield permanent an Aura, Equipment, or Fortification
-/// is attached to (CR 303.4 / 701.3).
+/// is attached to (or an attachment attached to the candidate permanent) (CR 301.5 / 303.4 / 701.3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AttachedHostFilter {
+    pub direction: AttachmentDirection,
     pub any_types: CardTypeMask,
     pub required_types: CardTypeMask,
     pub forbidden_types: CardTypeMask,
+    pub required_supertypes: SupertypeMask,
+    pub forbidden_supertypes: SupertypeMask,
+    pub subtype: Option<SingleSubtype>,
     pub controller: ControllerFilter,
     pub owner: ControllerFilter,
     pub combat: CombatFilter,
@@ -1853,6 +2007,18 @@ impl AttachedHostFilter {
         clause.any_types = self.any_types;
         clause.required_types = self.required_types;
         clause.forbidden_types = self.forbidden_types;
+        clause.required_supertypes = self.required_supertypes;
+        clause.forbidden_supertypes = self.forbidden_supertypes;
+        clause.subtypes = match self.subtype {
+            None => SubtypeFilter::Any,
+            Some(SingleSubtype::Creature(ct)) => SubtypeFilter::Has(ct),
+            Some(SingleSubtype::Land(lt)) => SubtypeFilter::Land(lt),
+            Some(SingleSubtype::Artifact(at)) => SubtypeFilter::Artifact(at),
+            Some(SingleSubtype::Enchantment(et)) => SubtypeFilter::Enchantment(et),
+            Some(SingleSubtype::Planeswalker(pw)) => SubtypeFilter::Planeswalker(pw),
+            Some(SingleSubtype::Spell(sp)) => SubtypeFilter::Spell(sp),
+            Some(SingleSubtype::Aura) => SubtypeFilter::Aura,
+        };
         clause.controller = self.controller;
         clause.owner = self.owner;
         clause.combat = self.combat;
@@ -1862,14 +2028,61 @@ impl AttachedHostFilter {
         clause
     }
 
-    /// Extract an [`AttachedHostFilter`] from a plain [`ObjectClause`], returning `None` if the
-    /// clause uses predicates outside the host-filter subset so callers fail closed.
+    /// Extract an [`AttachedHostFilter`] with [`AttachmentDirection::AttachedToHost`] from a plain
+    /// [`ObjectClause`], returning `None` if the clause uses predicates outside the host-filter
+    /// subset so callers fail closed.
     #[must_use]
     pub fn from_clause(clause: ObjectClause) -> Option<Self> {
+        Self::from_clause_with_direction(clause, AttachmentDirection::AttachedToHost)
+    }
+
+    /// Extract an [`AttachedHostFilter`] with [`AttachmentDirection::HasAttached`] from a plain
+    /// [`ObjectClause`], returning `None` if the clause uses predicates outside the subset.
+    #[must_use]
+    pub fn from_attachment_clause(clause: ObjectClause) -> Option<Self> {
+        Self::from_clause_with_direction(clause, AttachmentDirection::HasAttached)
+    }
+
+    fn from_clause_with_direction(
+        clause: ObjectClause,
+        direction: AttachmentDirection,
+    ) -> Option<Self> {
+        let subtype = match clause.subtypes {
+            SubtypeFilter::Any => None,
+            SubtypeFilter::Has(ct) => Some(SingleSubtype::Creature(ct)),
+            SubtypeFilter::Land(lt) => Some(SingleSubtype::Land(lt)),
+            SubtypeFilter::Artifact(at) => Some(SingleSubtype::Artifact(at)),
+            SubtypeFilter::Enchantment(et) => Some(SingleSubtype::Enchantment(et)),
+            SubtypeFilter::Planeswalker(pw) => Some(SingleSubtype::Planeswalker(pw)),
+            SubtypeFilter::Spell(sp) => Some(SingleSubtype::Spell(sp)),
+            SubtypeFilter::Aura => Some(SingleSubtype::Aura),
+            SubtypeFilter::AnyOfList(list) | SubtypeFilter::AllOfList(list) => {
+                match list.as_slice() {
+                    [only] => Some(*only),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let mut normalized = clause;
+        normalized.subtypes = match subtype {
+            None => SubtypeFilter::Any,
+            Some(SingleSubtype::Creature(ct)) => SubtypeFilter::Has(ct),
+            Some(SingleSubtype::Land(lt)) => SubtypeFilter::Land(lt),
+            Some(SingleSubtype::Artifact(at)) => SubtypeFilter::Artifact(at),
+            Some(SingleSubtype::Enchantment(et)) => SubtypeFilter::Enchantment(et),
+            Some(SingleSubtype::Planeswalker(pw)) => SubtypeFilter::Planeswalker(pw),
+            Some(SingleSubtype::Spell(sp)) => SubtypeFilter::Spell(sp),
+            Some(SingleSubtype::Aura) => SubtypeFilter::Aura,
+        };
         let candidate = Self {
+            direction,
             any_types: clause.any_types,
             required_types: clause.required_types,
             forbidden_types: clause.forbidden_types,
+            required_supertypes: clause.required_supertypes,
+            forbidden_supertypes: clause.forbidden_supertypes,
+            subtype,
             controller: clause.controller,
             owner: clause.owner,
             combat: clause.combat,
@@ -1877,7 +2090,7 @@ impl AttachedHostFilter {
             token: clause.token,
             color: clause.color,
         };
-        if candidate.to_clause() == clause {
+        if candidate.to_clause() == normalized {
             Some(candidate)
         } else {
             None
@@ -1955,6 +2168,20 @@ pub enum StickerKindFilter {
     PowerToughness,
 }
 
+impl StickerKindFilter {
+    /// Returns `true` when a placed sticker of `placed` satisfies this filter (CR 123).
+    #[must_use]
+    pub const fn matches(self, placed: crate::toolbox::StickerKind) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Name => matches!(placed, crate::toolbox::StickerKind::Name),
+            Self::Art => matches!(placed, crate::toolbox::StickerKind::Art),
+            Self::Ability => matches!(placed, crate::toolbox::StickerKind::Ability),
+            Self::PowerToughness => matches!(placed, crate::toolbox::StickerKind::PowerToughness),
+        }
+    }
+}
+
 /// Graveyard-position predicate (CR 404.2) on an [`ObjectClause`], checking cards above
 /// the candidate card in its owner's graveyard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1965,6 +2192,303 @@ pub struct GraveyardPositionFilter {
     pub min_count: u8,
     /// When true, tests only the single card immediately above this card in graveyard order.
     pub directly_above: bool,
+}
+
+/// Pure, zero-allocation English card-name analysis helpers shared across value expressions,
+/// object filters, and conditions.
+#[must_use]
+pub fn count_words_in_names(names: &spellwake_contracts::names::ObjectNames) -> usize {
+    names
+        .iter()
+        .map(|n| n.as_str().split_whitespace().count())
+        .sum()
+}
+
+/// Extract normalized lowercase complete words from `names` (whitespace-delimited tokens with
+/// leading/trailing non-alphanumeric punctuation trimmed, preserving internal apostrophes/hyphens
+/// so `"Urza's Hot Tub"` shares `"urza's"` with `"Urza's Mine"` but not `"urza"` with `"Urza"`).
+fn complete_words_in_names(names: &spellwake_contracts::names::ObjectNames) -> Vec<String> {
+    let mut words = Vec::new();
+    for name in names.iter() {
+        for raw in name.as_str().split_whitespace() {
+            let trimmed = raw.trim_matches(|c: char| !c.is_alphanumeric());
+            if !trimmed.is_empty() {
+                words.push(trimmed.to_ascii_lowercase());
+            }
+        }
+    }
+    words
+}
+
+/// True if `a` and `b` share at least one complete word in their names (case-insensitive).
+#[must_use]
+pub fn names_share_complete_word(
+    a: &spellwake_contracts::names::ObjectNames,
+    b: &spellwake_contracts::names::ObjectNames,
+) -> bool {
+    let words_a = complete_words_in_names(a);
+    if words_a.is_empty() {
+        return false;
+    }
+    let words_b = complete_words_in_names(b);
+    words_a.iter().any(|wa| words_b.contains(wa))
+}
+
+/// Count distinct vowels (`A, E, I, O, U, Y`, ASCII case-insensitive) across `names`.
+#[must_use]
+pub fn count_unique_vowels_in_names(names: &spellwake_contracts::names::ObjectNames) -> usize {
+    let mut mask = 0u8;
+    for name in names.iter() {
+        for b in name.as_str().bytes() {
+            match b.to_ascii_lowercase() {
+                b'a' => mask |= 1 << 0,
+                b'e' => mask |= 1 << 1,
+                b'i' => mask |= 1 << 2,
+                b'o' => mask |= 1 << 3,
+                b'u' => mask |= 1 << 4,
+                b'y' => mask |= 1 << 5,
+                _ => {}
+            }
+        }
+    }
+    usize::try_from(mask.count_ones()).unwrap_or(0)
+}
+
+/// Count ASCII alphabetic letters (`A..=Z` / `a..=z`) across `names` (punctuation/spaces excluded).
+#[must_use]
+pub fn count_ascii_letters_in_names(names: &spellwake_contracts::names::ObjectNames) -> usize {
+    names
+        .iter()
+        .map(|n| n.as_str().bytes().filter(u8::is_ascii_alphabetic).count())
+        .sum()
+}
+
+/// Decode a `1..=26` chosen-letter integer into lowercase ASCII `'a'..='z'`.
+#[must_use]
+pub const fn decode_chosen_letter(value: usize) -> Option<u8> {
+    if value >= 1 && value <= 26 {
+        Some(b'a' + (value as u8 - 1))
+    } else {
+        None
+    }
+}
+
+/// Count occurrences of lowercase ASCII `letter_lower` (`b'a'..=b'z'`) across `names` (case-insensitive).
+#[must_use]
+pub fn count_letter_occurrences_in_names(
+    names: &spellwake_contracts::names::ObjectNames,
+    letter_lower: u8,
+) -> usize {
+    names
+        .iter()
+        .map(|n| {
+            n.as_str()
+                .bytes()
+                .filter(|b| b.to_ascii_lowercase() == letter_lower)
+                .count()
+        })
+        .sum()
+}
+
+/// True if any name in `names` starts (first ASCII alphabetic byte) with `letter_lower`.
+#[must_use]
+pub fn names_start_with_letter(
+    names: &spellwake_contracts::names::ObjectNames,
+    letter_lower: u8,
+) -> bool {
+    names.iter().any(|n| {
+        n.as_str()
+            .bytes()
+            .find(u8::is_ascii_alphabetic)
+            .is_some_and(|b| b.to_ascii_lowercase() == letter_lower)
+    })
+}
+
+/// True if any name in `names` contains `letter_lower` (case-insensitive).
+#[must_use]
+pub fn names_contain_letter(
+    names: &spellwake_contracts::names::ObjectNames,
+    letter_lower: u8,
+) -> bool {
+    names.iter().any(|n| {
+        n.as_str()
+            .bytes()
+            .any(|b| b.to_ascii_lowercase() == letter_lower)
+    })
+}
+
+/// True if the first whitespace-separated word of any name in `names` contains `letter_lower`.
+#[must_use]
+pub fn first_word_contains_letter(
+    names: &spellwake_contracts::names::ObjectNames,
+    letter_lower: u8,
+) -> bool {
+    names.iter().any(|n| {
+        n.as_str()
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word.bytes().any(|b| b.to_ascii_lowercase() == letter_lower))
+    })
+}
+
+/// True if `names` is alliterative: two or more capitalized words starting with the same letter.
+#[must_use]
+pub fn names_are_alliterative(names: &spellwake_contracts::names::ObjectNames) -> bool {
+    let mut counts = [0u8; 26];
+    for name in names.iter() {
+        for word in name.as_str().split_whitespace() {
+            if let Some(first) = word.bytes().find(u8::is_ascii_alphabetic)
+                && first.is_ascii_uppercase()
+            {
+                let idx = usize::from(first - b'A');
+                counts[idx] = counts[idx].saturating_add(1);
+                if counts[idx] >= 2 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 26-bit mask of ASCII letters (`a..=z`, case-insensitive) present across `names`.
+#[must_use]
+pub fn alphabet_letter_mask(names: &spellwake_contracts::names::ObjectNames) -> u32 {
+    let mut mask = 0u32;
+    for name in names.iter() {
+        for b in name.as_str().bytes() {
+            if b.is_ascii_alphabetic() {
+                mask |= 1u32 << (b.to_ascii_lowercase() - b'a');
+            }
+        }
+    }
+    mask
+}
+
+/// Orthogonal card-name predicate evaluated on [`ObjectClause`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NameRuleFilter {
+    /// Exact word count (`exact == true`) or minimum word count (`exact == false`).
+    WordCount { count: u8, exact: bool },
+    /// Odd (`odd == true`) or even (`odd == false`) number of words in the object's name.
+    WordCountParity { odd: bool },
+    /// Two or more capitalized words in the object's name starting with the same letter.
+    Alliterative,
+    /// Name starts with the chosen ASCII letter (`1..=26` -> `'A'..='Z'`).
+    StartsWithChosenLetter(Option<crate::toolbox::BindingId>),
+    /// Name contains the chosen ASCII letter (case-insensitive).
+    ContainsChosenLetter(Option<crate::toolbox::BindingId>),
+    /// First word of the name contains the chosen ASCII letter (case-insensitive).
+    ChosenLetterInFirstWord(Option<crate::toolbox::BindingId>),
+    /// Name shares at least one complete word with a card discarded to pay the resolving
+    /// ability's activation cost (e.g. Urza's Hot Tub).
+    SharesCompleteWordWithDiscardedCost,
+}
+
+impl NameRuleFilter {
+    /// Evaluate context-free name predicates (`WordCount`, `WordCountParity`, `Alliterative`).
+    /// Returns `None` for predicates that require runtime binding/source/cost context.
+    #[must_use]
+    pub fn matches_static(self, names: &spellwake_contracts::names::ObjectNames) -> Option<bool> {
+        match self {
+            Self::WordCount { count, exact } => {
+                let words = count_words_in_names(names);
+                let target = usize::from(count);
+                Some(if exact {
+                    words == target
+                } else {
+                    words >= target
+                })
+            }
+            Self::WordCountParity { odd } => {
+                let words = count_words_in_names(names);
+                Some(if odd {
+                    !words.is_multiple_of(2)
+                } else {
+                    words.is_multiple_of(2)
+                })
+            }
+            Self::Alliterative => Some(names_are_alliterative(names)),
+            Self::StartsWithChosenLetter(_)
+            | Self::ContainsChosenLetter(_)
+            | Self::ChosenLetterInFirstWord(_)
+            | Self::SharesCompleteWordWithDiscardedCost => None,
+        }
+    }
+
+    /// Evaluate a chosen-letter predicate against `names` given the decoded lowercase ASCII letter.
+    #[must_use]
+    pub fn matches_with_letter(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        letter_lower: u8,
+    ) -> bool {
+        match self {
+            Self::StartsWithChosenLetter(_) => names_start_with_letter(names, letter_lower),
+            Self::ContainsChosenLetter(_) => names_contain_letter(names, letter_lower),
+            Self::ChosenLetterInFirstWord(_) => first_word_contains_letter(names, letter_lower),
+            other => other.matches_static(names).unwrap_or(false),
+        }
+    }
+
+    /// True if this predicate requires a runtime chosen letter from `ExecEnv` or source state.
+    #[must_use]
+    pub const fn needs_chosen_letter(self) -> bool {
+        matches!(
+            self,
+            Self::StartsWithChosenLetter(_)
+                | Self::ContainsChosenLetter(_)
+                | Self::ChosenLetterInFirstWord(_)
+        )
+    }
+
+    /// True if this predicate requires runtime resolution context (chosen letter or cost-discarded names).
+    #[must_use]
+    pub const fn needs_runtime_context(self) -> bool {
+        self.needs_chosen_letter() || matches!(self, Self::SharesCompleteWordWithDiscardedCost)
+    }
+
+    /// Binding slot holding the chosen letter, if bound in `ExecEnv`.
+    #[must_use]
+    pub const fn letter_binding(self) -> Option<crate::toolbox::BindingId> {
+        match self {
+            Self::StartsWithChosenLetter(slot)
+            | Self::ContainsChosenLetter(slot)
+            | Self::ChosenLetterInFirstWord(slot) => slot,
+            Self::WordCount { .. }
+            | Self::WordCountParity { .. }
+            | Self::Alliterative
+            | Self::SharesCompleteWordWithDiscardedCost => None,
+        }
+    }
+}
+
+/// Creature size category by total power + toughness (`Scaled Destruction`: small <= 4, medium 5..=8, large >= 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CreatureSizeFilter {
+    Small,
+    Medium,
+    Large,
+}
+
+impl CreatureSizeFilter {
+    /// True if `power + toughness` falls in this creature size bucket.
+    #[must_use]
+    pub fn matches_pt(
+        self,
+        power: &spellwake_contracts::RulesInteger,
+        toughness: &spellwake_contracts::RulesInteger,
+    ) -> bool {
+        let total = power.plus(toughness);
+        match self {
+            Self::Small => total <= spellwake_contracts::RulesInteger::from(4),
+            Self::Medium => {
+                total >= spellwake_contracts::RulesInteger::from(5)
+                    && total <= spellwake_contracts::RulesInteger::from(8)
+            }
+            Self::Large => total >= spellwake_contracts::RulesInteger::from(9),
+        }
+    }
 }
 
 /// One conjunctive clause of orthogonal object predicates.
@@ -2000,6 +2524,8 @@ pub struct ObjectClause {
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
     pub exact_name: Option<ExactNameKey>,
+    /// Require the object to have a name containing this substring (case-insensitively).
+    pub name_contains: Option<NameSubstringKey>,
     /// Require the object to have this parameterized or non-static keyword tag.
     pub required_keyword_tag: Option<KeywordTag>,
     /// Forbid the object from having this parameterized or non-static keyword tag.
@@ -2033,8 +2559,22 @@ pub struct ObjectClause {
     pub target_requirement: Option<SpellTargetRequirement>,
     /// Optional compositional predicate on stack spells/abilities targeting the candidate object.
     pub targeted_by: Option<StackTargetedByFilter>,
-    /// Optional compositional predicate on the battlefield permanent this object is attached to.
+    /// Optional compositional predicate on the battlefield permanent this object is attached to
+    /// (or an attachment attached to this object, per `AttachedHostFilter::direction`).
     pub attached_host: Option<AttachedHostFilter>,
+    /// Require that the evaluating ability's source object previously placed a counter of this kind
+    /// onto the candidate object and has not yet removed one from it (e.g. Cyclopean Tomb).
+    pub counter_put_not_removed_by_source: Option<crate::effects::CounterKind>,
+    /// Require the object to have an English card name originally printed in this expansion
+    /// (CR 206.3: Arabian Nights, Antiquities, Homelands).
+    pub originally_printed_in_expansion: Option<super::OriginalExpansion>,
+    /// Require the card's printed mana cost to be payable by some or all of the mana spent on
+    /// `{X}` for the currently resolving spell or ability (e.g. Illusionary Mask).
+    pub mana_cost_payable_by_spent_x: bool,
+    /// Optional card-name analysis predicate (word count, parity, alliteration, chosen letter).
+    pub name_rule: Option<NameRuleFilter>,
+    /// Optional creature size bucket by total power + toughness (small <= 4, medium 5..=8, large >= 9).
+    pub creature_size: Option<CreatureSizeFilter>,
 }
 
 impl ObjectClause {
@@ -2067,6 +2607,7 @@ impl ObjectClause {
             required_counter_min: 0,
             forbidden_counter_kind: None,
             exact_name: None,
+            name_contains: None,
             required_keyword_tag: None,
             forbidden_keyword_tag: None,
             min_card_types: None,
@@ -2085,7 +2626,18 @@ impl ObjectClause {
             target_requirement: None,
             targeted_by: None,
             attached_host: None,
+            counter_put_not_removed_by_source: None,
+            originally_printed_in_expansion: None,
+            mana_cost_payable_by_spent_x: false,
+            name_rule: None,
+            creature_size: None,
         }
+    }
+
+    #[must_use]
+    pub const fn with_mana_cost_payable_by_spent_x(mut self) -> Self {
+        self.mana_cost_payable_by_spent_x = true;
+        self
     }
 
     #[must_use]
@@ -2103,6 +2655,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn named(mut self, name: ExactNameKey) -> Self {
         self.exact_name = Some(name);
+        self
+    }
+
+    #[must_use]
+    pub const fn name_contains(mut self, substring: NameSubstringKey) -> Self {
+        self.name_contains = Some(substring);
         self
     }
 
@@ -2132,6 +2690,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn attached_to_self(mut self) -> Self {
         self.source_relation = SourceRelation::AttachedToSelf;
+        self
+    }
+
+    #[must_use]
+    pub const fn chosen_by_source(mut self) -> Self {
+        self.source_relation = SourceRelation::ChosenBySource;
         self
     }
 
@@ -2217,6 +2781,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn controlled(mut self) -> Self {
         self.controller = ControllerFilter::You;
+        self
+    }
+
+    #[must_use]
+    pub const fn your_team(mut self) -> Self {
+        self.controller = ControllerFilter::YourTeam;
         self
     }
 
@@ -2625,6 +3195,8 @@ impl ObjectClause {
     pub const fn with_ability_source(mut self, source: ObjectId) -> Self {
         if matches!(self.source_relation, SourceRelation::OtherThanTriggerSource) {
             self.source_relation = SourceRelation::OtherThanBound(source);
+        } else if matches!(self.source_relation, SourceRelation::NotPhasedOutWithSelf) {
+            self.source_relation = SourceRelation::NotPhasedOutWithBound(source);
         }
         self
     }
@@ -2749,6 +3321,29 @@ impl ObjectClause {
             && !exact.matches_exact_names(&p.current_names)
         {
             return false;
+        }
+        if let Some(substr) = self.name_contains
+            && !substr.matches_names(&p.current_names)
+        {
+            return false;
+        }
+        if let Some(expansion) = self.originally_printed_in_expansion
+            && !expansion.matches_object_names(&p.current_names)
+        {
+            return false;
+        }
+        if let Some(name_rule) = self.name_rule
+            && !name_rule.matches_static(&p.current_names).unwrap_or(false)
+        {
+            return false;
+        }
+        if let Some(size) = self.creature_size {
+            let Some(pt) = p.power_toughness.as_ref() else {
+                return false;
+            };
+            if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
+                return false;
+            }
         }
         if let Some(kind) = self.required_counter_kind
             && !p.present_counter_kinds.contains(&kind)
@@ -3227,6 +3822,12 @@ impl ObjectFilter {
         map_const_clauses!(self, attached_to_self)
     }
 
+    /// Match only the permanent recorded as chosen by the ability source.
+    #[must_use]
+    pub const fn chosen_by_source(self) -> Self {
+        map_const_clauses!(self, chosen_by_source)
+    }
+
     /// Require `kind` among the object's card types (conjunctive with `any_types`).
     #[must_use]
     pub const fn with_required_type(self, kind: CardType) -> Self {
@@ -3380,6 +3981,11 @@ impl ObjectFilter {
     #[must_use]
     pub const fn controlled(self) -> Self {
         map_const_clauses!(self, controlled)
+    }
+
+    #[must_use]
+    pub const fn your_team(self) -> Self {
+        map_const_clauses!(self, your_team)
     }
 
     #[must_use]
@@ -3678,7 +4284,7 @@ impl ObjectFilter {
     /// True if every clause only matches damageable permanents (creatures and/or planeswalkers).
     #[must_use]
     pub const fn guarantees_damageable(self) -> bool {
-        const DAMAGEABLE: u16 =
+        const DAMAGEABLE: u32 =
             CardTypeMask::CREATURE.0 | CardTypeMask::PLANESWALKER.0 | CardTypeMask::BATTLE.0;
         const fn ok(c: ObjectClause) -> bool {
             !c.any_types.is_empty() && (c.any_types.0 & !DAMAGEABLE) == 0
@@ -4296,6 +4902,61 @@ impl ObjectFilter {
                 }
                 bound.value.rewrite(from, to);
             }
+            if let Some(att) = &mut c.attached_host
+                && let Some(SingleSubtype::Creature(ct)) = &mut att.subtype
+                && *ct == from
+            {
+                *ct = to;
+            }
+        }
+        match self {
+            Self::Clause(a) => rewrite_clause(a, from, to),
+            Self::Either(a, b) => {
+                rewrite_clause(a, from, to);
+                rewrite_clause(b, from, to);
+            }
+            Self::AnyOf { clauses, len } => {
+                let n = usize::from(*len).min(4);
+                for clause in &mut clauses[..n] {
+                    rewrite_clause(clause, from, to);
+                }
+            }
+        }
+    }
+
+    /// Rewrite color words in this filter's color predicates (CR 612.2 / Layer 3).
+    /// When `from` is `None`, every color word is replaced with `to` (Swirl the Mists).
+    pub(crate) fn rewrite_color_word(&mut self, from: Option<Color>, to: Color) {
+        fn rewrite_mask(mask: &mut ColorMask, from: Option<Color>, to: Color) {
+            if mask.is_empty() {
+                return;
+            }
+            match from {
+                Some(f) => {
+                    let f_bit = ColorMask::from_color(f).0;
+                    if (mask.0 & f_bit) != 0 {
+                        mask.0 = (mask.0 & !f_bit) | ColorMask::from_color(to).0;
+                    }
+                }
+                None => {
+                    *mask = ColorMask::from_color(to);
+                }
+            }
+        }
+        fn rewrite_color_filter(cf: &mut ObjectColorFilter, from: Option<Color>, to: Color) {
+            if let ObjectColorFilter::Mask { any_of, none_of } = cf {
+                rewrite_mask(any_of, from, to);
+                rewrite_mask(none_of, from, to);
+            }
+        }
+        fn rewrite_clause(c: &mut ObjectClause, from: Option<Color>, to: Color) {
+            rewrite_color_filter(&mut c.color, from, to);
+            if let Some(exact) = &mut c.exact_colors {
+                rewrite_mask(exact, from, to);
+            }
+            if let Some(att) = &mut c.attached_host {
+                rewrite_color_filter(&mut att.color, from, to);
+            }
         }
         match self {
             Self::Clause(a) => rewrite_clause(a, from, to),
@@ -4338,6 +4999,12 @@ impl ObjectFilter {
                     return Err(DefinitionError::ForeignCreatureType);
                 }
                 bound.value.validate_vocabulary(vocabulary)?;
+            }
+            if let Some(att) = c.attached_host
+                && let Some(SingleSubtype::Creature(ct)) = att.subtype
+                && vocabulary.label(ct).is_none()
+            {
+                return Err(DefinitionError::ForeignCreatureType);
             }
             Ok(())
         }
@@ -4419,6 +5086,7 @@ impl ObjectFilter {
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
                 || c.exact_name.is_some()
+                || c.name_contains.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
                 || c.bound_relation.is_some()
@@ -4431,6 +5099,11 @@ impl ObjectFilter {
                 || c.target_requirement.is_some()
                 || c.targeted_by.is_some()
                 || c.attached_host.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
+                || c.originally_printed_in_expansion.is_some()
+                || c.mana_cost_payable_by_spent_x
+                || c.name_rule.is_some()
+                || c.creature_size.is_some()
             {
                 return false;
             }
@@ -4538,6 +5211,31 @@ impl ObjectFilter {
             {
                 return false;
             }
+            if let Some(substr) = c.name_contains
+                && !substr.matches_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.originally_printed_in_expansion
+                && !expansion.matches_object_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(name_rule) = c.name_rule
+                && !name_rule
+                    .matches_static(&spell.current_names)
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            if let Some(size) = c.creature_size {
+                let Some(pt) = spell.current_power_toughness.as_ref() else {
+                    return false;
+                };
+                if !size.matches_pt(&pt.power, &pt.toughness) {
+                    return false;
+                }
+            }
             if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
                 return false;
             }
@@ -4613,6 +5311,9 @@ impl ObjectFilter {
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
                 SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::ChosenBySource
+                | SourceRelation::NotPhasedOutWithSelf
+                | SourceRelation::NotPhasedOutWithBound(_)
                 | SourceRelation::OtherThanTriggerSubject
                 | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };
@@ -4635,7 +5336,11 @@ impl ObjectFilter {
                 | ControllerFilter::DefendingPlayer
                 | ControllerFilter::FirstTargetController
                 | ControllerFilter::PlayerToLeft
-                | ControllerFilter::PlayerToRight => false,
+                | ControllerFilter::PlayerToRight
+                | ControllerFilter::PlayerToLeftOfLoopPlayer
+                | ControllerFilter::PlayerToRightOfLoopPlayer
+                | ControllerFilter::NextPlayerInDirection(_)
+                | ControllerFilter::YourTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
@@ -4665,7 +5370,11 @@ impl ObjectFilter {
                 | ControllerFilter::DefendingPlayer
                 | ControllerFilter::FirstTargetController
                 | ControllerFilter::PlayerToLeft
-                | ControllerFilter::PlayerToRight => false,
+                | ControllerFilter::PlayerToRight
+                | ControllerFilter::PlayerToLeftOfLoopPlayer
+                | ControllerFilter::PlayerToRightOfLoopPlayer
+                | ControllerFilter::NextPlayerInDirection(_)
+                | ControllerFilter::YourTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
@@ -4817,6 +5526,31 @@ impl ObjectFilter {
                 && !exact.matches_exact_names(&object.current_names)
             {
                 return false;
+            }
+            if let Some(substr) = c.name_contains
+                && !substr.matches_names(&object.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.originally_printed_in_expansion
+                && !expansion.matches_object_names(&object.current_names)
+            {
+                return false;
+            }
+            if let Some(name_rule) = c.name_rule
+                && !name_rule
+                    .matches_static(&object.current_names)
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            if let Some(size) = c.creature_size {
+                let Some(pt) = object.current_power_toughness.as_ref() else {
+                    return false;
+                };
+                if !size.matches_pt(&pt.power, &pt.toughness) {
+                    return false;
+                }
             }
             if let Some(kind) = c.required_counter_kind {
                 let present = match kind {
@@ -5358,5 +6092,16 @@ mod wave14_object_filter_tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn name_substring_key_matches_case_insensitively() {
+        let key = NameSubstringKey::from_substring("Ring").expect("valid substring");
+        assert!(key.matches_str("Sol Ring"));
+        assert!(key.matches_str("The One Ring"));
+        assert!(key.matches_str("ringbearer"));
+        assert!(key.matches_str("RING OF THREE WISHES"));
+        assert!(!key.matches_str("Arcane Signet"));
+        assert!(NameSubstringKey::from_substring("   ").is_none());
     }
 }

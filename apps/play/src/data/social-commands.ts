@@ -37,6 +37,13 @@ async function refreshSocialQueries(
       queryKey: [family, owner.accountId, origin],
     }),
   );
+  if (intent.kind !== "read") {
+    invalidations.push(
+      queries.invalidateQueries({
+        queryKey: ["dm-preview", owner.accountId],
+      }),
+    );
+  }
   if (
     intent.kind === "read" ||
     (intent.kind === "social" && intent.input.kind === "friendship")

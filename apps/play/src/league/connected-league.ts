@@ -148,21 +148,19 @@ export function useConnectedLeague(format: string | null): LeagueSource {
     },
   });
 
-  const formats = useMemo(() => {
-    const base = (formatsRead.data?.pages ?? []).flatMap((entry) =>
-      entry.items.map((item) => ({
-        id: item.id,
-        name: item.name,
-        category: "constructed" as const,
-      })),
-    );
-    const seen = new Set(base.map((entry) => entry.name.toLowerCase()));
-    const limited = [
-      { id: "limited-draft", name: "Draft", category: "limited" as const },
-      { id: "limited-sealed", name: "Sealed", category: "limited" as const },
-    ].filter((entry) => !seen.has(entry.name.toLowerCase()));
-    return [...base, ...limited];
-  }, [formatsRead.data]);
+  const formats = useMemo(
+    () =>
+      (formatsRead.data?.pages ?? []).flatMap((entry) =>
+        entry.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          category: /\b(draft|sealed|limited|cube)\b/i.test(item.name)
+            ? ("limited" as const)
+            : ("constructed" as const),
+        })),
+      ),
+    [formatsRead.data],
+  );
   const selected = formats.find((entry) => entry.id === format) ?? null;
 
   const standings = useInfiniteQuery({

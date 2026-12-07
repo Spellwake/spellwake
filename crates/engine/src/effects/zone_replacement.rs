@@ -77,6 +77,10 @@ pub enum ZoneEventKey {
     DrawReveal {
         before: ObjectId,
     },
+    /// A CR 116.2 discard-from-hand special action (Circling Vultures).
+    DiscardSpecialAction {
+        before: ObjectId,
+    },
     /// A cost paid for an already announced spell or activated ability.
     Cost {
         entry: StackEntryId,
@@ -115,6 +119,7 @@ impl ZoneEventKey {
             | Self::ManaCost { before, .. }
             | Self::PermanentEntry { before, .. }
             | Self::DrawReveal { before }
+            | Self::DiscardSpecialAction { before }
             | Self::LandPlay { before }
             | Self::DamageFollowup { before, .. } => before,
         }
@@ -141,6 +146,7 @@ impl ZoneEventKey {
             },
             Self::PermanentEntry { entry, .. } => Self::PermanentEntry { entry, before },
             Self::DrawReveal { .. } => Self::DrawReveal { before },
+            Self::DiscardSpecialAction { .. } => Self::DiscardSpecialAction { before },
             Self::LandPlay { .. } => Self::LandPlay { before },
             Self::DamageFollowup { batch, .. } => Self::DamageFollowup { batch, before },
         }
@@ -772,8 +778,21 @@ impl ZoneReplacementBatch {
                 &copy.definition.zone_replacements,
             );
             let subject = EntryCopySubject::Card(object);
-            if let Some(n) = devour::multiplier(&copy.definition) {
-                self.devour.rules.insert(subject, (controller, n));
+            let mut specs = devour::multipliers(&copy.definition);
+            if let Some(obj) = self.evaluated.get(object) {
+                for kw in &obj.keywords {
+                    if let crate::characteristics::KeywordAbility::Devour(n) = kw
+                        && *n > 0
+                    {
+                        specs.push(devour::DevourSpec {
+                            filter: None,
+                            multiplier: Some(*n),
+                        });
+                    }
+                }
+            }
+            if !specs.is_empty() {
+                self.devour.rules.insert(subject, (controller, specs));
             } else {
                 self.devour.rules.remove(&subject);
             }
@@ -936,7 +955,11 @@ impl ZoneReplacementBatch {
                         PublicZoneDestination::Hand
                             | PublicZoneDestination::Library
                             | PublicZoneDestination::Command
-                    )))
+                    ))
+                || (definition.actions == ZoneActionPredicate::Any
+                    && definition.from_zone == Some(crate::program::SourceZoneKind::Battlefield)
+                    && definition.replace_with == PublicZoneDestination::Battlefield
+                    && candidate.current != PublicZoneDestination::Battlefield))
             && match &definition.actions {
                 ZoneActionPredicate::Any => true,
                 ZoneActionPredicate::AnyExceptCycleDiscard => !matches!(
@@ -1618,7 +1641,7 @@ impl EffectWindow {
                         }
                         let crate::characteristics::StaticContinuousAbility::EventReplacement {
                             id: ab_id,
-                            event: crate::characteristics::ReplaceableEvent::Destroy { filter },
+                            event,
                             condition,
                             action:
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
@@ -1628,6 +1651,15 @@ impl EffectWindow {
                         } = ab
                         else {
                             continue;
+                        };
+                        let (filter, is_leaves_battlefield) = match event {
+                            crate::characteristics::ReplaceableEvent::Destroy { filter } => {
+                                (filter, false)
+                            }
+                            crate::characteristics::ReplaceableEvent::LeavesBattlefield {
+                                filter,
+                            } => (filter, true),
+                            _ => continue,
                         };
                         if let Some(cond) = condition
                             && !self.eval_static_source_condition_at(
@@ -1670,16 +1702,21 @@ impl EffectWindow {
                         };
                         let definition = ZoneReplacementAbility {
                             id: instance.ability,
-                            actions: ZoneActionPredicate::OneOf(BTreeSet::from([
-                                ZoneActionKind::StateBased,
-                                ZoneActionKind::EffectDestroy,
-                            ])),
+                            actions: if is_leaves_battlefield {
+                                ZoneActionPredicate::Any
+                            } else {
+                                ZoneActionPredicate::OneOf(BTreeSet::from([
+                                    ZoneActionKind::StateBased,
+                                    ZoneActionKind::EffectDestroy,
+                                ]))
+                            },
                             destination: PublicZoneDestination::Graveyard,
                             replace_with: PublicZoneDestination::Battlefield,
                             objects: ZoneObjectKind::Either,
                             subject: ZoneReplacementSubject::SourceSelf,
                             choice: ZoneReplacementChoice::Mandatory,
-                            from_zone: None,
+                            from_zone: is_leaves_battlefield
+                                .then_some(crate::program::SourceZoneKind::Battlefield),
                             exclude_from_zone: None,
                             cast_from_exile: false,
                         };
@@ -2022,7 +2059,7 @@ impl EffectWindow {
     }
     pub(super) fn begin_zone_replacements_with_entry(
         &self,
-        input: AuthorizedZoneBatch,
+        mut input: AuthorizedZoneBatch,
         entering_controllers: Option<&BTreeMap<ObjectId, SeatId>>,
     ) -> Result<ZoneReplacementBatch, EffectError> {
         let ZoneReplacementSources {
@@ -2097,6 +2134,15 @@ impl EffectWindow {
         }
         let mut candidates = BTreeMap::new();
         let action = input.action;
+        if matches!(
+            action,
+            ZoneActionKind::EffectSacrifice | ZoneActionKind::EffectExile
+        ) {
+            let is_exile = action == ZoneActionKind::EffectExile;
+            input.intents.retain(|intent| {
+                !self.triggered_ability_prohibits_zone_action(&evaluated, intent.before, is_exile)
+            });
+        }
         if action == ZoneActionKind::EffectSacrifice
             && let Some(entry) = self.window.resolving()
         {
@@ -2188,6 +2234,8 @@ impl EffectWindow {
                 .iter()
                 .any(|actual| actual.id() == *entry) => {}
             (EventCause::ManaAbilityCost { .. }, ZoneActionKind::SacrificeCost)
+                if input.intents.len() == 1 => {}
+            (EventCause::DiscardSpecialAction { .. }, ZoneActionKind::DiscardCost)
                 if input.intents.len() == 1 => {}
             _ => return Err(ZoneReplacementError::InconsistentBatch.into()),
         }
@@ -2371,6 +2419,11 @@ impl EffectWindow {
                             before: object,
                         }
                     }
+                    EventCause::DiscardSpecialAction { .. }
+                        if action == ZoneActionKind::DiscardCost =>
+                    {
+                        ZoneEventKey::DiscardSpecialAction { before: object }
+                    }
                     _ => return Err(ZoneReplacementError::InconsistentBatch.into()),
                 };
                 if matches!(
@@ -2518,12 +2571,25 @@ impl EffectWindow {
                 c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
             })
             .filter_map(|c| {
+                let mut specs = devour::multipliers(self.prospective_entry_face(c.before.id())?);
+                if let Some(obj) = evaluated.get(c.before.id()) {
+                    for kw in &obj.keywords {
+                        if let crate::characteristics::KeywordAbility::Devour(n) = kw
+                            && *n > 0
+                        {
+                            specs.push(devour::DevourSpec {
+                                filter: None,
+                                multiplier: Some(*n),
+                            });
+                        }
+                    }
+                }
+                if specs.is_empty() {
+                    return None;
+                }
                 Some((
                     EntryCopySubject::Card(c.before.id()),
-                    (
-                        c.entering_controller?,
-                        devour::multiplier(self.prospective_entry_face(c.before.id())?)?,
-                    ),
+                    (c.entering_controller?, specs),
                 ))
             })
             .collect::<BTreeMap<_, _>>();

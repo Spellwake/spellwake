@@ -404,19 +404,31 @@ function sealedMatchesKind(product: string, kind: ListingKind): boolean {
   return false;
 }
 
+/** Unit ask price for a listing, falling back to lot total when indivisible. */
+export function listingUnitAsk(listing: Listing): number | null {
+  if (listing.total === null) return null;
+  if (listing.quantity > 1 && listing.total % listing.quantity === 0) {
+    return listing.total / listing.quantity;
+  }
+  return listing.total;
+}
+
 /**
  * The listings that match, in the chosen order. Search matches card and
  * product names, set names and set codes. Facets combine with AND and the
- * choices within one facet with OR. Card-only facets apply only while Cards
- * is chosen, so they never hide packs. Only my listings shows your own
- * active listings; otherwise your own are listed too, and can only be
- * cancelled.
+ * choices within one facet with OR. Card-only facets apply when All products
+ * or Cards is chosen, so they never hide sealed products when a sealed kind
+ * is selected.
  */
 export function matchListings(
   listings: readonly Listing[],
   query: ListingQuery,
 ): Listing[] {
-  const needle = query.search.trim().toLowerCase();
+  const tokens = query.search
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   const matched = listings.filter((listing) => {
     const { item } = listing;
     if (query.kind === "cards" && item.kind !== "card") return false;
@@ -424,21 +436,33 @@ export function matchListings(
       if (item.kind !== "pack") return false;
       if (!sealedMatchesKind(item.product, query.kind)) return false;
     }
-    if (
-      needle &&
-      ![listingName(item), item.setName, item.setCode ?? ""].some((text) =>
-        text.toLowerCase().includes(needle),
-      )
-    )
-      return false;
+    if (tokens.length > 0) {
+      const treatment =
+        item.kind === "card"
+          ? item.finish
+              .split("·")
+              .map((p) => p.trim().toLowerCase())
+              .filter((p) => p.length > 0 && p !== "nonfoil" && p !== "non-foil")
+              .join(" ")
+          : "sealed pack";
+      const haystack = [
+        listingName(item),
+        item.setName,
+        item.setCode ?? "",
+        treatment,
+        treatment.includes("borderless") ? "full art fullart" : "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!tokens.every((token) => haystack.includes(token))) return false;
+    }
     if (query.sets.length > 0 && !query.sets.includes(listingSetKey(item)))
       return false;
     if (query.priceMin !== null || query.priceMax !== null) {
-      if (listing.total === null) return false;
-      if (query.priceMin !== null && listing.total < query.priceMin)
-        return false;
-      if (query.priceMax !== null && listing.total > query.priceMax)
-        return false;
+      const unit = listingUnitAsk(listing);
+      if (unit === null) return false;
+      if (query.priceMin !== null && unit < query.priceMin) return false;
+      if (query.priceMax !== null && unit > query.priceMax) return false;
     }
     const hasCardFacet =
       query.format !== null ||
@@ -466,7 +490,8 @@ export function sortListings(
   const byName = (a: Listing, b: Listing) =>
     listingName(a.item).localeCompare(listingName(b.item)) ||
     a.id.localeCompare(b.id);
-  const price = (listing: Listing) => listing.total ?? Number.POSITIVE_INFINITY;
+  const price = (listing: Listing) =>
+    listingUnitAsk(listing) ?? Number.POSITIVE_INFINITY;
   return [...listings].sort((a, b) => {
     switch (sort) {
       case "newest":
@@ -486,7 +511,7 @@ export function listingFilterCount(query: ListingQuery): number {
   const common =
     query.sets.length +
     (query.priceMin !== null || query.priceMax !== null ? 1 : 0);
-  if (query.kind !== "cards") return common;
+  if (query.kind !== "all" && query.kind !== "cards") return common;
   return (
     common +
     (query.format ? 1 : 0) +

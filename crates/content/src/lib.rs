@@ -124,6 +124,8 @@ pub struct BulkMetadata {
 #[derive(Debug, Deserialize)]
 struct RawFace {
     #[serde(default)]
+    oracle_id: Option<String>,
+    #[serde(default)]
     color_indicator: Option<Vec<String>>,
     name: String,
     #[serde(default)]
@@ -770,7 +772,13 @@ pub fn inventory(
         {
             source_back_indicators.insert(oracle.clone(), indicator.clone());
         }
-        if let Some(oracle) = &raw.oracle_id {
+        let effective_oracle_id = raw.oracle_id.clone().or_else(|| {
+            raw.card_faces
+                .as_ref()
+                .and_then(|fs| fs.first())
+                .and_then(|f| f.oracle_id.clone())
+        });
+        if let Some(oracle) = &effective_oracle_id {
             let defenses: Vec<_> = match &raw.card_faces {
                 Some(faces) if !faces.is_empty() => {
                     faces.iter().map(|face| face.defense.clone()).collect()
@@ -830,15 +838,17 @@ pub fn inventory(
             .games
             .as_ref()
             .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
-        let bucket = policy.classify_printing(
+        let bucket = policy.classify_printing_full(
             raw.set.as_deref().unwrap_or(""),
             raw.set_name.as_deref().unwrap_or(""),
             raw.set_type.as_deref(),
             raw.digital.unwrap_or(false),
             has_paper,
             &raw.layout,
+            &raw.name,
+            faces.first().and_then(|f| f.type_line.as_deref()),
         );
-        if let Some(id) = &raw.oracle_id {
+        if let Some(id) = &effective_oracle_id {
             source_preview_by_oracle.insert(id.clone(), preview_legalities.clone());
             source_extended_by_oracle.insert(id.clone(), extended_legalities.clone());
             source_bucket_by_oracle.insert(id.clone(), bucket);
@@ -851,7 +861,7 @@ pub fn inventory(
         source_buckets.push(bucket);
         cards.push(InventoryCard {
             scryfall_id: raw.id,
-            oracle_id: raw.oracle_id,
+            oracle_id: effective_oracle_id,
             name: raw.name,
             layout: raw.layout,
             faces,

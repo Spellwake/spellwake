@@ -175,6 +175,7 @@ fn trigger_count_conditions_require_actual_bound_admission_even_when_unreachable
             BodyContext::TriggerBound {
                 condition: &crate::program::TriggerSpec::self_cast(),
                 grouping: TriggerGrouping::EachOccurrence,
+                bound_player: false,
             }
         ),
         Ok(())

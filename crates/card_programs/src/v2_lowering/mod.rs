@@ -509,6 +509,7 @@ mod tests {
                 defense: None,
                 color_indicator: None,
             }],
+            set_plugin: None,
         };
         let compiled_custom = crate::custom_card::compile_custom_card(&input, &vocab);
         assert!(
@@ -1910,6 +1911,7 @@ mod tests {
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let report = crate::custom_card::compile_custom_card(&input, &vocab);
                 if report.program.is_none() {
@@ -4234,6 +4236,7 @@ mod tests {
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
                 match compiled.program {
@@ -6435,6 +6438,7 @@ At the beginning of your end step, if two or more permanents you don't control h
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
                 if compiled.program.is_none() {
@@ -6998,6 +7002,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
                 if compiled.program.is_none() {
@@ -8699,6 +8704,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let res = crate::custom_card::compile_custom_card(&input, &vocab);
                 match res.program {
@@ -9434,6 +9440,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let res = crate::custom_card::compile_custom_card(&input, &vocab);
                 match res.program {
@@ -9695,6 +9702,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let res = crate::custom_card::compile_custom_card(&input, &vocab);
                 match res.program {
@@ -9843,6 +9851,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     color_indicator: None,
                 },
             ],
+            set_plugin: None,
         };
         let toralf_res = crate::custom_card::compile_custom_card(&toralf_input, &vocab);
         match toralf_res.program {
@@ -9955,6 +9964,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                 defense: None,
                 color_indicator: None,
             }],
+            set_plugin: None,
         };
         let liliana_res = crate::custom_card::compile_custom_card(&liliana_input, &vocab);
         match liliana_res.program {
@@ -9994,6 +10004,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     color_indicator: Some(vec!["W".to_string(), "R".to_string()]),
                 },
             ],
+            set_plugin: None,
         };
         let ajani_res = crate::custom_card::compile_custom_card(&ajani_input, &vocab);
         match ajani_res.program {
@@ -10281,6 +10292,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     defense: None,
                     color_indicator: None,
                 }],
+                set_plugin: None,
             };
             let res = crate::custom_card::compile_custom_card(&input, &vocab);
             let prog = res

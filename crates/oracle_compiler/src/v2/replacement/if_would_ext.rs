@@ -780,10 +780,103 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
+    // 1g5a. `If ~ would be dealt damage, remove that many <kind> counters from it instead. If you can't, sacrifice it.` (`Underdark Beholder`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_tilde()
+            && ts.eat_phrase(&["would", "be", "dealt", "damage"])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["remove", "that", "many"])
+            && let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+            && ts.eat_any_word(&["counters", "counter"])
+            && ts.eat_phrase(&["from", "it", "instead"])
+        {
+            let _ = ts.eat_period();
+            if ts.eat_phrase(&["if", "you", "can't"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["sacrifice", "it"])
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::DamageRule(
+                    crate::v2::ir::DamageReplacement::RemoveCountersInsteadOrSacrifice { kind },
+                ));
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 1g5. Lose-the-game replacement (`If you would lose the game, <instead>.`)
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["you", "would", "lose", "the", "game"]) && ts.eat_comma() {
+            // `instead your life total becomes <N>, shuffle your graveyard into your library, you lose all poison counters, and you lose ~` (`Puresteel Angel`)
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_phrase(&["instead", "your", "life", "total", "becomes"])
+                    && let Some(life) = ts.next_number(false)
+                    && ts.eat_comma()
+                    && ts.eat_word("shuffle")
+                    && let Ok(from_z) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+                    && from_z.zone == crate::v2::ir::ZoneKind::Graveyard
+                    && ts.eat_word("into")
+                    && let Ok(to_z) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+                    && to_z.zone == crate::v2::ir::ZoneKind::Library
+                    && ts.eat_comma()
+                    && let Ok(PlayerRef::You) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                    && ts.eat_phrase(&["lose", "all"])
+                    && let Ok(ck) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+                    && ts.eat_any_word(&["counters", "counter"])
+                    && ts.eat_comma()
+                    && ts.eat_word("and")
+                    && let Ok(PlayerRef::You) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                    && ts.eat_word("lose")
+                    && ts.eat_tilde()
+                    && eat_period_eof(ts)
+                {
+                    return Ok(Replacement::PlayerRule {
+                        player: PlayerRef::You,
+                        rule: PlayerReplacementKind::LoseGameInstead(vec![
+                            crate::v2::ir::Effect::AdjustLife {
+                                player: PlayerRef::You,
+                                amount: ValueExpr::Const(life),
+                                op: crate::v2::ir::LifeOp::Set,
+                            },
+                            crate::v2::ir::Effect::ZoneOp {
+                                actor: PlayerRef::You,
+                                op: crate::v2::ir::ZoneOpKind::Shuffle,
+                                subject: SubjectRef::All(Box::new(ObjectFilter {
+                                    zones: vec![from_z],
+                                    ..Default::default()
+                                })),
+                                from: vec![from_z],
+                                to: Some(crate::v2::ir::ZoneDest {
+                                    zone: to_z.zone,
+                                    owner: to_z.owner,
+                                    library_position: None,
+                                    library_order: None,
+                                    under_control: None,
+                                }),
+                                count: None,
+                                modifiers: crate::v2::ir::EntryModifiers::default(),
+                                except: None,
+                            },
+                            crate::v2::ir::Effect::MutatePlayer {
+                                player: PlayerRef::You,
+                                mutation: crate::v2::ir::PlayerMutation::LoseAllCounters(ck),
+                                duration: crate::v2::ir::Duration::Instant,
+                            },
+                            crate::v2::ir::Effect::MutatePlayer {
+                                player: PlayerRef::You,
+                                mutation: crate::v2::ir::PlayerMutation::Action(
+                                    crate::v2::ir::PlayerActionKind::LoseSelfEmblem,
+                                ),
+                                duration: crate::v2::ir::Duration::Instant,
+                            },
+                        ]),
+                    });
+                }
+                ts.restore(pcp);
+            }
             let icp = ts.checkpoint();
             if let Ok(instead) = parse_instead_clause(ts)
                 && eat_period_eof(ts)
@@ -1488,6 +1581,17 @@ fn parse_wave2_if_would_ext(ts: &mut TokenStream<'_>) -> Option<Replacement> {
         && eat_period_eof(ts)
     {
         return Some(Replacement::TriggerOnPlayerDrawAdditional { filter });
+    }
+    ts.restore(cp);
+
+    // `If <player> gaining life causes a triggered ability of <flt> to trigger, that ability triggers an additional time.`
+    if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_phrase(&["gaining", "life"])
+        && let Some(filter) = eat_causes_triggered_ability_of_perm(ts)
+        && eat_triggers_an_additional_time(ts)
+        && eat_period_eof(ts)
+    {
+        return Some(Replacement::TriggerOnPlayerGainLifeAdditional { player, filter });
     }
     ts.restore(cp);
 

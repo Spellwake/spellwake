@@ -40,6 +40,7 @@ fn read(repo: &NativeSourceRepository) -> Result<NativeHumanAccessOutcome, Nativ
 fn human_source_preserves_viewer_native_cut_and_distinct_disclosure_permissions() {
     let mut completed = fixture();
     completed["data"]["source"]["gameState"] = json!("completed");
+    completed["data"]["source"]["matchState"] = json!("completed");
     completed["data"]["disclosure"]["completed"] = json!(true);
     let mut prefix = fixture();
     prefix["data"]["source"]["gameState"] = json!("no_contest");
@@ -196,6 +197,7 @@ fn human_source_distinguishes_declared_denial_from_invalid_upstream() {
 fn late_delivery_comparison_includes_disclosure_even_with_equal_native_source() {
     let mut old = fixture();
     old["data"]["source"]["gameState"] = json!("completed");
+    old["data"]["source"]["matchState"] = json!("completed");
     let mut new = old.clone();
     new["data"]["disclosure"]["completed"] = json!(true);
     let old = serde_json::from_value::<Record>(old["data"].clone())

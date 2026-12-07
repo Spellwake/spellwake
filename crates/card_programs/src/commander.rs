@@ -1,8 +1,50 @@
 //! Constructed Commander deck admission from the saved catalogue (CR 702.124, 903.3–6).
 use super::{Inventory, InventoryCard, OracleId};
 use spellwake_contracts::names::{EnglishCardName, NameRules, ObjectNames};
-use spellwake_engine::characteristics::Color;
+use spellwake_engine::characteristics::{Color, CommanderDeckCard, CommanderDeckRule};
+use spellwake_engine::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Returns whether any commander program removes the maximum deck size cap (e.g. `Rulebreaker` no-max-deck-size).
+#[must_use]
+pub fn commander_allows_no_max_deck_size(commander_programs: &[&Program]) -> bool {
+    commander_programs.iter().any(|program| {
+        program
+            .commander_deck_rules()
+            .into_iter()
+            .any(CommanderDeckRule::allows_no_max_deck_size)
+    })
+}
+
+/// Returns the total number of extra off-identity chosen colors granted by commander deckbuilding rules.
+#[must_use]
+pub fn commander_extra_chosen_color_count(commander_programs: &[&Program]) -> u8 {
+    commander_programs
+        .iter()
+        .flat_map(|program| program.commander_deck_rules())
+        .map(CommanderDeckRule::extra_chosen_colors)
+        .fold(0u8, u8::saturating_add)
+}
+
+/// Returns whether `card` with `card_identity` is admitted under `commander_identity` and any
+/// [`CommanderDeckRule`]s carried by `commander_programs`.
+#[must_use]
+pub fn commander_deck_admits_card_color_identity(
+    commander_programs: &[&Program],
+    card: &CommanderDeckCard,
+    card_identity: &BTreeSet<Color>,
+    commander_identity: &BTreeSet<Color>,
+    extra_chosen: &BTreeSet<Color>,
+) -> bool {
+    if card_identity.is_subset(commander_identity) {
+        return true;
+    }
+    commander_programs.iter().any(|program| {
+        program.commander_deck_rules().into_iter().any(|rule| {
+            rule.allows_card_color_identity(card, card_identity, commander_identity, extra_chosen)
+        })
+    })
+}
 
 /// Both commanders are retained separately, including the physical card's chosen color.
 #[derive(Debug, PartialEq, Eq)]
@@ -98,6 +140,7 @@ struct Face<'a> {
     kind: &'a str,
     types: &'a str,
     text: &'a str,
+    mana_cost: Option<&'a str>,
     has_toughness: bool,
 }
 impl<'a> Face<'a> {
@@ -116,6 +159,7 @@ impl<'a> Face<'a> {
             kind,
             types,
             text: first.oracle_text.as_deref().unwrap_or(""),
+            mana_cost: first.mana_cost.as_deref(),
             has_toughness: first.toughness.is_some() && first.power.is_some(),
         })
     }
@@ -174,9 +218,126 @@ impl<'a> Face<'a> {
             false
         })
     }
-    fn copy_limit(&self) -> usize {
-        oracle_singleton_copy_limit(self.name, self.kind, self.text).min(100)
+    fn copy_limit(&self, no_max_deck_size: bool) -> usize {
+        let limit = oracle_singleton_copy_limit(self.name, self.kind, self.text);
+        if no_max_deck_size {
+            limit
+        } else {
+            limit.min(100)
+        }
     }
+    fn mana_value(&self) -> u16 {
+        let Some(cost) = self.mana_cost else {
+            return 0;
+        };
+        let mut total = 0u16;
+        let mut rest = cost;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            let Some(close) = after.find('}') else {
+                break;
+            };
+            let sym = &after[..close];
+            if let Ok(n) = sym.parse::<u16>() {
+                total = total.saturating_add(n);
+            } else if matches!(sym, "X" | "Y" | "Z") {
+                // Variable mana symbols have mana value 0 outside the stack (CR 202.3e).
+            } else if let Some((lhs, _)) = sym.split_once('/')
+                && let Ok(n) = lhs.parse::<u16>()
+            {
+                total = total.saturating_add(n);
+            } else {
+                total = total.saturating_add(1);
+            }
+            rest = &after[close + 1..];
+        }
+        total
+    }
+    fn deck_card_summary(
+        &self,
+        vocab: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    ) -> CommanderDeckCard {
+        use spellwake_engine::program::{ArtifactSubtype, CardType, EnchantmentSubtype};
+        let mut card_types = BTreeSet::new();
+        for (word, ty) in [
+            ("Artifact", CardType::Artifact),
+            ("Battle", CardType::Battle),
+            ("Creature", CardType::Creature),
+            ("Enchantment", CardType::Enchantment),
+            ("Instant", CardType::Instant),
+            ("Kindred", CardType::Kindred),
+            ("Land", CardType::Land),
+            ("Planeswalker", CardType::Planeswalker),
+            ("Sorcery", CardType::Sorcery),
+        ] {
+            if self.kind(word) {
+                card_types.insert(ty);
+            }
+        }
+        let mut creature_types = BTreeSet::new();
+        let mut artifact_subtypes = BTreeSet::new();
+        let mut enchantment_subtypes = BTreeSet::new();
+        for sub in self.types.split_whitespace() {
+            if let Some(ct) = vocab.resolve_label_normalized_apostrophe(sub) {
+                creature_types.insert(ct);
+            }
+            if sub.eq_ignore_ascii_case("Equipment") {
+                artifact_subtypes.insert(ArtifactSubtype::Equipment);
+            } else if let Some(at) = crate::v2_lowering::ctx::LowerCtx::lookup_artifact_subtype(sub)
+            {
+                artifact_subtypes.insert(at);
+            }
+            if sub.eq_ignore_ascii_case("Aura") {
+                enchantment_subtypes.insert(EnchantmentSubtype::Aura);
+            } else if let Some(et) =
+                crate::v2_lowering::ctx::LowerCtx::lookup_enchantment_subtype(sub)
+            {
+                enchantment_subtypes.insert(et);
+            }
+        }
+        CommanderDeckCard {
+            mana_value: self.mana_value(),
+            is_basic: self.kind("Basic"),
+            card_types,
+            creature_types,
+            artifact_subtypes,
+            enchantment_subtypes,
+        }
+    }
+}
+
+fn extract_commander_deck_rules(
+    face: &Face<'_>,
+    vocab: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Vec<CommanderDeckRule> {
+    if !face.text.contains("deck") && !face.text.contains("Rulebreaker") {
+        return Vec::new();
+    }
+    let oracle_vocab =
+        spellwake_oracle_compiler::Vocabulary::from_creature_members(vocab.members());
+    let type_line = if face.types.is_empty() {
+        face.kind.to_owned()
+    } else {
+        format!("{} — {}", face.kind, face.types)
+    };
+    let parsed = spellwake_oracle_compiler::v2::compile_face_v2(
+        spellwake_oracle_compiler::FaceInput {
+            name: face.name,
+            type_line: &type_line,
+            oracle_text: face.text,
+        },
+        &oracle_vocab,
+    );
+    parsed
+        .statics
+        .iter()
+        .filter_map(|st| match st {
+            spellwake_oracle_compiler::v2::ir::StaticAbility::CommanderDeckRule(rule) => {
+                crate::v2_lowering::static_ability::lower_commander_deck_rule_kind(rule, vocab).ok()
+            }
+            _ => None,
+        })
+        .collect()
 }
 fn matching_name(name: &str, requested: &str, rules: &NameRules) -> bool {
     let (Ok(name), Ok(requested)) = (
@@ -206,9 +367,6 @@ pub fn prepare_deck(
     }
     if !(1..=2).contains(&commanders.len()) {
         return Err(CommanderError::CommanderCount);
-    }
-    if library.len() != 100 - commanders.len() {
-        return Err(CommanderError::DeckSize);
     }
     let by_id: BTreeMap<_, _> = inventory
         .cards
@@ -248,19 +406,89 @@ pub fn prepare_deck(
     } else if !one.independently_eligible() {
         return Err(CommanderError::IneligibleCommander(commanders[0].clone()));
     }
+    let has_any_commander_deck_rule_hint = commanders.iter().any(|id| {
+        face(id).is_ok_and(|f| f.text.contains("deck") || f.text.contains("Rulebreaker"))
+    });
+    let deck_vocab = if has_any_commander_deck_rule_hint {
+        let mut members: Vec<String> = spellwake_oracle_compiler::vocab::EXTRA_CREATURE_SUBTYPES
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        for id in commanders.iter().chain(library) {
+            if let Ok(f) = face(id) {
+                for word in f.types.split_whitespace() {
+                    if !word.is_empty() {
+                        members.push(word.to_owned());
+                    }
+                }
+            }
+        }
+        members.sort();
+        members.dedup();
+        spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "commander-deck-validation".to_owned(),
+            [0u8; 32],
+            members,
+        )
+        .ok()
+    } else {
+        None
+    };
+    let mut per_commander_rules: BTreeMap<&OracleId, Vec<CommanderDeckRule>> = BTreeMap::new();
+    let mut all_commander_rules: Vec<CommanderDeckRule> = Vec::new();
+    if let Some(ref vocab) = deck_vocab {
+        for id in commanders {
+            let f = face(id)?;
+            let rs = extract_commander_deck_rules(&f, vocab);
+            all_commander_rules.extend(rs.iter().cloned());
+            per_commander_rules.insert(id, rs);
+        }
+    }
+    let no_max_deck_size = all_commander_rules
+        .iter()
+        .any(CommanderDeckRule::allows_no_max_deck_size);
+    let min_library = 100 - commanders.len();
+    if if no_max_deck_size {
+        library.len() < min_library
+    } else {
+        library.len() != min_library
+    } {
+        return Err(CommanderError::DeckSize);
+    }
     let mut color_identity = BTreeSet::new();
+    let mut extra_chosen = BTreeSet::new();
     if let Some(id) = chosen_colors.keys().find(|id| !commanders.contains(*id)) {
         return Err(CommanderError::ChosenColor(id.clone()));
     }
     for id in commanders {
-        color_identity.extend(identity(id)?);
+        let base_id = identity(id)?;
+        color_identity.extend(&base_id);
         let requires_choice = face(id)?
             .text
             .contains("choose a color before the game begins.");
-        if requires_choice != chosen_colors.contains_key(id) {
+        let extra_rule_colors = per_commander_rules.get(id).map_or(0u8, |rs| {
+            rs.iter()
+                .map(CommanderDeckRule::extra_chosen_colors)
+                .fold(0u8, u8::saturating_add)
+        });
+        if requires_choice {
+            let Some(&chosen) = chosen_colors.get(id) else {
+                return Err(CommanderError::ChosenColor(id.clone()));
+            };
+            color_identity.insert(chosen);
+        } else if extra_rule_colors > 0 {
+            if let Some(&chosen) = chosen_colors.get(id) {
+                if base_id.contains(&chosen) {
+                    return Err(CommanderError::ChosenColor(id.clone()));
+                }
+                extra_chosen.insert(chosen);
+            }
+        } else if chosen_colors.contains_key(id) {
             return Err(CommanderError::ChosenColor(id.clone()));
         }
-        color_identity.extend(chosen_colors.get(id).copied());
+    }
+    if extra_chosen.iter().any(|c| color_identity.contains(c)) {
+        return Err(CommanderError::ChosenColor(commanders[0].clone()));
     }
     let mut copies = BTreeMap::<EnglishCardName, usize>::new();
     for id in commanders.iter().chain(library) {
@@ -280,7 +508,20 @@ pub fn prepare_deck(
             }
         }
         if !required.is_subset(&color_identity) {
-            return Err(CommanderError::OffColor(id.clone()));
+            let admitted_by_rule = deck_vocab.as_ref().is_some_and(|vocab| {
+                let summary = card.deck_card_summary(vocab);
+                all_commander_rules.iter().any(|rule| {
+                    rule.allows_card_color_identity(
+                        &summary,
+                        &required,
+                        &color_identity,
+                        &extra_chosen,
+                    )
+                })
+            });
+            if !admitted_by_rule {
+                return Err(CommanderError::OffColor(id.clone()));
+            }
         }
         let english = EnglishCardName::new(card.name.into())
             .map_err(|_| CommanderError::MissingSource(id.clone()))?;
@@ -288,7 +529,7 @@ pub fn prepare_deck(
         for key in rules.comparison_forms(&forms) {
             let count = copies.entry(key.clone()).or_default();
             *count += 1;
-            if *count > card.copy_limit() {
+            if *count > card.copy_limit(no_max_deck_size) {
                 return Err(CommanderError::CopyLimit(id.clone()));
             }
         }
@@ -368,10 +609,16 @@ impl CommanderDeck {
                 if destination == ObjectDestination::Command
                     && let Some(&chosen) = self.chosen_colors.get(card)
                 {
-                    *seeded
+                    if let Some(slot) = seeded.program.commander_color_choice_mut() {
+                        *slot = Some(chosen);
+                    } else if !seeded
                         .program
-                        .commander_color_choice_mut()
-                        .ok_or(CommanderSeedError::UnrepresentedColorChoice)? = Some(chosen);
+                        .commander_deck_rules()
+                        .into_iter()
+                        .any(|r| r.extra_chosen_colors() > 0)
+                    {
+                        return Err(CommanderSeedError::UnrepresentedColorChoice);
+                    }
                 }
                 Ok(seeded)
             })

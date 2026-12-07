@@ -19,9 +19,7 @@ import {
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Check,
   Copy,
-  Download,
   MoreVertical,
   Plus,
   RefreshCw,
@@ -43,7 +41,7 @@ import type {
   CustomCardCompileResult,
   CustomCardFileV1,
 } from "@spellwake/application-contracts";
-import { renderCardFrameToPngBytes } from "@spellwake/ui";
+import { renderCardFrameToPngBytes } from "@spellwake/card-renderer";
 import {
   InspectorArtStage,
   InspectorStage,
@@ -51,6 +49,7 @@ import {
   tiltHoverHandlers,
 } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
@@ -64,20 +63,20 @@ import {
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
-import {
-  embedMetadataInPng,
-  encodeSwcardJson,
-} from "../../custom-cards/codec";
+import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { embedMetadataInPng } from "../../custom-cards/codec";
 import type { VaultCard } from "../../custom-cards/studio-draft";
 import {
   acquireCustomArtUrl,
   releaseCustomArtUrl,
+  useAuthenticatedCustomArt,
 } from "../../data/custom-art-cache";
 import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { CardFace } from "../cards/CardFace";
 import { CardFilters } from "../cards/CardFilters";
+import { CardPrintingsList } from "../cards/CardInspector";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cardsCss from "../cards/cards.css";
@@ -86,15 +85,20 @@ import {
   type ImportedStudioCardPayload,
 } from "./ImportCardModal";
 import {
+  DEFAULT_CUSTOM_SET,
   buildCustomCardFrameInput,
-  createDefaultPrinting,
+  clonePrintingsForDuplication,
+  createDefaultPrintingFromRevision,
   customCardArtPath,
   customCardPrintingsAtom,
   customSetIconDataUrl,
   customSetsAtom,
-  formatCustomCardDiagnostic,
-  useCustomCardPreviewUrl,
-  useResolvedCustomCardFaces,
+  hasActiveSetRulesPlugin,
+  deleteBakedCardsForCard,
+  hydrateImportedPrintingAndSet,
+  isFlippableTwoFaceLayout,
+  resolvePrintingFaceAccent,
+  useBakedCustomCardUrl,
   type CustomCardPrinting,
   type CustomSet,
 } from "./custom-sets-store";
@@ -103,6 +107,7 @@ import {
   vaultCardToDraftFaces,
   type CustomCardsStudioSource,
 } from "./custom-cards-types";
+import { getPreviewRotation } from "./layout-guides";
 import * as s from "./custom-cards.css";
 
 const CUSTOM_SORTS = SORTS.filter(
@@ -134,42 +139,63 @@ const queryParsers = {
 function CustomGalleryTile({
   card,
   printing,
-  setCode,
+  customSet,
   apiOrigin,
   bearer,
   selected,
   isCompact,
+  eager = false,
   onSelect,
   onOpen,
 }: {
   card: VaultCard;
   printing: CustomCardPrinting;
-  setCode: string | null;
+  customSet: CustomSet | null;
   apiOrigin: string;
   bearer: string | null;
   selected: boolean;
   isCompact: boolean;
+  eager?: boolean;
   onSelect: () => void;
   onOpen: () => void;
 }): ReactElement {
-  const rawFaces = useMemo(() => vaultCardToDraftFaces(card), [card]);
-  const faces = useResolvedCustomCardFaces(rawFaces, apiOrigin, bearer);
-  const frameInput = useMemo(
-    () =>
-      buildCustomCardFrameInput({
-        layout: card.currentRevision.layout,
-        rarity: card.currentRevision.rarity,
-        faces,
-        faceIndex: 0,
-        printing,
-        setCode,
-      }),
-    [card, faces, printing, setCode],
+  const tileRef = useRef<HTMLLIElement | null>(null);
+  const [nearViewport, setNearViewport] = useState(
+    () => eager || typeof IntersectionObserver === "undefined",
   );
-  const previewUrl = useCustomCardPreviewUrl(frameInput, 60);
+
+  useEffect(() => {
+    if (nearViewport) return;
+    const node = tileRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "360px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [nearViewport]);
+
+  const previewUrl = useBakedCustomCardUrl({
+    card,
+    printing,
+    customSet,
+    faceIndex: 0,
+    apiOrigin,
+    bearer,
+    enabled: nearViewport,
+  });
 
   return (
-    <li>
+    <li ref={tileRef}>
       <button
         type="button"
         className={cardsCss.tile}
@@ -217,8 +243,7 @@ function CustomCardInspector({
   onChoosePrinting,
   onEdit,
   onDuplicate,
-  onExportJson,
-  onExportPng,
+  onExport,
   onDelete,
 }: {
   card: VaultCard;
@@ -233,8 +258,7 @@ function CustomCardInspector({
   onChoosePrinting: (printing: CustomCardPrinting) => void;
   onEdit: () => void;
   onDuplicate: () => void;
-  onExportJson: () => void;
-  onExportPng: () => void;
+  onExport: () => void;
   onDelete: () => void;
 }): ReactElement {
   const [isBack, setIsBack] = useState(false);
@@ -242,30 +266,35 @@ function CustomCardInspector({
     setIsBack(false);
   }, [card.id, activePrinting.id]);
 
-  const rawFaces = useMemo(() => vaultCardToDraftFaces(card), [card]);
-  const faces = useResolvedCustomCardFaces(rawFaces, apiOrigin, bearer);
-  const hasBackFace = faces.length > 1;
+  const canFlip =
+    card.currentRevision.faces.length > 1 &&
+    isFlippableTwoFaceLayout(card.currentRevision.layout);
   const activeSet =
     customSets.find((entry) => entry.id === activePrinting.setId) ?? null;
 
-  const frameInput = useMemo(
-    () =>
-      buildCustomCardFrameInput({
-        layout: card.currentRevision.layout,
-        rarity: card.currentRevision.rarity,
-        faces,
-        faceIndex: isBack && hasBackFace ? 1 : 0,
-        printing: activePrinting,
-        setCode: activeSet?.code ?? null,
-      }),
-    [card, faces, isBack, hasBackFace, activePrinting, activeSet],
+  const activeFaceIndex: 0 | 1 = isBack && canFlip ? 1 : 0;
+  const previewRotation = getPreviewRotation(
+    card.currentRevision.layout,
+    activeFaceIndex,
+    card.currentRevision.faces[activeFaceIndex]?.typeLine ?? "",
   );
-  const previewUrl = useCustomCardPreviewUrl(frameInput, 30);
+  const previewUrl = useBakedCustomCardUrl({
+    card,
+    printing: activePrinting,
+    customSet: activeSet,
+    faceIndex: activeFaceIndex,
+    apiOrigin,
+    bearer,
+  });
+  const serverFrontArtUrl = useAuthenticatedCustomArt(
+    apiOrigin,
+    customCardArtPath(card, 0),
+    bearer,
+  );
 
   const playable = compileReport
     ? compileReport.stage2Playable
     : card.currentRevision.stage2Playable;
-  const diagnostics = compileReport?.diagnostics ?? [];
 
   return (
     <div
@@ -280,12 +309,13 @@ function CustomCardInspector({
           url={previewUrl}
           name={card.currentRevision.name}
           finish={activePrinting.finish}
-          flipped={isBack}
+          rotation={previewRotation}
+          flipped={canFlip && isBack}
           size={inDialog ? "dialog" : "default"}
         />
       </InspectorArtStage>
 
-      {hasBackFace && (
+      {canFlip && (
         <span className={cardsCss.flip}>
           <ActionButton
             treatment="compact-form"
@@ -298,102 +328,57 @@ function CustomCardInspector({
       )}
 
       {!inDialog && (
-        <div>
-          <div className={cardsCss.inspectorHeader}>
-            <h2 className={stageStyles.inspectorTitle}>
-              {card.currentRevision.name}
-            </h2>
-          </div>
-          {activeSet && (
-            <p className={s.setSubtitle}>
-              <img
-                src={customSetIconDataUrl(activeSet)}
-                alt=""
-                className={s.setIcon}
-              />
-              <span>
-                {activeSet.name} · {activeSet.code.toUpperCase()}
-              </span>
-            </p>
-          )}
-          {!isCompiling && !playable && diagnostics[0] && (
-            <p className={s.inspectorIssueNote}>
-              {formatCustomCardDiagnostic(diagnostics[0]).summary}
-            </p>
-          )}
+        <div className={cardsCss.inspectorHeader}>
+          <h2 className={stageStyles.inspectorTitle}>
+            {card.currentRevision.name}
+          </h2>
         </div>
       )}
 
-      {inDialog && !isCompiling && !playable && diagnostics[0] && (
-        <p className={s.inspectorIssueNote}>
-          {formatCustomCardDiagnostic(diagnostics[0]).summary}
-        </p>
-      )}
-
-      <h3 className={cardsCss.printingsHeading} id={`custom-printings-${card.id}`}>
-        Printings
-      </h3>
-      <div
-        className={cardsCss.rows}
-        role="radiogroup"
-        aria-labelledby={`custom-printings-${card.id}`}
-        onKeyDown={(event) => {
-          const step =
-            event.key === "ArrowDown" || event.key === "ArrowRight"
-              ? 1
-              : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                ? -1
-                : 0;
-          if (!step || printings.length < 2) return;
-          event.preventDefault();
-          const idx = printings.findIndex((p) => p.id === activePrinting.id);
-          const next =
-            printings[(idx + step + printings.length) % printings.length];
-          if (next) onChoosePrinting(next);
-        }}
-      >
-        {printings.map((p) => {
-          const selected = p.id === activePrinting.id;
-          const pSet = customSets.find((entry) => entry.id === p.setId) ?? null;
-          const setPart = pSet ? pSet.name : p.label || "Original";
-          const label = `${setPart} · ${p.finish}`;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              tabIndex={selected ? 0 : -1}
-              data-printing={p.id}
-              className={cardsCss.row}
-              onClick={() => onChoosePrinting(p)}
-            >
-              {selected ? (
-                <Check className={cardsCss.tick} aria-hidden="true" />
-              ) : (
-                <span />
-              )}
-              {(() => {
-                const thumbUrl =
-                  p.artDataUrls[0] ?? faces[0]?.artUrl ?? previewUrl;
-                return thumbUrl ? (
-                  <img
-                    src={thumbUrl}
-                    alt=""
-                    className={cardsCss.thumb}
-                    decoding="async"
-                  />
-                ) : (
-                  <span className={cardsCss.thumbBlank} />
-                );
-              })()}
-              <span className={cardsCss.rowText}>
-                <span>{label}</span>
+      <CardPrintingsList
+        headingId={`custom-printings-${card.id}`}
+        selectedId={activePrinting.id}
+        items={printings.map((p) => {
+          const pSet =
+            customSets.find((entry) => entry.id === p.setId) ?? null;
+          const setCode = pSet ? pSet.code.toUpperCase() : p.label || "CST";
+          const setIconUrl = pSet ? customSetIconDataUrl(pSet) : null;
+          const numPart = p.collectorNumber?.trim() || null;
+          return {
+            id: p.id,
+            primaryLabel: (
+              <span className={cardsCss.rowPrimary}>
+                <SetBadge
+                  setCode={setCode}
+                  setName={pSet?.name ?? setCode}
+                  iconUrl={setIconUrl}
+                  variant="icon"
+                  size="md"
+                />
+                {numPart && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{numPart}</span>
+                  </>
+                )}
               </span>
-            </button>
-          );
+            ),
+            secondaryLabel: [
+              visibleFinishLabel(p.finish),
+              p.borderColor && p.borderColor !== "black"
+                ? `${p.borderColor.charAt(0).toUpperCase()}${p.borderColor.slice(1)} Border`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            thumbUrl: p.artDataUrls[0] || serverFrontArtUrl,
+          };
         })}
-      </div>
+        onSelect={(id) => {
+          const found = printings.find((p) => p.id === id);
+          if (found) onChoosePrinting(found);
+        }}
+      />
 
       <div className={s.inspectorActions}>
         <ActionButton
@@ -408,8 +393,7 @@ function CustomCardInspector({
           label="Custom card actions"
           commands={[
             { id: "duplicate", label: "Duplicate", leading: <Copy /> },
-            { id: "export-png", label: "Export PNG", leading: <Download /> },
-            { id: "export-json", label: "Export JSON", leading: <Download /> },
+            { id: "export", label: "Export", leading: <Upload /> },
             {
               id: "delete",
               label: "Delete",
@@ -420,8 +404,7 @@ function CustomCardInspector({
           ]}
           onCommand={(id) => {
             if (id === "duplicate") onDuplicate();
-            else if (id === "export-json") onExportJson();
-            else if (id === "export-png") onExportPng();
+            else if (id === "export") onExport();
             else if (id === "delete") onDelete();
           }}
           trigger={
@@ -455,7 +438,7 @@ export function CustomCardsGalleryPage({
   const [isInspecting, setIsInspecting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
-  const [customSets] = useAtom(customSetsAtom);
+  const [customSets, setCustomSets] = useAtom(customSetsAtom);
   const [printingsMap, setPrintingsMap] = useAtom(customCardPrintingsAtom);
 
   const scrollRegion = useRef<HTMLDivElement>(null);
@@ -488,14 +471,10 @@ export function CustomCardsGalleryPage({
       const stored = printingsMap[card.id];
       if (stored && stored.length > 0) return stored;
       return [
-        createDefaultPrinting({
-          id: `${card.id}-default`,
-          label: "Original",
-          frameAccent: card.currentRevision.visualFrameAccents[0] ?? "auto",
-          flavorTexts: [
-            card.currentRevision.flavorTexts[0] ?? "",
-            card.currentRevision.flavorTexts[1] ?? "",
-          ],
+        createDefaultPrintingFromRevision({
+          cardId: card.id,
+          visualFrameAccents: card.currentRevision.visualFrameAccents,
+          flavorTexts: card.currentRevision.flavorTexts,
           artist: card.currentRevision.art[0]?.artist ?? "",
         }),
       ];
@@ -588,11 +567,17 @@ export function CustomCardsGalleryPage({
     }
     let alive = true;
     setIsCompiling(true);
+    const activeSet =
+      customSets.find((entry) => entry.id === chosenPrinting?.setId) ?? null;
+    const setPlugin = hasActiveSetRulesPlugin(activeSet?.rulesPlugin)
+      ? activeSet.rulesPlugin
+      : undefined;
     void source
       .compile({
         layout: chosen.currentRevision.layout,
         rarity: chosen.currentRevision.rarity,
         faces: chosen.currentRevision.faces,
+        ...(setPlugin ? { setPlugin } : {}),
       })
       .then((res) => {
         if (alive) {
@@ -606,7 +591,7 @@ export function CustomCardsGalleryPage({
     return () => {
       alive = false;
     };
-  }, [chosen, source]);
+  }, [chosen, chosenPrinting?.setId, customSets, source]);
 
   const update = useCallback(
     (next: Partial<CardQuery>) => {
@@ -708,22 +693,75 @@ export function CustomCardsGalleryPage({
 
   const handleImport = async (payload: ImportedStudioCardPayload) => {
     setImportOpen(false);
+    let importFaces = payload.faces.map((f) => ({
+      name: f.name || "Imported Card",
+      manaCost: f.manaCost,
+      typeLine: f.typeLine || "Creature",
+      oracleText: f.oracleText,
+      power: f.power,
+      toughness: f.toughness,
+      loyalty: f.loyalty,
+      defense: f.defense,
+      colorIndicator: f.colorIndicator,
+    }));
+
+    // Resolve any matching custom set so imported cards benefit from existing set rules.
+    const matchedSet = payload.setCode
+      ? customSets.find(
+          (entry) =>
+            entry.code.toUpperCase() === payload.setCode?.trim().toUpperCase(),
+        ) ?? null
+      : customSets[0] ?? DEFAULT_CUSTOM_SET;
+    let activePlugin = hasActiveSetRulesPlugin(matchedSet?.rulesPlugin)
+      ? matchedSet.rulesPlugin
+      : undefined;
+
+    // Auto-standardize imported cards that have rules issues before saving.
+    let autoStandardizedNote: string | null = null;
+    try {
+      const initialCompile = await source.compile({
+        layout: payload.layout,
+        rarity: payload.rarity,
+        faces: importFaces,
+        ...(activePlugin ? { setPlugin: activePlugin } : {}),
+      });
+      if (initialCompile && !initialCompile.stage2Playable) {
+        toast.info("Imported card has rules issues — auto-standardizing…");
+        const stdRes = await source.standardize({
+          layout: payload.layout,
+          rarity: payload.rarity,
+          faces: importFaces,
+          ...(activePlugin ? { setPlugin: activePlugin } : {}),
+        });
+        if (stdRes.ok && stdRes.data.status !== "failed") {
+          if (stdRes.data.suggestedSetPlugin) {
+            activePlugin = stdRes.data.suggestedSetPlugin;
+            autoStandardizedNote =
+              stdRes.data.pluginSummary ??
+              "Auto-updated set Rules Engine Plugin for imported card.";
+          }
+          if (stdRes.data.changed && stdRes.data.faces.length === importFaces.length) {
+            importFaces = stdRes.data.faces.map((f, idx) => ({
+              ...importFaces[idx]!,
+              ...f,
+              colorIndicator:
+                f.colorIndicator ?? importFaces[idx]!.colorIndicator,
+            }));
+            autoStandardizedNote =
+              autoStandardizedNote ?? "Auto-standardized imported card phrasing.";
+          }
+        }
+      }
+    } catch {
+      // Never block import if auto-standardize is unavailable.
+    }
+
     const res = await source.saveCard({
       cardId: null,
       expectedRevisionId: null,
       layout: payload.layout,
       rarity: payload.rarity,
-      faces: payload.faces.map((f) => ({
-        name: f.name || "Imported Card",
-        manaCost: f.manaCost,
-        typeLine: f.typeLine || "Creature",
-        oracleText: f.oracleText,
-        power: f.power,
-        toughness: f.toughness,
-        loyalty: f.loyalty,
-        defense: f.defense,
-        colorIndicator: f.colorIndicator,
-      })),
+      faces: importFaces,
       visualFrameAccents: payload.faces.map((f) => f.frameAccent),
       flavorTexts: payload.faces.map((f) => f.flavorText || null),
       collectorNote: payload.collectorNote,
@@ -742,11 +780,45 @@ export function CustomCardsGalleryPage({
             : null,
         )
         .filter((item): item is NonNullable<typeof item> => item !== null),
+      ...(activePlugin ? { setPlugin: activePlugin } : {}),
     });
     if (res.ok) {
+      const { printing: importedPrinting, createdSet } =
+        hydrateImportedPrintingAndSet({
+          cardId: res.cardId,
+          imported: payload,
+          existingSets: customSets,
+        });
+      const targetSetId = importedPrinting.setId ?? DEFAULT_CUSTOM_SET.id;
+      if (createdSet || activePlugin) {
+        setCustomSets((prev) => {
+          const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+          const withCreated = createdSet ? [...base, createdSet] : base;
+          if (!activePlugin) return withCreated;
+          return withCreated.map((entry) =>
+            entry.id === targetSetId
+              ? { ...entry, rulesPlugin: activePlugin }
+              : entry,
+          );
+        });
+      }
+      setPrintingsMap((prev) => ({
+        ...prev,
+        [res.cardId]: [importedPrinting],
+      }));
+      if (autoStandardizedNote) {
+        toast.success(autoStandardizedNote);
+      }
       void navigate(`/open-play/custom-cards/${res.cardId}`, {
         state: {
-          importedCard: payload,
+          importedCard: {
+            ...payload,
+            faces: payload.faces.map((f, idx) => ({
+              ...f,
+              oracleText: importFaces[idx]?.oracleText ?? f.oracleText,
+              typeLine: importFaces[idx]?.typeLine ?? f.typeLine,
+            })),
+          },
           cardId: res.cardId,
           revisionId: res.revisionId,
         },
@@ -802,6 +874,13 @@ export function CustomCardsGalleryPage({
         // Skip unreadable face art rather than blocking card duplication.
       }
     }
+    const sourcePrintings = getCardPrintings(card);
+    const sourceSet =
+      customSets.find((entry) => entry.id === sourcePrintings[0]?.setId) ??
+      null;
+    const sourceSetPlugin = hasActiveSetRulesPlugin(sourceSet?.rulesPlugin)
+      ? sourceSet.rulesPlugin
+      : undefined;
     const res = await source.saveCard({
       cardId: null,
       expectedRevisionId: null,
@@ -814,8 +893,16 @@ export function CustomCardsGalleryPage({
       flavorTexts: rev.flavorTexts,
       collectorNote: rev.collectorNote,
       art: artItems,
+      ...(sourceSetPlugin ? { setPlugin: sourceSetPlugin } : {}),
     });
     if (res.ok) {
+      const clonedPrintings = clonePrintingsForDuplication(
+        getCardPrintings(card),
+      );
+      setPrintingsMap((prev) => ({
+        ...prev,
+        [res.cardId]: clonedPrintings,
+      }));
       toast.success("Card duplicated.");
       void setParams({ card: res.cardId, printing: null });
     } else {
@@ -823,70 +910,126 @@ export function CustomCardsGalleryPage({
     }
   };
 
-  const handleExportJson = (card: VaultCard) => {
-    const rev = card.currentRevision;
-    const file: CustomCardFileV1 = {
-      schema: "spellwake-custom-card-v1",
-      layout: rev.layout,
-      rarity: rev.rarity,
-      collectorNote: rev.collectorNote,
-      faces: rev.faces.map((f, idx) => ({
-        ...f,
-        flavorText: rev.flavorTexts[idx] ?? null,
-        frameAccent: rev.visualFrameAccents[idx] ?? "auto",
-        art: null,
-      })),
-    };
-    const blob = new Blob([encodeSwcardJson(file)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${rev.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.swcard.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Exported .swcard file.");
-  };
-
-  const handleExportPng = async (
+  const handleExport = async (
     card: VaultCard,
     printing: CustomCardPrinting,
   ) => {
     const faces = vaultCardToDraftFaces(card);
     const frontPath = customCardArtPath(card, 0);
-    const resolvedFront =
+    const backPath = faces.length > 1 ? customCardArtPath(card, 1) : null;
+    const [resolvedFront, resolvedBack] = await Promise.all([
       !printing.artDataUrls[0] && frontPath
-        ? await acquireCustomArtUrl(source.apiOrigin, frontPath, source.bearer)
-        : null;
+        ? acquireCustomArtUrl(source.apiOrigin, frontPath, source.bearer)
+        : Promise.resolve(null),
+      !printing.artDataUrls[1] && backPath
+        ? acquireCustomArtUrl(source.apiOrigin, backPath, source.bearer)
+        : Promise.resolve(null),
+    ]);
     if (resolvedFront && faces[0]) {
       faces[0] = { ...faces[0], artUrl: resolvedFront };
     }
-    const setCode =
-      customSets.find((entry) => entry.id === printing.setId)?.code ?? null;
+    if (resolvedBack && faces[1]) {
+      faces[1] = { ...faces[1], artUrl: resolvedBack };
+    }
+    const activeSet =
+      customSets.find((entry) => entry.id === printing.setId) ?? null;
     const frameInput = buildCustomCardFrameInput({
       layout: card.currentRevision.layout,
       rarity: card.currentRevision.rarity,
       faces,
       faceIndex: 0,
       printing,
-      setCode,
+      setCode: activeSet?.code ?? null,
+      customSet: activeSet,
     });
+    const resolveEmbeddedArtDataUrl = async (
+      url: string | null,
+    ): Promise<string | null> => {
+      if (!url) return null;
+      if (url.startsWith("data:")) {
+        return url.length <= 180_000 &&
+          /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(url)
+          ? url
+          : null;
+      }
+      if (url.startsWith("blob:")) {
+        try {
+          const resp = await fetch(url);
+          const blob = await resp.blob();
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("Could not read blob"));
+            reader.readAsDataURL(blob);
+          });
+          return dataUrl.length <= 180_000 &&
+            /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)
+            ? dataUrl
+            : null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    };
     try {
-      const pngBytes = await renderCardFrameToPngBytes(frameInput, {
-        width: 745,
-      });
+      const [pngBytes, embeddedArt0, embeddedArt1] = await Promise.all([
+        renderCardFrameToPngBytes(frameInput, {
+          width: 1062,
+        }),
+        resolveEmbeddedArtDataUrl(
+          printing.artDataUrls[0] ?? faces[0]?.artUrl ?? null,
+        ),
+        faces.length > 1
+          ? resolveEmbeddedArtDataUrl(
+              printing.artDataUrls[1] ?? faces[1]?.artUrl ?? null,
+            )
+          : Promise.resolve(null),
+      ]);
+      const embeddedArts = [embeddedArt0, embeddedArt1] as const;
       const file: CustomCardFileV1 = {
         schema: "spellwake-custom-card-v1",
         layout: card.currentRevision.layout,
         rarity: card.currentRevision.rarity,
         collectorNote: card.currentRevision.collectorNote,
-        faces: card.currentRevision.faces.map((f, idx) => ({
-          ...f,
-          flavorText: card.currentRevision.flavorTexts[idx] ?? null,
-          frameAccent: card.currentRevision.visualFrameAccents[idx] ?? "auto",
-          art: null,
-        })),
+        frameStyle: printing.frameStyle ?? "modern",
+        borderColor: printing.borderColor ?? "black",
+        watermark: printing.watermark ?? null,
+        setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
+        collectorNumber: printing.collectorNumber?.trim() || null,
+        setSymbolIconId:
+          activeSet?.iconKind === "builtin" ? activeSet.builtinIconId : null,
+        faces: card.currentRevision.faces.map((f, idx) => {
+          const faceIdx = idx === 1 ? 1 : 0;
+          const draft = faces[faceIdx];
+          const artDataUrl = embeddedArts[faceIdx];
+          const artistName =
+            (faceIdx === 0
+              ? printing.artist || draft?.artist
+              : draft?.artist || printing.artist) || null;
+          return {
+            ...f,
+            flavorText:
+              (printing.flavorTexts[faceIdx] ||
+                card.currentRevision.flavorTexts[idx] ||
+                "")
+                .trim() || null,
+            frameAccent: resolvePrintingFaceAccent(
+              printing,
+              faceIdx,
+              card.currentRevision.visualFrameAccents[idx] ?? "auto",
+            ),
+            art: artDataUrl
+              ? {
+                  dataUrl: artDataUrl,
+                  cropX: draft?.cropX ?? 0,
+                  cropY: draft?.cropY ?? 0,
+                  zoom: draft?.zoom ?? 1,
+                  artist: artistName,
+                }
+              : null,
+          };
+        }),
       };
       const embedded = embedMetadataInPng(pngBytes, file);
       const copy = new Uint8Array(embedded.byteLength);
@@ -898,12 +1041,15 @@ export function CustomCardsGalleryPage({
       a.download = `${card.currentRevision.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("Exported PNG with embedded card data.");
+      toast.success("Exported 300-DPI PNG with embedded card data.");
     } catch {
       toast.error("Could not export PNG.");
     } finally {
       if (resolvedFront && frontPath) {
         releaseCustomArtUrl(source.apiOrigin, frontPath);
+      }
+      if (resolvedBack && backPath) {
+        releaseCustomArtUrl(source.apiOrigin, backPath);
       }
     }
   };
@@ -916,6 +1062,7 @@ export function CustomCardsGalleryPage({
         delete next[card.id];
         return next;
       });
+      void deleteBakedCardsForCard(card.id);
       toast.success(result === "deleted" ? "Card deleted." : "Card archived.");
     } else {
       toast.error("Could not delete card.");
@@ -1025,22 +1172,23 @@ export function CustomCardsGalleryPage({
             tabIndex={-1}
           >
             <ul className={cardsCss.grid}>
-              {matches.map((card) => {
+              {matches.map((card, index) => {
                 const printings = getCardPrintings(card);
                 const firstPrinting = printings[0]!;
-                const setCode =
-                  customSets.find((entry) => entry.id === firstPrinting.setId)
-                    ?.code ?? null;
+                const customSet =
+                  customSets.find((entry) => entry.id === firstPrinting.setId) ??
+                  null;
                 return (
                   <CustomGalleryTile
                     key={card.id}
                     card={card}
                     printing={firstPrinting}
-                    setCode={setCode}
+                    customSet={customSet}
                     apiOrigin={source.apiOrigin}
                     bearer={source.bearer}
                     selected={chosen?.id === card.id}
                     isCompact={isCompact}
+                    eager={index < 12}
                     onSelect={() => {
                       void setParams({ card: card.id, printing: null });
                       if (isCompact) setIsInspecting(true);
@@ -1108,8 +1256,7 @@ export function CustomCardsGalleryPage({
                     void navigate(`/open-play/custom-cards/${chosen.id}`)
                   }
                   onDuplicate={() => void handleDuplicate(chosen)}
-                  onExportJson={() => handleExportJson(chosen)}
-                  onExportPng={() => void handleExportPng(chosen, chosenPrinting)}
+                  onExport={() => void handleExport(chosen, chosenPrinting)}
                   onDelete={() => void handleDelete(chosen)}
                 />
               </motion.div>
@@ -1138,7 +1285,6 @@ export function CustomCardsGalleryPage({
               }}
               sets={customSetOptions}
               customSetsOnly
-              setsHeading="Custom Set"
               onChange={update}
             />
             <section className={cardsCss.facet} aria-labelledby="cc-playability-filter">
@@ -1186,8 +1332,7 @@ export function CustomCardsGalleryPage({
             onChoosePrinting={(p) => void setParams({ printing: p.id })}
             onEdit={() => void navigate(`/open-play/custom-cards/${chosen.id}`)}
             onDuplicate={() => void handleDuplicate(chosen)}
-            onExportJson={() => handleExportJson(chosen)}
-            onExportPng={() => void handleExportPng(chosen, chosenPrinting)}
+            onExport={() => void handleExport(chosen, chosenPrinting)}
             onDelete={() => void handleDelete(chosen)}
           />
         </Dialog>
@@ -1210,7 +1355,6 @@ export function CustomCardsGalleryPage({
             }}
             sets={customSetOptions}
             customSetsOnly
-            setsHeading="Custom Set"
             onChange={update}
           />
           <section className={cardsCss.facet} aria-labelledby="cc-playability-filter-compact">

@@ -41,9 +41,15 @@ impl EffectWindow {
                     || clause.relation_predicate.is_some()
                     || clause.target_requirement.is_some()
                     || clause.attached_host.is_some()
+                    || clause.counter_put_not_removed_by_source.is_some()
+                    || clause.originally_printed_in_expansion.is_some()
+                    || clause.mana_cost_payable_by_spent_x
+                    || clause.name_rule.is_some()
+                    || clause.creature_size.is_some()
                     || clause.required_counter_kind.is_some()
                     || clause.forbidden_counter_kind.is_some()
                     || clause.exact_name.is_some()
+                    || clause.name_contains.is_some()
                     || clause.power != crate::program::PowerFilter::Any
                     || clause.toughness != crate::program::ToughnessFilter::Any
                     || clause.mana_value != crate::program::ManaValueFilter::Any
@@ -203,6 +209,11 @@ impl EffectWindow {
                                     || clause.relation_predicate.is_some()
                                     || clause.target_requirement.is_some()
                                     || clause.attached_host.is_some()
+                                    || clause.counter_put_not_removed_by_source.is_some()
+                                    || clause.originally_printed_in_expansion.is_some()
+                                    || clause.mana_cost_payable_by_spent_x
+                                    || clause.name_rule.is_some()
+                                    || clause.creature_size.is_some()
                                     || clause.keyword.is_some()
                                     || clause.has_forbidden_keyword()
                                     || clause.subtypes != crate::program::SubtypeFilter::Any

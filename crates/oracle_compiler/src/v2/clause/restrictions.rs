@@ -200,6 +200,12 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
     if ts.eat_phrase(&["pay", "generic", "mana", "costs"]) {
         return Some(ManaSpendPurpose::GenericManaCosts);
     }
+    if ts.eat_phrase(&["cast", "your", "second", "spell", "in", "a", "turn"]) {
+        return Some(ManaSpendPurpose::CastNthSpellInTurn(2));
+    }
+    if ts.eat_phrase(&["pay", "un-costs"]) {
+        return Some(ManaSpendPurpose::PayUnCosts);
+    }
     const ACTIVATE_PURPOSES: &[&[&str]] = &[
         &["pay", "cumulative", "upkeep", "costs"],
         &["pay", "a", "disturb", "cost"],
@@ -660,6 +666,14 @@ pub(super) fn parse_activation_restrictions(
                 }
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             }
+        } else if ts.eat_phrase(&["from", "sunrise", "to", "sunset"]) {
+            out.push(ActivationRestriction::TimeOfDay {
+                from_sunrise_to_sunset: true,
+            });
+        } else if ts.eat_phrase(&["from", "sunset", "to", "sunrise"]) {
+            out.push(ActivationRestriction::TimeOfDay {
+                from_sunrise_to_sunset: false,
+            });
         } else {
             return Err(ts.err("expected timing restriction after `Activate only`"));
         }
@@ -1000,6 +1014,40 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
             if mods.len() >= 2 && ts.is_eof() {
                 return Ok(mods);
             }
+        }
+        ts.restore(cp);
+    }
+
+    // `<player> may activate this ability while <subj> is in any zone` (`Shellephant`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(PlayerRef::You) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["may", "activate", "this", "ability", "while"])
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_subject_ref),
+                Ok(SubjectRef::SelfObject)
+            )
+            && ts.eat_phrase(&["is", "in", "any", "zone"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::Restriction(vec![
+                ActivationRestriction::AnyZone,
+            ])]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Activate anywhere, anytime` (`_____`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["activate", "anywhere"])
+            && ts.eat_comma()
+            && ts.eat_word("anytime")
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::Restriction(vec![
+                ActivationRestriction::AnywhereAnytime,
+            ])]);
         }
         ts.restore(cp);
     }

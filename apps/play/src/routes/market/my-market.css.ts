@@ -10,13 +10,8 @@ const phone = ':root[data-device="phone"] &';
 const glassSurface = "rgba(12, 13, 18, 0.78)";
 const glassEdge = "rgba(255, 255, 255, 0.11)";
 const rowDivider = "rgba(255, 255, 255, 0.07)";
-const champagne = "#e7cf9f";
 const muted = "#a8a296";
 const brightInk = "#f6f2e9";
-const focus = {
-  outline: `2px solid ${t.color.focus}`,
-  outlineOffset: "2px",
-} as const;
 
 export const page = style({
   position: "relative",
@@ -60,85 +55,6 @@ export const boardHeader = style({
   selectors: {
     [phone]: { height: "64px", padding: "0 12px" },
   },
-});
-
-export const tabList = style({
-  display: "inline-flex",
-  alignItems: "stretch",
-  gap: "8px",
-  minWidth: 0,
-  overflowX: "auto",
-  overflowY: "visible",
-  scrollbarWidth: "none",
-  selectors: {
-    "&::-webkit-scrollbar": { display: "none" },
-  },
-});
-
-export const tabButton = style({
-  appearance: "none",
-  position: "relative",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "10px",
-  padding: "0 16px",
-  border: 0,
-  backgroundColor: "transparent",
-  color: muted,
-  font: `500 22px/1.15 ${shellTokens.serif}`,
-  letterSpacing: "-0.01em",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "color 160ms ease",
-  selectors: {
-    "&:hover": {
-      color: "#dfd9cd",
-    },
-    "&:focus-visible": focus,
-    '&[aria-selected="true"]': {
-      color: brightInk,
-    },
-    [phone]: {
-      padding: "0 12px",
-      fontSize: "18px",
-      gap: "7px",
-    },
-  },
-});
-
-export const tabCount = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "24px",
-  height: "24px",
-  padding: "0 7px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(255, 255, 255, 0.06)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  font: `600 13px/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: muted,
-  transition: "color 160ms ease, background-color 160ms ease, border-color 160ms ease",
-  selectors: {
-    [`${tabButton}[aria-selected="true"] &`]: {
-      color: champagne,
-      backgroundColor: "rgba(231, 207, 159, 0.14)",
-      borderColor: "rgba(231, 207, 159, 0.28)",
-    },
-  },
-});
-
-export const tabIndicator = style({
-  position: "absolute",
-  insetInline: "10px",
-  bottom: "0px",
-  height: "2px",
-  borderRadius: "999px",
-  background:
-    "linear-gradient(90deg, rgba(242, 200, 117, 0.35), #f2deb0 50%, rgba(242, 200, 117, 0.35))",
-  boxShadow: "0 0 12px rgba(242, 200, 117, 0.55)",
-  pointerEvents: "none",
 });
 
 export const tabPanel = style({

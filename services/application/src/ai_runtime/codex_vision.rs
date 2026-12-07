@@ -13,6 +13,14 @@ use super::{codex_app_server::HOSTED_CODEX_EXECUTABLE, provider::AiProviderError
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use spellwake_card_programs::custom_card::{
+    CustomCardCompileReport, EngineHookRule, KeywordMacroRule, MAX_SET_PLUGIN_CREATURE_TYPES,
+    MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_ENGINE_HOOKS, MAX_SET_PLUGIN_KEYWORD_MACROS,
+    SetRulesPlugin,
+};
+use spellwake_oracle_compiler::standardize::{
+    PhrasingChange, StandardizeFaceInput, standardize_faces,
+};
 use std::{
     collections::{HashMap, VecDeque},
     error::Error,
@@ -35,13 +43,123 @@ pub const MAX_VISION_IMAGE_BASE64_LEN: usize = 720_000;
 /// Startup timeout for initializing the dedicated Vision `codex app-server` worker.
 const VISION_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Minimum end-to-end budget for multi-turn Terra phrasing standardization (up to 3 turns).
+const STANDARDIZE_MIN_TIMEOUT: Duration = Duration::from_secs(75);
+
+/// Maximum iterative Terra rewrite + compiler-validation attempts per standardization request.
+pub const MAX_STANDARDIZE_ATTEMPTS: u8 = 3;
+
+/// Maximum builder attempts when synthesizing a Set Rules Engine Plugin patch.
+const MAX_PLUGIN_SYNTHESIS_ATTEMPTS: u8 = 2;
+
+/// Minimum end-to-end budget for Pass 3 plugin synthesis + independent audit.
+const PLUGIN_SYNTHESIS_MIN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Static system prompt installed via `baseInstructions` on every ephemeral Terra phrasing thread.
+const ORACLE_STANDARDIZE_BASE_INSTRUCTIONS: &str = "\
+You are an expert Magic: The Gathering Oracle templating editor for Spellwake Custom Card Studio.\n\
+Your ONLY job is to translate a custom card's casual, informal, or non-standard wording into exact, modern Foundations / M25+ Magic: The Gathering Oracle phrasing so that Spellwake's strict rules compiler can parse and execute it.\n\
+\n\
+CRITICAL — Focus on PHRASING, never judge card design:\n\
+- NEVER refuse, lecture, or second-guess a card because its mechanic seems unusual, funny, or relies on state-based actions (for example, turning permanents into Auras so they go to the graveyard as a state-based action, symmetric wipes, or weird type changes). Those are valid custom cards.\n\
+- Always attempt a clean Oracle phrasing rewrite (status: 'standardized') on your first turn so Spellwake's compiler can validate it and give you exact diagnostics. Only return status: 'failed' if compiler feedback proves the engine genuinely cannot represent the mechanic without changing its core meaning.\n\
+\n\
+Common casual-English -> Magic Oracle phrasing translations:\n\
+- Possessives -> controller clauses: 'all of your <X>' / 'your <X>' -> '<X> you control' or 'All <X> you control' (e.g. 'All of your non-land permanents become auras.' -> 'Nonland permanents you control become Auras.'); 'your opponent's <X>' / 'enemy <X>' -> '<X> an opponent controls' / '<X> your opponents control'.\n\
+- Compound words (NEVER hyphenate): 'nonland' (not 'non-land'), 'noncreature' (not 'non-creature'), 'nonartifact', 'nonbasic', 'nontoken', 'nonblack', 'nonwhite', 'nonblue', 'nonred', 'nongreen'.\n\
+- Capitalization: card types in rules text are lowercase ('creature', 'artifact', 'enchantment', 'land', 'instant', 'sorcery', 'planeswalker', 'permanent'); subtypes are ALWAYS Title Case ('Aura', 'Auras', 'Equipment', 'Vehicle', 'Saga', 'Treasure', 'Food', 'Clue', 'Elf', 'Zombie', 'Goblin', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest').\n\
+- Informal verbs & zones: 'comes into play' / 'when played' -> 'enters' (permanents) or 'when you cast' (spells); 'kill' / 'blow up' -> 'destroy'; 'board' / 'field' -> 'battlefield'; 'deck' -> 'library'; 'discard pile' -> 'graveyard'.\n\
+- Mana & symbols: always wrap in curly braces using uppercase letters: {0}, {1}, {W}, {U}, {B}, {R}, {G}, {C}, {X}, {T}, {Q}, {W/U}, {2/B}, {W/P}, {E}.\n\
+- Type lines: separate types and subtypes with ' — ' (space, em dash U+2014, space), e.g. 'Legendary Creature — Human Wizard'.\n\
+- Keyword lines: put standalone keywords on the first line, comma-separated, sentence case (e.g. 'Flying, vigilance, lifelink').\n\
+- Triggered abilities: start with 'When', 'Whenever', or 'At', followed by a comma and effect: 'When this creature enters, draw a card.', 'Whenever a creature you control dies, you gain 1 life.', 'At the beginning of your upkeep, scry 1.'\n\
+- Activated abilities: use 'Cost: Effect.' with mana first, then {T}, then other costs separated by commas: '{1}{R}, {T}: This creature deals 2 damage to any target.' or '{T}: Add {G}.'\n\
+- Self-reference: use 'this creature', 'this artifact', 'this enchantment', 'this land', 'this permanent', or the card's exact printed name. Never use '~' or '[CARDNAME]'.\n\
+- Modern Foundations wording: use 'enters' (not 'enters the battlefield'), 'dies' (not 'is put into a graveyard from the battlefield'), 'mana value' (not 'converted mana cost'), 'Add {G}.' (never 'to your mana pool'), 'shuffle' (not 'shuffle your library'), 'any target' (not 'target creature or player'), 'they/their/them', and contractions 'can't', 'doesn't', 'don't'.\n\
+- Damage always specifies a source: 'This creature deals 3 damage to any target.' or '<Card Name> deals 3 damage to target creature.' (never bare 'Deal 3 damage').\n\
+- Tokens: 'Create a 1/1 white Soldier creature token.' or 'Create two 2/2 black Zombie creature tokens.' (count, P/T, color, subtype, 'creature token').\n\
+- Counters: 'Put a +1/+1 counter on target creature.' / 'Remove a +1/+1 counter from this creature'. For a creature entering with counters, use 'this creature enters with ... +1/+1 counters on it' (never 'put ... +1/+1 counters on this spell').\n\
+- P/T buffs: 'Target creature gets +2/+2 until end of turn.' / 'Other Elf creatures you control get +1/+1.'\n\
+- Modal abilities: 'Choose one —' (em dash) followed by '• ' (bullet U+2022 + space) on each option line.\n\
+- Planeswalker loyalty abilities: '+1: ...', '0: ...', '−2: ...' (Unicode minus U+2212).\n\
+- Saga chapters: 'I — ...', 'II, III — ...' (Roman numerals + em dash).\n\
+\n\
+Strict fidelity & compiler-loop rules:\n\
+- Preserve the author's intended game mechanic, numbers, costs, colors, subtypes, zones, and targets.\n\
+- NEVER drop abilities, weaken/alter mechanics, or invent unrelated effects just to make the card compile.\n\
+- Preserve the exact number of faces, card name(s), and P/T/loyalty/defense unless fixing obvious formatting.\n\
+- After each rewrite, Spellwake's rules compiler will validate your output. If it returns compiler diagnostics, revise the phrasing (for example, trying 'Nonland permanents you control become Auras.' vs 'All nonland permanents you control become Auras.') while preserving the card's meaning.\n\
+- Return ONLY JSON matching the output schema.";
+
+/// Outcome classification of a Terra phrasing standardization run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TerraStandardizeStatus {
+    Standardized,
+    Unchanged,
+    Failed,
+}
+
+/// Verified result of Terra iterative phrasing standardization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerraStandardizeResult {
+    pub status: TerraStandardizeStatus,
+    pub faces: Vec<StandardizeFaceInput>,
+    pub changes: Vec<PhrasingChange>,
+    pub changed: bool,
+    pub attempts: u8,
+    pub failure_reason: Option<String>,
+    pub compile_report: CustomCardCompileReport,
+}
+
+/// Verified result of Pass 3 Set Rules Engine Plugin synthesis + independent audit.
+#[derive(Debug, Clone)]
+pub struct SetPluginSynthesisOutcome {
+    pub plugin: SetRulesPlugin,
+    pub summary: String,
+    pub compile_report: CustomCardCompileReport,
+    pub audit_reason: String,
+}
+
+/// System prompt for the Set Rules Engine Plugin builder thread.
+const SET_PLUGIN_BUILDER_INSTRUCTIONS: &str = "\
+You are a Rules Engine Plugin builder for Spellwake Custom Card Studio.\n\
+When a custom card cannot compile with standard Magic vocabulary or keywords alone, \
+your job is to propose the MINIMAL Set Rules Engine Plugin patch (Layer 1 custom creature types, \
+Layer 2 keyword macros, and/or Layer 3 engine hooks) that makes the card compile faithfully WITHOUT changing its printed text or intended gameplay.\n\
+Rules:\n\
+- Layer 1 (`creatureTypes`): add single-word custom creature subtypes (max 48 chars, no spaces) that appear on a Creature/Kindred type line.\n\
+- Layer 1 (`customSubtypes`): add single-word custom non-creature subtypes (max 48 chars, no spaces) that appear on an Instant, Sorcery, Artifact, Enchantment, Land, or Battle type line (e.g. `Fire`, `Software`).\n\
+- Layer 2 (`keywordMacros`): add keyword desugaring rules `{ keyword, parameter, expansion, description }` where `expansion` is valid modern Magic Oracle text accepted by Spellwake's compiler. Use `{param}` in `expansion` when `parameter` is non-null.\n\
+- Layer 3 (`engineHooks`): structured engine hooks for mechanics beyond single-line desugaring:\n\
+  * `{ kind: \"spliceOntoActivatedAbility\", keyword, sourceSubtype, excludeManaAbilities, description }` for splice-from-hand keywords like `Spice {cost}` onto Food activated abilities.\n\
+  * `{ kind: \"winGameReplacementFromHand\", clausePrefix, matchCardType, description }` for win-the-game replacement clauses evaluated from hand.\n\
+  * `{ kind: \"tableActionTrigger\", clausePrefix, effectOracle, description }` — SILVER-BORDER / UN-SET PERMANENTS ONLY (never Instants/Sorceries): turns an outside-the-game, physical, verbal, or social trigger (e.g. saying a phrase, player belief/agreement, real-world facts) into an anyone-activatable `{0}` table button executing single-line `effectOracle` (valid standard Magic Oracle text, no newlines). `clausePrefix` must be a specific multi-word prefix (>= 8 chars, no newlines). STRICTLY FORBIDDEN for black-border MTG mechanics (never use it for Eminence, Gift, Day/Night, replacement effects, combat triggers, cost reductions, or ordinary parser gaps).\n\
+- NEVER drop abilities, weaken/replace effects with unrelated vanilla text, or fake a mechanic that none of Layers 1-3 can faithfully represent. If none of Layers 1-3 fit honestly, return status=\"declined\".\n\
+- Preserve all existing rules already present in the set's plugin; return ONLY the new additions.\n\
+- Return ONLY JSON matching the output schema.";
+
+/// System prompt for the independent Set Rules Engine Plugin auditor thread.
+const SET_PLUGIN_AUDITOR_INSTRUCTIONS: &str = "\
+You are an independent Rules Engine Plugin auditor for Spellwake Custom Card Studio.\n\
+You have ZERO prior conversation with the plugin builder. Your job is to verify whether \
+the proposed Set Rules Engine Plugin additions faithfully match the card's printed rules and intent.\n\
+Approve ONLY if:\n\
+1. Every added custom creature type or custom non-creature subtype actually appears on the card's printed type line and is reasonable.\n\
+2. Every added keyword macro accurately reflects the printed keyword and reminder text without dropping effects, changing costs, or inventing unrelated mechanics.\n\
+3. Every added Layer 3 `spliceOntoActivatedAbility` or `winGameReplacementFromHand` hook uses a specific, non-overbroad keyword or clausePrefix matching the card's printed text and accurately reflects the mechanic.\n\
+4. If `tableActionTrigger` is proposed, REJECT (`approved: false`) unless the card is a permanent, `clausePrefix` is a specific multi-word prefix (>= 8 chars, single line), `effectOracle` is a single line with no extra invented abilities, and the matched clause genuinely describes an outside-the-game, verbal, physical, social, or meta-game Silver-Border/Un-set event (e.g. speaking a phrase, player agreement, real-world facts). NEVER approve `tableActionTrigger` as a lazy workaround for an ordinary black-border MTG mechanic or unsupported parser clause.\n\
+5. The resulting compiled AST reading matches what a player expects the card to do.\n\
+If the builder took a shortcut, used an overly broad prefix (e.g. \"If\"), dropped part of an ability, or misrepresented the mechanic, set approved=false and explain why concisely.\n\
+Return ONLY JSON matching the output schema.";
+
 /// Static system prompt installed via `baseInstructions` on every ephemeral Vision OCR thread.
 const VISION_OCR_BASE_INSTRUCTIONS: &str = "\
 You are a high-precision Magic: The Gathering card OCR and layout extractor for Spellwake Custom Card Studio.\n\
 Inspect the attached card image carefully and transcribe its exact printed fields into the requested JSON schema.\n\
 Rules:\n\
 - Preserve exact card name, mana cost using curly-brace symbols like {2}{U}{R}, {W/U}, {X}, {T}, exact type line using ' — ' (em dash) between types and subtypes, exact rules text with line breaks between abilities, optional flavor text, power/toughness (for creatures/vehicles), loyalty (for planeswalkers), defense (for battles), and artist credit.\n\
-- Choose the closest layout from: normal, transform, modal_dfc, adventure, split, planeswalker, saga.\n\
+- Choose the closest layout from: normal, transform, modal_dfc, adventure, omen, split, room, aftermath, flip, planeswalker, saga, class, case, mutate, prototype, leveler, station, token, emblem, meld, dungeon, plane, phenomenon, scheme, conspiracy.\n\
 - Choose rarity from: common, uncommon, rare, mythic.\n\
 - Provide artCropBox with normalized [0.0, 1.0] coordinates (x, y, width, height) tightly enclosing the illustration frame inside the card image, or null if no artwork box is visible.\n\
 - If any text is blurry, cut off, or ambiguous, still give your best transcription and add a short note in warnings.\n\
@@ -322,30 +440,218 @@ impl CodexVisionClient {
             );
         }
 
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now() + self.timeout.max(STANDARDIZE_MIN_TIMEOUT);
+        let mut last_err: Option<VisionImportError> = None;
+        for attempt in 0..2 {
+            if guard.is_none() {
+                *guard = Some(
+                    VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home)
+                        .map_err(|err| match err {
+                            AiProviderError::Configuration(_) => VisionImportError::Unavailable(
+                                "vision session authentication missing",
+                            ),
+                            AiProviderError::Timeout => VisionImportError::Timeout,
+                            other => VisionImportError::Transport(other.to_string()),
+                        })?,
+                );
+            }
+
+            let run_result = {
+                let Some(session) = guard.as_mut() else {
+                    return Err(VisionImportError::Unavailable("vision session missing"));
+                };
+                session.run_vision_ocr(
+                    &self.model,
+                    &self.effort,
+                    &self.fixed_cwd,
+                    temp_image.path(),
+                    deadline,
+                )
+            };
+
+            match run_result.and_then(|raw_json| parse_vision_extracted_card(&raw_json)) {
+                Ok(parsed) => {
+                    drop(temp_image);
+                    return Ok(parsed);
+                }
+                Err(err) => {
+                    *guard = None;
+                    let retryable = matches!(
+                        err,
+                        VisionImportError::Transport(_) | VisionImportError::MalformedOutput(_)
+                    );
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if attempt == 0 && retryable && remaining >= Duration::from_secs(5) {
+                        last_err = Some(err);
+                        continue;
+                    }
+                    drop(temp_image);
+                    return Err(err);
+                }
+            }
+        }
+
+        drop(temp_image);
+        Err(last_err.unwrap_or(VisionImportError::Unavailable("vision OCR failed")))
+    }
+
+    /// Iteratively standardize custom card Oracle phrasing with Terra (`gpt-6.1-terra`),
+    /// validating each candidate through Spellwake's rules compiler until it compiles cleanly
+    /// as Stage 2 playable, Terra reports it cannot preserve the mechanic, or the attempt cap
+    /// (`MAX_STANDARDIZE_ATTEMPTS`) is reached.
+    ///
+    /// # Errors
+    /// Rejects rate-limited callers, overloaded concurrency caps, timeouts, transport errors,
+    /// and malformed model outputs.
+    pub fn standardize_phrasing<F>(
+        &self,
+        account_id: Uuid,
+        layout: &str,
+        rarity: &str,
+        original_faces: &[StandardizeFaceInput],
+        initial_report: &CustomCardCompileReport,
+        mut validate: F,
+    ) -> Result<TerraStandardizeResult, VisionImportError>
+    where
+        F: FnMut(&[StandardizeFaceInput]) -> Result<CustomCardCompileReport, String>,
+    {
+        if original_faces.is_empty() || original_faces.len() > 2 {
+            return Err(VisionImportError::MalformedOutput(
+                "invalid face count for phrasing standardization",
+            ));
+        }
+        if !self.rate_limit.allow(account_id) {
+            return Err(VisionImportError::RateLimited);
+        }
+        let _permit = ConcurrencyPermit::try_acquire(&self.active_permits, self.max_concurrent)
+            .ok_or(VisionImportError::Busy)?;
+
+        let slot_idx = {
+            let mut cursor = self
+                .next_slot
+                .lock()
+                .map_err(|_| VisionImportError::Unavailable("vision slot mutex poisoned"))?;
+            let idx = *cursor % self.sessions.len();
+            *cursor = cursor.wrapping_add(1);
+            idx
+        };
+
+        let mut guard = self.sessions[slot_idx]
+            .lock()
+            .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
+        if guard.is_none() {
+            *guard = Some(
+                VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home).map_err(
+                    |err| match err {
+                        AiProviderError::Configuration(_) => {
+                            VisionImportError::Unavailable("terra session authentication missing")
+                        }
+                        AiProviderError::Timeout => VisionImportError::Timeout,
+                        other => VisionImportError::Transport(other.to_string()),
+                    },
+                )?,
+            );
+        }
+
+        let deadline = Instant::now() + self.timeout.max(STANDARDIZE_MIN_TIMEOUT);
         let run_result = {
             let Some(session) = guard.as_mut() else {
-                return Err(VisionImportError::Unavailable("vision session missing"));
+                return Err(VisionImportError::Unavailable("terra session missing"));
             };
-            session.run_vision_ocr(
+            session.run_standardize_loop(
                 &self.model,
                 &self.effort,
                 &self.fixed_cwd,
-                temp_image.path(),
+                layout,
+                rarity,
+                original_faces,
+                initial_report,
+                &mut validate,
                 deadline,
             )
         };
 
-        // Temp image drops automatically at end of scope; explicitly drop here before parsing.
-        drop(temp_image);
-
-        match run_result {
-            Ok(raw_json) => parse_vision_extracted_card(&raw_json),
-            Err(err) => {
-                *guard = None;
-                Err(err)
-            }
+        if run_result.is_err() {
+            *guard = None;
         }
+        run_result
+    }
+
+    /// Pass 3 fallback: when phrasing standardization cannot make a card playable,
+    /// synthesize a minimal Set Rules Engine Plugin patch (Layer 1 custom creature types
+    /// and/or Layer 2 keyword macros), validate it against the live Rust compiler, and
+    /// run an independent auditor thread before accepting it.
+    ///
+    /// Called under the same request that already consumed a rate-limit token in
+    /// [`Self::standardize_phrasing`].
+    pub fn synthesize_and_audit_set_plugin<F>(
+        &self,
+        layout: &str,
+        rarity: &str,
+        original_faces: &[StandardizeFaceInput],
+        failed_report: &CustomCardCompileReport,
+        existing_plugin: Option<&SetRulesPlugin>,
+        mut validate: F,
+    ) -> Result<Option<SetPluginSynthesisOutcome>, VisionImportError>
+    where
+        F: FnMut(&SetRulesPlugin) -> Result<CustomCardCompileReport, String>,
+    {
+        if original_faces.is_empty() || original_faces.len() > 2 {
+            return Ok(None);
+        }
+        let _permit = ConcurrencyPermit::try_acquire(&self.active_permits, self.max_concurrent)
+            .ok_or(VisionImportError::Busy)?;
+
+        let slot_idx = {
+            let mut cursor = self
+                .next_slot
+                .lock()
+                .map_err(|_| VisionImportError::Unavailable("vision slot mutex poisoned"))?;
+            let idx = *cursor % self.sessions.len();
+            *cursor = cursor.wrapping_add(1);
+            idx
+        };
+
+        let mut guard = self.sessions[slot_idx]
+            .lock()
+            .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
+        if guard.is_none() {
+            *guard = Some(
+                VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home).map_err(
+                    |err| match err {
+                        AiProviderError::Configuration(_) => {
+                            VisionImportError::Unavailable("terra session authentication missing")
+                        }
+                        AiProviderError::Timeout => VisionImportError::Timeout,
+                        other => VisionImportError::Transport(other.to_string()),
+                    },
+                )?,
+            );
+        }
+
+        let deadline = Instant::now() + self.timeout.max(PLUGIN_SYNTHESIS_MIN_TIMEOUT);
+        let run_result = {
+            let Some(session) = guard.as_mut() else {
+                return Err(VisionImportError::Unavailable("terra session missing"));
+            };
+            session.run_set_plugin_synthesis_and_audit(
+                &self.model,
+                &self.effort,
+                &self.fixed_cwd,
+                layout,
+                rarity,
+                original_faces,
+                failed_report,
+                existing_plugin,
+                &mut validate,
+                deadline,
+            )
+        };
+
+        if run_result.is_err() {
+            *guard = None;
+        }
+        run_result
     }
 }
 
@@ -691,12 +997,11 @@ impl VisionSession {
         }
     }
 
-    fn run_vision_ocr(
+    fn start_ephemeral_thread(
         &mut self,
         model: &str,
-        effort: &str,
         cwd: &Path,
-        image_path: &Path,
+        base_instructions: &str,
         deadline: Instant,
     ) -> Result<String, VisionImportError> {
         let thread_res = self.request_until(
@@ -707,7 +1012,7 @@ impl VisionSession {
                 "ephemeral": true,
                 "approvalPolicy": "never",
                 "sandbox": "read-only",
-                "baseInstructions": VISION_OCR_BASE_INSTRUCTIONS,
+                "baseInstructions": base_instructions,
                 "config": {
                     "web_search": "disabled",
                     "features": {
@@ -722,16 +1027,26 @@ impl VisionSession {
             }),
             deadline,
         )?;
-        let thread_id = thread_res
+        thread_res
             .get("thread")
             .and_then(|t| t.get("id"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
             .ok_or(VisionImportError::MalformedOutput(
                 "thread/start missing thread.id",
-            ))?
-            .to_owned();
+            ))
+    }
 
+    fn run_structured_turn(
+        &mut self,
+        thread_id: &str,
+        model: &str,
+        effort: &str,
+        output_schema: Value,
+        input: Value,
+        deadline: Instant,
+    ) -> Result<String, VisionImportError> {
         let turn_res = self.request_until(
             "turn/start",
             json!({
@@ -739,17 +1054,8 @@ impl VisionSession {
                 "model": model,
                 "effort": effort,
                 "approvalPolicy": "never",
-                "outputSchema": vision_output_schema(),
-                "input": [
-                    {
-                        "type": "text",
-                        "text": "Extract this Magic card image into the exact Spellwake custom card JSON schema."
-                    },
-                    {
-                        "type": "localImage",
-                        "path": image_path.to_string_lossy()
-                    }
-                ],
+                "outputSchema": output_schema,
+                "input": input,
             }),
             deadline,
         )?;
@@ -771,7 +1077,7 @@ impl VisionSession {
             {
                 let _ = self.send_json(&json!({
                     "id": req_id,
-                    "error": { "code": -32601, "message": "tools disabled in vision OCR" }
+                    "error": { "code": -32601, "message": "tools disabled in isolated studio turn" }
                 }));
                 continue;
             }
@@ -779,7 +1085,7 @@ impl VisionSession {
                 continue;
             };
             let params = frame.get("params").unwrap_or(&Value::Null);
-            if params.get("threadId").and_then(Value::as_str) != Some(thread_id.as_str()) {
+            if params.get("threadId").and_then(Value::as_str) != Some(thread_id) {
                 continue;
             }
             match method {
@@ -808,7 +1114,7 @@ impl VisionSession {
                         .unwrap_or("unknown");
                     if status != "completed" {
                         return Err(VisionImportError::Transport(format!(
-                            "vision turn ended with status {status}"
+                            "codex turn ended with status {status}"
                         )));
                     }
                     break;
@@ -818,8 +1124,266 @@ impl VisionSession {
         }
 
         reply.ok_or(VisionImportError::MalformedOutput(
-            "vision turn completed without agentMessage",
+            "codex turn completed without agentMessage",
         ))
+    }
+
+    fn run_vision_ocr(
+        &mut self,
+        model: &str,
+        effort: &str,
+        cwd: &Path,
+        image_path: &Path,
+        deadline: Instant,
+    ) -> Result<String, VisionImportError> {
+        let thread_id =
+            self.start_ephemeral_thread(model, cwd, VISION_OCR_BASE_INSTRUCTIONS, deadline)?;
+        self.run_structured_turn(
+            &thread_id,
+            model,
+            effort,
+            vision_output_schema(),
+            json!([
+                {
+                    "type": "text",
+                    "text": "Extract this Magic card image into the exact Spellwake custom card JSON schema."
+                },
+                {
+                    "type": "localImage",
+                    "path": image_path.to_string_lossy()
+                }
+            ]),
+            deadline,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_standardize_loop<F>(
+        &mut self,
+        model: &str,
+        effort: &str,
+        cwd: &Path,
+        layout: &str,
+        rarity: &str,
+        original_faces: &[StandardizeFaceInput],
+        initial_report: &CustomCardCompileReport,
+        validate: &mut F,
+        deadline: Instant,
+    ) -> Result<TerraStandardizeResult, VisionImportError>
+    where
+        F: FnMut(&[StandardizeFaceInput]) -> Result<CustomCardCompileReport, String>,
+    {
+        let thread_id = self.start_ephemeral_thread(
+            model,
+            cwd,
+            ORACLE_STANDARDIZE_BASE_INSTRUCTIONS,
+            deadline,
+        )?;
+        let schema = standardize_output_schema();
+
+        let mut prompt =
+            build_initial_standardize_prompt(layout, rarity, original_faces, initial_report);
+        let mut last_report = initial_report.clone();
+
+        for attempt in 1..=MAX_STANDARDIZE_ATTEMPTS {
+            let raw_json = match self.run_structured_turn(
+                &thread_id,
+                model,
+                effort,
+                schema.clone(),
+                json!([{ "type": "text", "text": prompt }]),
+                deadline,
+            ) {
+                Ok(raw) => raw,
+                Err(VisionImportError::Timeout) if attempt > 1 => {
+                    return Ok(TerraStandardizeResult {
+                        status: TerraStandardizeStatus::Failed,
+                        faces: original_faces.to_vec(),
+                        changes: Vec::new(),
+                        changed: false,
+                        attempts: attempt.saturating_sub(1),
+                        failure_reason: Some(
+                            "Standardization timed out before finding a playable phrasing. Try simplifying one ability at a time."
+                                .to_owned(),
+                        ),
+                        compile_report: last_report,
+                    });
+                }
+                Err(err) => return Err(err),
+            };
+
+            let turn = parse_terra_standardize_turn(&raw_json, original_faces)?;
+            if turn.status == "failed" {
+                let reason = turn.failure_reason.unwrap_or_else(|| {
+                    "Could not express this card's mechanic in valid Magic Oracle phrasing without changing its meaning.".to_owned()
+                });
+                return Ok(TerraStandardizeResult {
+                    status: TerraStandardizeStatus::Failed,
+                    faces: original_faces.to_vec(),
+                    changes: Vec::new(),
+                    changed: false,
+                    attempts: attempt,
+                    failure_reason: Some(reason),
+                    compile_report: last_report,
+                });
+            }
+
+            // Run deterministic normalization on Terra's output so symbols/dashes are always canonical.
+            let det = standardize_faces(&turn.faces);
+            let candidate_faces = det.faces;
+
+            let report = validate(&candidate_faces).map_err(|msg| {
+                VisionImportError::Transport(format!("compiler validation failed: {msg}"))
+            })?;
+            last_report = report.clone();
+
+            if report.stage2_playable {
+                let changed = candidate_faces != original_faces;
+                let mut changes = turn.changes;
+                if changed && changes.is_empty() {
+                    changes = build_fallback_phrasing_changes(original_faces, &candidate_faces);
+                }
+                changes.truncate(64);
+                return Ok(TerraStandardizeResult {
+                    status: if changed {
+                        TerraStandardizeStatus::Standardized
+                    } else {
+                        TerraStandardizeStatus::Unchanged
+                    },
+                    faces: candidate_faces,
+                    changes,
+                    changed,
+                    attempts: attempt,
+                    failure_reason: None,
+                    compile_report: report,
+                });
+            }
+
+            if attempt < MAX_STANDARDIZE_ATTEMPTS {
+                prompt = build_retry_standardize_prompt(
+                    attempt,
+                    MAX_STANDARDIZE_ATTEMPTS,
+                    &candidate_faces,
+                    &report,
+                );
+            }
+        }
+
+        let summary = summarize_remaining_diagnostics(&last_report);
+        Ok(TerraStandardizeResult {
+            status: TerraStandardizeStatus::Failed,
+            faces: original_faces.to_vec(),
+            changes: Vec::new(),
+            changed: false,
+            attempts: MAX_STANDARDIZE_ATTEMPTS,
+            failure_reason: Some(summary),
+            compile_report: last_report,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_set_plugin_synthesis_and_audit<F>(
+        &mut self,
+        model: &str,
+        effort: &str,
+        cwd: &Path,
+        layout: &str,
+        rarity: &str,
+        original_faces: &[StandardizeFaceInput],
+        failed_report: &CustomCardCompileReport,
+        existing_plugin: Option<&SetRulesPlugin>,
+        validate: &mut F,
+        deadline: Instant,
+    ) -> Result<Option<SetPluginSynthesisOutcome>, VisionImportError>
+    where
+        F: FnMut(&SetRulesPlugin) -> Result<CustomCardCompileReport, String>,
+    {
+        let builder_thread =
+            self.start_ephemeral_thread(model, cwd, SET_PLUGIN_BUILDER_INSTRUCTIONS, deadline)?;
+        let builder_schema = set_plugin_builder_output_schema();
+
+        let mut prompt = build_initial_plugin_synthesis_prompt(
+            layout,
+            rarity,
+            original_faces,
+            failed_report,
+            existing_plugin,
+        );
+
+        let mut verified_candidate: Option<(
+            SetRulesPlugin,
+            SetRulesPlugin,
+            String,
+            CustomCardCompileReport,
+        )> = None;
+
+        for attempt in 1..=MAX_PLUGIN_SYNTHESIS_ATTEMPTS {
+            let raw_json = self.run_structured_turn(
+                &builder_thread,
+                model,
+                effort,
+                builder_schema.clone(),
+                json!([{ "type": "text", "text": prompt }]),
+                deadline,
+            )?;
+            let turn = parse_set_plugin_builder_turn(&raw_json)?;
+            if turn.status != "proposed" || turn.patch.is_empty() {
+                return Ok(None);
+            }
+
+            let merged = merge_set_rules_plugin(existing_plugin, &turn.patch);
+            let report = validate(&merged).map_err(|msg| {
+                VisionImportError::Transport(format!("plugin compiler validation failed: {msg}"))
+            })?;
+
+            if report.stage2_playable {
+                verified_candidate = Some((turn.patch, merged, turn.summary, report));
+                break;
+            }
+
+            if attempt < MAX_PLUGIN_SYNTHESIS_ATTEMPTS {
+                prompt = build_retry_plugin_synthesis_prompt(
+                    attempt,
+                    MAX_PLUGIN_SYNTHESIS_ATTEMPTS,
+                    &turn.patch,
+                    &report,
+                );
+            }
+        }
+
+        let Some((patch, merged_plugin, summary, compile_report)) = verified_candidate else {
+            return Ok(None);
+        };
+
+        // Independent auditor runs in a brand-new ephemeral thread with zero builder history.
+        let auditor_thread =
+            self.start_ephemeral_thread(model, cwd, SET_PLUGIN_AUDITOR_INSTRUCTIONS, deadline)?;
+        let auditor_schema = set_plugin_auditor_output_schema();
+        let audit_prompt =
+            build_plugin_audit_prompt(layout, rarity, original_faces, &patch, &compile_report);
+        let audit_raw = self.run_structured_turn(
+            &auditor_thread,
+            model,
+            effort,
+            auditor_schema,
+            json!([{ "type": "text", "text": audit_prompt }]),
+            deadline,
+        )?;
+        let audit = parse_set_plugin_auditor_turn(&audit_raw)?;
+        if !audit.approved {
+            tracing::info!(
+                reason = %audit.reason,
+                "independent set-plugin auditor rejected synthesized plugin patch"
+            );
+            return Ok(None);
+        }
+
+        Ok(Some(SetPluginSynthesisOutcome {
+            plugin: merged_plugin,
+            summary,
+            compile_report,
+            audit_reason: audit.reason,
+        }))
     }
 }
 
@@ -840,7 +1404,7 @@ pub(crate) fn vision_output_schema() -> Value {
         "properties": {
             "layout": {
                 "type": "string",
-                "enum": ["normal", "transform", "modal_dfc", "adventure", "split", "planeswalker", "saga"]
+                "enum": ["normal", "transform", "modal_dfc", "adventure", "omen", "split", "room", "aftermath", "flip", "planeswalker", "saga", "class", "case", "mutate", "prototype", "leveler", "station", "token", "emblem", "meld", "dungeon", "plane", "phenomenon", "scheme", "conspiracy"]
             },
             "rarity": {
                 "type": "string",
@@ -894,6 +1458,20 @@ pub(crate) fn vision_output_schema() -> Value {
     })
 }
 
+/// Strip optional markdown code fences or stray surrounding prose to recover a raw JSON object.
+fn extract_json_object(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        return trimmed;
+    }
+    if let (Some(start), Some(end)) = (trimmed.find('{'), trimmed.rfind('}'))
+        && start < end
+    {
+        return &trimmed[start..=end];
+    }
+    trimmed
+}
+
 /// Parse and sanitize structured JSON output from the Vision OCR turn.
 ///
 /// # Errors
@@ -901,12 +1479,37 @@ pub(crate) fn vision_output_schema() -> Value {
 pub fn parse_vision_extracted_card(
     raw_json: &str,
 ) -> Result<VisionExtractedCard, VisionImportError> {
-    let mut card: VisionExtractedCard = serde_json::from_str(raw_json.trim())
+    let json_slice = extract_json_object(raw_json);
+    let mut card: VisionExtractedCard = serde_json::from_str(json_slice)
         .map_err(|_| VisionImportError::MalformedOutput("invalid vision OCR JSON payload"))?;
 
     if !matches!(
         card.layout.as_str(),
-        "normal" | "transform" | "modal_dfc" | "adventure" | "split" | "planeswalker" | "saga"
+        "normal"
+            | "transform"
+            | "modal_dfc"
+            | "adventure"
+            | "omen"
+            | "split"
+            | "room"
+            | "aftermath"
+            | "flip"
+            | "planeswalker"
+            | "saga"
+            | "class"
+            | "case"
+            | "mutate"
+            | "prototype"
+            | "leveler"
+            | "station"
+            | "token"
+            | "emblem"
+            | "meld"
+            | "dungeon"
+            | "plane"
+            | "phenomenon"
+            | "scheme"
+            | "conspiracy"
     ) {
         card.layout = "normal".to_owned();
     }
@@ -926,12 +1529,29 @@ pub fn parse_vision_extracted_card(
     if card.faces.len() == 1
         && matches!(
             card.layout.as_str(),
-            "transform" | "modal_dfc" | "adventure" | "split"
+            "transform"
+                | "modal_dfc"
+                | "adventure"
+                | "omen"
+                | "split"
+                | "room"
+                | "aftermath"
+                | "flip"
         )
     {
         card.layout = "normal".to_owned();
     } else if card.faces.len() == 2
-        && matches!(card.layout.as_str(), "normal" | "planeswalker" | "saga")
+        && !matches!(
+            card.layout.as_str(),
+            "transform"
+                | "modal_dfc"
+                | "adventure"
+                | "omen"
+                | "split"
+                | "room"
+                | "aftermath"
+                | "flip"
+        )
     {
         card.layout = "transform".to_owned();
     }
@@ -1125,6 +1745,785 @@ fn prepare_vision_codex_home(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TerraStandardizeTurnRaw {
+    status: String,
+    #[serde(default)]
+    faces: Vec<StandardizeFaceInput>,
+    #[serde(default)]
+    changes: Vec<PhrasingChange>,
+    #[serde(default)]
+    failure_reason: Option<String>,
+}
+
+struct ParsedTerraStandardizeTurn {
+    status: String,
+    faces: Vec<StandardizeFaceInput>,
+    changes: Vec<PhrasingChange>,
+    failure_reason: Option<String>,
+}
+
+/// Strict JSON Schema supplied to Terra `turn/start` `outputSchema` for phrasing standardization.
+pub(crate) fn standardize_output_schema() -> Value {
+    let nullable_string = json!({ "type": ["string", "null"] });
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "faces", "changes", "failureReason"],
+        "properties": {
+            "status": {
+                "type": "string",
+                "enum": ["standardized", "failed"]
+            },
+            "faces": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 2,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "name", "manaCost", "typeLine", "oracleText",
+                        "power", "toughness", "loyalty", "defense", "colorIndicator"
+                    ],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "manaCost": nullable_string,
+                        "typeLine": { "type": "string" },
+                        "oracleText": { "type": "string" },
+                        "power": nullable_string,
+                        "toughness": nullable_string,
+                        "loyalty": nullable_string,
+                        "defense": nullable_string,
+                        "colorIndicator": {
+                            "type": ["array", "null"],
+                            "items": { "type": "string", "enum": ["W", "U", "B", "R", "G"] }
+                        }
+                    }
+                }
+            },
+            "changes": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["faceIndex", "before", "after", "reason"],
+                    "properties": {
+                        "faceIndex": { "type": "integer", "minimum": 0, "maximum": 1 },
+                        "before": { "type": "string" },
+                        "after": { "type": "string" },
+                        "reason": { "type": "string" }
+                    }
+                }
+            },
+            "failureReason": nullable_string
+        }
+    })
+}
+
+fn parse_terra_standardize_turn(
+    raw_json: &str,
+    original_faces: &[StandardizeFaceInput],
+) -> Result<ParsedTerraStandardizeTurn, VisionImportError> {
+    let json_slice = extract_json_object(raw_json);
+    let raw: TerraStandardizeTurnRaw = serde_json::from_str(json_slice).map_err(|_| {
+        VisionImportError::MalformedOutput("invalid terra standardize JSON payload")
+    })?;
+
+    if raw.status == "failed" {
+        let reason = raw
+            .failure_reason
+            .map(|s| s.trim().chars().take(500).collect::<String>())
+            .filter(|s| !s.is_empty());
+        return Ok(ParsedTerraStandardizeTurn {
+            status: "failed".to_owned(),
+            faces: Vec::new(),
+            changes: Vec::new(),
+            failure_reason: reason,
+        });
+    }
+
+    if raw.status != "standardized" {
+        return Err(VisionImportError::MalformedOutput(
+            "terra standardize returned unknown status",
+        ));
+    }
+    if raw.faces.len() != original_faces.len() {
+        return Err(VisionImportError::MalformedOutput(
+            "terra standardize changed card face count",
+        ));
+    }
+
+    let mut faces = Vec::with_capacity(raw.faces.len());
+    for (idx, mut face) in raw.faces.into_iter().enumerate() {
+        let orig = &original_faces[idx];
+        let trimmed_name: String = face.name.trim().chars().take(120).collect();
+        face.name = if trimmed_name.is_empty() {
+            orig.name.clone()
+        } else {
+            trimmed_name
+        };
+        let trimmed_type: String = face.type_line.trim().chars().take(120).collect();
+        face.type_line = if trimmed_type.is_empty() {
+            orig.type_line.clone()
+        } else {
+            trimmed_type
+        };
+        face.oracle_text = face.oracle_text.trim().chars().take(2048).collect();
+        face.mana_cost = face
+            .mana_cost
+            .map(|s| s.trim().chars().take(64).collect::<String>())
+            .filter(|s| !s.is_empty());
+        face.power = face
+            .power
+            .map(|s| s.trim().chars().take(16).collect::<String>())
+            .filter(|s| !s.is_empty());
+        face.toughness = face
+            .toughness
+            .map(|s| s.trim().chars().take(16).collect::<String>())
+            .filter(|s| !s.is_empty());
+        face.loyalty = face
+            .loyalty
+            .map(|s| s.trim().chars().take(16).collect::<String>())
+            .filter(|s| !s.is_empty());
+        face.defense = face
+            .defense
+            .map(|s| s.trim().chars().take(16).collect::<String>())
+            .filter(|s| !s.is_empty());
+        face.color_indicator = face
+            .color_indicator
+            .map(|colors| {
+                colors
+                    .into_iter()
+                    .filter(|c| matches!(c.as_str(), "W" | "U" | "B" | "R" | "G"))
+                    .take(5)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|colors| !colors.is_empty());
+        faces.push(face);
+    }
+
+    let changes = raw
+        .changes
+        .into_iter()
+        .filter(|c| c.face_index < original_faces.len())
+        .map(|mut c| {
+            c.before = c.before.chars().take(4096).collect();
+            c.after = c.after.chars().take(4096).collect();
+            let r: String = c.reason.trim().chars().take(256).collect();
+            c.reason = if r.is_empty() {
+                "Standardized Magic Oracle phrasing".to_owned()
+            } else {
+                r
+            };
+            c
+        })
+        .take(64)
+        .collect();
+
+    Ok(ParsedTerraStandardizeTurn {
+        status: "standardized".to_owned(),
+        faces,
+        changes,
+        failure_reason: None,
+    })
+}
+
+/// Deterministically merge a proposed [`SetRulesPlugin`] patch into an optional existing plugin,
+/// enforcing label sanitization, case-insensitive deduplication, and platform caps.
+#[must_use]
+pub fn merge_set_rules_plugin(
+    existing: Option<&SetRulesPlugin>,
+    patch: &SetRulesPlugin,
+) -> SetRulesPlugin {
+    let mut creature_types: Vec<String> = Vec::new();
+    let mut push_type = |raw: &str| {
+        if creature_types.len() >= MAX_SET_PLUGIN_CREATURE_TYPES {
+            return;
+        }
+        let label = raw.trim();
+        if label.is_empty()
+            || label.encode_utf16().count() > 48
+            || label.chars().any(char::is_control)
+            || label.split_whitespace().count() != 1
+        {
+            return;
+        }
+        if !creature_types
+            .iter()
+            .any(|existing_label| existing_label.eq_ignore_ascii_case(label))
+        {
+            creature_types.push(label.to_owned());
+        }
+    };
+    if let Some(base) = existing {
+        for entry in &base.creature_types {
+            push_type(entry);
+        }
+    }
+    for entry in &patch.creature_types {
+        push_type(entry);
+    }
+
+    let mut custom_subtypes: Vec<String> = Vec::new();
+    let mut push_custom_subtype = |raw: &str| {
+        if custom_subtypes.len() >= MAX_SET_PLUGIN_CUSTOM_SUBTYPES {
+            return;
+        }
+        let label = raw.trim();
+        if label.is_empty()
+            || label.encode_utf16().count() > 48
+            || label.chars().any(char::is_control)
+            || label.split_whitespace().count() != 1
+        {
+            return;
+        }
+        if !custom_subtypes
+            .iter()
+            .any(|existing_label| existing_label.eq_ignore_ascii_case(label))
+        {
+            custom_subtypes.push(label.to_owned());
+        }
+    };
+    if let Some(base) = existing {
+        for entry in &base.custom_subtypes {
+            push_custom_subtype(entry);
+        }
+    }
+    for entry in &patch.custom_subtypes {
+        push_custom_subtype(entry);
+    }
+
+    let mut keyword_macros: Vec<KeywordMacroRule> = Vec::new();
+    let mut push_macro = |rule: &KeywordMacroRule| {
+        if keyword_macros.len() >= MAX_SET_PLUGIN_KEYWORD_MACROS {
+            return;
+        }
+        let kw = rule.keyword.trim();
+        let exp = rule.expansion.trim();
+        if kw.is_empty()
+            || kw.encode_utf16().count() > 48
+            || kw.contains('\0')
+            || exp.is_empty()
+            || exp.encode_utf16().count() > 512
+            || exp.contains('\0')
+        {
+            return;
+        }
+        if keyword_macros
+            .iter()
+            .any(|m| m.keyword.eq_ignore_ascii_case(kw))
+        {
+            // Preserve existing set-wide macros on collision so Pass 3 never silently breaks other cards.
+            return;
+        }
+        let param = rule
+            .parameter
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains('\0'))
+            .map(|s| s.chars().take(32).collect::<String>());
+        let desc = rule
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains('\0'))
+            .map(|s| s.chars().take(160).collect::<String>());
+        keyword_macros.push(KeywordMacroRule {
+            keyword: kw.to_owned(),
+            parameter: param,
+            expansion: exp.to_owned(),
+            description: desc,
+        });
+    };
+    if let Some(base) = existing {
+        for rule in &base.keyword_macros {
+            push_macro(rule);
+        }
+    }
+    for rule in &patch.keyword_macros {
+        push_macro(rule);
+    }
+
+    let mut engine_hooks: Vec<EngineHookRule> = Vec::new();
+    let mut push_hook = |hook: &EngineHookRule| {
+        if engine_hooks.len() >= MAX_SET_PLUGIN_ENGINE_HOOKS {
+            return;
+        }
+        let clean = match hook {
+            EngineHookRule::SpliceOntoActivatedAbility {
+                keyword,
+                source_subtype,
+                exclude_mana_abilities,
+                description,
+            } => {
+                let kw = keyword.trim();
+                let sub = source_subtype.trim();
+                if kw.is_empty()
+                    || kw.encode_utf16().count() > 48
+                    || kw.contains('\0')
+                    || sub.is_empty()
+                    || sub.encode_utf16().count() > 48
+                    || sub.contains('\0')
+                {
+                    return;
+                }
+                if engine_hooks.iter().any(|existing_hook| {
+                    matches!(
+                        existing_hook,
+                        EngineHookRule::SpliceOntoActivatedAbility { keyword: ek, .. }
+                            if ek.eq_ignore_ascii_case(kw)
+                    )
+                }) {
+                    return;
+                }
+                EngineHookRule::SpliceOntoActivatedAbility {
+                    keyword: kw.to_owned(),
+                    source_subtype: sub.to_owned(),
+                    exclude_mana_abilities: *exclude_mana_abilities,
+                    description: description
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.contains('\0'))
+                        .map(|s| s.chars().take(160).collect()),
+                }
+            }
+            EngineHookRule::WinGameReplacementFromHand {
+                clause_prefix,
+                match_card_type,
+                description,
+            } => {
+                let prefix = clause_prefix.trim();
+                if prefix.is_empty() || prefix.encode_utf16().count() > 160 || prefix.contains('\0')
+                {
+                    return;
+                }
+                if engine_hooks.iter().any(|existing_hook| {
+                    matches!(
+                        existing_hook,
+                        EngineHookRule::WinGameReplacementFromHand { clause_prefix: ep, .. }
+                            if ep.eq_ignore_ascii_case(prefix)
+                    )
+                }) {
+                    return;
+                }
+                EngineHookRule::WinGameReplacementFromHand {
+                    clause_prefix: prefix.to_owned(),
+                    match_card_type: match_card_type
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.contains('\0'))
+                        .map(|s| s.chars().take(48).collect()),
+                    description: description
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.contains('\0'))
+                        .map(|s| s.chars().take(160).collect()),
+                }
+            }
+            EngineHookRule::TableActionTrigger {
+                clause_prefix,
+                effect_oracle,
+                description,
+            } => {
+                let prefix = clause_prefix.trim();
+                let effect = effect_oracle.trim();
+                if prefix.encode_utf16().count() < 8
+                    || prefix.split_whitespace().count() < 2
+                    || prefix.encode_utf16().count() > 160
+                    || prefix.contains(['\0', '\r', '\n'])
+                    || effect.is_empty()
+                    || effect.encode_utf16().count() > 256
+                    || effect.contains(['\0', '\r', '\n'])
+                {
+                    return;
+                }
+                if engine_hooks.iter().any(|existing_hook| {
+                    matches!(
+                        existing_hook,
+                        EngineHookRule::TableActionTrigger { clause_prefix: ep, .. }
+                            if ep.eq_ignore_ascii_case(prefix)
+                    )
+                }) {
+                    return;
+                }
+                EngineHookRule::TableActionTrigger {
+                    clause_prefix: prefix.to_owned(),
+                    effect_oracle: effect.to_owned(),
+                    description: description
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.contains('\0'))
+                        .map(|s| s.chars().take(160).collect()),
+                }
+            }
+        };
+        engine_hooks.push(clean);
+    };
+    if let Some(base) = existing {
+        for hook in &base.engine_hooks {
+            push_hook(hook);
+        }
+    }
+    for hook in &patch.engine_hooks {
+        push_hook(hook);
+    }
+
+    SetRulesPlugin {
+        creature_types,
+        custom_subtypes,
+        keyword_macros,
+        engine_hooks,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetPluginBuilderTurnRaw {
+    status: String,
+    #[serde(default)]
+    creature_types: Vec<String>,
+    #[serde(default)]
+    custom_subtypes: Vec<String>,
+    #[serde(default)]
+    keyword_macros: Vec<KeywordMacroRule>,
+    #[serde(default)]
+    engine_hooks: Vec<EngineHookRule>,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+struct ParsedSetPluginBuilderTurn {
+    status: String,
+    patch: SetRulesPlugin,
+    summary: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetPluginAuditorTurnRaw {
+    approved: bool,
+    reason: String,
+}
+
+pub(crate) fn set_plugin_builder_output_schema() -> Value {
+    let nullable_string = json!({ "type": ["string", "null"] });
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "creatureTypes", "customSubtypes", "keywordMacros", "engineHooks", "summary"],
+        "properties": {
+            "status": {
+                "type": "string",
+                "enum": ["proposed", "declined"]
+            },
+            "creatureTypes": {
+                "type": "array",
+                "maxItems": 16,
+                "items": { "type": "string" }
+            },
+            "customSubtypes": {
+                "type": "array",
+                "maxItems": 16,
+                "items": { "type": "string" }
+            },
+            "keywordMacros": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["keyword", "parameter", "expansion", "description"],
+                    "properties": {
+                        "keyword": { "type": "string" },
+                        "parameter": nullable_string,
+                        "expansion": { "type": "string" },
+                        "description": nullable_string
+                    }
+                }
+            },
+            "engineHooks": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "keyword", "sourceSubtype", "excludeManaAbilities", "description"],
+                            "properties": {
+                                "kind": { "type": "string", "enum": ["spliceOntoActivatedAbility"] },
+                                "keyword": { "type": "string" },
+                                "sourceSubtype": { "type": "string" },
+                                "excludeManaAbilities": { "type": "boolean" },
+                                "description": nullable_string
+                            }
+                        },
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "clausePrefix", "matchCardType", "description"],
+                            "properties": {
+                                "kind": { "type": "string", "enum": ["winGameReplacementFromHand"] },
+                                "clausePrefix": { "type": "string" },
+                                "matchCardType": nullable_string,
+                                "description": nullable_string
+                            }
+                        },
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "clausePrefix", "effectOracle", "description"],
+                            "properties": {
+                                "kind": { "type": "string", "enum": ["tableActionTrigger"] },
+                                "clausePrefix": { "type": "string" },
+                                "effectOracle": { "type": "string" },
+                                "description": nullable_string
+                            }
+                        }
+                    ]
+                }
+            },
+            "summary": nullable_string
+        }
+    })
+}
+
+pub(crate) fn set_plugin_auditor_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["approved", "reason"],
+        "properties": {
+            "approved": { "type": "boolean" },
+            "reason": { "type": "string" }
+        }
+    })
+}
+
+fn parse_set_plugin_builder_turn(
+    raw_json: &str,
+) -> Result<ParsedSetPluginBuilderTurn, VisionImportError> {
+    let json_slice = extract_json_object(raw_json);
+    let raw: SetPluginBuilderTurnRaw = serde_json::from_str(json_slice).map_err(|_| {
+        VisionImportError::MalformedOutput("invalid set plugin builder JSON payload")
+    })?;
+    let patch = merge_set_rules_plugin(
+        None,
+        &SetRulesPlugin {
+            creature_types: raw.creature_types,
+            custom_subtypes: raw.custom_subtypes,
+            keyword_macros: raw.keyword_macros,
+            engine_hooks: raw.engine_hooks,
+        },
+    );
+    let summary = raw
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains('\0'))
+        .map(|s| s.chars().take(280).collect())
+        .unwrap_or_else(|| "Updated set Rules Engine Plugin — card is now playable.".to_owned());
+    Ok(ParsedSetPluginBuilderTurn {
+        status: raw.status,
+        patch,
+        summary,
+    })
+}
+
+fn parse_set_plugin_auditor_turn(
+    raw_json: &str,
+) -> Result<SetPluginAuditorTurnRaw, VisionImportError> {
+    let json_slice = extract_json_object(raw_json);
+    let mut raw: SetPluginAuditorTurnRaw = serde_json::from_str(json_slice).map_err(|_| {
+        VisionImportError::MalformedOutput("invalid set plugin auditor JSON payload")
+    })?;
+    raw.reason = raw.reason.trim().chars().take(320).collect();
+    Ok(raw)
+}
+
+fn build_initial_plugin_synthesis_prompt(
+    layout: &str,
+    rarity: &str,
+    faces: &[StandardizeFaceInput],
+    failed_report: &CustomCardCompileReport,
+    existing_plugin: Option<&SetRulesPlugin>,
+) -> String {
+    let faces_json = serde_json::to_string_pretty(faces).unwrap_or_else(|_| "[]".to_owned());
+    let plugin_json = existing_plugin
+        .and_then(|p| serde_json::to_string_pretty(p).ok())
+        .unwrap_or_else(|| "{}".to_owned());
+    let diags = format_diagnostics_for_terra(failed_report);
+    format!(
+        "Standard Oracle phrasing could not make this card playable.\n\
+         Propose a minimal Set Rules Engine Plugin patch (Layer 1 custom creature types, Layer 2 keyword macros, and/or Layer 3 engine hooks) if and only if it faithfully implements the card.\n\
+         Layout: {layout}\n\
+         Rarity: {rarity}\n\
+         Card faces:\n{faces_json}\n\n\
+         Existing set plugin:\n{plugin_json}\n\n\
+         Compiler diagnostics:\n{diags}"
+    )
+}
+
+fn build_retry_plugin_synthesis_prompt(
+    attempt: u8,
+    max_attempts: u8,
+    last_patch: &SetRulesPlugin,
+    report: &CustomCardCompileReport,
+) -> String {
+    let patch_json = serde_json::to_string_pretty(last_patch).unwrap_or_else(|_| "{}".to_owned());
+    let diags = format_diagnostics_for_terra(report);
+    format!(
+        "Attempt {attempt}/{max_attempts} did not compile as Stage 2 playable.\n\
+         Your proposed plugin patch:\n{patch_json}\n\n\
+         Remaining compiler diagnostics:\n{diags}\n\n\
+         Refine the patch if Layers 1–3 can faithfully compile this card, or return status=\"declined\"."
+    )
+}
+
+fn build_plugin_audit_prompt(
+    layout: &str,
+    rarity: &str,
+    original_faces: &[StandardizeFaceInput],
+    proposed_patch: &SetRulesPlugin,
+    compile_report: &CustomCardCompileReport,
+) -> String {
+    let faces_json =
+        serde_json::to_string_pretty(original_faces).unwrap_or_else(|_| "[]".to_owned());
+    let patch_json =
+        serde_json::to_string_pretty(proposed_patch).unwrap_or_else(|_| "{}".to_owned());
+    let ast_json = serde_json::to_string_pretty(&compile_report.ast_reading)
+        .unwrap_or_else(|_| "[]".to_owned());
+    format!(
+        "Independently audit this proposed Set Rules Engine Plugin patch.\n\
+         Layout: {layout}, Rarity: {rarity}\n\n\
+         Original printed card faces:\n{faces_json}\n\n\
+         Proposed Set Rules Engine Plugin additions:\n{patch_json}\n\n\
+         Resulting compiled AST reading (Stage 2 playable = {}):\n{ast_json}\n\n\
+         Approve ONLY if the additions faithfully preserve the card's printed meaning without shortcuts.",
+        compile_report.stage2_playable
+    )
+}
+
+fn format_diagnostics_for_terra(report: &CustomCardCompileReport) -> String {
+    if report.diagnostics.is_empty() {
+        return "None (currently compiles cleanly; polish wording into canonical Foundations/M25+ Magic Oracle phrasing if any line is non-standard).".to_owned();
+    }
+    let mut lines = Vec::with_capacity(report.diagnostics.len());
+    for diag in &report.diagnostics {
+        let face_prefix = diag
+            .face_index
+            .map(|idx| format!("face {idx} "))
+            .unwrap_or_default();
+        let clause_suffix = diag
+            .clause_text
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| format!(" | clause: \"{c}\""))
+            .unwrap_or_default();
+        lines.push(format!(
+            "- [{face_prefix}{:?}/{:?}] `{}`: {}{clause_suffix}",
+            diag.severity, diag.stage, diag.code, diag.message
+        ));
+    }
+    lines.join("\n")
+}
+
+fn build_initial_standardize_prompt(
+    layout: &str,
+    rarity: &str,
+    faces: &[StandardizeFaceInput],
+    initial_report: &CustomCardCompileReport,
+) -> String {
+    let faces_json = serde_json::to_string_pretty(faces).unwrap_or_else(|_| "[]".to_owned());
+    let diags = format_diagnostics_for_terra(initial_report);
+    format!(
+        "Standardize this custom Magic: The Gathering card into valid Foundations/M25+ Oracle phrasing.\n\
+         Layout: {layout}\n\
+         Rarity: {rarity}\n\
+         Current compiler status: stage1Parsed={}, stage2Playable={}\n\
+         Current compiler diagnostics:\n\
+         {diags}\n\
+         \n\
+         Card faces JSON:\n\
+         {faces_json}\n\
+         \n\
+         Return JSON matching the output schema.",
+        initial_report.stage1_parsed, initial_report.stage2_playable
+    )
+}
+
+fn build_retry_standardize_prompt(
+    attempt: u8,
+    max_attempts: u8,
+    previous_faces: &[StandardizeFaceInput],
+    report: &CustomCardCompileReport,
+) -> String {
+    let faces_json =
+        serde_json::to_string_pretty(previous_faces).unwrap_or_else(|_| "[]".to_owned());
+    let diags = format_diagnostics_for_terra(report);
+    format!(
+        "Validation failed on attempt {attempt}/{max_attempts} (stage1Parsed={}, stage2Playable={}).\n\
+         Your previous candidate:\n\
+         {faces_json}\n\
+         \n\
+         Spellwake rules compiler diagnostics:\n\
+         {diags}\n\
+         \n\
+         Revise the phrasing so every clause passes Stage 1 and Stage 2 validation while preserving the card's intended mechanic. \
+         If the mechanic genuinely cannot be expressed in supported Magic Oracle phrasing without changing what the card does, return status 'failed' with a concise failureReason.",
+        report.stage1_parsed, report.stage2_playable
+    )
+}
+
+fn summarize_remaining_diagnostics(report: &CustomCardCompileReport) -> String {
+    if let Some(first) = report.diagnostics.first() {
+        let clause = first
+            .clause_text
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| format!(" (\"{}\")", c.chars().take(120).collect::<String>()))
+            .unwrap_or_default();
+        let msg = format!(
+            "Could not standardize into a playable phrasing after {MAX_STANDARDIZE_ATTEMPTS} attempts: {}{clause}",
+            first.message
+        );
+        msg.chars().take(500).collect()
+    } else {
+        format!(
+            "Could not standardize into a playable phrasing after {MAX_STANDARDIZE_ATTEMPTS} attempts."
+        )
+    }
+}
+
+fn build_fallback_phrasing_changes(
+    before: &[StandardizeFaceInput],
+    after: &[StandardizeFaceInput],
+) -> Vec<PhrasingChange> {
+    let mut changes = Vec::new();
+    for (idx, (b, a)) in before.iter().zip(after.iter()).enumerate() {
+        if b.oracle_text != a.oracle_text {
+            changes.push(PhrasingChange {
+                face_index: idx,
+                before: b.oracle_text.clone(),
+                after: a.oracle_text.clone(),
+                reason: "Standardized Magic Oracle phrasing".to_owned(),
+            });
+        }
+        if b.type_line != a.type_line {
+            changes.push(PhrasingChange {
+                face_index: idx,
+                before: b.type_line.clone(),
+                after: a.type_line.clone(),
+                reason: "Standardized type line formatting".to_owned(),
+            });
+        }
+    }
+    changes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1200,5 +2599,230 @@ mod tests {
         let parsed = parse_vision_extracted_card(&raw).expect("parses valid OCR output");
         assert_eq!(parsed.faces[0].name, "Aetherblade Vanguard");
         assert!(parsed.art_crop_box.is_some());
+    }
+
+    #[test]
+    fn parses_terra_standardize_turn_success_and_failure() {
+        let orig = vec![StandardizeFaceInput {
+            name: "Spark Mage".to_owned(),
+            mana_cost: Some("{1}{R}".to_owned()),
+            type_line: "Creature — Human Wizard".to_owned(),
+            oracle_text: "When played, deal 2 damage to a creature.".to_owned(),
+            power: Some("2".to_owned()),
+            toughness: Some("1".to_owned()),
+            loyalty: None,
+            defense: None,
+            color_indicator: None,
+        }];
+
+        let ok_raw = json!({
+            "status": "standardized",
+            "faces": [{
+                "name": "Spark Mage",
+                "manaCost": "{1}{R}",
+                "typeLine": "Creature \u{2014} Human Wizard",
+                "oracleText": "When this creature enters, it deals 2 damage to target creature.",
+                "power": "2",
+                "toughness": "1",
+                "loyalty": null,
+                "defense": null,
+                "colorIndicator": null
+            }],
+            "changes": [{
+                "faceIndex": 0,
+                "before": "When played, deal 2 damage to a creature.",
+                "after": "When this creature enters, it deals 2 damage to target creature.",
+                "reason": "Use Foundations enters trigger and explicit damage source"
+            }],
+            "failureReason": null
+        })
+        .to_string();
+        let parsed = parse_terra_standardize_turn(&ok_raw, &orig).expect("parses standardized");
+        assert_eq!(parsed.status, "standardized");
+        assert_eq!(parsed.faces.len(), 1);
+        assert_eq!(
+            parsed.faces[0].oracle_text,
+            "When this creature enters, it deals 2 damage to target creature."
+        );
+        assert_eq!(parsed.changes.len(), 1);
+
+        let fail_raw = json!({
+            "status": "failed",
+            "faces": [],
+            "changes": [],
+            "failureReason": "Subgame mechanics are not supported by the rules engine."
+        })
+        .to_string();
+        let failed = parse_terra_standardize_turn(&fail_raw, &orig).expect("parses failed");
+        assert_eq!(failed.status, "failed");
+        assert_eq!(
+            failed.failure_reason.as_deref(),
+            Some("Subgame mechanics are not supported by the rules engine.")
+        );
+
+        let bad_count = json!({
+            "status": "standardized",
+            "faces": [],
+            "changes": [],
+            "failureReason": null
+        })
+        .to_string();
+        assert!(parse_terra_standardize_turn(&bad_count, &orig).is_err());
+    }
+
+    #[test]
+    #[ignore = "live Terra codex app-server test"]
+    fn live_terra_standardizes_state_based_annihilation() {
+        use crate::custom_cards::compiler_pool::CustomCardCompilerPool;
+        use spellwake_card_programs::custom_card::{CustomCardCompileInput, CustomCardFaceRules};
+
+        let pool = CustomCardCompilerPool::from_env().expect("compiler pool");
+        let compile = |text: &str| {
+            pool.compile(CustomCardCompileInput {
+                layout: "normal".to_owned(),
+                rarity: "rare".to_owned(),
+                faces: vec![CustomCardFaceRules {
+                    name: "State-Based Annihilation".to_owned(),
+                    mana_cost: Some("{2}{W}{W}".to_owned()),
+                    type_line: "Sorcery".to_owned(),
+                    oracle_text: text.to_owned(),
+                    power: None,
+                    toughness: None,
+                    loyalty: None,
+                    defense: None,
+                    color_indicator: None,
+                }],
+                set_plugin: None,
+            })
+            .expect("compile")
+            .report
+        };
+
+        for (label, text) in [
+            ("RAW", "All of your non-land permanents become auras."),
+            (
+                "YOU_CONTROL",
+                "Nonland permanents you control become Auras.",
+            ),
+            (
+                "ALL_YOU_CONTROL",
+                "All nonland permanents you control become Auras.",
+            ),
+            ("ALL_NONLAND", "All nonland permanents become Auras."),
+        ] {
+            let r = compile(text);
+            println!(
+                "COMPILE {label}: s1={} s2={} diags={:?}",
+                r.stage1_parsed, r.stage2_playable, r.diagnostics
+            );
+        }
+
+        let cfg = CodexVisionConfig {
+            cli_path: PathBuf::from("/home/aaron/.config/prebreak/eng787-staged-cutover/bin/codex"),
+            codex_home: PathBuf::from("/tmp/spellwake-codex-home/vision"),
+            seed_auth_json: None,
+            model: "gpt-6.1-terra".to_owned(),
+            effort: "low".to_owned(),
+            timeout: Duration::from_secs(45),
+            per_account_per_min: 10,
+            max_concurrent: 1,
+        };
+        let client = CodexVisionClient::new(cfg).expect("vision client");
+        let orig = vec![StandardizeFaceInput {
+            name: "State-Based Annihilation".to_owned(),
+            mana_cost: Some("{2}{W}{W}".to_owned()),
+            type_line: "Sorcery".to_owned(),
+            oracle_text: "All of your non-land permanents become auras.".to_owned(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            defense: None,
+            color_indicator: None,
+        }];
+        let initial = compile(&orig[0].oracle_text);
+        let res = client
+            .standardize_phrasing(Uuid::new_v4(), "normal", "rare", &orig, &initial, |faces| {
+                Ok(compile(&faces[0].oracle_text))
+            })
+            .expect("terra call succeeded");
+        println!(
+            "TERRA RESULT: status={:?} attempts={} playable={} oracle={:?} failure={:?}",
+            res.status,
+            res.attempts,
+            res.compile_report.stage2_playable,
+            res.faces[0].oracle_text,
+            res.failure_reason
+        );
+        assert_eq!(res.status, TerraStandardizeStatus::Standardized);
+        assert!(res.compile_report.stage2_playable);
+    }
+
+    #[test]
+    fn merge_set_rules_plugin_dedupes_sanitizes_and_preserves_existing_macros() {
+        let base = SetRulesPlugin {
+            creature_types: vec!["Investor".to_owned()],
+            custom_subtypes: Vec::new(),
+            keyword_macros: vec![KeywordMacroRule {
+                keyword: "Bolster".to_owned(),
+                parameter: Some("cost".to_owned()),
+                expansion: "{param}: Draw a card.".to_owned(),
+                description: None,
+            }],
+            engine_hooks: Vec::new(),
+        };
+        let patch = SetRulesPlugin {
+            creature_types: vec![
+                "investor".to_owned(),
+                "Gamer".to_owned(),
+                "Bad Two Words".to_owned(),
+                "   ".to_owned(),
+            ],
+            custom_subtypes: vec!["Fire".to_owned(), "fire".to_owned(), "Software".to_owned()],
+            keyword_macros: vec![
+                KeywordMacroRule {
+                    keyword: "bolster".to_owned(),
+                    parameter: Some("cost".to_owned()),
+                    expansion: "{param}: Draw two cards.".to_owned(),
+                    description: Some("Conflicting override".to_owned()),
+                },
+                KeywordMacroRule {
+                    keyword: "Swiftfoot".to_owned(),
+                    parameter: None,
+                    expansion: "Haste".to_owned(),
+                    description: None,
+                },
+            ],
+            engine_hooks: vec![EngineHookRule::SpliceOntoActivatedAbility {
+                keyword: "Spice".to_owned(),
+                source_subtype: "Food".to_owned(),
+                exclude_mana_abilities: true,
+                description: None,
+            }],
+        };
+        let merged = merge_set_rules_plugin(Some(&base), &patch);
+        assert_eq!(merged.creature_types, vec!["Investor", "Gamer"]);
+        assert_eq!(merged.keyword_macros.len(), 2);
+        // Existing macro must be preserved on case-insensitive keyword collision.
+        assert_eq!(merged.keyword_macros[0].expansion, "{param}: Draw a card.");
+        assert_eq!(merged.keyword_macros[1].keyword, "Swiftfoot");
+        assert_eq!(merged.engine_hooks.len(), 1);
+    }
+
+    #[test]
+    fn parses_set_plugin_builder_and_auditor_json_payloads() {
+        let builder = parse_set_plugin_builder_turn(
+            r#"{"status":"proposed","creatureTypes":["Investor"],"keywordMacros":[],"engineHooks":[],"summary":"Added Investor subtype."}"#,
+        )
+        .expect("valid builder JSON");
+        assert_eq!(builder.status, "proposed");
+        assert_eq!(builder.patch.creature_types, vec!["Investor"]);
+        assert_eq!(builder.summary, "Added Investor subtype.");
+
+        let audit = parse_set_plugin_auditor_turn(
+            r#"{"approved":true,"reason":"Subtype matches printed type line."}"#,
+        )
+        .expect("valid auditor JSON");
+        assert!(audit.approved);
+        assert_eq!(audit.reason, "Subtype matches printed type line.");
     }
 }

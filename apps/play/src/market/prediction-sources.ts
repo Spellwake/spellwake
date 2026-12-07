@@ -347,7 +347,7 @@ export interface ReadyPredictions {
     hasMore: boolean;
     loadMore: () => void;
   };
-  mine: { bets: Group; created: Group };
+  mine: { bets: Group };
   /** Unfilled open resting prediction orders owned by the signed-in account. */
   openOrders?: readonly OpenPredictionOrder[];
   /** Cancel an open resting prediction order and release its reserved coins. */

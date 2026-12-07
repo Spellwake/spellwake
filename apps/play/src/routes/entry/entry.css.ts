@@ -3,7 +3,7 @@ import {
   globalStyle,
   style,
 } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
 import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
 /**
@@ -207,16 +207,18 @@ export const linkAccent = style({
 });
 
 /** Quiet legal agreement note inside the sign-in / sign-up card. */
-export const consentNote = style({
-  maxWidth: "320px",
-  margin: "20px auto 0",
-  padding: "14px 4px 2px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.07)",
-  color: "#80899a",
-  font: `12px/1.55 ${sans}`,
-  textAlign: "center",
-  textWrap: "balance",
-});
+export const consentNote = style([
+  dividerTop,
+  {
+    maxWidth: "320px",
+    margin: "20px auto 0",
+    padding: "14px 4px 2px",
+    color: "#80899a",
+    font: `12px/1.55 ${sans}`,
+    textAlign: "center",
+    textWrap: "balance",
+  },
+]);
 
 export const consentLink = style({
   appearance: "none",

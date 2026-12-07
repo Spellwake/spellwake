@@ -1,12 +1,7 @@
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { motion } from "motion/react";
 import { Play, Plus, Upload } from "@spellwake/ui/icons";
-import {
-  ActionButton,
-  ObsidianButton,
-  TextField,
-  obsidianBrassTheme,
-} from "@spellwake/ui";
+import { ActionButton, TextField, Tooltip } from "@spellwake/ui";
 import * as s from "../../routes/collection/deck-shelf.css";
 
 const STAGGERED_TILES = 9;
@@ -62,11 +57,7 @@ export function ObjectShelfLayout({
   children?: ReactNode;
 }): ReactElement {
   return (
-    <section
-      className={`${obsidianBrassTheme} ${s.page}`}
-      data-mode={mode}
-      aria-label={label}
-    >
+    <section className={s.page} data-mode={mode} aria-label={label}>
       <div className={s.toolbar}>
         <div className={s.search} ref={searchRegionRef}>
           <TextField
@@ -86,14 +77,14 @@ export function ObjectShelfLayout({
         >
           {importLabel}
         </ActionButton>
-        <ObsidianButton
-          variant="framedGold"
+        <ActionButton
+          emphasis="primary"
+          icon={<Plus />}
           disabled={createDisabled}
           onClick={onCreateClick}
         >
-          <Plus size={19} aria-hidden="true" />
           {createLabel}
-        </ObsidianButton>
+        </ActionButton>
       </div>
 
       {hasItems ? (
@@ -116,9 +107,28 @@ export function ObjectShelfLayout({
   );
 }
 
+/** Bullet-list body for multi-issue tooltips across shelves and builders. */
+export function IssueTooltipList({
+  items,
+}: {
+  items: readonly string[];
+}): ReactElement {
+  return (
+    <ul className={s.issueTooltipList}>
+      {items.map((item, idx) => (
+        <li key={idx} className={s.issueTooltipItem}>
+          {item}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Shared 3D shelf tile: renders a DeckBox or CubeBox with staggered arrival,
  * serif title, format/count subtitle, and quiet compact primary action button.
+ * When `issues` is non-empty, replaces the primary action button with an
+ * identically framed "Issues [N]" button with a multi-line bullet-list tooltip.
  */
 export function ShelfTile({
   index,
@@ -127,7 +137,9 @@ export function ShelfTile({
   actionLabel,
   actionAriaLabel,
   onAction,
+  onOpenIssues,
   box,
+  issues,
 }: {
   index: number;
   title: string;
@@ -135,8 +147,14 @@ export function ShelfTile({
   actionLabel: string;
   actionAriaLabel: string;
   onAction: () => void;
+  /** Called when clicking the "Issues" button (defaults to `onAction`). */
+  onOpenIssues?: () => void;
   box: ReactNode;
+  /** Optional list of legality/playability issues; replaces the action button with "Issues [N]". */
+  issues?: readonly string[] | null;
 }): ReactElement {
+  const issueList = issues && issues.length > 0 ? issues : null;
+  const issuePlainText = issueList ? issueList.map((i) => `• ${i}`).join("\n") : "";
   return (
     <motion.article
       className={s.deck}
@@ -148,23 +166,37 @@ export function ShelfTile({
         delay: Math.min(index, STAGGERED_TILES) * 0.024,
       }}
     >
-      {box}
+      <div className={s.boxWrap}>{box}</div>
       <div className={s.caption}>
         <div className={s.title}>
-          <h2 className={s.name} title={title}>
+          <h2 className={s.name}>
             {title}
           </h2>
           <p className={s.formatLine}>{subtitle}</p>
         </div>
         <span className={s.play}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<Play fill="currentColor" />}
-            aria-label={actionAriaLabel}
-            onClick={onAction}
-          >
-            {actionLabel}
-          </ActionButton>
+          {issueList ? (
+            <Tooltip
+              text={issuePlainText}
+              body={<IssueTooltipList items={issueList} />}
+              placement="top"
+              aria-label={`${title}: ${issueList.length} ${issueList.length === 1 ? "issue" : "issues"}`}
+              className={s.issueButton}
+              onClick={onOpenIssues ?? onAction}
+            >
+              <span>Issues</span>
+              <span className={s.issueBadgeCount}>{issueList.length}</span>
+            </Tooltip>
+          ) : (
+            <ActionButton
+              treatment="compact-form"
+              icon={<Play fill="currentColor" />}
+              aria-label={actionAriaLabel}
+              onClick={onAction}
+            >
+              {actionLabel}
+            </ActionButton>
+          )}
         </span>
       </div>
     </motion.article>

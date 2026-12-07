@@ -15,6 +15,8 @@ use uuid::Uuid;
 mod artifacts;
 mod cast_activity;
 pub(crate) use cast_activity::NativeCastFact;
+pub mod milestone_activity;
+pub use milestone_activity::{MilestoneFact, MilestoneGameTracker, WinnerTerminalContext};
 mod cast_batch;
 pub use cast_batch::{NativeCastBatchError, PreparedNativeCastBatch};
 mod checkpoint;
@@ -151,8 +153,7 @@ impl From<crate::player_wire::PlayerCounterKind> for spellwake_engine::effects::
             Wire::Shield => Self::Shield,
             Wire::Finality => Self::Finality,
             Wire::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
-            Wire::Custom(label) => spellwake_engine::effects::CustomCounterKey::from_label(&label)
-                .map_or(Self::Charge, Self::Custom),
+            Wire::Custom(label) => Self::from_oracle_label(&label).unwrap_or(Self::Charge),
         }
     }
 }
@@ -273,6 +274,9 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Shield => Self::Shield,
             Native::Finality => Self::Finality,
             Native::Decayed => Self::Custom("decayed".to_owned()),
+            Native::Defender => Self::Custom("defender".to_owned()),
+            Native::Shroud => Self::Custom("shroud".to_owned()),
+            Native::Flash => Self::Custom("flash".to_owned()),
             Native::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
             Native::Custom(key) => Self::Custom(key.as_str().to_owned()),
             Native::Poison | Native::Experience | Native::Energy | Native::Rad => {

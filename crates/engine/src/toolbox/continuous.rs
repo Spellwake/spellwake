@@ -39,11 +39,11 @@ pub enum ContinuousPayload {
         keywords: BTreeSet<KeywordAbility>,
         suppress_keywords: BTreeSet<KeywordAbility>,
     },
-    /// Scale power and/or toughness of each selected creature by `factor` (e.g. 2 = double, 3 = triple) for `duration`.
+    /// Scale power and/or toughness of each selected creature by `factor` (e.g. 2 = double, 3 = triple, -2 = negate and double) for `duration`.
     ScalePt {
         power: bool,
         toughness: bool,
-        factor: u8,
+        factor: i8,
     },
     /// Combat declaration requirement applied to selected objects.
     CombatAction(CombatActionKind),
@@ -410,7 +410,7 @@ impl ApplyContinuousSpec {
         selector: ObjectQuery,
         power: bool,
         toughness: bool,
-        factor: u8,
+        factor: i8,
         duration: ResolvedDuration,
     ) -> Self {
         Self {

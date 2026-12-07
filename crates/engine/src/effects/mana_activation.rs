@@ -32,6 +32,16 @@ impl EffectWindow {
         if let crate::mana::ManaAbilityRef::PayLifeRule(rule_id) = ability {
             return self.activate_pay_life_mana_rule(revision, actor, source, rule_id);
         }
+        if let crate::mana::ManaAbilityRef::Emblem(emblem_id, ability_id) = ability {
+            return self.activate_emblem_mana_ability(
+                revision,
+                actor,
+                emblem_id,
+                ability_id,
+                authorized_parent,
+                choices,
+            );
+        }
         let card = self
             .window
             .cards()
@@ -56,23 +66,54 @@ impl EffectWindow {
                 {
                     active.resolved_players.contains(&actor)
                 } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
-                    rule:
-                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
-                            selector,
-                            tap_cost_only: false,
-                        },
+                    rule,
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
-                    crate::characteristics::selector_matches_permanent(
-                        self.window.cards(),
-                        &evaluated,
-                        active.source_object.unwrap_or(ObjectId::SENTINEL),
-                        active.controller,
-                        selector,
-                        source,
-                        &self.name_rules,
-                    )
+                    let src = active.source_object.unwrap_or(ObjectId::SENTINEL);
+                    match rule {
+                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                            selector,
+                            tap_cost_only: false,
+                            players,
+                            player_condition,
+                        } => {
+                            let cond_ok = self.activation_player_condition_matches(
+                                &evaluated,
+                                src,
+                                active.controller,
+                                actor,
+                                player_condition.as_deref(),
+                            );
+                            if !cond_ok {
+                                false
+                            } else if let Some(rel) = players {
+                                self.static_player_relation_matches(*rel, active.controller, actor)
+                            } else {
+                                crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    src,
+                                    active.controller,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            }
+                        }
+                        crate::characteristics::StaticRestriction::PreventMatchingManaActivations {
+                            selector,
+                        } => crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &evaluated,
+                            src,
+                            active.controller,
+                            selector,
+                            source,
+                            &self.name_rules,
+                        ),
+                        _ => false,
+                    }
                 } else {
                     false
                 }
@@ -84,24 +125,48 @@ impl EffectWindow {
                 let Some(perm_ctrl) = permanent.controller else {
                     return false;
                 };
-                Self::permanent_has_restriction(permanent, |rule| {
-                    if let crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                Self::permanent_has_restriction(permanent, |rule| match rule {
+                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
                         tap_cost_only: false,
-                    } = rule
-                    {
-                        crate::characteristics::selector_matches_permanent(
-                            self.window.cards(),
+                        players,
+                        player_condition,
+                    } => {
+                        let cond_ok = self.activation_player_condition_matches(
                             &evaluated,
                             permanent.object,
                             perm_ctrl,
-                            selector,
-                            source,
-                            &self.name_rules,
-                        )
-                    } else {
-                        false
+                            actor,
+                            player_condition.as_deref(),
+                        );
+                        if !cond_ok {
+                            false
+                        } else if let Some(rel) = players {
+                            self.static_player_relation_matches(*rel, perm_ctrl, actor)
+                        } else {
+                            crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                &evaluated,
+                                permanent.object,
+                                perm_ctrl,
+                                selector,
+                                source,
+                                &self.name_rules,
+                            )
+                        }
                     }
+                    crate::characteristics::StaticRestriction::PreventMatchingManaActivations {
+                        selector,
+                    } => crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        &evaluated,
+                        permanent.object,
+                        perm_ctrl,
+                        selector,
+                        source,
+                        &self.name_rules,
+                    ),
+                    _ => false,
                 })
             })
         {
@@ -209,6 +274,9 @@ impl EffectWindow {
             }
             crate::mana::ManaAbilityRef::Inherited(effect) => (40_000, Some(effect)),
             crate::mana::ManaAbilityRef::PayLifeRule(id) => (50_000 + id.0, None),
+            crate::mana::ManaAbilityRef::Emblem(emblem, id) => {
+                (60_000 + emblem.sequence().saturating_mul(128) + id.0, None)
+            }
         };
         let mana_synth_id =
             crate::activated::ActivatedAbilityId(u64::MAX.saturating_sub(mana_ordinal));
@@ -277,16 +345,27 @@ impl EffectWindow {
                             rule: crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                 selector,
                                 tap_cost_only: true,
+                                players,
+                                player_condition,
                             },
                             ..
-                        }) if crate::characteristics::selector_matches_permanent(
-                            self.window.cards(),
+                        }) if self.activation_player_condition_matches(
                             &evaluated,
                             active.source_object.unwrap_or(ObjectId::SENTINEL),
                             active.controller,
-                            selector,
-                            source,
-                            &self.name_rules,
+                            actor,
+                            player_condition.as_deref(),
+                        ) && players.map_or_else(
+                            || crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                &evaluated,
+                                active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                active.controller,
+                                selector,
+                                source,
+                                &self.name_rules,
+                            ),
+                            |rel| self.static_player_relation_matches(rel, active.controller, actor),
                         )
                     )
             }) || evaluated.objects.values().any(|permanent| {
@@ -298,14 +377,25 @@ impl EffectWindow {
                                 crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                     selector,
                                     tap_cost_only: true,
-                                } if crate::characteristics::selector_matches_permanent(
-                                    self.window.cards(),
+                                    players,
+                                    player_condition,
+                                } if self.activation_player_condition_matches(
                                     &evaluated,
                                     permanent.object,
                                     perm_ctrl,
-                                    selector,
-                                    source,
-                                    &self.name_rules,
+                                    actor,
+                                    player_condition.as_deref(),
+                                ) && players.map_or_else(
+                                    || crate::characteristics::selector_matches_permanent(
+                                        self.window.cards(),
+                                        &evaluated,
+                                        permanent.object,
+                                        perm_ctrl,
+                                        selector,
+                                        source,
+                                        &self.name_rules,
+                                    ),
+                                    |rel| self.static_player_relation_matches(rel, perm_ctrl, actor),
                                 )
                             )
                         })
@@ -348,7 +438,13 @@ impl EffectWindow {
                             ManaPaymentError::WrongTotal,
                         ));
                     }
+                    if evaluated.sacrifice_prohibited(card.id()) {
+                        return Err(EffectError::InvalidCastResource);
+                    }
                     if tap {
+                        if current.cant_become_tapped_except_attacking {
+                            return Err(EffectError::CreatureTapRestricted);
+                        }
                         Self::validate_creature_tap_history(card, current)?;
                     }
                     self.begin_sacrifice_mana(
@@ -388,10 +484,14 @@ impl EffectWindow {
                     if candidate.zone != ObjectZone::Battlefield
                         || candidate.controller != Some(actor)
                         || !matches
+                        || evaluated.sacrifice_prohibited(*object)
                     {
                         return Err(EffectError::InvalidCastResource);
                     }
                     if tap {
+                        if current.cant_become_tapped_except_attacking {
+                            return Err(EffectError::CreatureTapRestricted);
+                        }
                         Self::validate_creature_tap_history(card, current)?;
                     }
                     let sacrificed = self
@@ -649,6 +749,7 @@ impl EffectWindow {
             if target.zone != ObjectZone::Battlefield
                 || target.controller != Some(actor)
                 || !target.has_type(CardType::Artifact)
+                || target.cant_become_tapped_except_attacking
             {
                 return Err(EffectError::InvalidCastResource);
             }
@@ -661,6 +762,9 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
             if !skip_source_tap {
+                if current.cant_become_tapped_except_attacking {
+                    return Err(EffectError::CreatureTapRestricted);
+                }
                 Self::validate_creature_tap_history(card, current)?;
             }
             card
@@ -967,73 +1071,82 @@ impl EffectWindow {
                 Vec::new()
             }
         };
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut pre_turn_up_append = RulesJournal::default();
+        if !skip_source_tap {
+            next.turn_face_up_if_pending_before_event(
+                paid_object.id(),
+                crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                crate::occurrence::EventCause::MechanismUnit,
+                &mut pre_turn_up_append,
+            )?;
+        }
         let window = if skip_source_tap {
             match &parent {
-                ManaParent::Priority => self
+                ManaParent::Priority => next
                     .window
-                    .record_mana_action(self.window.revision(), actor)?,
+                    .record_mana_action(next.window.revision(), actor)?,
                 ManaParent::CombatPayment(_) => {
-                    self.window
-                        .record_declaration_taps(self.window.revision(), actor, &[])?
+                    next.window
+                        .record_declaration_taps(next.window.revision(), actor, &[])?
                         .0
                 }
-                ManaParent::Casting(entry) | ManaParent::Recovery(_, entry) => self
+                ManaParent::Casting(entry) | ManaParent::Recovery(_, entry) => next
                     .window
-                    .record_resolution_mana_action(self.window.revision(), *entry)?,
-                ManaParent::Payment(work) => self
+                    .record_resolution_mana_action(next.window.revision(), *entry)?,
+                ManaParent::Payment(work) => next
                     .window
-                    .record_resolution_mana_action(self.window.revision(), work.cursor.entry)?,
+                    .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
             }
         } else {
             match &parent {
                 ManaParent::Priority => {
                     if external_tap_mana {
                         let source_ctrl = paid_object.controller().unwrap_or(actor);
-                        self.window.record_external_tap_action(
-                            self.window.revision(),
+                        next.window.record_external_tap_action(
+                            next.window.revision(),
                             actor,
                             source_ctrl,
                             paid_object.id(),
                         )?
                     } else {
-                        self.window.record_tap_action(
-                            self.window.revision(),
+                        next.window.record_tap_action(
+                            next.window.revision(),
                             actor,
                             paid_object.id(),
                         )?
                     }
                 }
                 ManaParent::CombatPayment(_) => {
-                    self.window
+                    next.window
                         .record_declaration_taps(
-                            self.window.revision(),
+                            next.window.revision(),
                             actor,
                             &[paid_object.id()],
                         )?
                         .0
                 }
-                ManaParent::Casting(entry) => self.window.record_resolution_tap(
-                    self.window.revision(),
+                ManaParent::Casting(entry) => next.window.record_resolution_tap(
+                    next.window.revision(),
                     *entry,
                     actor,
                     paid_object.id(),
                 )?,
-                ManaParent::Recovery(_, entry) => self.window.record_resolution_tap(
-                    self.window.revision(),
+                ManaParent::Recovery(_, entry) => next.window.record_resolution_tap(
+                    next.window.revision(),
                     *entry,
                     actor,
                     paid_object.id(),
                 )?,
-                ManaParent::Payment(work) => self.window.record_resolution_tap(
-                    self.window.revision(),
+                ManaParent::Payment(work) => next.window.record_resolution_tap(
+                    next.window.revision(),
                     work.cursor.entry,
                     actor,
                     paid_object.id(),
                 )?,
             }
         };
-        let mut next = self.clone();
-        next.revision = revision;
         next.window = window;
         for key in consumed_first_each_turn {
             next.source_cast_uses.insert(key);
@@ -1055,6 +1168,13 @@ impl EffectWindow {
             next.characteristics
                 .exhausted
                 .insert(mana_exhaust_key.clone());
+        }
+        if activation_conditions
+            .iter()
+            .any(crate::activated::ActivationRestriction::is_exhaust_keyword)
+        {
+            next.characteristics
+                .record_exhaust_activated_this_turn(actor);
         }
         let storage_change =
             if selected == ManaOutput::CounterBased(CounterManaYield::RemoveStorageCounters) {
@@ -1088,7 +1208,7 @@ impl EffectWindow {
             payment.map(|allocation| &allocation.from_lots),
         )?;
         next.debit_mana(actor, &spend);
-        let mut append = RulesJournal::default();
+        let mut append = pre_turn_up_append;
         for rule in current.active_battlefield_rules() {
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
@@ -2446,6 +2566,286 @@ impl EffectWindow {
         out
     }
 
+    fn check_player_wide_mana_activation_restrictions(
+        &self,
+        actor: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<(), EffectError> {
+        self.check_opponents_turn_restriction(actor, evaluated, None)?;
+        if self.temporary_rules.iter().any(|active| {
+            if active.consumed {
+                return false;
+            }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::CantActivateAbilities {
+                    nonmana_only: false,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+            {
+                return true;
+            }
+            if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                        tap_cost_only: false,
+                        players: Some(rel),
+                        player_condition,
+                        ..
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+            {
+                return self.static_player_relation_matches(*rel, active.controller, actor)
+                    && self.activation_player_condition_matches(
+                        evaluated,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        actor,
+                        player_condition.as_deref(),
+                    );
+            }
+            false
+        }) || evaluated.objects.values().any(|permanent| {
+            permanent.zone == ObjectZone::Battlefield
+                && permanent.controller.is_some_and(|perm_ctrl| {
+                    Self::permanent_has_restriction(permanent, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                                tap_cost_only: false,
+                                players: Some(rel),
+                                player_condition,
+                                ..
+                            } if self.static_player_relation_matches(*rel, perm_ctrl, actor)
+                                && self.activation_player_condition_matches(
+                                    evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    actor,
+                                    player_condition.as_deref(),
+                                )
+                        )
+                    })
+                })
+        }) {
+            return Err(EffectError::ManaActivationConditionNotMet);
+        }
+        Ok(())
+    }
+
+    /// Active command-zone emblem mana abilities currently controlled by `player`
+    /// (`(sentinel_source, emblem_id, ability_id)`).
+    pub fn active_emblem_mana_abilities(
+        &self,
+        player: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::emblem::EmblemId,
+        crate::mana::ManaAbilityId,
+    )> {
+        let mut out = Vec::new();
+        for emblem in self.characteristics.emblems.values() {
+            if emblem.controller != player {
+                continue;
+            }
+            if let crate::emblem::EmblemDefinition::Authored { mana, .. } = &emblem.definition {
+                for ab in mana {
+                    out.push((ObjectId::SENTINEL, emblem.id, ab.id));
+                }
+            }
+        }
+        out
+    }
+
+    fn activate_emblem_mana_ability(
+        &self,
+        revision: u64,
+        actor: SeatId,
+        emblem_id: crate::emblem::EmblemId,
+        ability_id: crate::mana::ManaAbilityId,
+        authorized_parent: Option<ManaParent>,
+        choices: ManaActivationChoices<'_>,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        let ManaActivationChoices {
+            payment,
+            bundle,
+            cost_objects,
+            recipient,
+            restricted,
+        } = choices;
+        if bundle.is_some()
+            || recipient.is_some()
+            || restricted.is_some_and(|r| !r.is_empty())
+            || cost_objects.is_some_and(|objs| !objs.is_empty())
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        self.check_player_wide_mana_activation_restrictions(actor, &evaluated)?;
+        let parent = match authorized_parent {
+            Some(parent) => parent,
+            None => self.mana_activation_parent(actor)?,
+        };
+        let emblem = self
+            .characteristics
+            .emblems
+            .get(&emblem_id)
+            .ok_or(EffectError::UnknownManaAbility)?;
+        if emblem.controller != actor {
+            return Err(EffectError::UnknownManaAbility);
+        }
+        let crate::emblem::EmblemDefinition::Authored { mana, .. } = &emblem.definition else {
+            return Err(EffectError::UnknownManaAbility);
+        };
+        let mana_ab = mana
+            .iter()
+            .find(|ab| ab.id == ability_id)
+            .ok_or(EffectError::UnknownManaAbility)?;
+
+        let mut skip_source_tap = false;
+        let mut pay_life: Option<RulesInteger> = None;
+        let mut pay_mana: Option<ManaCost> = None;
+        let mut restriction: Option<crate::mana::ManaRestriction> = None;
+        let mut cursor = mana_ab.output.clone();
+        while let ManaOutput::Modified { output, modifier } = cursor {
+            match modifier {
+                crate::mana::ManaOutputModifier::SkipSourceTap => {
+                    skip_source_tap = true;
+                    cursor = *output;
+                }
+                crate::mana::ManaOutputModifier::PayLife(amount) => {
+                    pay_life = Some(match pay_life {
+                        Some(prev) => prev.plus(&amount),
+                        None => amount,
+                    });
+                    cursor = *output;
+                }
+                crate::mana::ManaOutputModifier::PayMana(cost) => {
+                    pay_mana = Some(match pay_mana {
+                        Some(mut prev) => {
+                            prev.generic = prev.generic.plus(&cost.generic);
+                            for (k, v) in cost.required {
+                                let e = prev.required.entry(k).or_insert_with(|| 0.into());
+                                *e = e.plus(&v);
+                            }
+                            prev
+                        }
+                        None => cost,
+                    });
+                    cursor = *output;
+                }
+                crate::mana::ManaOutputModifier::Restrict(
+                    crate::mana::ManaOutputRestriction::Fixed(rule),
+                ) => {
+                    restriction = Some(rule);
+                    cursor = *output;
+                }
+                _ => return Err(EffectError::UnknownManaAbility),
+            }
+        }
+        if !skip_source_tap {
+            return Err(EffectError::UnknownManaAbility);
+        }
+        if let Some(cost_life) = &pay_life
+            && (!self
+                .life
+                .get(actor)
+                .is_some_and(|current_life| current_life >= cost_life)
+                || evaluated.life_and_creature_costs_prohibited()
+                || self
+                    .life_total_cant_change_players(&evaluated)
+                    .contains(&actor)
+                || self.life_loss_prohibitions().contains(&actor))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mana_spend = if let Some(cost) = &pay_mana {
+            Some((
+                cost.clone(),
+                self.prepare_mana_payment(cost, payment, actor)?,
+            ))
+        } else if payment.is_some() {
+            return Err(EffectError::InvalidCastResource);
+        } else {
+            None
+        };
+
+        let ability = crate::mana::ManaAbilityRef::Emblem(emblem_id, ability_id);
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut append = RulesJournal::default();
+        if let Some(cost_life) = pay_life {
+            next.pay_life_at_cut(
+                actor,
+                cost_life,
+                crate::occurrence::EventCause::ManaAbilityCost {
+                    source: ObjectId::SENTINEL,
+                    ability,
+                },
+                None,
+                &mut append,
+            )?;
+        }
+        if let Some((_cost, spend)) = mana_spend {
+            next.spend_mana_lots(
+                actor,
+                &spend,
+                &[],
+                payment.map(|allocation| &allocation.from_lots),
+            )?;
+            next.debit_mana(actor, &spend);
+        }
+        match cursor {
+            ManaOutput::Fixed(produced) => {
+                let production = next.credit_mana_at_cut(
+                    ObjectId::SENTINEL,
+                    ability,
+                    (actor, actor),
+                    produced,
+                    restriction,
+                    false,
+                    None,
+                    &mut append,
+                )?;
+                Ok(ManaActivationProgress::new(
+                    next,
+                    ManaActivationResult::Complete { production },
+                    append,
+                ))
+            }
+            ManaOutput::ChooseColor { amount, colors } => {
+                if colors.is_empty() {
+                    return Err(EffectError::UnknownManaAbility);
+                }
+                let frame = ManaColorChoice {
+                    revision,
+                    source: ObjectId::SENTINEL,
+                    ability,
+                    chooser: actor,
+                    amount,
+                    colors,
+                };
+                next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                    frame: frame.clone(),
+                    parent,
+                    controller_damage: None,
+                    triggered: false,
+                    activation_controller: Some(actor),
+                    restriction,
+                    sacrificed_source: None,
+                })));
+                Ok(ManaActivationProgress::new(
+                    next,
+                    ManaActivationResult::Pending { frame },
+                    append,
+                ))
+            }
+            _ => Err(EffectError::UnknownManaAbility),
+        }
+    }
+
     fn activate_pay_life_mana_rule(
         &self,
         revision: u64,
@@ -2453,20 +2853,8 @@ impl EffectWindow {
         source: ObjectId,
         rule_id: crate::characteristics::StaticAbilityId,
     ) -> Result<ManaActivationProgress, EffectError> {
-        // Check player-wide mana-ability activation prohibition.
-        if self.temporary_rules.iter().any(|active| {
-            !active.consumed
-                && active.resolved_players.contains(&actor)
-                && matches!(
-                    active.rule,
-                    crate::program::TemporaryRuleKind::CantActivateAbilities {
-                        nonmana_only: false,
-                        ..
-                    }
-                )
-        }) {
-            return Err(EffectError::ManaActivationConditionNotMet);
-        }
+        let evaluated = self.evaluated_characteristics()?;
+        self.check_player_wide_mana_activation_restrictions(actor, &evaluated)?;
         let Some((matched_src, _, life, add)) = self
             .active_pay_life_mana_rules(actor)
             .into_iter()
@@ -2520,6 +2908,132 @@ impl EffectWindow {
             ManaActivationResult::Complete { production },
             append,
         ))
+    }
+
+    /// Active CR 116.2 temporary instant-speed payment actions currently available to `player`
+    /// (`(rule_id, mana_cost)`). Returns empty when `player` does not currently have priority.
+    pub fn active_instant_payment_actions(&self, player: SeatId) -> Vec<(u64, ManaCost)> {
+        if self.ensure_resolution_or_idle().is_err()
+            || self.window.validate_action_actor(player).is_err()
+        {
+            return Vec::new();
+        }
+        self.temporary_rules
+            .iter()
+            .filter_map(|active| {
+                if active.consumed {
+                    return None;
+                }
+                let crate::program::TemporaryRuleKind::PayCostAnyTimeAsInstant {
+                    mana_cost, ..
+                } = &active.rule
+                else {
+                    return None;
+                };
+                let applies = if active.resolved_players.is_empty() {
+                    active.controller == player
+                } else {
+                    active.resolved_players.contains(&player)
+                };
+                applies.then(|| (active.id, mana_cost.clone()))
+            })
+            .collect()
+    }
+
+    /// Take a CR 116.2 / CR 611.2 temporary instant-speed payment special action (e.g. Guardian
+    /// Angel's "Until end of turn, you may pay {1} any time you could cast an instant. If you do,
+    /// prevent the next 1 damage that would be dealt to that permanent or player this turn.").
+    ///
+    /// Does not use the stack; requires `actor` to have priority and pay the rule's mana cost.
+    pub fn take_instant_payment_action(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        rule_id: u64,
+        payment: Option<&ManaPayment>,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        self.window.validate_action_actor(actor)?;
+        let Some(active) = self.temporary_rules.iter().find(|r| {
+            !r.consumed
+                && r.id == rule_id
+                && matches!(
+                    r.rule,
+                    crate::program::TemporaryRuleKind::PayCostAnyTimeAsInstant { .. }
+                )
+                && if r.resolved_players.is_empty() {
+                    r.controller == actor
+                } else {
+                    r.resolved_players.contains(&actor)
+                }
+        }) else {
+            return Err(EffectError::ActivationConditionNotMet);
+        };
+        let crate::program::TemporaryRuleKind::PayCostAnyTimeAsInstant {
+            mana_cost, action, ..
+        } = &active.rule
+        else {
+            unreachable!()
+        };
+        let (spend, restricted_spend) = self.prepare_special_action_mana_payment(
+            mana_cost,
+            payment,
+            actor,
+            crate::mana::ManaSpecialAction::TemporaryInstantAction,
+        )?;
+        let mut next = self.clone();
+        next.revision = revision;
+        next.window = next.window.record_special_action(actor)?;
+        let mut append = RulesJournal::default();
+        next.spend_mana_lots(
+            actor,
+            &spend,
+            &restricted_spend,
+            payment.map(|allocation| &allocation.from_lots),
+        )?;
+        next.debit_restricted_mana(actor, &restricted_spend)?;
+        next.debit_mana(actor, &spend);
+        match action {
+            crate::program::TemporaryInstantAction::PreventNextDamageToCapturedTarget {
+                amount,
+            } => {
+                let target = active.target.ok_or(EffectError::InconsistentProgram)?;
+                let protected = match target {
+                    TargetRef::Object(id) => crate::damage::DamageEffectTarget::Permanent(id),
+                    TargetRef::Player(seat) => crate::damage::DamageEffectTarget::Player(seat),
+                    TargetRef::Stack(_) => return Err(EffectError::InconsistentProgram),
+                };
+                let source_entry = active
+                    .source_entry
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let shield = next.damage_state.add_shield(
+                    source_entry,
+                    protected,
+                    RulesInteger::from(i64::from(*amount)),
+                )?;
+                let before = self.rules_snapshot(None)?;
+                let created = crate::damage::DamageEffectCreation::Prevention {
+                    shield,
+                    instruction: 0,
+                };
+                next.emit_from(
+                    crate::occurrence::EventCause::Instruction {
+                        entry: source_entry,
+                        instruction: 0,
+                    },
+                    &before,
+                    None,
+                    &mut append,
+                    |_, _, _| {
+                        Ok(vec![
+                            crate::occurrence::RulesOccurrence::DamageEffectCreated(created),
+                        ])
+                    },
+                )?;
+            }
+        }
+        Ok(RulesTransition::new(next, (), append))
     }
 
     fn resolve_sacrificed_producible_output(

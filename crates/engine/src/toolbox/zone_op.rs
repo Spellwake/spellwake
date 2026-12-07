@@ -23,6 +23,17 @@ use crate::{
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary};
 use std::collections::BTreeSet;
 
+/// Post-exile cast permission and optional keyword action emitted when objects are exiled
+/// (CR 701.66 Airbend: owner may cast while exiled for `{2}` rather than its mana cost, and
+/// emits `PlayerTriggerAction::Airbended`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostExileGrant {
+    /// Alternative mana cost the exiled card's owner may pay to cast it while it remains exiled.
+    pub owner_alt_cost: crate::mana::ManaCost,
+    /// Optional keyword action occurrence emitted for the controller when objects are exiled.
+    pub keyword_action: Option<crate::program::PlayerTriggerAction>,
+}
+
 /// Optional constraint enforced on multi-object selection prompts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionConstraint {
@@ -365,6 +376,18 @@ pub struct ZoneOpSpec {
     /// Conditional entering counters placed on each object entering the battlefield whose
     /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
     pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
+    /// When `true`, each returning object enters the battlefield with the counters previously
+    /// noted for its exiled incarnation (CR 122.6 / 614.1c, e.g. Tawnos's Coffin).
+    pub enter_with_noted_counters: bool,
+    /// Optional post-exile alternative-cost cast permission and keyword action (CR 701.66 Airbend).
+    pub post_exile_grant: Option<PostExileGrant>,
+    /// Optional player performing the zone operation when distinct from the resolving controller
+    /// (e.g. "Target opponent ... exiles it face down", tracked for `PlayerSelector::ExilersOf`).
+    pub actor: Option<PlayerSelector>,
+    /// When `true`, the operation is all-or-nothing: if fewer than `min` candidates exist in
+    /// `source`, zero objects are moved and `bind_succeeded` / `last_action_succeeded` are `false`
+    /// (e.g. "Place exactly two cards named Hydra Head onto the battlefield ... If you can't, ...").
+    pub require_exact_min: bool,
 }
 
 impl ZoneOpSpec {
@@ -385,6 +408,10 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -462,6 +489,10 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -495,6 +526,10 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -633,6 +668,10 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -653,6 +692,10 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -860,6 +903,7 @@ impl ZoneOpSpec {
                 .blocking_attacker
                 .as_ref()
                 .is_some_and(ObjectQuery::uses_target)
+            || self.actor.as_ref().is_some_and(PlayerSelector::uses_target)
             || self
                 .conditional_entering_counters
                 .iter()
@@ -895,6 +939,9 @@ impl ZoneOpSpec {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.source.validate_vocabulary(vocabulary)?;
+        if let Some(actor) = &self.actor {
+            actor.validate_vocabulary(vocabulary)?;
+        }
         match &self.selection {
             ZoneSelection::All => {}
             ZoneSelection::Random { count, chooser } => {

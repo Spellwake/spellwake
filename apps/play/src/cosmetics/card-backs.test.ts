@@ -118,16 +118,16 @@ describe("locked 43-item store catalog + 10 Patreon exclusives", () => {
     );
     // All 10 Patreon exclusive sleeves & card backs resolve by DB UUID and asset_ref
     for (const [uuid, id] of [
-      ["e0000004-0001-4000-8000-000000000001", "patreon-01-initiate-sleeve"],
-      ["e0000004-0001-4000-8000-000000000002", "patreon-01-initiate-back"],
-      ["e0000004-0001-4000-8000-000000000005", "patreon-02-adept-sleeve"],
-      ["e0000004-0001-4000-8000-000000000006", "patreon-02-adept-back"],
-      ["e0000004-0001-4000-8000-000000000009", "patreon-03-mage-sleeve"],
-      ["e0000004-0001-4000-8000-000000000010", "patreon-03-mage-back"],
-      ["e0000004-0001-4000-8000-000000000013", "patreon-04-archmage-sleeve"],
-      ["e0000004-0001-4000-8000-000000000014", "patreon-04-archmage-back"],
-      ["e0000004-0001-4000-8000-000000000017", "patreon-05-benefactor-sleeve"],
-      ["e0000004-0001-4000-8000-000000000018", "patreon-05-benefactor-back"],
+      ["e0000006-0001-4000-8000-000000000001", "patreon-01-initiate-sleeve"],
+      ["e0000006-0001-4000-8000-000000000002", "patreon-01-initiate-back"],
+      ["e0000006-0001-4000-8000-000000000005", "patreon-02-adept-sleeve"],
+      ["e0000006-0001-4000-8000-000000000006", "patreon-02-adept-back"],
+      ["e0000006-0001-4000-8000-000000000009", "patreon-03-mage-sleeve"],
+      ["e0000006-0001-4000-8000-000000000010", "patreon-03-mage-back"],
+      ["e0000006-0001-4000-8000-000000000013", "patreon-04-archmage-sleeve"],
+      ["e0000006-0001-4000-8000-000000000014", "patreon-04-archmage-back"],
+      ["e0000006-0001-4000-8000-000000000017", "patreon-05-benefactor-sleeve"],
+      ["e0000006-0001-4000-8000-000000000018", "patreon-05-benefactor-back"],
     ] as const) {
       expect(resolveSleeve3DSpec(uuid)?.id).toBe(id);
       expect(resolveSleeve3DSpec(id)?.id).toBe(id);

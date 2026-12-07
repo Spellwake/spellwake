@@ -88,6 +88,29 @@ pub(crate) fn parse_static_condition(ts: &mut TokenStream<'_>) -> PResult<Condit
 fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     let cp = ts.checkpoint();
 
+    // `you did not / didn't pay ~'s emerge cost` / `you paid ~'s emerge cost`
+    {
+        let ecp = ts.checkpoint();
+        let negated =
+            ts.eat_any_phrase(&[&["you", "did", "not", "pay"], &["you", "didn't", "pay"]]);
+        let positive = !negated && ts.eat_phrase(&["you", "paid"]);
+        if (negated || positive)
+            && ((ts.eat_tilde() && ts.eat_word("'s"))
+                || ts.eat_phrase(&["this", "creature's"])
+                || ts.eat_phrase(&["this", "spell's"])
+                || ts.eat_word("its"))
+            && ts.eat_phrase(&["emerge", "cost"])
+        {
+            let flag = ConditionExpr::Flag(ConditionFlag::PaidEmergeCost);
+            return Ok(if negated {
+                ConditionExpr::Not(Box::new(flag))
+            } else {
+                flag
+            });
+        }
+        ts.restore(ecp);
+    }
+
     // `you've visited an Attraction this turn`
     if ts.eat_phrase(&["you've", "visited", "an", "attraction", "this", "turn"]) {
         return Ok(ConditionExpr::Compare {

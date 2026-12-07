@@ -272,6 +272,58 @@ export const fieldRow2 = style({
   },
 });
 
+export const fieldRowEqual = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "12px",
+  "@media": {
+    "(max-width: 680px)": {
+      gridTemplateColumns: "minmax(0, 1fr)",
+    },
+  },
+});
+
+export const releaseRow = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) 108px",
+  gap: "12px",
+  alignItems: "end",
+  "@media": {
+    "(max-width: 680px)": {
+      gridTemplateColumns: "minmax(0, 1fr)",
+    },
+  },
+});
+
+export const statRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "flex-end",
+  gap: "14px 20px",
+});
+
+export const compactStatBox = style({
+  display: "inline-flex",
+  alignItems: "center",
+  width: "108px",
+  height: "44px",
+  paddingInline: "6px",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.edge}`,
+  backgroundColor: t.color.field,
+  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+  transition: "border-color 140ms ease, box-shadow 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: t.chrome.selectedBorder,
+    },
+    "&:focus-within": {
+      borderColor: t.color.goldEdge,
+      boxShadow: "0 0 0 2px rgba(180, 149, 95, 0.14)",
+    },
+  },
+});
+
 export const fieldRow3 = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr)",
@@ -580,7 +632,8 @@ export const richEditorToolbar = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "8px",
+  flexWrap: "wrap",
+  gap: "6px 8px",
   padding: "5px 8px",
   background: "rgba(255, 255, 255, 0.02)",
   selectors: {
@@ -600,6 +653,7 @@ export const richEditorToolbar = style({
 export const richToolbarGroup = style({
   display: "inline-flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: "2px",
 });
 
@@ -940,4 +994,157 @@ export const symbolEmpty = style({
   textAlign: "center",
   font: `400 12.5px/1.3 ${t.font.face}`,
   color: t.color.muted,
+});
+
+export const colorIndicatorRow = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "44px",
+});
+
+export const colorIndicatorBtn = style({
+  appearance: "none",
+  width: "30px",
+  height: "30px",
+  borderRadius: "999px",
+  border: `1px solid ${t.color.edge}`,
+  background: "rgba(18, 22, 31, 0.72)",
+  color: t.color.muted,
+  font: `600 12px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "border-color 120ms ease, background 120ms ease, transform 120ms ease, color 120ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(224, 204, 164, 0.45)",
+      color: shellTokens.ink,
+    },
+    '&[data-active="true"]': {
+      borderColor: t.color.gold,
+      color: "#15120e",
+      boxShadow: "0 0 0 2px rgba(215, 183, 124, 0.22)",
+    },
+    '&[data-color="W"][data-active="true"]': { background: "#efe6cc" },
+    '&[data-color="U"][data-active="true"]': { background: "#5ba6de" },
+    '&[data-color="B"][data-active="true"]': { background: "#9b8eaa" },
+    '&[data-color="R"][data-active="true"]': { background: "#e27152" },
+    '&[data-color="G"][data-active="true"]': { background: "#5cb27a" },
+  },
+});
+
+/* Unified Set Symbol + Rules Engine Plugin controls inside Edit Custom Set dialog */
+
+export const setSymbolBlock = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+});
+
+export const pluginSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  paddingTop: "14px",
+  borderTop: `1px solid ${t.glass.divider}`,
+});
+
+export const pluginHeader = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+});
+
+export const pluginCount = style({
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+  color: t.ink.muted,
+});
+
+export const pluginEmpty = style({
+  margin: 0,
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+  lineHeight: 1.45,
+  color: t.ink.muted,
+});
+
+export const pluginSubgroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const pluginSubLabel = style({
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+  fontWeight: 500,
+  color: t.ink.secondary,
+});
+
+export const pluginChipRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "6px",
+});
+
+export const pluginChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  padding: "4px 8px 4px 10px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+});
+
+export const pluginChipRemove = style({
+  appearance: "none",
+  border: "none",
+  background: "transparent",
+  color: t.ink.muted,
+  cursor: "pointer",
+  padding: "0 2px",
+  lineHeight: 1,
+  fontSize: t.type.xs,
+  selectors: {
+    "&:hover": {
+      color: t.ink.primary,
+    },
+  },
+});
+
+export const pluginInlineAdd = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+});
+
+export const pluginMacroList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const pluginMacroCard = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  padding: "10px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
+});
+
+export const pluginMacroTopRow = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 0.9fr) auto",
+  gap: "8px",
+  alignItems: "center",
 });

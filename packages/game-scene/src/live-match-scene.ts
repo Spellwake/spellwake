@@ -6,6 +6,10 @@
  * screenshot capture without permanent `preserveDrawingBuffer` GPU overhead.
  */
 import * as THREE from "three";
+import {
+  cleanCardCornerWedges,
+  cleanThreeTextureCorners,
+} from "@spellwake/stage-3d";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -317,6 +321,8 @@ export type LiveMatchSceneHandle = {
   triggerEffect(event: SceneEffectEvent): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
+  /** Roll any die from the player's equipped 3D polyhedral set (d4, d6, d8, d10, d12, d20). */
+  rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number;
   /** Flip the real 3D milled d2 coin seated beside the viewer's playmat. */
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails";
   /** Inspect current camera framing state (used by DEV camera inspector). */
@@ -1619,9 +1625,10 @@ export function mountLiveMatchScene(
         const svgCanvas = document.createElement("canvas");
         svgCanvas.width = 600;
         svgCanvas.height = 840;
-        const ctx = svgCanvas.getContext("2d");
+        const ctx = svgCanvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return;
         ctx.drawImage(sleeveImg, 0, 0, svgCanvas.width, svgCanvas.height);
+        cleanCardCornerWedges(ctx, svgCanvas.width, svgCanvas.height);
         const tex = ownTex(new THREE.CanvasTexture(svgCanvas));
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = maxAnisotropy;
@@ -1680,11 +1687,12 @@ export function mountLiveMatchScene(
     if (!promise) {
       promise = textureLoader
         .loadAsync(url)
-        .then((tex) => {
+        .then((rawTex) => {
           if (lifetime.disposed) {
-            tex.dispose();
+            rawTex.dispose();
             return null;
           }
+          const tex = cleanThreeTextureCorners(rawTex);
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAnisotropy;
           ownTex(tex);
@@ -3535,6 +3543,13 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
+      const pos = tabletopProps.getDiceWorldPosition();
+      vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
+      scheduleRender();
+      return value;
+    },
+    rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
+      const value = tabletopProps.rollDie(sides, seedValue);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();

@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rebuild on shared CardWorkbench (matching DeckBuilder/CubeBuilder) and obsidian-glass tokens (remove inline styles).
 /**
  * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
  * User review: Bad design — must be completely reworked to match DeckBuilderPage's card-forward

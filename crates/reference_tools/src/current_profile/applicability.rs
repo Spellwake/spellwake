@@ -244,6 +244,7 @@ native!(StaticContinuousAbility, self, {
         Self::EventReplacement { .. }
         | Self::ManaReplacement { .. }
         | Self::Companion { .. }
+        | Self::CommanderDeckRule { .. }
         | Self::ZoneEntryProhibition { .. }
         | Self::PlayerKeywordGrant { .. }
         | Self::ControlChangeProhibition { .. }
@@ -1000,6 +1001,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::GrantStatic(_)
         | ResolvedPart::GrantZoneReplacement { .. }
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
+        | ResolvedPart::RetainAttachments { .. }
         | ResolvedPart::CompoundAbilities(_)
         | ResolvedPart::CombatDeclarationTax(_)
         | ResolvedPart::WordTextChange(_) => Err(ApplicabilityError),
@@ -1017,6 +1019,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::SetToughness(_)
         | ResolvedPart::ModifyPT(_)
         | ResolvedPart::GrantLoyalty { .. }
+        | ResolvedPart::ExtraPowerUpActivation
         | ResolvedPart::SwitchPT => Ok(()),
     })
 });
@@ -1098,7 +1101,8 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::Step { .. }
             | TriggerRelated::DamageDealtToPermanent { .. }
             | TriggerRelated::CounterDelta { .. }
-            | TriggerRelated::ReflexiveTrigger { .. } => Ok(()),
+            | TriggerRelated::ReflexiveTrigger { .. }
+            | TriggerRelated::DieRollResult(_) => Ok(()),
         })
 });
 native!(WaitingInstance, self, {
@@ -1487,6 +1491,7 @@ native!(GameInput, self, {
         | GameCommand::TurnFaceUp { .. }
         | GameCommand::Foretell { .. }
         | GameCommand::Suspend { .. }
+        | GameCommand::DiscardSpecialAction { .. }
         | GameCommand::Plot { .. }
         | GameCommand::CastWithResources { .. }
         | GameCommand::Concede
@@ -1727,6 +1732,7 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::ReturnFromLinkedExile
                 | ZoneReason::ReturnFromGraveyardToBattlefield
                 | ZoneReason::Manifest
+                | ZoneReason::Conjure
                 | ZoneReason::ExileToBattlefield
                 | ZoneReason::HandToBattlefield
                 | ZoneReason::LookTopToBattlefield
@@ -1923,7 +1929,16 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::TriggeredAbilityPlaced { .. }
         | RulesOccurrence::CreatureEnlisted { .. }
         | RulesOccurrence::CreatureTrained { .. }
-        | RulesOccurrence::RingBearerChosen { .. } => Ok(()),
+        | RulesOccurrence::RingBearerChosen { .. }
+        | RulesOccurrence::TargetsChosen { .. }
+        | RulesOccurrence::AttractionOpened { .. }
+        | RulesOccurrence::RolledToVisitAttractions { .. }
+        | RulesOccurrence::AttractionVisited { .. }
+        | RulesOccurrence::AttractionPrizeClaimed { .. }
+        | RulesOccurrence::StickerPut { .. }
+        | RulesOccurrence::PlanarDieRolled { .. }
+        | RulesOccurrence::ContraptionAssembled { .. }
+        | RulesOccurrence::ContraptionCranked { .. } => Ok(()),
     }
 });
 

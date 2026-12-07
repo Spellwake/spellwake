@@ -401,6 +401,31 @@ pub(super) fn parse_subject_trigger_verb(
     ts: &mut TokenStream<'_>,
     mut subject: SubjectRef,
 ) -> PResult<(Vec<TriggerEvent>, Option<ConditionExpr>)> {
+    // `<subj> enter(s) or leave(s) enchanted zone` (`Zone of Flame`)
+    if ts.eat_any_phrase(&[
+        &["enter", "or", "leave", "enchanted", "zone"],
+        &["enters", "or", "leaves", "enchanted", "zone"],
+    ]) {
+        return Ok((
+            vec![
+                TriggerEvent::ZoneChange {
+                    from: None,
+                    exclude_from: None,
+                    to: Some(ZoneKind::EnchantedZone),
+                    subject: subject.clone(),
+                    by_controller_spell_or_ability: false,
+                },
+                TriggerEvent::ZoneChange {
+                    from: Some(ZoneKind::EnchantedZone),
+                    exclude_from: None,
+                    to: None,
+                    subject,
+                    by_controller_spell_or_ability: false,
+                },
+            ],
+            None,
+        ));
+    }
     if ts.eat_any_phrase(&[
         &["enters", "the", "battlefield"],
         &["enter", "the", "battlefield"],
@@ -421,6 +446,25 @@ pub(super) fn parse_subject_trigger_verb(
                 &["under", "enchanted", "opponent's", "control"],
             ]) {
                 flt.controller = Some(ControllerRelation::EnchantedPlayer);
+            }
+        } else if let SubjectRef::Compound(ref mut items) = subject {
+            let ctrl = if ts.eat_phrase(&["under", "your", "control"]) {
+                Some(ControllerRelation::You)
+            } else if ts.eat_phrase(&["under", "an", "opponent's", "control"]) {
+                Some(ControllerRelation::Opponent)
+            } else if ts.eat_phrase(&["under", "their", "control"]) {
+                Some(ControllerRelation::ThatPlayer)
+            } else {
+                None
+            };
+            if let Some(c) = ctrl {
+                for item in items.iter_mut() {
+                    if let Some(flt) = subject_filter_mut(item)
+                        && flt.controller.is_none()
+                    {
+                        flt.controller = Some(c);
+                    }
+                }
             }
         }
         let (from, exclude_from) = eat_optional_from_zone(ts, false);
@@ -621,6 +665,10 @@ pub(super) fn parse_subject_trigger_verb(
         (&["are", "milled"], SubjectTriggerKind::IsMilled),
         (&["fights"], SubjectTriggerKind::Fights),
         (&["fight"], SubjectTriggerKind::Fights),
+        (
+            &["is", "countered", "or", "fizzles"],
+            SubjectTriggerKind::IsCounteredOrFizzles,
+        ),
         (&["is", "countered"], SubjectTriggerKind::IsCountered),
         (&["are", "countered"], SubjectTriggerKind::IsCountered),
         (&["mentors", "a", "creature"], SubjectTriggerKind::Mentors),
@@ -1081,6 +1129,33 @@ pub(super) fn parse_subject_trigger_verb(
             (Some(a), Some(w)) => Some(super::merge_cond(Some(a), w)),
             (a, w) => a.or(w),
         };
+        {
+            let bcp = ts.checkpoint();
+            if ts.eat_phrase(&["in", "a", "band"]) {
+                let band_spec = match &subject {
+                    SubjectRef::Counted { filter, count } => match count.count {
+                        crate::v2::ir::ValueExpr::Const(n) if n >= 2 => u16::try_from(n)
+                            .ok()
+                            .map(|min_count| ((**filter).clone(), min_count)),
+                        _ => None,
+                    },
+                    SubjectRef::Group(filter)
+                    | SubjectRef::Each(filter)
+                    | SubjectRef::All(filter) => Some(((**filter).clone(), 2)),
+                    _ => None,
+                };
+                if let Some((flt, min_count)) = band_spec {
+                    return Ok((
+                        vec![TriggerEvent::AttackInBand {
+                            filter: flt,
+                            min_count,
+                        }],
+                        attack_cond,
+                    ));
+                }
+            }
+            ts.restore(bcp);
+        }
         if ts.eat_any_phrase(&[&["and", "isn't", "blocked"], &["and", "aren't", "blocked"]]) {
             return Ok((
                 vec![TriggerEvent::SubjectState {
@@ -1336,14 +1411,20 @@ pub(super) fn parse_subject_trigger_verb(
             let combat_only = ts.eat_word("combat");
             let noncombat_only = !combat_only && ts.eat_word("noncombat");
             if ts.eat_word("damage") {
-                let mut dmg_who_cond: Option<ConditionExpr> =
+                let threshold_u16 = threshold.and_then(|(op, n)| {
+                    u16::try_from(n).ok().map(|amt| (op == CompareOp::Eq, amt))
+                });
+                let mut dmg_who_cond: Option<ConditionExpr> = if threshold_u16.is_some() {
+                    None
+                } else {
                     threshold.map(|(op, n)| ConditionExpr::Compare {
                         lhs: Box::new(ValueExpr::PriorActionCount(
                             PriorActionKind::DealtDamageThisWay,
                         )),
                         op,
                         rhs: Box::new(ValueExpr::Const(n)),
-                    });
+                    })
+                };
                 let target = if ts.eat_word("to") {
                     let _ = ts.eat_phrase(&["one", "or", "more", "of"])
                         || ts.eat_phrase(&["one", "or", "more"]);
@@ -1421,6 +1502,15 @@ pub(super) fn parse_subject_trigger_verb(
                         source: Some(subject),
                         target,
                     }
+                } else if let Some((exact, amount)) = threshold_u16 {
+                    TriggerEvent::DealsThresholdDamage {
+                        combat_only,
+                        noncombat_only,
+                        source: Some(subject),
+                        target,
+                        exact,
+                        amount,
+                    }
                 } else {
                     TriggerEvent::DealsDamage {
                         combat_only,
@@ -1455,6 +1545,37 @@ pub(super) fn parse_subject_trigger_verb(
             ));
         }
         ts.restore(bf_cp);
+    }
+
+    // Playtest (`Toofer, Keeper of the Full Grip`): `a spell you control causes you to gain card advantage`
+    if let SubjectRef::Group(ref flt) = subject
+        && flt.any_spell
+        && ts.eat_phrase(&["causes", "you", "to", "gain", "card", "advantage"])
+    {
+        return Ok((
+            vec![TriggerEvent::SpellCausesCardAdvantage {
+                spell_filter: flt.clone(),
+            }],
+            None,
+        ));
+    }
+
+    // Playtest (`Tax Taker`): `<player> pays a tax from <filter>`
+    if let SubjectRef::Player(payer) = subject {
+        let tcp = ts.checkpoint();
+        if ts.eat_phrase(&["pays", "a", "tax", "from"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            return Ok((
+                vec![TriggerEvent::PlayerPaysTax {
+                    payer,
+                    source: Box::new(flt),
+                }],
+                None,
+            ));
+        }
+        ts.restore(tcp);
     }
 
     Err(ts.err("expected trigger event verb"))
@@ -1499,6 +1620,47 @@ fn try_parse_player_who_cond(ts: &mut TokenStream<'_>, player: PlayerRef) -> Opt
                 player: PlayerRef::You,
                 stat: PlayerStatKind::LifeTotal,
             }),
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["who", "doesn't", "have"],
+        &["who", "does", "not", "have"],
+        &["who", "don't", "have"],
+        &["who", "do", "not", "have"],
+    ]) {
+        let _ = ts.eat_any_word(&["a", "an", "any"]);
+        if let Ok(kind) = try_parse(ts, parse_counter_kind)
+            && ts.eat_any_word(&["counter", "counters"])
+        {
+            return Some(ConditionExpr::Not(Box::new(
+                ConditionExpr::PlayerHasCounters {
+                    player,
+                    kind,
+                    min_count: 1,
+                },
+            )));
+        }
+        ts.restore(cp);
+        return None;
+    }
+    if ts.eat_any_phrase(&[&["who", "has"], &["who", "have"]]) {
+        let _ = ts.eat_any_word(&["a", "an", "any"]);
+        if let Ok(kind) = try_parse(ts, parse_counter_kind)
+            && ts.eat_any_word(&["counter", "counters"])
+        {
+            return Some(ConditionExpr::PlayerHasCounters {
+                player,
+                kind,
+                min_count: 1,
+            });
+        }
+        ts.restore(cp);
+        return None;
+    }
+    if ts.eat_phrase(&["who", "is", "afraid", "of", "you"]) {
+        return Some(ConditionExpr::PlayerAfraidOf {
+            player,
+            of: PlayerRef::You,
         });
     }
     ts.restore(cp);

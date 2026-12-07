@@ -31,9 +31,40 @@ impl EffectWindow {
     ) -> Result<RuleProgress, EffectError> {
         loop {
             self.settle_departed_payer(&mut append)?;
+            self.prune_stale_attached_choices();
+            if let Some(frame) = self.pending_scheme_choice_decision()? {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
+            if let Some(frame) = self.pending_attached_choice_decision()? {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
             if let Some(frame) = self
                 .pending_turn_replacement_decision()
                 .or_else(|| self.pending_life_replacement_decision())
+                .or_else(|| self.pending_token_replacement_decision())
+                .or_else(|| self.pending_entering_attacker_decision())
             {
                 return Ok(RuleProgress::new(
                     self,
@@ -322,16 +353,12 @@ impl EffectWindow {
                             append,
                         ));
                     }
-                    DamageProgressStep::CombatComplete {
-                        additional_step_required,
-                    } => {
+                    DamageProgressStep::CombatComplete { completion } => {
                         return Ok(RuleProgress::new(
                             self,
                             RuleResult::Complete {
                                 checks: CheckJournal::default(),
-                                completion: RuleCompletion::TurnWork(WorkCompleted::CombatDamage {
-                                    additional_step_required,
-                                }),
+                                completion: RuleCompletion::TurnWork(completion),
                                 journal,
                                 declarations,
                                 assignments,
@@ -1225,6 +1252,13 @@ impl EffectWindow {
                             crate::program::AffectedPlayers::EachOpponent => {
                                 draw_player != perm_ctrl
                             }
+                            crate::program::AffectedPlayers::YourTeam => {
+                                crate::variants::are_teammates(
+                                    &self.seat_teams,
+                                    perm_ctrl,
+                                    draw_player,
+                                )
+                            }
                             _ => false,
                         };
                         if !player_ok {
@@ -1853,6 +1887,11 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
             }
+            if !mod_ext.append_created_tokens
+                && let Some(cursor) = self.resolution_cursor_mut()
+            {
+                cursor.last_created_tokens.clear();
+            }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
         }
@@ -1927,29 +1966,108 @@ impl EffectWindow {
             )?;
             return Ok(StepOutcome::Continue);
         }
+        if matches!(
+            &instruction,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateAuraAttachedToPlayer { .. }
+                    )
+                )
+        ) {
+            let Instruction::MutateObject(spec) = instruction else {
+                unreachable!();
+            };
+            let crate::toolbox::ObjectMutation::TokenAttach(
+                crate::toolbox::TokenAttachOp::CreateAuraAttachedToPlayer { player, definition },
+            ) = spec.op
+            else {
+                unreachable!();
+            };
+            let players = self.eval_player_selector_at(
+                entry.controller(),
+                Some(entry),
+                &player,
+                self.resolution_cursor(),
+            )?;
+            let current = self.evaluated_characteristics()?;
+            let legal_domain = self
+                .token_aura_domain(definition.program(), entry.controller(), &current)
+                .unwrap_or_default();
+            let player_targets: Vec<crate::targets::TargetRef> = players
+                .into_iter()
+                .map(crate::targets::TargetRef::Player)
+                .filter(|target| legal_domain.contains(target))
+                .collect();
+            if player_targets.is_empty() {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            let groups = player_targets
+                .into_iter()
+                .map(|target| {
+                    (
+                        entry.controller(),
+                        1,
+                        definition.program().clone(),
+                        false,
+                        Some(target),
+                    )
+                })
+                .collect();
+            self.begin_materialized_token_entries_with_aura_hosts(groups, None, false)?;
+            return Ok(StepOutcome::Continue);
+        }
         if let Instruction::ScheduleDelayedEventTrigger {
             trigger,
+            extra_triggers,
             body,
             expires,
             once,
             bind_target,
+            bind_player_target,
+            bind_objects,
+            bind_env_objects,
         } = instruction
         {
             if let Some(resolved_expires) = self.resolve_duration(entry, expires)? {
-                let bound_targets: Vec<Option<ObjectId>> = if bind_target {
-                    entry
-                        .targets()
-                        .targets()
-                        .iter()
-                        .filter_map(|t| match t.choice().target {
-                            crate::targets::TargetRef::Object(id) => Some(Some(id)),
-                            _ => None,
-                        })
+                let cursor_snap = self.resolution_cursor().cloned();
+                let bound_targets: Vec<Option<ObjectId>> =
+                    if let Some(query) = bind_objects.as_deref() {
+                        self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            query,
+                            cursor_snap.as_ref(),
+                        )?
+                        .into_iter()
+                        .map(Some)
                         .collect()
-                } else {
-                    vec![None]
-                };
-                if bind_target && bound_targets.is_empty() {
+                    } else if bind_target {
+                        entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .filter_map(|t| match t.choice().target {
+                                crate::targets::TargetRef::Object(id) => Some(Some(id)),
+                                _ => None,
+                            })
+                            .collect()
+                    } else {
+                        vec![None]
+                    };
+                let mut resolved_env_objects = Vec::with_capacity(bind_env_objects.len());
+                for (slot, query) in &bind_env_objects {
+                    let ids = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        query,
+                        cursor_snap.as_ref(),
+                    )?;
+                    resolved_env_objects.push((*slot, ids));
+                }
+                if (bind_target || bind_objects.is_some()) && bound_targets.is_empty() {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -1986,6 +2104,10 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::ThroughNextTurn {
                         player, ..
                     } => Some(*player),
+                    crate::characteristics::ResolvedDuration::WhilePlayerHasCounter {
+                        player: Some(seat),
+                        ..
+                    } => Some(*seat),
                     _ => entry
                         .targets()
                         .targets()
@@ -2001,19 +2123,77 @@ impl EffectWindow {
                             .ok()
                         }),
                 };
+                if let crate::characteristics::ResolvedDuration::WhilePlayerHasCounter {
+                    player,
+                    ref counter,
+                } = resolved_expires
+                {
+                    let Some(seat) = player.or(bound_player) else {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    };
+                    if !self
+                        .characteristics
+                        .player_counter_count(seat, counter)
+                        .is_positive()
+                    {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                }
                 let mut bound_trigger = (*trigger).clone();
+                let mut bound_extra = extra_triggers.clone();
                 if let Some(seat) = bound_player {
                     bound_trigger.event.bind_specific_player_scope(seat);
+                    for extra in &mut bound_extra {
+                        extra.event.bind_specific_player_scope(seat);
+                    }
                 }
+                if bind_player_target && bound_player.is_none() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let bound_regen_entry = std::iter::once(&bound_trigger)
+                    .chain(bound_extra.iter())
+                    .any(|spec| {
+                        matches!(
+                            spec.event,
+                            crate::program::TriggerEvent::StatusChanged {
+                                kind: crate::program::StatusTriggerKind::Regenerated,
+                                ..
+                            }
+                        )
+                    })
+                    .then(|| entry.id());
                 for bound_target in bound_targets {
+                    let per_target_expires = match &resolved_expires {
+                        crate::characteristics::ResolvedDuration::WhileObjectInZone {
+                            zone,
+                            watched: None,
+                        } if bound_target.is_some() => {
+                            crate::characteristics::ResolvedDuration::WhileObjectInZone {
+                                zone: *zone,
+                                watched: bound_target,
+                            }
+                        }
+                        other => other.clone(),
+                    };
                     self.triggers.delay_event_trigger(
                         appearance.clone(),
                         entry.controller(),
                         bound_trigger.clone(),
+                        bound_extra.clone(),
                         (*body).clone(),
-                        resolved_expires.clone(),
+                        per_target_expires,
                         once,
                         bound_target,
+                        if bind_player_target {
+                            bound_player
+                        } else {
+                            None
+                        },
+                        bound_regen_entry,
+                        resolved_env_objects.clone(),
                     );
                 }
             }
@@ -2197,6 +2377,7 @@ impl EffectWindow {
             own_step_only,
             step_owner,
             skip_current_turn,
+            expires_end_of_turn,
             body,
         } = instruction
         {
@@ -2238,6 +2419,7 @@ impl EffectWindow {
                 None => None,
             };
             let min_turn = skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
+            let max_turn = expires_end_of_turn.then_some(self.current_turn_number);
             let mut materialized_body = body;
             if let Some(created) = self
                 .resolution_cursor()
@@ -2246,6 +2428,13 @@ impl EffectWindow {
             {
                 materialize_created_tokens_in_body(&mut materialized_body, &created);
             }
+            if let Some(moved) = self
+                .resolution_cursor()
+                .map(|c| c.results.last_moved_objects.clone())
+                && !moved.is_empty()
+            {
+                materialize_last_moved_in_body(&mut materialized_body, &moved);
+            }
             self.triggers.delay_step_body_with_owner(
                 appearance,
                 entry.controller(),
@@ -2253,6 +2442,7 @@ impl EffectWindow {
                 own_step_only,
                 resolved_step_owner,
                 min_turn,
+                max_turn,
                 materialized_body,
             );
             self.advance_instruction()?;
@@ -2278,6 +2468,17 @@ impl EffectWindow {
                 })
                 .ok_or(EffectError::InconsistentProgram)?;
             let before_waiting: BTreeSet<_> = self.triggers.waiting().keys().copied().collect();
+            let parent_trigger_objects: Vec<ObjectId> = self
+                .execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+                .map(|t| {
+                    t.causes
+                        .members()
+                        .iter()
+                        .filter_map(|cause| cause.subject_object_id())
+                        .collect()
+                })
+                .unwrap_or_default();
             let reflexive_ctx =
                 self.resolution_cursor()
                     .map(|cursor| super::ReflexiveTriggerContext {
@@ -2294,6 +2495,11 @@ impl EffectWindow {
                         last_action_snapshots: cursor.results.last_action_snapshots.clone(),
                         last_destroyed_lki: cursor.results.last_destroyed_lki.clone(),
                         paid_energy: cursor.results.paid_energy.clone(),
+                        parent_trigger_objects: if !parent_trigger_objects.is_empty() {
+                            parent_trigger_objects.clone()
+                        } else {
+                            cursor.results.parent_trigger_objects.clone()
+                        },
                     });
             self.emit_from(
                 crate::occurrence::EventCause::Instruction {
@@ -2691,6 +2897,14 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             };
             TargetRef::Stack(id)
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Triggering)
+        {
+            let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            TargetRef::Stack(id)
         } else {
             let bound = self.instruction_target(&entry)?;
             bound.choice().target
@@ -2752,6 +2966,13 @@ impl EffectWindow {
                         };
                         id
                     }
+                    crate::toolbox::StackTargetSelector::Triggering => {
+                        let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        id
+                    }
                     _ => {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
@@ -2769,6 +2990,7 @@ impl EffectWindow {
                         spec.target,
                         crate::toolbox::StackTargetSelector::Bound(_)
                             | crate::toolbox::StackTargetSelector::Source
+                            | crate::toolbox::StackTargetSelector::Triggering
                     ) {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
@@ -3306,6 +3528,7 @@ impl EffectWindow {
                         | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
                         | TemporaryRuleKind::CantCastSpells { players, .. }
                         | TemporaryRuleKind::CantActivateAbilities { players, .. }
+                        | TemporaryRuleKind::PayCostAnyTimeAsInstant { players, .. }
                         | TemporaryRuleKind::CantPlayLands { players, .. }
                         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
                         | TemporaryRuleKind::SpellCostModifier { players, .. }
@@ -4886,9 +5109,33 @@ impl EffectWindow {
                 }
                 bundle
             }
-            EffectManaYield::RetainedUntilEndOfCombat { kind, amount } => {
+            EffectManaYield::RetainedUntilEndOfCombat {
+                kind,
+                amount,
+                firebend,
+            } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
                 if !resolved.is_positive() {
+                    if *firebend {
+                        let before_firebend = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            crate::occurrence::EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_firebend,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                                        player: recipient,
+                                        action: crate::program::PlayerTriggerAction::Firebended,
+                                    },
+                                ])
+                            },
+                        )?;
+                    }
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -5102,6 +5349,10 @@ impl EffectWindow {
             .keys()
             .map(|kind| (*kind, self.mana(player, *kind)))
             .collect();
+        let emit_firebended = matches!(
+            inner_yield,
+            EffectManaYield::RetainedUntilEndOfCombat { firebend: true, .. }
+        );
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
                 entry: entry.id(),
@@ -5111,15 +5362,20 @@ impl EffectWindow {
             None,
             ctx.append,
             |_, _, _| {
-                Ok(vec![
-                    crate::occurrence::RulesOccurrence::ManaAddedByEffect {
-                        entry: entry.id(),
+                let mut occs = vec![crate::occurrence::RulesOccurrence::ManaAddedByEffect {
+                    entry: entry.id(),
+                    player,
+                    produced,
+                    before,
+                    after,
+                }];
+                if emit_firebended {
+                    occs.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
                         player,
-                        produced,
-                        before,
-                        after,
-                    },
-                ])
+                        action: crate::program::PlayerTriggerAction::Firebended,
+                    });
+                }
+                Ok(occs)
             },
         )?;
         self.advance_instruction()?;
@@ -5246,6 +5502,10 @@ impl EffectWindow {
                 };
                 if !to_remove.is_positive() {
                     continue;
+                }
+                if let Some(src) = self.entry_source_object(Some(entry)) {
+                    self.characteristics
+                        .record_counter_removed_by_source(src, ck, object);
                 }
                 match ck {
                     CounterKind::PlusOne | CounterKind::MinusOne => {
@@ -5722,6 +5982,12 @@ fn materialize_created_tokens_in_query(
             materialize_created_tokens_in_query(a, created);
             materialize_created_tokens_in_query(b, created);
         }
+        ObjectQuery::NameExtremum { source, among, .. } => {
+            materialize_created_tokens_in_query(source, created);
+            if let Some(a) = among {
+                materialize_created_tokens_in_query(a, created);
+            }
+        }
         _ => {}
     }
 }
@@ -5752,6 +6018,61 @@ fn materialize_created_tokens_in_body(
             }
             Instruction::ForEachPlayerQuery { body, .. } => {
                 materialize_created_tokens_in_body(body, created);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn materialize_last_moved_in_query(query: &mut crate::toolbox::ObjectQuery, moved: &[ObjectId]) {
+    use crate::toolbox::ObjectQuery;
+    match query {
+        ObjectQuery::LastMoved => *query = ObjectQuery::Fixed(moved.to_vec()),
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            materialize_last_moved_in_query(source, moved);
+        }
+        ObjectQuery::Union(qs) => {
+            for q in qs {
+                materialize_last_moved_in_query(q, moved);
+            }
+        }
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            materialize_last_moved_in_query(a, moved);
+            materialize_last_moved_in_query(b, moved);
+        }
+        ObjectQuery::NameExtremum { source, among, .. } => {
+            materialize_last_moved_in_query(source, moved);
+            if let Some(a) = among {
+                materialize_last_moved_in_query(a, moved);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn materialize_last_moved_in_body(body: &mut crate::program::ExecutableBody, moved: &[ObjectId]) {
+    for op in &mut body.instructions {
+        match op {
+            Instruction::ZoneOp(spec) => {
+                materialize_last_moved_in_query(&mut spec.source, moved);
+            }
+            Instruction::MutateObject(spec) => {
+                materialize_last_moved_in_query(&mut spec.source, moved);
+            }
+            Instruction::ApplyContinuous(spec) => {
+                if let Some(sel) = &mut spec.selector {
+                    materialize_last_moved_in_query(sel, moved);
+                }
+            }
+            Instruction::SetObjectTag { query, .. } => {
+                materialize_last_moved_in_query(query, moved);
+            }
+            Instruction::ForEach { query, body, .. } => {
+                materialize_last_moved_in_query(query, moved);
+                materialize_last_moved_in_body(body, moved);
+            }
+            Instruction::ForEachPlayerQuery { body, .. } => {
+                materialize_last_moved_in_body(body, moved);
             }
             _ => {}
         }

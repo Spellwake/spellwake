@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, X } from "@spellwake/ui/icons";
-import { ActionButton, Dialog, SelectMenu } from "@spellwake/ui";
+import { ActionButton, Dialog, SelectMenu, toast } from "@spellwake/ui";
 import {
   COMMANDER_BRACKETS,
   isCommanderFormatLabel,
@@ -30,12 +30,10 @@ export function RulesDrawer({
 }): ReactElement {
   const [draft, setDraft] = useState(rules);
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(true);
-  const [problem, setProblem] = useState<string | null>(null);
   const command = useCommand();
   const isPhone = useDeviceClass() === "phone";
   const change = (next: Partial<LobbyRules>) => {
     setDraft((current) => ({ ...current, ...next }));
-    setProblem(null);
   };
   const isChanged =
     draft.format !== rules.format ||
@@ -54,7 +52,7 @@ export function RulesDrawer({
       .run(() => onApply(draft))
       .then((outcome) => {
         if (outcome?.status === "success") onClose();
-        else if (outcome) setProblem(outcome.message);
+        else if (outcome) toast.error(outcome.message);
       });
   };
   const select = (
@@ -242,11 +240,6 @@ export function RulesDrawer({
               )}
           </div>
         </div>
-      )}
-      {problem && (
-        <p className={s.fieldError} role="alert">
-          {problem}
-        </p>
       )}
     </>
   );

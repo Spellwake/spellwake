@@ -8,6 +8,7 @@ import {
   moveCard,
   type SideboardCard,
 } from "../../match/sideboard";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./sideboard.css";
 
 function Column({
@@ -72,6 +73,11 @@ export function SideboardDialog({
   onClose: () => void;
 }): ReactElement {
   const [cards, setCards] = useState<readonly SideboardCard[] | null>(null);
+  useToastFeedback(
+    sideboard.failure
+      ? [{ id: "sideboard-failure", tone: "error", text: sideboard.failure }]
+      : [],
+  );
   const start = sideboard.cards;
   const shown = cards ?? start;
   const total = shown ? counts(shown) : null;
@@ -130,11 +136,6 @@ export function SideboardDialog({
           {short && (
             <p className={s.note} role="status">
               Keep at least {sideboard.minimumMain} cards in your main deck.
-            </p>
-          )}
-          {sideboard.failure && (
-            <p className={s.note} role="alert">
-              {sideboard.failure}
             </p>
           )}
         </div>

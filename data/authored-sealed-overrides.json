@@ -1,0 +1,1483 @@
+{
+  "_note": "Fallback authored sealed-product overrides used ONLY when MTGJSON lacks decklist/contents. MTGJSON always takes precedence once published.",
+  "products": {
+    "trk-star-trek-scene-box-divergent-timelines": {
+      "source": "wizards-official-override",
+      "fixedCards": [
+        {
+          "setCode": "TRC",
+          "number": "180",
+          "name": "Kirk, Man of Action",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "181",
+          "name": "Spock, Voice of Reason",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "182",
+          "name": "Uhura, Xenolinguist",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "183",
+          "name": "Chekov and McCoy",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "184",
+          "name": "Scotty, Chief Engineer",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "185",
+          "name": "Sulu, Heroic Helmsman",
+          "quantity": 1,
+          "finishKind": "traditional"
+        }
+      ],
+      "sealedGrants": [
+        {
+          "skuKey": "trk-star-trek-play-booster-pack",
+          "quantity": 3
+        }
+      ]
+    },
+    "trk-star-trek-scene-box-enterprise-q": {
+      "source": "wizards-official-override",
+      "fixedCards": [
+        {
+          "setCode": "TRC",
+          "number": "186",
+          "name": "Worf, Still Not Merry",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "187",
+          "name": "Q, Your Illustrious Host",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "188",
+          "name": "La Forge, Thoughtful as Ever",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "189",
+          "name": "Data, Professor of Humanities",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "190",
+          "name": "Jean-Luc, Mon Capitaine",
+          "quantity": 1,
+          "finishKind": "traditional"
+        },
+        {
+          "setCode": "TRC",
+          "number": "191",
+          "name": "Troi, Winging It",
+          "quantity": 1,
+          "finishKind": "traditional"
+        }
+      ],
+      "sealedGrants": [
+        {
+          "skuKey": "trk-star-trek-play-booster-pack",
+          "quantity": 3
+        }
+      ]
+    },
+    "trk-star-trek-scene-box-set-of-2": {
+      "source": "wizards-official-override",
+      "fixedCards": [],
+      "sealedGrants": [
+        {
+          "skuKey": "trk-star-trek-scene-box-divergent-timelines",
+          "quantity": 1
+        },
+        {
+          "skuKey": "trk-star-trek-scene-box-enterprise-q",
+          "quantity": 1
+        }
+      ]
+    },
+    "10e-tenth-edition-sample-deck-ajani-goldmane": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "10E",
+          "name": "Plains",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Angel of Mercy",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Apothecary Initiate",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Goldenglow Moth",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Skyhunter Patrol",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Venerable Monk",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Youthful Knight",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Angel's Feather",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Holy Day",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Reviving Dose",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Angelic Blessing",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Heart of Light",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Pacifism",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "10e-tenth-edition-sample-deck-jace-beleren": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "10E",
+          "name": "Island",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Air Elemental",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Briarberry Cohort",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Cloud Elemental",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Cloud Sprite",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Sage Owl",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Snapping Drake",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Thieving Magpie",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Disperse",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Unsummon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Dehydration",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Robe of Mirrors",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "10e-tenth-edition-sample-deck-liliana-vess": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "10E",
+          "name": "Swamp",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Highway Robber",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Moonglove Winnower",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Ravenous Rats",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Smolder Initiate",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Afflict",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Corrupt",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Distress",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Essence Drain",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Gloomlance",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Mind Rot",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Contaminated Bond",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Megrim",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "10e-tenth-edition-sample-deck-chandra-nalaar": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "10E",
+          "name": "Mountain",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Boggart Forager",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Goblin Sky Raider",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Goblin Piker",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Horde of Boggarts",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Mudbrawler Cohort",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Mudbutton Torchrunner",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Raging Goblin",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Tar Pitcher",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Fists of the Anvil",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Ember Gale",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Spitting Earth",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "10e-tenth-edition-sample-deck-garruk-wildspeaker": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "10E",
+          "name": "Forest",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Crabapple Cohort",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Craw Wurm",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Giant Spider",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Grizzly Bears",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Rootwalla",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Spined Wurm",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Naturalize",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Overrun",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Rampant Growth",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "10E",
+          "name": "Blanchwood Armor",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m11-2011-core-set-sample-deck-ajani-goldmane": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M11",
+          "name": "Plains",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Cloud Crusader",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Elite Vanguard",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Infantry Veteran",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Kor Hookmaster",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Shepherd of the Lost",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Silvercoat Lion",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Wild Griffin",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Mighty Leap",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Excommunicate",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Windborne Charge",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Armored Ascension",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Holy Strength",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Journey to Nowhere",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m11-2011-core-set-sample-deck-jace-beleren": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M11",
+          "name": "Island",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Guard Gomazoa",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Harbor Serpent",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Hedron Crab",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Merfolk Observer",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Reckless Scholar",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Sea Gate Oracle",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Wall of Frost",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Diminish",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Jace's Ingenuity",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Negate",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Preordain",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Tome Scour",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Jace's Erasure",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Paralyzing Grasp",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m11-2011-core-set-sample-deck-liliana-vess": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M11",
+          "name": "Swamp",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Death Cultist",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Giant Scorpion",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Gravedigger",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Liliana's Specter",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Nether Horror",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Nightwing Shade",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Reassembling Skeleton",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Disfigure",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Doom Blade",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Corrupt",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Diabolic Tutor",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Mind Rot",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Liliana's Caress",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m11-2011-core-set-sample-deck-chandra-nalaar": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M11",
+          "name": "Mountain",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Arc Runner",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Chandra's Spitfire",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Fire Servant",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Goblin Arsonist",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Prodigal Pyromancer",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Shatterskull Giant",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Chandra's Outrage",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Fling",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Lightning Bolt",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Act of Treason",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Fireball",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Lava Axe",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m11-2011-core-set-sample-deck-garruk-wildspeaker": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M11",
+          "name": "Forest",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Arbor Elf",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Awakener Druid",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Baloth Woodcrasher",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Giant Spider",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Grazing Gladehart",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Ondu Giant",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Sylvan Ranger",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Timbermaw Larva",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Vastwood Gorger",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Fog",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Harrow",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Naturalize",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Primal Bellow",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M11",
+          "name": "Vastwood Zendikon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-deck-gideon-jura": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M12",
+          "name": "Plains",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Alabaster Mage",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Assault Griffin",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Auramancer",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Inquisitor Exarch",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Kemba's Skyguard",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Loxodon Wayfarer",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Pride Guardian",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Shattered Angel",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Siege Mastodon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Greatsword",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Banishment Decree",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Arrest",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Divine Favor",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lifelink",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-deck-jace-beleren": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M12",
+          "name": "Island",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Aether Adept",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Aven Fleetwing",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Coral Merfolk",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lumengrid Gargoyle",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Neurok Invisimancer",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Phantasmal Dragon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Skywinder Drake",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Spire Monitor",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Cancel",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Frost Breath",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Turn to Frog",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Unsummon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Mind Control",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-deck-sorin-markov": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M12",
+          "name": "Swamp",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Child of Night",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Devouring Swarm",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Gravedigger",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Mortis Dogs",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Reassembling Skeleton",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Sengir Vampire",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Warpath Ghoul",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Zombie Goliath",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Doom Blade",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Consume Spirit",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Disentomb",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Distress",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Mind Rot",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Brink of Disaster",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Zombie Infestation",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-deck-chandra-nalaar": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M12",
+          "name": "Mountain",
+          "quantity": 13,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Bonebreaker Giant",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Crimson Mage",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Fiery Hellhound",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Flameborn Viron",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Furnace Scamp",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lightning Elemental",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Volcanic Dragon",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Chandra's Outrage",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Fling",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Act of Treason",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Arc Trail",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Fireball",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lava Axe",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-deck-garruk-wildspeaker": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [
+        {
+          "setCode": "M12",
+          "name": "Forest",
+          "quantity": 12,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Alpha Tyrranax",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Ezuri's Archers",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Garruk's Companion",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Gladecover Scout",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Llanowar Elves",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Runeclaw Bear",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Sacred Wolf",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Tangle Mantis",
+          "quantity": 2,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Hunter's Insight",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Plummet",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Slice in Twain",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Titanic Growth",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lead the Stampede",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Lure",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        },
+        {
+          "setCode": "M12",
+          "name": "Trollhide",
+          "quantity": 1,
+          "finishKind": "nonfoil"
+        }
+      ],
+      "sealedGrants": []
+    },
+    "m12-2012-core-set-sample-decks-set-of-5": {
+      "source": "mtg-wiki-override",
+      "fixedCards": [],
+      "sealedGrants": [
+        {
+          "skuKey": "m12-2012-core-set-sample-deck-gideon-jura",
+          "quantity": 1
+        },
+        {
+          "skuKey": "m12-2012-core-set-sample-deck-jace-beleren",
+          "quantity": 1
+        },
+        {
+          "skuKey": "m12-2012-core-set-sample-deck-sorin-markov",
+          "quantity": 1
+        },
+        {
+          "skuKey": "m12-2012-core-set-sample-deck-chandra-nalaar",
+          "quantity": 1
+        },
+        {
+          "skuKey": "m12-2012-core-set-sample-deck-garruk-wildspeaker",
+          "quantity": 1
+        }
+      ]
+    }
+  }
+}

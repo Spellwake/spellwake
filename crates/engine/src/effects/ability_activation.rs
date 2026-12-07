@@ -444,6 +444,9 @@ impl EffectWindow {
             }
             None
         };
+        let selected_targets_at_random = multi_target_activation
+            .as_ref()
+            .is_some_and(|captured| captured.selected_at_random);
         let mut extra_activation_costs_owned: Vec<crate::activated::ExtraActivationCost> =
             terms.extra_costs.clone();
         for perm in evaluated
@@ -598,6 +601,107 @@ impl EffectWindow {
         {
             return Err(EffectError::ActivationConditionNotMet);
         }
+        let matches_category_filter = |kind: crate::program::ActivatedAbilityKindFilter| -> bool {
+            use crate::program::ActivatedAbilityKindFilter;
+            match kind {
+                ActivatedAbilityKindFilter::Any => true,
+                ActivatedAbilityKindFilter::Loyalty => loyalty_cost.is_some(),
+                ActivatedAbilityKindFilter::WithoutTapCost => !selected.source_cost.taps_source(),
+                ActivatedAbilityKindFilter::Boast => restriction
+                    .as_ref()
+                    .is_some_and(crate::activated::ActivationRestriction::is_boast),
+                ActivatedAbilityKindFilter::PowerUp => restriction
+                    .as_ref()
+                    .is_some_and(crate::activated::ActivationRestriction::has_power_up),
+                ActivatedAbilityKindFilter::Ninjutsu => selected.source_cost.is_ninjutsu(),
+                ActivatedAbilityKindFilter::Unearth => {
+                    matches!(
+                        selected.source_cost,
+                        SourceCost::GraveyardSelf { unearth: true }
+                    ) || selected.body.instructions.iter().any(|op| {
+                        matches!(
+                            op,
+                            Instruction::MutateObject(spec)
+                                if matches!(spec.op, crate::toolbox::ObjectMutation::Unearth)
+                        )
+                    })
+                }
+                ActivatedAbilityKindFilter::EternalizeOrEmbalm => {
+                    matches!(
+                        selected.source_cost,
+                        SourceCost::Exile {
+                            from_graveyard: true,
+                            ..
+                        }
+                    ) && selected.body.instructions.iter().any(|op| {
+                        matches!(
+                            op,
+                            Instruction::MutateObject(spec)
+                                if matches!(
+                                    &spec.op,
+                                    crate::toolbox::ObjectMutation::TokenAttach(
+                                        crate::toolbox::TokenAttachOp::CreateCopy(copy)
+                                    ) if copy.mod_ext.from_embalm
+                                )
+                        )
+                    })
+                }
+                ActivatedAbilityKindFilter::Equip => selected.body.instructions.iter().any(|op| {
+                    matches!(
+                        op,
+                        Instruction::MutateObject(spec)
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::Attach(
+                                    crate::toolbox::AttachOp::ToObject {
+                                        ability: Some(crate::attachment::AttachAbility::Equip),
+                                        ..
+                                    },
+                                )
+                            )
+                    )
+                }),
+                ActivatedAbilityKindFilter::Encore => selected.body.instructions.iter().any(|op| {
+                    matches!(
+                        op,
+                        Instruction::StackOp(spec)
+                            if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
+                    )
+                }),
+                ActivatedAbilityKindFilter::Outlast | ActivatedAbilityKindFilter::ManaAbility => {
+                    false
+                }
+                ActivatedAbilityKindFilter::HasXInCost => allows_x,
+                ActivatedAbilityKindFilter::HasXManaInCost => {
+                    table_x_symbols > 0 || selected.source_cost.generic_x_symbols().is_some()
+                }
+            }
+        };
+        if evaluated.objects.values().any(|permanent| {
+            permanent.zone == ObjectZone::Battlefield
+                && Self::permanent_has_restriction(permanent, |rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticRestriction::PreventCategoryActivations(kind)
+                            if matches_category_filter(*kind)
+                    )
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && self
+                    .active_temporary_static(active, &evaluated)
+                    .is_some_and(|effect| {
+                        matches!(
+                            effect,
+                            crate::characteristics::StaticContinuousAbility::Restriction {
+                                rule: crate::characteristics::StaticRestriction::PreventCategoryActivations(kind),
+                                ..
+                            } if matches_category_filter(*kind)
+                        )
+                    })
+        }) {
+            return Err(EffectError::ActivationConditionNotMet);
+        }
         if current.suppressed_activations.is_some()
             || self.temporary_rules.iter().any(|active| {
                 if active.consumed {
@@ -616,24 +720,47 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only,
+                            players,
+                            player_condition,
                         } if !*tap_cost_only || selected.source_cost.taps_source() => {
-                            crate::characteristics::selector_matches_permanent(
-                                self.window.cards(),
+                            let cond_ok = self.activation_player_condition_matches(
                                 &evaluated,
                                 active.source_object.unwrap_or(ObjectId::SENTINEL),
                                 active.controller,
-                                selector,
-                                source,
-                                &self.name_rules,
-                            )
+                                actor,
+                                player_condition.as_deref(),
+                            );
+                            if !cond_ok {
+                                false
+                            } else if let Some(rel) = players {
+                                self.static_player_relation_matches(*rel, active.controller, actor)
+                            } else {
+                                crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                    active.controller,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            }
                         }
                         crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
                             selector,
                             players,
                             enchanted_player,
                             allow_loyalty,
+                            player_condition,
                         } => {
-                            if *allow_loyalty && loyalty_cost.is_some() {
+                            let cond_ok = self.activation_player_condition_matches(
+                                &evaluated,
+                                active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                active.controller,
+                                actor,
+                                player_condition.as_deref(),
+                            );
+                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
                                 false
                             } else if *enchanted_player {
                                 active.source_object.is_some_and(|src| {
@@ -673,24 +800,47 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only,
+                            players,
+                            player_condition,
                         } if !*tap_cost_only || selected.source_cost.taps_source() => {
-                            crate::characteristics::selector_matches_permanent(
-                                self.window.cards(),
+                            let cond_ok = self.activation_player_condition_matches(
                                 &evaluated,
                                 permanent.object,
                                 perm_ctrl,
-                                selector,
-                                source,
-                                &self.name_rules,
-                            )
+                                actor,
+                                player_condition.as_deref(),
+                            );
+                            if !cond_ok {
+                                false
+                            } else if let Some(rel) = players {
+                                self.static_player_relation_matches(*rel, perm_ctrl, actor)
+                            } else {
+                                crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            }
                         }
                         crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
                             selector,
                             players,
                             enchanted_player,
                             allow_loyalty,
+                            player_condition,
                         } => {
-                            if *allow_loyalty && loyalty_cost.is_some() {
+                            let cond_ok = self.activation_player_condition_matches(
+                                &evaluated,
+                                permanent.object,
+                                perm_ctrl,
+                                actor,
+                                player_condition.as_deref(),
+                            );
+                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
                                 false
                             } else if *enchanted_player {
                                 permanent.attached_to == Some(TargetRef::Player(actor))
@@ -930,6 +1080,16 @@ impl EffectWindow {
             .or(selected_tap_count.as_ref())
             .or(derived_any_number_x.as_ref());
         let defer_x_nonzero = effective_x.is_none() && extra_has_any_number;
+        let origin_target = match &origin {
+            ActivationOrigin::Targeted(target) => Some(*target),
+            ActivationOrigin::SelectedCost { target, .. } => *target,
+            ActivationOrigin::PermanentTargets(targets)
+            | ActivationOrigin::SelectedCostWithTargets { targets, .. } => targets.first().copied(),
+            ActivationOrigin::SlotTargets { slot_targets, .. } => {
+                slot_targets.iter().flatten().next().copied()
+            }
+            _ => None,
+        };
         if let Some(ref res) = restriction {
             self.check_activation_restriction_with_x(
                 res,
@@ -941,6 +1101,7 @@ impl EffectWindow {
                 &exhausted_id,
                 effective_x,
                 defer_x_nonzero,
+                origin_target,
             )?;
         }
         let returned_attacker = if selected.source_cost.is_ninjutsu() {
@@ -1017,7 +1178,32 @@ impl EffectWindow {
             match (keyword, &origin) {
                 (HandDiscardKeyword::Reinforce, ActivationOrigin::Targeted(_)) => {}
                 (HandDiscardKeyword::Reinforce, _) => return Err(EffectError::TargetRequired),
-                (HandDiscardKeyword::Cycling, ActivationOrigin::Cycling) => {}
+                (HandDiscardKeyword::Cycling, ActivationOrigin::Cycling) => {
+                    let cycling_prohibited = evaluated.objects.values().any(|permanent| {
+                        permanent.zone == ObjectZone::Battlefield
+                            && permanent.has_battlefield_rule(|rule| match rule {
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule:
+                                        crate::characteristics::StaticRestriction::PlayersCantCycle(
+                                            rel,
+                                        ),
+                                    ..
+                                } => match rel {
+                                    crate::program::PlayerRelation::AnyParticipant => true,
+                                    crate::program::PlayerRelation::Controller => {
+                                        permanent.controller == Some(actor)
+                                    }
+                                    crate::program::PlayerRelation::Opponent => {
+                                        permanent.controller.is_some_and(|ctrl| ctrl != actor)
+                                    }
+                                },
+                                _ => false,
+                            })
+                    });
+                    if cycling_prohibited {
+                        return Err(EffectError::OpponentActionProhibited);
+                    }
+                }
                 (HandDiscardKeyword::Channel, ActivationOrigin::Untargeted)
                     if selected.body.target == BodyTarget::None => {}
                 (HandDiscardKeyword::Channel, ActivationOrigin::Targeted(_))
@@ -1593,7 +1779,13 @@ impl EffectWindow {
                         .body
                         .permanent_target_bounds()
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let bound_target = selected.body.target.clone().with_ability_source(source);
+                    let mut bound_target = selected.body.target.clone().with_ability_source(source);
+                    if let Some(ref x_val) = chosen_x
+                        && let Some(x_usize) = x_val.to_usize()
+                    {
+                        let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
+                        bound_target = bound_target.with_chosen_x(x_u32);
+                    }
                     if !(min..=max).contains(&targets.len())
                         || targets.iter().any(|target| {
                             (matches!(
@@ -1633,7 +1825,13 @@ impl EffectWindow {
                         return Err(EffectError::IllegalTarget);
                     }
                     self.validate_multi_target_constraints(&selected.body, targets, &evaluated)?;
-                    let bound_target = selected.body.target.clone().with_ability_source(source);
+                    let mut bound_target = selected.body.target.clone().with_ability_source(source);
+                    if let Some(ref x_val) = chosen_x
+                        && let Some(x_usize) = x_val.to_usize()
+                    {
+                        let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
+                        bound_target = bound_target.with_chosen_x(x_u32);
+                    }
                     self.enforce_must_target_rules(
                         actor,
                         targets,
@@ -1684,6 +1882,12 @@ impl EffectWindow {
             None
         };
         self.validate_attach_activation(&selected.body, source, actor, turn, target, &evaluated)?;
+        if (selected.source_cost.taps_source()
+            || extra_activation_costs.iter().any(|c| c.taps_source()))
+            && current.cant_become_tapped_except_attacking
+        {
+            return Err(EffectError::CreatureTapRestricted);
+        }
         if selected.source_cost.taps_source()
             || selected.source_cost.untaps_source()
             || extra_activation_costs
@@ -1709,7 +1913,13 @@ impl EffectWindow {
         if multi_target_activation.is_none()
             && let Some(target) = target
         {
-            let bound_target = selected.body.target.clone().with_ability_source(source);
+            let mut bound_target = selected.body.target.clone().with_ability_source(source);
+            if let Some(ref x_val) = chosen_x
+                && let Some(x_usize) = x_val.to_usize()
+            {
+                let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
+                bound_target = bound_target.with_chosen_x(x_u32);
+            }
             let legal_target = if bound_target == selected.body.target {
                 self.legal_body_target_in(&selected.body, target, actor, &evaluated)
             } else {
@@ -1950,36 +2160,82 @@ impl EffectWindow {
             quoted
         };
         let quoted = if granting_effect.is_none()
-            && let Some((target_filter, discount)) = current
+            && let Some(reduction) = current
                 .printed_text
                 .activation_tables
                 .target_cost_reductions
                 .get(&selected.id)
-            && let Some(TargetRef::Object(target_id)) = target.or_else(|| match &origin {
-                ActivationOrigin::PermanentTargets(targets)
-                | ActivationOrigin::SelectedCostWithTargets { targets, .. }
-                    if targets.len() == 1 =>
-                {
-                    targets.first().copied()
+        {
+            let mut targeted_objects: BTreeSet<ObjectId> = BTreeSet::new();
+            if let Some(TargetRef::Object(id)) = target {
+                targeted_objects.insert(id);
+            }
+            match &origin {
+                ActivationOrigin::Targeted(TargetRef::Object(id)) => {
+                    targeted_objects.insert(*id);
                 }
-                _ => None,
-            })
-            && evaluated.get(target_id).is_some_and(|target_view| {
-                self.matches_object_filter(
-                    *target_filter,
-                    target_view,
-                    actor,
-                    Some(source),
-                    &BTreeSet::new(),
-                    &evaluated,
-                )
-            }) {
-            let mut reduced = quoted;
-            reduced.generic = reduced
-                .generic
-                .minus(&i64::from(*discount).into())
-                .max(0.into());
-            reduced
+                ActivationOrigin::SelectedCost {
+                    target: Some(TargetRef::Object(id)),
+                    ..
+                } => {
+                    targeted_objects.insert(*id);
+                }
+                ActivationOrigin::PermanentTargets(targets)
+                | ActivationOrigin::SelectedCostWithTargets { targets, .. } => {
+                    for t in targets {
+                        if let TargetRef::Object(id) = t {
+                            targeted_objects.insert(*id);
+                        }
+                    }
+                }
+                ActivationOrigin::SlotTargets { slot_targets, .. } => {
+                    for slot in slot_targets {
+                        for t in slot {
+                            if let TargetRef::Object(id) = t {
+                                targeted_objects.insert(*id);
+                            }
+                        }
+                    }
+                }
+                ActivationOrigin::Modal(modes) => {
+                    for mode in modes {
+                        if let Some(TargetRef::Object(id)) = mode.target {
+                            targeted_objects.insert(id);
+                        }
+                        for t in &mode.targets {
+                            if let TargetRef::Object(id) = t {
+                                targeted_objects.insert(*id);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            let matched = targeted_objects
+                .into_iter()
+                .filter(|&target_id| {
+                    evaluated.get(target_id).is_some_and(|target_view| {
+                        self.matches_object_filter(
+                            reduction.filter,
+                            target_view,
+                            actor,
+                            Some(source),
+                            &BTreeSet::new(),
+                            &evaluated,
+                        )
+                    })
+                })
+                .count();
+            if matched >= usize::from(reduction.min_targets.get()) {
+                let mut reduced = quoted;
+                reduced.generic = reduced
+                    .generic
+                    .minus(&i64::from(reduction.discount).into())
+                    .max(0.into());
+                reduced
+            } else {
+                quoted
+            }
         } else {
             quoted
         };
@@ -2216,10 +2472,9 @@ impl EffectWindow {
                         restriction,
                         Some(crate::activated::ActivationRestriction::Exhaust)
                     ),
-                    ActivatedCostScope::PowerUp => matches!(
-                        restriction,
-                        Some(crate::activated::ActivationRestriction::PowerUp)
-                    ),
+                    ActivatedCostScope::PowerUp => restriction
+                        .as_ref()
+                        .is_some_and(crate::activated::ActivationRestriction::has_power_up),
                     ActivatedCostScope::GraveyardCardFilter(filter) => {
                         current.zone == ObjectZone::Graveyard(rule_ctrl)
                             && self.matches_object_filter(
@@ -2250,6 +2505,25 @@ impl EffectWindow {
                                         )
                                 )
                             })
+                    }
+                    ActivatedCostScope::UnlockRoom => {
+                        matches!(
+                            selected.body.instructions.as_slice(),
+                            [Instruction::MutateObject(spec)]
+                                if matches!(spec.source, crate::toolbox::ObjectQuery::Source)
+                                    && matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+                                    && matches!(
+                                        spec.op,
+                                        crate::toolbox::ObjectMutation::StateMarker(
+                                            crate::toolbox::ObjectStateMarkerOp::UnlockDoor {
+                                                door: Some(_),
+                                                allow_lock: false,
+                                            }
+                                        )
+                                    )
+                        ) && self
+                            .copiable_program(source)
+                            .is_some_and(|p| p.split.is_some())
                     }
                     ActivatedCostScope::CategoryOnPermanent {
                         category,
@@ -2308,10 +2582,28 @@ impl EffectWindow {
                                 restriction,
                                 Some(crate::activated::ActivationRestriction::Exhaust)
                             ),
-                            ActivatedCostScope::PowerUp => matches!(
-                                restriction,
-                                Some(crate::activated::ActivationRestriction::PowerUp)
-                            ),
+                            ActivatedCostScope::PowerUp => restriction
+                                .as_ref()
+                                .is_some_and(crate::activated::ActivationRestriction::has_power_up),
+                            ActivatedCostScope::UnlockRoom => {
+                                matches!(
+                                    selected.body.instructions.as_slice(),
+                                    [Instruction::MutateObject(spec)]
+                                        if matches!(spec.source, crate::toolbox::ObjectQuery::Source)
+                                            && matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+                                            && matches!(
+                                                spec.op,
+                                                crate::toolbox::ObjectMutation::StateMarker(
+                                                    crate::toolbox::ObjectStateMarkerOp::UnlockDoor {
+                                                        door: Some(_),
+                                                        allow_lock: false,
+                                                    }
+                                                )
+                                            )
+                                ) && self
+                                    .copiable_program(source)
+                                    .is_some_and(|p| p.split.is_some())
+                            }
                             _ => false,
                         };
                         cat_ok
@@ -2753,6 +3045,7 @@ impl EffectWindow {
         } else {
             quoted
         };
+        let pay_life_subs = self.pay_life_instead_of_mana_symbols_for(&evaluated, actor);
         let (quoted, spend, selected_life) = if matches!(
             selected.source_cost,
             SourceCost::ExileGraveyard {
@@ -2782,7 +3075,18 @@ impl EffectWindow {
             price
                 .hybrid_prices(&definition.hybrid_symbols)
                 .into_iter()
-                .find_map(|(mana, life)| {
+                .find_map(|(mut mana, mut life)| {
+                    if !pay_life_subs.is_empty() {
+                        let sub_life = crate::mana::apply_pay_life_instead_of_mana(
+                            &mut mana,
+                            &pay_life_subs,
+                            payment.as_ref(),
+                            |kind| self.unrestricted_mana(actor, kind),
+                        );
+                        if sub_life.is_positive() {
+                            life = life.plus(&sub_life);
+                        }
+                    }
                     if life.is_positive()
                         && (evaluated.life_and_creature_costs_prohibited()
                             || !self.can_pay_life_at(&evaluated, actor, &life))
@@ -2799,7 +3103,18 @@ impl EffectWindow {
             quoted
                 .hybrid_prices(hybrids)
                 .into_iter()
-                .find_map(|(mana, life)| {
+                .find_map(|(mut mana, mut life)| {
+                    if !pay_life_subs.is_empty() {
+                        let sub_life = crate::mana::apply_pay_life_instead_of_mana(
+                            &mut mana,
+                            &pay_life_subs,
+                            payment.as_ref(),
+                            |kind| self.unrestricted_mana(actor, kind),
+                        );
+                        if sub_life.is_positive() {
+                            life = life.plus(&sub_life);
+                        }
+                    }
                     if life.is_positive()
                         && (evaluated.life_and_creature_costs_prohibited()
                             || !self.can_pay_life_at(&evaluated, actor, &life))
@@ -2810,6 +3125,26 @@ impl EffectWindow {
                     Some((mana, spend, life.is_positive().then_some(life)))
                 })
                 .ok_or(EffectError::InvalidCastResource)?
+        } else if !pay_life_subs.is_empty() {
+            let mut reduced = quoted.clone();
+            let sub_life = crate::mana::apply_pay_life_instead_of_mana(
+                &mut reduced,
+                &pay_life_subs,
+                payment.as_ref(),
+                |kind| self.unrestricted_mana(actor, kind),
+            );
+            if sub_life.is_positive() {
+                if evaluated.life_and_creature_costs_prohibited()
+                    || !self.can_pay_life_at(&evaluated, actor, &sub_life)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let spend = pay(&reduced)?;
+                (reduced, spend, Some(sub_life))
+            } else {
+                let spend = pay(&quoted)?;
+                (quoted, spend, None)
+            }
         } else {
             let spend = pay(&quoted)?;
             (quoted, spend, None)
@@ -3037,7 +3372,19 @@ impl EffectWindow {
             *count = count.saturating_add(1);
         }
         if restriction.as_ref().is_some_and(|r| r.has_exhaust()) {
-            next.characteristics.exhausted.insert(exhausted_id);
+            next.characteristics.exhausted.insert(exhausted_id.clone());
+        }
+        if restriction.as_ref().is_some_and(|r| r.has_power_up()) {
+            let count = next
+                .characteristics
+                .power_up_activations
+                .entry(exhausted_id)
+                .or_insert(0);
+            *count = count.saturating_add(1);
+        }
+        if restriction.as_ref().is_some_and(|r| r.is_exhaust_keyword()) {
+            next.characteristics
+                .record_exhaust_activated_this_turn(actor);
         }
         let (mut body, fixed_segments) = match (modal_activation, fixed_activation) {
             (Some((body, segments, _, _)), _) => (body, segments),
@@ -3045,6 +3392,13 @@ impl EffectWindow {
             (None, None) => (selected.body.clone(), Vec::new()),
         };
         body.target = body.target.with_ability_source(source);
+        if let Some(ref x_val) = chosen_x
+            && let Some(x_usize) = x_val.to_usize()
+        {
+            body.target = body
+                .target
+                .with_chosen_x(u32::try_from(x_usize).unwrap_or(u32::MAX));
+        }
         for instruction in &mut body.instructions {
             if let Instruction::DealDamage(spec) = instruction
                 && spec.recipients == crate::toolbox::DamageTargetQuery::FromGrantingPermanent
@@ -3349,6 +3703,30 @@ impl EffectWindow {
             let excluded = BTreeSet::new();
             for pz in put_zone_costs {
                 let ids: Vec<ObjectId> = if pz.self_source {
+                    let card = next
+                        .window
+                        .cards()
+                        .get(source)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    let zone_ok = match pz.from_zone {
+                        crate::activated::CostExileZone::Hand => {
+                            card.zone() == ObjectZone::Hand(actor)
+                        }
+                        crate::activated::CostExileZone::Graveyard
+                        | crate::activated::CostExileZone::GraveyardTopMatching => {
+                            card.zone() == ObjectZone::Graveyard(actor)
+                        }
+                        crate::activated::CostExileZone::Battlefield => {
+                            card.zone() == ObjectZone::Battlefield
+                        }
+                        crate::activated::CostExileZone::BattlefieldOrGraveyard => {
+                            card.zone() == ObjectZone::Battlefield
+                                || card.zone() == ObjectZone::Graveyard(actor)
+                        }
+                    };
+                    if !zone_ok {
+                        return Err(EffectError::InvalidCastResource);
+                    }
                     vec![source]
                 } else {
                     let n = usize::from(pz.count.get());
@@ -3423,6 +3801,13 @@ impl EffectWindow {
                     &pairs,
                 )?;
                 next.window = window;
+                if let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry) {
+                    for m in &movements {
+                        if m.after.zone() == ObjectZone::Exile {
+                            payload.exiled_cost_objects.push(m.after.id());
+                        }
+                    }
+                }
                 let is_craft_exile = pz.from_zone
                     == crate::activated::CostExileZone::BattlefieldOrGraveyard
                     && pz.to_dest == crate::object_identity::ObjectDestination::Exile;
@@ -3651,6 +4036,12 @@ impl EffectWindow {
             (before, after)
         });
         let tapped_source = if selected.source_cost.taps_source_before_move() {
+            next.turn_face_up_if_pending_before_event(
+                source,
+                crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
+                &mut append,
+            )?;
             let (window, tapped) = next.window.pay_announced_source_cost(
                 entry,
                 actor,
@@ -3710,6 +4101,18 @@ impl EffectWindow {
             }
             _ => None,
         };
+        if selected.source_cost.sacrifices_source()
+            && (evaluated.sacrifice_prohibited(source)
+                || self.cost_sacrifice_prohibited(&evaluated, source))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if ((selected.source_cost.exiles_source() && card.zone() == ObjectZone::Battlefield)
+            || selected.source_cost.returns_source_to_hand())
+            && current.cant_leave_battlefield
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         if let Some(objects) = selected_objects {
             let (action, reason) = match selected.source_cost {
                 SourceCost::Mill { .. } => (
@@ -3730,9 +4133,10 @@ impl EffectWindow {
                 ),
             };
             if action == crate::program::ZoneActionKind::SacrificeCost
-                && objects
-                    .iter()
-                    .any(|&id| self.cost_sacrifice_prohibited(&evaluated, id))
+                && objects.iter().any(|&id| {
+                    evaluated.sacrifice_prohibited(id)
+                        || self.cost_sacrifice_prohibited(&evaluated, id)
+                })
             {
                 return Err(EffectError::InvalidCastResource);
             }
@@ -3796,11 +4200,6 @@ impl EffectWindow {
                 },
                 append,
             ));
-        }
-        if selected.source_cost.sacrifices_source()
-            && self.cost_sacrifice_prohibited(&evaluated, source)
-        {
-            return Err(EffectError::InvalidCastResource);
         }
         let mut sacrifice_destination = None;
         if (selected.source_cost.sacrifices_source() || selected.source_cost.exiles_source())
@@ -3910,10 +4309,29 @@ impl EffectWindow {
             } else {
                 selected.source_cost
             };
+            if step_cost.taps_source() {
+                next.turn_face_up_if_pending_before_event(
+                    source,
+                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                    crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
+                    &mut append,
+                )?;
+            }
             next.window
                 .pay_announced_source_cost(entry, actor, source, step_cost, madness)?
         };
         next.window = window;
+        if selected.source_cost.sacrifices_source()
+            && let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry)
+        {
+            payload.sacrificed_cost_objects.push(source_after.id());
+        }
+        if selected.source_cost.exiles_source()
+            && source_after.zone() == ObjectZone::Exile
+            && let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry)
+        {
+            payload.exiled_cost_objects.push(source_after.id());
+        }
         let returned = if let Some((object, defender)) = returned_attacker {
             next.window.note_attacking_defender(entry, defender)?;
             let (changed, before, after) = next.window.pay_cast_resource(
@@ -3996,6 +4414,13 @@ impl EffectWindow {
                 }
                 Vec::new()
             } else {
+                if objects.iter().any(|id| {
+                    evaluated
+                        .get(*id)
+                        .is_some_and(|o| o.cant_become_tapped_except_attacking)
+                }) {
+                    return Err(EffectError::CreatureTapRestricted);
+                }
                 let (window, taps) = next.window.pay_power_contributors(entry, &objects)?;
                 next.window = window;
                 taps
@@ -4184,17 +4609,29 @@ impl EffectWindow {
         }
         next.debit_mana_at_cut(&receipt, false, None, &mut append)?;
         let complete = next.rules_snapshot(None)?;
+        let modal_choice =
+            next.record_modal_choice_if_any(entry, actor, Some(activation.source.id()));
         next.emit_from(
             crate::occurrence::EventCause::ActivatedAbilityCompleted { entry, ability },
             &complete,
             None,
             &mut append,
             |_, _, _| {
-                Ok(vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
+                let mut events = vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
                     entry,
                     source: activation.source.clone(),
                     ability,
-                }])
+                }];
+                if let Some(choice) = modal_choice {
+                    events.push(choice);
+                }
+                if selected_targets_at_random {
+                    events.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                        player: actor,
+                        action: crate::program::PlayerTriggerAction::SelectedTargetsAtRandom,
+                    });
+                }
+                Ok(events)
             },
         )?;
         Ok(AbilityActivationTransition::new(
@@ -4235,6 +4672,7 @@ impl EffectWindow {
             exhausted_id,
             None,
             false,
+            None,
         )
     }
 
@@ -4256,6 +4694,7 @@ impl EffectWindow {
         ),
         chosen_x: Option<&RulesInteger>,
         defer_x_nonzero: bool,
+        origin_target: Option<TargetRef>,
     ) -> Result<(), EffectError> {
         use crate::activated::ActivationRestriction;
         match restriction {
@@ -4328,10 +4767,67 @@ impl EffectWindow {
             ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
                 return Err(TimingError::NotActivePlayer.into());
             }
-            ActivationRestriction::Exhaust | ActivationRestriction::PowerUp
+            ActivationRestriction::Exhaust
                 if self.characteristics.exhausted.contains(exhausted_id) =>
             {
-                return Err(EffectError::AlreadyExhausted);
+                let bypass = evaluated.objects.values().any(|permanent| {
+                    permanent.zone == ObjectZone::Battlefield
+                        && permanent.controller == Some(actor)
+                        && permanent.has_battlefield_rule(|rule| {
+                            let crate::characteristics::StaticContinuousAbility::Modifier {
+                                id,
+                                rule: crate::characteristics::StaticModifierRule::ActivateExhaustAsThoughNotActivated,
+                            } = rule
+                            else {
+                                return false;
+                            };
+                            permanent
+                                .printed_text
+                                .static_conditions
+                                .get(id)
+                                .is_none_or(|cond| {
+                                    let wctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: turn.map(|t| t.position().step).or(self.current_step),
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &evaluated.objects,
+                                        source: permanent.object,
+                                        controller: actor,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject: None,
+                                        related_player: None,
+                                        defending_player: None,
+                                        mana: Some(&self.mana),
+                                    };
+                                    crate::characteristics::eval_world_condition_expr(&wctx, cond)
+                                })
+                        })
+                });
+                if !bypass {
+                    return Err(EffectError::AlreadyExhausted);
+                }
+            }
+            ActivationRestriction::PowerUp => {
+                let used = self
+                    .characteristics
+                    .power_up_activations
+                    .get(exhausted_id)
+                    .copied()
+                    .unwrap_or_else(|| {
+                        u32::from(self.characteristics.exhausted.contains(exhausted_id))
+                    });
+                let extra = evaluated
+                    .get(source)
+                    .map_or(0, |view| view.extra_power_up_activations);
+                let limit = 1u32.saturating_add(extra);
+                if used >= limit {
+                    return Err(EffectError::AlreadyExhausted);
+                }
             }
             ActivationRestriction::Condition(cond) => {
                 let met = if cond.is_world_evaluable() {
@@ -4408,6 +4904,23 @@ impl EffectWindow {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
             }
+            ActivationRestriction::XEqualsTargetManaValue { multiplier } => {
+                let x = chosen_x.cloned().unwrap_or_else(|| RulesInteger::from(0));
+                let mv = match origin_target {
+                    Some(TargetRef::Stack(entry_id)) => self.entry_spell_mana_value(entry_id),
+                    Some(TargetRef::Object(obj_id)) => {
+                        evaluated.get(obj_id).map(|o| o.defined.mana_value.clone())
+                    }
+                    _ => None,
+                };
+                let Some(mv) = mv else {
+                    return Err(EffectError::ActivationConditionNotMet);
+                };
+                let expected = mv.times(&RulesInteger::from(i64::from(*multiplier)));
+                if x != expected {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+            }
             ActivationRestriction::Boast => {
                 if !self.triggers.attacked_this_turn(source) {
                     return Err(EffectError::ActivationConditionNotMet);
@@ -4435,6 +4948,7 @@ impl EffectWindow {
                         exhausted_id,
                         chosen_x,
                         defer_x_nonzero,
+                        origin_target,
                     )?;
                 }
             }
@@ -4450,7 +4964,6 @@ impl EffectWindow {
             | ActivationRestriction::MaxPerTurn(_)
             | ActivationRestriction::DuringYourTurn
             | ActivationRestriction::Exhaust
-            | ActivationRestriction::PowerUp
             | ActivationRestriction::ExtraGenericMana(_)
             | ActivationRestriction::TapToPayMana(_)
             | ActivationRestriction::XNonZero
@@ -4505,7 +5018,7 @@ fn extra_cost_requires_explicit_x(cost: &crate::activated::ExtraActivationCost) 
 }
 
 impl EffectWindow {
-    fn static_player_relation_matches(
+    pub(super) fn static_player_relation_matches(
         &self,
         relation: crate::program::PlayerRelation,
         rule_ctrl: SeatId,
@@ -4625,5 +5138,36 @@ impl EffectWindow {
                 )
         });
         if doubled { 2 } else { 1 }
+    }
+
+    pub(super) fn activation_player_condition_matches(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        rule_source: ObjectId,
+        rule_controller: SeatId,
+        actor: SeatId,
+        player_condition: Option<&crate::program::ResolutionCondition>,
+    ) -> bool {
+        player_condition.is_none_or(|cond| {
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &evaluated.objects,
+                source: rule_source,
+                controller: rule_controller,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: Some(actor),
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            crate::characteristics::eval_world_condition(&ctx, cond)
+        })
     }
 }

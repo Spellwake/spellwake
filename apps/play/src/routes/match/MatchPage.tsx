@@ -42,13 +42,13 @@ import {
   ConfirmationDialog,
   designPixels,
   EmptyState,
-  FeedbackMessages,
   LoadingShape,
   LoadingState,
   PlayerIdentity,
   TextField,
   type MatchPhase,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import * as frame from "../../components/shell/frames.css";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
@@ -857,6 +857,18 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   // Out of the game, a player stays at the table and watches.
   const watching = viewerPlayer?.eliminated ?? false;
   const { commandPending, commandError, dismissCommandError } = source;
+  useToastFeedback(
+    commandError
+      ? [
+          {
+            id: "match-cmd-error",
+            text: commandError,
+            tone: "error",
+            onDismiss: dismissCommandError,
+          },
+        ]
+      : [],
+  );
   useEffect(() => {
     if (conceding !== "sending" || commandPending) return;
     if (watching) setConceding("closed");
@@ -2108,22 +2120,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           setLeavingMatch(false);
           source.onLeave();
         }}
-      />
-
-      <FeedbackMessages
-        label="Match messages"
-        presentation="toast"
-        items={
-          source.commandError
-            ? [
-                {
-                  id: "cmd-error",
-                  text: source.commandError,
-                  onDismiss: source.dismissCommandError,
-                },
-              ]
-            : []
-        }
       />
     </>
   );

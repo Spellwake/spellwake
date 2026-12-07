@@ -1,9 +1,9 @@
 import { style } from "@vanilla-extract/css";
 
 /**
- * Canonical browse-stage empty-state container. Anchors empty states at a
- * consistent optical height below the toolbar regardless of whether a screen
- * also renders bottom chrome (like Daily Quests on Collection Decks).
+ * Canonical browse-stage empty-state container. Optically centers empty states
+ * horizontally and 60% up from the bottom (2:3 vertical flex split) across
+ * Decks, Cubes, Cards, Packs, Market, and League.
  */
 export const stageEmpty = style({
   flex: 1,
@@ -11,7 +11,16 @@ export const stageEmpty = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "flex-start",
-  paddingTop: "clamp(96px, 20vh, 196px)",
-  paddingBottom: "24px",
+  paddingInline: "24px",
+  paddingBlock: "24px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });

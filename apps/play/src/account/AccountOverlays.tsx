@@ -1,7 +1,8 @@
 import type { ReactElement, RefObject } from "react";
+import { useCallback } from "react";
+import { atom, useAtom, useSetAtom } from "jotai";
 import { useNavigate } from "react-router-dom";
 import {
-  parseAsBoolean,
   parseAsString,
   parseAsStringLiteral,
   useQueryState,
@@ -20,20 +21,23 @@ import {
   useConnectedPublicProfile,
   type RegisteredSession,
 } from "./connected-account";
-import {
-  useConnectedCosmetics,
-  useConnectedDefaultSettings,
-} from "../cosmetics/connected-cosmetics";
+import { useConnectedCosmetics } from "../cosmetics/connected-cosmetics";
 import {
   COSMETIC_VIEWS,
   CosmeticsDialog,
   type CosmeticView,
 } from "../routes/cosmetics/CosmeticsDialog";
-import { DefaultSettingsDialog } from "../routes/cosmetics/DefaultSettingsDialog";
 import {
   POLICY_SECTIONS,
   PolicyCommitmentDialog,
 } from "../routes/policy/PolicyCommitmentDialog";
+import { ReportBugDialog } from "../routes/account/ReportBugDialog";
+import {
+  captureViewportScreenshot,
+  collectBugDiagnostics,
+  type BugAttachment,
+  type BugDiagnosticsSnapshot,
+} from "../lib/bug-diagnostics";
 
 /**
  * Account settings and a player's profile open over whatever screen the
@@ -46,22 +50,41 @@ const section = parseAsStringLiteral(ACCOUNT_SECTIONS);
 const cosmeticView = parseAsStringLiteral(COSMETIC_VIEWS);
 const policySection = parseAsStringLiteral(POLICY_SECTIONS);
 
+const reportBugStateAtom = atom<{
+  open: boolean;
+  screenshot: BugAttachment | null;
+  diagnostics: BugDiagnosticsSnapshot | null;
+}>({ open: false, screenshot: null, diagnostics: null });
+
+/**
+ * Captures the current viewport screenshot and diagnostics snapshot the instant
+ * "Report bug" is clicked, then opens the ReportBugDialog.
+ */
+export function useOpenReportBug(): () => void {
+  const setReportBug = useSetAtom(reportBugStateAtom);
+  return useCallback(() => {
+    const diagnostics = collectBugDiagnostics();
+    void captureViewportScreenshot().then((screenshot) => {
+      setReportBug({ open: true, screenshot, diagnostics });
+    });
+  }, [setReportBug]);
+}
+
 /** Opens Policy & Commitment at Community agreement. `?policy=` names the section. */
 export function useOpenPolicy(): () => void {
   const [, setSection] = useQueryState("policy", policySection);
   return () => void setSection("agreement");
 }
 
-/** Opens Cosmetics at Your cosmetics, and Default settings. */
+/** Opens Cosmetics on the Owned view (or pre-switched to All for shop links). */
 export function useOpenCosmetics(): {
   openCosmetics: () => void;
-  openDefaults: () => void;
+  openShop: () => void;
 } {
   const [, setView] = useQueryState("cosmetics", cosmeticView);
-  const [, setDefaults] = useQueryState("defaults", parseAsBoolean);
   return {
     openCosmetics: () => void setView("owned"),
-    openDefaults: () => void setDefaults(true),
+    openShop: () => void setView("all"),
   };
 }
 
@@ -69,11 +92,6 @@ type Closable = {
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 };
-function AccountDefaults(props: Closable): ReactElement {
-  return (
-    <DefaultSettingsDialog {...props} source={useConnectedDefaultSettings()} />
-  );
-}
 type CosmeticsProps = Closable & {
   view: CosmeticView;
   onViewChange: (view: CosmeticView) => void;
@@ -189,13 +207,21 @@ export function AccountOverlays({
   const [open, setOpen] = useQueryState("account", section);
   const [player, setPlayer] = useQueryState("player", parseAsString);
   const [view, setView] = useQueryState("cosmetics", cosmeticView);
-  const [isDefaultsOpen, setDefaults] = useQueryState(
-    "defaults",
-    parseAsBoolean,
-  );
   const [policy, setPolicy] = useQueryState("policy", policySection);
+  const [reportBug, setReportBug] = useAtom(reportBugStateAtom);
   return (
     <>
+      {reportBug.open && (
+        <ReportBugDialog
+          open={reportBug.open}
+          initialScreenshot={reportBug.screenshot}
+          initialDiagnostics={reportBug.diagnostics}
+          returnFocusRef={accountButton}
+          onClose={() =>
+            setReportBug({ open: false, screenshot: null, diagnostics: null })
+          }
+        />
+      )}
       {policy && (
         <PolicyCommitmentDialog
           returnFocusRef={accountButton}
@@ -210,12 +236,6 @@ export function AccountOverlays({
           section={open}
           onSectionChange={(next) => void setOpen(next)}
           onClose={() => void setOpen(null)}
-        />
-      )}
-      {isDefaultsOpen && (
-        <AccountDefaults
-          returnFocusRef={accountButton}
-          onClose={() => void setDefaults(null)}
         />
       )}
       {view && (

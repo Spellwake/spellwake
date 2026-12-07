@@ -6,6 +6,14 @@ impl EffectWindow {
     pub fn monarch(&self) -> Option<SeatId> {
         self.characteristics.monarch
     }
+    /// Designated PvE Challenge Deck seat, if configured for this match.
+    pub fn challenge_deck_seat(&self) -> Option<SeatId> {
+        self.characteristics.challenge_deck_seat
+    }
+    /// Configure the designated PvE Challenge Deck seat for this match.
+    pub fn set_challenge_deck_seat(&mut self, seat: Option<SeatId>) {
+        self.characteristics.challenge_deck_seat = seat;
+    }
     /// Controller and optional new monarch for an inherent waiting monarch trigger.
     pub fn waiting_monarch_trigger(
         &self,

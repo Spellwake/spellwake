@@ -100,20 +100,33 @@ export function BuyOrderDialog({
     setPending(false);
   }, [open, initialAssetId, targets, highestBid, lowestAsk]);
 
-  const needle = query.trim().toLowerCase();
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   const shown = useMemo(
     () =>
-      targets.filter((target) =>
-        [
+      targets.filter((target) => {
+        if (tokens.length === 0) return true;
+        const treatment =
+          target.item.kind === "card"
+            ? (formatDisplayTreatment(target.item.finish) ?? "")
+            : "sealed pack";
+        const haystack = [
           listingName(target.item),
           target.item.setName,
           target.item.setCode ?? "",
+          treatment,
+          treatment.toLowerCase().includes("borderless")
+            ? "full art fullart"
+            : "",
         ]
           .join(" ")
-          .toLowerCase()
-          .includes(needle),
-      ),
-    [targets, needle],
+          .toLowerCase();
+        return tokens.every((token) => haystack.includes(token));
+      }),
+    [targets, tokens],
   );
   const chosen = targets.find((t) => t.assetId === chosenId) ?? shown[0] ?? null;
 

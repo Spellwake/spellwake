@@ -232,49 +232,6 @@ export const tabStrip = style({
   },
 });
 
-export const sectionTab = style({
-  position: "relative",
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "8px 4px 12px",
-  border: 0,
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.6)",
-  font: `500 18px/1.15 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 150ms ease",
-  selectors: {
-    "&:hover:not([aria-selected='true'])": {
-      color: "rgba(244, 238, 226, 0.88)",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
-export const sectionIndicator = style({
-  position: "absolute",
-  insetInline: 0,
-  insetBlockEnd: 0,
-  height: "2px",
-  borderRadius: "2px",
-  background:
-    "linear-gradient(90deg, rgba(242, 200, 117, 0.65), #f5d896 50%, rgba(242, 200, 117, 0.65))",
-  pointerEvents: "none",
-});
-
-export const tabIssueDot = style({
-  width: "6px",
-  height: "6px",
-  borderRadius: "50%",
-  background: "#e57373",
-  boxShadow: "0 0 8px rgba(229, 115, 115, 0.65)",
-});
-
 export const pillGroup = style({
   display: "inline-flex",
   alignItems: "center",

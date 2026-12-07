@@ -1,0 +1,16 @@
+{
+  "name": "@spellwake/card-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./svg": "./src/card-frame-svg.ts",
+    "./resolver": "./src/card-frame-resolver.ts",
+    "./compositor": "./src/card-frame-compositor.ts",
+    "./canvas": "./src/card-frame-canvas.ts",
+    "./mana-symbols": "./src/mana-symbols.ts",
+    "./font-metrics": "./src/card-font-metrics.ts"
+  },
+  "dependencies": {}
+}

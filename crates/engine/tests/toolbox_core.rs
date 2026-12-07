@@ -158,6 +158,10 @@ fn zone_op_exile_captures_lki_and_chains_through_exec_env() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
             })),
             // Skip state-track update if nothing was exiled.
             Instruction::BranchCondition {
@@ -265,6 +269,10 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }))],
         &vocab,
     );
@@ -321,6 +329,10 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }))],
         &vocab,
     );
@@ -341,6 +353,10 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }))],
         &vocab,
     );
@@ -566,6 +582,10 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
             })),
             Instruction::UpdateStateTrack {
                 key: Box::new(StateTrackKeySpec {
@@ -989,6 +1009,7 @@ fn draw_cards_controller_opponent_each_player_and_exec_env_bind() {
             Instruction::DrawCards(Box::new(DrawCardsSpec {
                 players: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                 amount: ValueExpr::literal(2),
+                library_owner: None,
                 bind_drawn: Some(BindingId(0)),
             })),
             Instruction::UpdateStateTrack {
@@ -1201,6 +1222,10 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
             })),
         ],
         &vocab,
@@ -1910,6 +1935,10 @@ fn apply_continuous_play_permission_and_prevent_damage() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
             })),
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::play_permission(
                 ObjectQuery::Bound(BindingId(0)),
@@ -2793,6 +2822,7 @@ fn schedule_delayed_step_trigger_with_created_tokens() {
                     own_step_only: false,
                     step_owner: None,
                     skip_current_turn: false,
+                    expires_end_of_turn: false,
                     body: Box::new(ExecutableBody::new(
                         BodyTarget::None,
                         vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -3307,10 +3337,14 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 use_alternative: false,
                 use_granted_flashback: false,
                 additional: BTreeMap::new(),
+                sticker_kicker: false,
                 mana: Some(ManaPayment::default()),
                 restricted_mana: Vec::new(),
                 objects: Vec::new(),
                 chosen_creature_type: None,
+                static_optional_mana: BTreeMap::new(),
+                assist_player: None,
+                assist_mana: None,
             },
         },
     );
@@ -3795,10 +3829,14 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             use_alternative: false,
             use_granted_flashback: false,
             additional: BTreeMap::new(),
+            sticker_kicker: false,
             mana: Some(mana),
             restricted_mana: Vec::new(),
             objects: Vec::new(),
             chosen_creature_type: None,
+            static_optional_mana: BTreeMap::new(),
+            assist_player: None,
+            assist_mana: None,
         },
     };
 

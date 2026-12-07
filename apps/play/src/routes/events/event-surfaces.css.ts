@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors and solid hairline borders with shared obsidian-glass tokens and dividerTokens.cutX/cutY.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";

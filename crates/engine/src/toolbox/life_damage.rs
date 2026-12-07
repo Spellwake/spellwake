@@ -628,12 +628,21 @@ pub enum TurnControlScope {
     NextTurn,
     /// Control the target player during their next combat phase (Secret of Bloodbending).
     NextCombatPhase,
+    /// Control the target player until the currently resolving stack entry finishes resolving
+    /// (CR 718, e.g. Word of Command).
+    UntilSourceFinishesResolving,
+    /// Control the target player while the spell most recently cast during this resolution
+    /// is resolving (CR 718, e.g. Word of Command).
+    WhileLastCastSpellResolves,
 }
 
 /// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnFlowOp {
     TakeExtraTurn,
+    /// CR 500.7 / 904.8: Take an extra turn after this one during which schemes can't be set in
+    /// motion (e.g. All in Good Time).
+    TakeExtraTurnNoSchemes,
     EndTurn,
     /// CR 721.2: End the combat phase (remove all attackers/blockers, exile stack, advance to postcombat main).
     EndCombatPhase,
@@ -677,6 +686,8 @@ pub enum PlayerDesignationOp {
     BecomeMonarch,
     Ascend,
     IncreaseSpeed,
+    /// Set each selected player's speed to 1 if they currently have no speed (CR 702.179).
+    StartSpeedIfNone,
     /// Reduce each selected player's speed by `amount`, without reducing it below `floor` (CR 702.179).
     ReduceSpeed {
         amount: u8,
@@ -689,10 +700,47 @@ pub enum PlayerDesignationOp {
     RingTemptsYou,
     /// Planeswalk to a new plane (CR 701.25).
     Planeswalk,
+    /// Orthogonal Planechase planar-deck scan/reveal/reorder operation (CR 901).
+    PlanarDeckOp(PlanarDeckOp),
     /// Trigger chaos ensues on the current plane (CR 701.25 / Planechase).
     ChaosEnsues,
     /// Roll the planar die (CR 901.9; no effect outside a Planechase game).
     RollPlanarDie,
+    /// Set the triggering scheme in motion again (CR 701.25b; e.g. My Laughter Echoes).
+    /// Re-emits [`RulesOccurrence::SchemeSetInMotion`] for the scheme captured in
+    /// `TriggerRelated::SchemeSetInMotion` without moving it from its current zone.
+    SetTriggeringSchemeInMotionAgain,
+    /// CR 614.1a / 904.8: The next time this player would set a scheme in motion, set `count`
+    /// schemes in motion instead (e.g. Plots That Span Centuries).
+    ReplaceNextSetSchemeInMotion {
+        count: u8,
+    },
+}
+
+/// Orthogonal Planechase planar-deck scan/reveal/reorder operations (CR 901).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanarDeckOp {
+    /// Reveal the top card of the planar deck; the actor may put it on the bottom (Stairs to Infinity).
+    RevealTopOptionalBottom,
+    /// Reveal the top `count` cards of the planar deck, trigger each revealed plane card's chaos
+    /// ability, then put the revealed cards on the bottom of the planar deck (in any order chosen
+    /// by the actor when `any_order_bottom` is true) (Pools of Becoming).
+    RevealTopTriggerChaos { count: u8, any_order_bottom: bool },
+    /// Reveal cards from the top of the planar deck until `plane_count` plane cards are revealed,
+    /// trigger chaos on each revealed plane card, then put all revealed cards on the bottom (in
+    /// any order chosen by the actor when `any_order_bottom` is true)
+    /// (The Fertile Lands of Saulvinia).
+    RevealUntilPlanesTriggerChaos {
+        plane_count: u8,
+        any_order_bottom: bool,
+    },
+    /// Reveal cards from the top of the planar deck until `plane_count` plane cards are revealed;
+    /// the actor chooses one of those plane cards to put on top, and puts the rest of the revealed
+    /// cards on the bottom (in a random order when `random_rest_bottom` is true) (Interplanar Tunnel).
+    RevealUntilPlanesChooseTop {
+        plane_count: u8,
+        random_rest_bottom: bool,
+    },
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
@@ -730,6 +778,26 @@ pub enum RandomEventOp {
         lose_body: Option<Box<ExecutableBody>>,
         lose_destination: Option<usize>,
     },
+    /// Roll `count` dice with `sides` faces and store those `(sides, value)` results on each object
+    /// matched by `target` (e.g. Centaur of Attention).
+    RollDieAndStore {
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        target: Box<super::ObjectQuery>,
+    },
+    /// Prompt the player to choose any subset of stored die results on `target` and reroll them in place.
+    RerollStoredResults { target: Box<super::ObjectQuery> },
+    /// Reroll `sides`-sided dice among players in `contenders` tied for the lowest (`highest = false`)
+    /// or highest (`highest = true`) `last_roll_result` until a unique extremum exists (CR 706).
+    /// Non-tied players keep their prior `last_roll_result`; tied contenders reroll in seat order,
+    /// respecting die-roll replacement effects and emitting `DieRolled` occurrences. When `bind_winner`
+    /// is set, binds `ExecValue::Players(vec![winner])` (or empty if no contenders had a roll).
+    BreakDieRollTies {
+        contenders: Box<super::PlayerSelector>,
+        sides: std::num::NonZeroU16,
+        highest: bool,
+        bind_winner: Option<super::BindingId>,
+    },
     /// Choose a counter kind at random from `kinds` that `subject` does not already have on it
     /// and put one counter of that kind on `subject` (e.g. Crystalline Giant).
     PutRandomMissingCounter {
@@ -759,6 +827,8 @@ pub enum NoteCharacteristicAction {
     ActivationMana,
     /// Note one creature type of the triggering spell that has not yet been noted on the source.
     UnnotedCreatureTypeFromTrigger,
+    /// Note the number and kind of counters on the ability's target creature (e.g. Tawnos's Coffin).
+    CountersOnTarget,
 }
 
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
@@ -816,6 +886,8 @@ pub enum PlayerKeywordAction {
     AddManaLostThisWay,
     /// CR 107.3c: Double the chosen value of X on the triggering spell currently on the stack (Unbound Flourishing).
     DoubleTriggerSpellX,
+    /// CR 107.3c: Set the chosen value of X on the triggering spell or activated ability currently on the stack (Glava, Five-Advents Mage).
+    SetTriggerStackX(u32),
     /// Pay a waterbend cost during effect resolution (optionally tapping untapped artifacts and
     /// creatures controlled by the player to pay {1} generic each, then paying remaining mana and
     /// emitting `PlayerTriggerAction::Waterbended`).
@@ -826,6 +898,10 @@ pub enum PlayerKeywordAction {
         helpers: Option<super::BindingId>,
         bind_paid: Option<super::BindingId>,
     },
+    /// Roll a six-sided die to visit your Attractions (CR 701.49a).
+    RollToVisitAttractions,
+    /// Claim the prize of the resolving Attraction (Unfinity CR 701.51).
+    ClaimAttractionPrize,
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -853,6 +929,19 @@ pub enum PlayerMutation {
     AddMana(EffectManaYield),
     /// Empty all unspent mana from the selected player's mana pool (Worldpurge, Power Sink, Mana Short).
     EmptyManaPool,
+    /// Record each selected player's last chosen named option for the resolving source object
+    /// (case-insensitive, e.g. Two Streams Facility's `"green anchor"` / `"red waterfall"`).
+    SetNamedChoice { label: String },
+    /// Swap each selected player's recorded named option for the resolving source object between
+    /// `first` and `second` (e.g. Two Streams Facility chaos ability).
+    SwapNamedChoice { first: String, second: String },
+    /// Reveal cards from the top of the planar deck until `plane_count` non-phenomenon plane cards
+    /// are revealed, planeswalk to them (keeping current planes if `keep_current_planes`), and put
+    /// all other revealed cards on the bottom of the planar deck (Norn's Seedcore, Spatial Merging).
+    PlaneswalkRevealUntil {
+        plane_count: std::num::NonZeroU8,
+        keep_current_planes: bool,
+    },
     /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
     KeywordAction(PlayerKeywordAction),
     /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
@@ -912,6 +1001,39 @@ pub enum PlayerMutation {
     BindResolutionX(ValueExpr),
     /// Check an intervening-if condition during resolution; abort if false.
     RequireCondition(InterveningCondition),
+    /// Remove all counters of `kind` from each selected player (e.g. poison counters).
+    LoseAllCounters(CounterKind),
+    /// Remove the resolving source emblem from the command zone.
+    RemoveSourceEmblem,
+    /// Conjure one or more real non-token card objects from the named-card catalog into a zone.
+    ConjureCards(Box<ConjureSpec>),
+}
+
+/// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConjureDestination {
+    Hand,
+    LibraryTop,
+    LibraryBottom,
+    Battlefield,
+    Graveyard,
+    Exile,
+}
+
+/// Specification for [`PlayerMutation::ConjureCards`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConjureSpec {
+    /// Number of copies per listed card (or number of random draws when `random` is true).
+    pub count: ValueExpr,
+    /// Canonical card names to conjure.
+    pub card_names: Vec<String>,
+    /// When true, uniformly sample `count` names from `card_names` via `EntropyTape`.
+    pub random: bool,
+    pub destination: ConjureDestination,
+    /// Optional target permanent to attach each conjured Aura to on battlefield entry.
+    pub attached_to: Option<Box<crate::toolbox::ObjectQuery>>,
+    /// When true, publicly reveal the conjured card(s).
+    pub reveal: bool,
 }
 
 impl PlayerMutation {
@@ -952,7 +1074,9 @@ impl PlayerMutation {
                 | PlayerKeywordAction::SecretChoice { .. }
                 | PlayerKeywordAction::ForceActivateAllLandManaAbilities
                 | PlayerKeywordAction::AddManaLostThisWay
-                | PlayerKeywordAction::PayWaterbend { .. },
+                | PlayerKeywordAction::PayWaterbend { .. }
+                | PlayerKeywordAction::RollToVisitAttractions
+                | PlayerKeywordAction::ClaimAttractionPrize,
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -960,7 +1084,9 @@ impl PlayerMutation {
             | Self::ChooseOneLastMoved
             | Self::Vote { .. }
             | Self::OfferSourceCounters { .. }
-            | Self::RequireCondition(_) => false,
+            | Self::RequireCondition(_)
+            | Self::LoseAllCounters(_)
+            | Self::RemoveSourceEmblem => false,
             Self::SacrificeRandomUntilLand
             | Self::ExileOnePerPlayerUntilSourceLeaves
             | Self::ChooseRevealedHandCard { .. } => true,
@@ -972,6 +1098,12 @@ impl PlayerMutation {
                             .iter()
                             .any(crate::program::Instruction::uses_mode_target)
                     })
+            }
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count.uses_target() || target.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.uses_target()
             }
             Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
                 subject.uses_target()
@@ -1019,9 +1151,23 @@ impl PlayerMutation {
                     })
             }
             Self::BindResolutionX(expr) => expr.uses_target(),
-            Self::EmptyManaPool | Self::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
-                false
+            Self::ConjureCards(spec) => {
+                spec.count.uses_target()
+                    || spec
+                        .attached_to
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ObjectQuery::uses_target)
             }
+            Self::RandomEvent(RandomEventOp::BreakDieRollTies { contenders, .. }) => {
+                contenders.uses_target()
+            }
+            Self::EmptyManaPool
+            | Self::SetNamedChoice { .. }
+            | Self::SwapNamedChoice { .. }
+            | Self::PlaneswalkRevealUntil { .. }
+            | Self::KeywordAction(
+                PlayerKeywordAction::DoubleTriggerSpellX | PlayerKeywordAction::SetTriggerStackX(_),
+            ) => false,
         }
     }
 
@@ -1058,6 +1204,18 @@ impl PlayerMutation {
                     .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::AddMana(yield_kind) => yield_kind.validate_vocabulary(vocabulary),
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                target.validate_vocabulary(vocabulary)
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.validate_vocabulary(vocabulary)
+            }
+            Self::RandomEvent(RandomEventOp::BreakDieRollTies { contenders, .. }) => {
+                contenders.validate_vocabulary(vocabulary)
+            }
             Self::RandomEvent(RandomEventOp::RollDie { count, .. })
             | Self::RevealTopTwoPiles { count, .. }
             | Self::BindResolutionX(count) => count
@@ -1075,6 +1233,24 @@ impl PlayerMutation {
             } => {
                 if let VoteDomain::Objects { query, .. } = domain.as_ref() {
                     query.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::ConjureCards(spec) => {
+                if spec.card_names.is_empty()
+                    || spec.card_names.iter().any(|name| name.trim().is_empty())
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                if spec.attached_to.is_some() && spec.destination != ConjureDestination::Battlefield
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                spec.count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(attached) = spec.attached_to.as_deref() {
+                    attached.validate_vocabulary(vocabulary)?;
                 }
                 Ok(())
             }
@@ -1269,6 +1445,8 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::ForceActivateAllLandManaAbilities
                         | PlayerKeywordAction::AddManaLostThisWay
                         | PlayerKeywordAction::PayWaterbend { .. }
+                        | PlayerKeywordAction::RollToVisitAttractions
+                        | PlayerKeywordAction::ClaimAttractionPrize
                 )
         )
     }

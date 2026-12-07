@@ -64,6 +64,7 @@ struct Revealed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DrawReplacement {
     origin: DrawOrigin,
+    library_owner: Option<SeatId>,
     finished: BTreeMap<SeatId, RulesInteger>,
     original: Option<Chunk>,
     queue: VecDeque<Chunk>,
@@ -81,9 +82,10 @@ pub(super) struct DrawReplacement {
     declined_body: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
 }
 impl DrawReplacement {
-    fn new(origin: DrawOrigin) -> Self {
+    fn new(origin: DrawOrigin, library_owner: Option<SeatId>) -> Self {
         Self {
             origin,
+            library_owner,
             finished: BTreeMap::new(),
             original: None,
             queue: VecDeque::new(),
@@ -287,7 +289,7 @@ impl EffectWindow {
                     _ => false,
                 })
         }) || (self.cards_drawn_this_turn.contains_key(&player)
-            && opponents.iter().any(|&seat| {
+            && (opponents.iter().any(|&seat| {
                 current.controlled_rules(seat, |rule| {
                     matches!(
                         rule,
@@ -297,12 +299,33 @@ impl EffectWindow {
                         }
                     )
                 }) > 0
-            }));
+            }) || self.window.participants().iter().any(|&seat| {
+                current.controlled_rules(seat, |rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                            ..
+                        }
+                    )
+                }) > 0
+            })));
         Ok((collectors, abundance, prohibited))
     }
     pub(crate) fn draw_with_replacements(
         &mut self,
         player: SeatId,
+        count: RulesInteger,
+        origin: DrawOrigin,
+        append: &mut RulesJournal,
+    ) -> Result<Result<DrawJournal, EffectDecision>, EffectError> {
+        self.draw_with_replacements_from_library(player, player, count, origin, append)
+    }
+
+    pub(crate) fn draw_with_replacements_from_library(
+        &mut self,
+        player: SeatId,
+        library_owner: SeatId,
         count: RulesInteger,
         origin: DrawOrigin,
         append: &mut RulesJournal,
@@ -347,14 +370,22 @@ impl EffectWindow {
                     })
             })
         {
-            return Ok(Ok(self.draw_at_cuts(player, count, origin, append)?));
+            return Ok(Ok(self.draw_at_cuts_from_library(
+                player,
+                library_owner,
+                count,
+                origin,
+                append,
+            )?));
         }
         self.window
             .validate_draw(self.window.revision(), player, &count)?;
-        let mut work = self
-            .draw_replacement
-            .take()
-            .unwrap_or_else(|| Box::new(DrawReplacement::new(origin)));
+        let mut work = self.draw_replacement.take().unwrap_or_else(|| {
+            Box::new(DrawReplacement::new(
+                origin,
+                (library_owner != player).then_some(library_owner),
+            ))
+        });
         if work.origin != origin {
             return Err(EffectError::InconsistentProgram);
         }
@@ -363,6 +394,7 @@ impl EffectWindow {
             return Ok(Ok(DrawJournal::default()));
         }
         if work.original.is_none() {
+            work.library_owner = (library_owner != player).then_some(library_owner);
             let chunk = Chunk { player, count };
             work.original = Some(chunk.clone());
             if chunk.count.is_positive() {
@@ -569,7 +601,14 @@ impl EffectWindow {
                     .get(card)
                     .and_then(GameObject::card_id)
                     .ok_or(EffectError::UnknownObject)?;
-                let drawn = self.draw_at_cuts(player, 1.into(), work.origin, append)?;
+                let lib_owner = work.library_owner.unwrap_or(player);
+                let drawn = self.draw_at_cuts_from_library(
+                    player,
+                    lib_owner,
+                    1.into(),
+                    work.origin,
+                    append,
+                )?;
                 if reveal {
                     let drawn_id = self
                         .window
@@ -869,9 +908,11 @@ impl EffectWindow {
                 if let Some(frame) = self.offer_miracle(player, work) {
                     return Ok(Some(frame));
                 }
+                let lib_owner = work.library_owner.unwrap_or(player);
                 if !work.declined_body.is_empty() && chunk.count > 1.into() {
-                    work.journal.append(self.draw_at_cuts(
+                    work.journal.append(self.draw_at_cuts_from_library(
                         player,
+                        lib_owner,
                         1.into(),
                         work.origin,
                         append,
@@ -880,8 +921,9 @@ impl EffectWindow {
                 } else {
                     work.queue.pop_front();
                     work.declined_body.clear();
-                    work.journal.append(self.draw_at_cuts(
+                    work.journal.append(self.draw_at_cuts_from_library(
                         player,
+                        lib_owner,
                         chunk.count,
                         work.origin,
                         append,
@@ -894,8 +936,10 @@ impl EffectWindow {
                     if let Some(frame) = self.offer_miracle(player, work) {
                         return Ok(Some(frame));
                     }
-                    work.journal.append(self.draw_at_cuts(
+                    let lib_owner = work.library_owner.unwrap_or(player);
+                    work.journal.append(self.draw_at_cuts_from_library(
                         player,
+                        lib_owner,
                         1.into(),
                         work.origin,
                         append,
@@ -965,6 +1009,7 @@ impl EffectWindow {
         Ok(None)
     }
     fn draw_rule_applies(
+        &self,
         affected: &crate::program::AffectedPlayers,
         controller: SeatId,
         player: SeatId,
@@ -975,6 +1020,9 @@ impl EffectWindow {
             }
             crate::program::AffectedPlayers::EachOpponent
             | crate::program::AffectedPlayers::EachOtherPlayer => player != controller,
+            crate::program::AffectedPlayers::YourTeam => {
+                crate::variants::are_teammates(&self.seat_teams, controller, player)
+            }
             crate::program::AffectedPlayers::EachPlayer
             | crate::program::AffectedPlayers::One(_)
             | crate::program::AffectedPlayers::OpponentsOf(_)
@@ -1006,7 +1054,7 @@ impl EffectWindow {
                         },
                     ..
                 } = ab
-                    && Self::draw_rule_applies(affected, ctrl, player)
+                    && self.draw_rule_applies(affected, ctrl, player)
                 {
                     return Some((perm.object, *from_opponent_library, *face_down));
                 }
@@ -1036,7 +1084,7 @@ impl EffectWindow {
                         crate::characteristics::StaticDrawRule::OptionalSkipDraw { player: affected },
                 } = ab
                     && !declined.contains(&(Some(perm.object), *id))
-                    && Self::draw_rule_applies(affected, ctrl, player)
+                    && self.draw_rule_applies(affected, ctrl, player)
                 {
                     return Some((perm.object, *id));
                 }
@@ -1066,7 +1114,7 @@ impl EffectWindow {
                         crate::characteristics::StaticDrawRule::DrawFromExiledPile { player: affected },
                 } = ab
                     && !declined.contains(&(Some(perm.object), *id))
-                    && Self::draw_rule_applies(affected, ctrl, player)
+                    && self.draw_rule_applies(affected, ctrl, player)
                 {
                     return Some((perm.object, *id));
                 }
@@ -1099,7 +1147,7 @@ impl EffectWindow {
                         },
                 } = ab
                     && !declined.contains(&(Some(perm.object), *id))
-                    && Self::draw_rule_applies(affected, ctrl, player)
+                    && self.draw_rule_applies(affected, ctrl, player)
                 {
                     return Some((perm.object, *id, *life_cost));
                 }

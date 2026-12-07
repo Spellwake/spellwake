@@ -60,7 +60,7 @@ pub(super) fn extract_related_player_from_causes(
             return Some(seat);
         }
         match &member.related {
-            TriggerRelated::CardDrawn { player }
+            TriggerRelated::CardDrawn { player, .. }
             | TriggerRelated::PlayerLost(player)
             | TriggerRelated::SubtypeCombatDamage { player, .. }
             | TriggerRelated::DamageToOpponent { player, .. }
@@ -114,6 +114,7 @@ pub(super) struct CapturedMultiTargets {
     pub(super) slot_target_lki: BTreeMap<TargetId, SlotTargetLki>,
     pub(super) target_division: BTreeMap<TargetId, u16>,
     pub(super) target_controllers: BTreeMap<TargetId, SeatId>,
+    pub(super) selected_at_random: bool,
 }
 
 impl EffectWindow {
@@ -127,6 +128,10 @@ impl EffectWindow {
             AffectedPlayers::BoundSlot(_) => Vec::new(),
             AffectedPlayers::EachPlayer => apnap,
             AffectedPlayers::EachOtherPlayer => apnap.into_iter().filter(|&s| s != actor).collect(),
+            AffectedPlayers::YourTeam => apnap
+                .into_iter()
+                .filter(|&s| crate::variants::are_teammates(&self.seat_teams, actor, s))
+                .collect(),
             AffectedPlayers::EachOpponent => {
                 let opponents: BTreeSet<SeatId> = self
                     .combat_rules
@@ -693,6 +698,24 @@ impl EffectWindow {
                                 .blocker(blocker_id)
                                 .is_some_and(|b| b.attackers().contains(&cand_id))
                         })
+                })
+            }
+            TargetSlotRelation::ControlledByPlayerDamagedBySlotThisCombat {
+                combat_only, ..
+            } => {
+                if earlier_slot_targets.is_empty() {
+                    return true;
+                }
+                let Some(cand_ctrl) = self.target_controller_live(candidate, evaluated) else {
+                    return false;
+                };
+                earlier_slot_targets.iter().all(|&(_, prev)| {
+                    let TargetRef::Object(dealer) = prev else {
+                        return false;
+                    };
+                    self.characteristics
+                        .players_damaged_by_this_combat(dealer, combat_only)
+                        .is_some_and(|players| players.contains(&cand_ctrl))
                 })
             }
         }
@@ -1742,6 +1765,7 @@ impl EffectWindow {
         let mut division_choice_ids = Vec::new();
         let mut all_chosen_targets = Vec::new();
         let mut next_target_id: u32 = 0;
+        let mut selected_at_random = false;
 
         for (clause, picked) in expanded.iter().zip(per_clause_targets.iter()) {
             let prior_target = match clause.chooser {
@@ -1808,6 +1832,9 @@ impl EffectWindow {
                     seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
                     let idx = usize::try_from(seed % (pool.len() as u64)).unwrap_or(0);
                     random_picks.push(pool.remove(idx));
+                }
+                if !random_picks.is_empty() {
+                    selected_at_random = true;
                 }
                 random_picks
             } else {
@@ -1961,6 +1988,7 @@ impl EffectWindow {
             slot_target_lki,
             target_division: division_map,
             target_controllers,
+            selected_at_random,
         })
     }
 
@@ -2851,6 +2879,9 @@ mod tests {
                             pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: true,
                             bind_succeeded: None,
+                            land_mana_abilities_only: false,
+                            bind_cast_as_spell: None,
+                            face_down_creature: false,
                         },
                     )))],
                 ),
@@ -2950,6 +2981,9 @@ mod tests {
                             pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: false,
                             bind_succeeded: None,
+                            land_mana_abilities_only: false,
+                            bind_cast_as_spell: None,
+                            face_down_creature: false,
                         },
                     )))],
                 ),

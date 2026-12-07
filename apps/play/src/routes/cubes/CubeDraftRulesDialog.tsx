@@ -7,6 +7,7 @@ import {
   QuantityControl,
   SelectMenu,
   SettingSwitch,
+  TabBar,
 } from "@spellwake/ui";
 import { CubeBox } from "@spellwake/deck-box";
 import type { CubeRules } from "@spellwake/application-contracts";
@@ -248,51 +249,28 @@ export function CubeDraftRulesDialog({
             <h2 className={s.title}>Draft rules</h2>
           </div>
 
-          <div
-            className={s.tabStrip}
-            role="tablist"
-            aria-label="Draft rule sections"
-          >
-            {(
-              [
-                ["rules", "Rules"],
-                ["slots", "Pack slots"],
-              ] as const
-            ).map(([id, label]) => {
-              const isActive = tab === id;
-              const hasSlotIssue =
-                id === "slots" &&
-                rules.collationMode === "tagged_slots" &&
-                slotDelta !== 0;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  tabIndex={isActive ? 0 : -1}
-                  className={s.sectionTab}
-                  onClick={() => setTab(id)}
-                >
-                  <span>{label}</span>
-                  {hasSlotIssue && (
-                    <span
-                      className={s.tabIssueDot}
-                      aria-label="Pack slot issue"
-                    />
-                  )}
-                  {isActive && (
-                    <motion.span
-                      layoutId={`cube-rules-tab-${tabPlateId}`}
-                      className={s.sectionIndicator}
-                      transition={SPRING_PLATE}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <TabBar
+            label="Draft rule sections"
+            layout="inline"
+            layoutId={`cube-rules-tab-${tabPlateId}`}
+            value={tab}
+            onValueChange={setTab}
+            tabs={[
+              { value: "rules", label: "Rules" },
+              {
+                value: "slots",
+                label: "Pack slots",
+                dot:
+                  rules.collationMode === "tagged_slots" && slotDelta !== 0
+                    ? "danger"
+                    : undefined,
+                dotLabel:
+                  rules.collationMode === "tagged_slots" && slotDelta !== 0
+                    ? "Pack slot issue"
+                    : undefined,
+              },
+            ]}
+          />
 
           <div className={s.scrollBody} role="tabpanel">
             {tab === "rules" ? (

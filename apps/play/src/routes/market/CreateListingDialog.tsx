@@ -7,8 +7,17 @@ import {
   type RefObject,
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { formatCoinText } from "../../lib/coin-text";
+import { friendlyErrorMessage } from "../../lib/friendly-errors";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ChevronLeft } from "@spellwake/ui/icons";
-import { Dialog, EmptyState, QuantityStepper, TextField } from "@spellwake/ui";
+import {
+  Dialog,
+  EmptyState,
+  QuantityStepper,
+  TextField,
+  toast,
+} from "@spellwake/ui";
 import {
   displayListingName,
   listingName,
@@ -84,7 +93,6 @@ export function CreateListingDialog({
   const [unitPrice, setUnitPrice] = useState("");
   const [touched, setTouched] = useState(false);
   const [buyPending, setBuyPending] = useState(false);
-  const [buyError, setBuyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -97,11 +105,24 @@ export function CreateListingDialog({
     setUnitPrice("");
     setTouched(false);
     setBuyPending(false);
-    setBuyError(null);
   }, [open, canBuyOrder]);
 
   const held = operation?.kind === "create" ? operation : null;
   const stageKind = held?.stage.kind ?? null;
+  useToastFeedback(
+    open && (stageKind === "unconfirmed" || stageKind === "rejected")
+      ? [
+          {
+            id: "create-listing-stage",
+            tone: "error",
+            text:
+              held?.stage.kind === "rejected"
+                ? held.stage.message
+                : "Listing not confirmed.",
+          },
+        ]
+      : [],
+  );
   const isFrozen =
     stageKind === "pending" || stageKind === "unconfirmed" || buyPending;
   const isUnconfirmed = stageKind === "unconfirmed";
@@ -133,19 +154,27 @@ export function CreateListingDialog({
     [listable, buyTargets],
   );
 
+  const tokens = needle.split(/\s+/).filter(Boolean);
+  const matchesItem = (item: ListingItem): boolean => {
+    if (tokens.length === 0) return true;
+    const treatment =
+      item.kind === "card"
+        ? (formatDisplayTreatment(item.finish) ?? "")
+        : "sealed pack";
+    const haystack = [
+      listingName(item),
+      item.setName,
+      item.setCode ?? "",
+      treatment,
+      treatment.toLowerCase().includes("borderless") ? "full art fullart" : "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  };
+
   const shownSell = useMemo(
-    () =>
-      listable.filter((asset) =>
-        [
-          listingName(asset.item),
-          asset.item.setName,
-          asset.item.setCode ?? "",
-          asset.item.kind === "card" ? asset.item.finish : "sealed pack",
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle),
-      ),
+    () => listable.filter((asset) => matchesItem(asset.item)),
     [listable, needle],
   );
 
@@ -156,15 +185,7 @@ export function CreateListingDialog({
 
   const shownBuy = useMemo(() => {
     const localMatches = buyTargets.filter((target) =>
-      [
-        listingName(target.item),
-        target.item.setName,
-        target.item.setCode ?? "",
-        target.item.kind === "card" ? target.item.finish : "sealed pack",
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle),
+      matchesItem(target.item),
     );
     const seenKeys = new Set<string>();
     const combined: BuyOrderTarget[] = [];
@@ -274,7 +295,6 @@ export function CreateListingDialog({
     setQuantity(1);
     setUnitPrice("");
     setTouched(false);
-    setBuyError(null);
     setStage("pick");
   };
 
@@ -282,7 +302,6 @@ export function CreateListingDialog({
     setChosenId(id);
     setQuantity(1);
     setTouched(false);
-    setBuyError(null);
     if (mode === "buy") {
       const target = shownBuy.find((t) => t.assetId === id);
       const hint =
@@ -317,7 +336,6 @@ export function CreateListingDialog({
       return;
     }
     setBuyPending(true);
-    setBuyError(null);
     try {
       const res = await onPlaceBuyOrder({
         assetId: chosenBuy.assetId,
@@ -327,7 +345,11 @@ export function CreateListingDialog({
       if (res.ok) {
         onClose();
       } else {
-        setBuyError(res.message);
+        toast.error(
+          formatCoinText(
+            friendlyErrorMessage(res.message, "Couldn’t place buy order."),
+          ),
+        );
       }
     } finally {
       setBuyPending(false);
@@ -768,19 +790,6 @@ export function CreateListingDialog({
                 </span>
               </div>
             </div>
-
-            {(stageKind === "unconfirmed" || stageKind === "rejected") && (
-              <p className={s.modalError} role="status">
-                {held?.stage.kind === "rejected"
-                  ? held.stage.message
-                  : "Listing not confirmed."}
-              </p>
-            )}
-            {buyError && (
-              <p className={s.modalError} role="alert">
-                {buyError}
-              </p>
-            )}
 
             <div className={s.splitFooter}>
               <button

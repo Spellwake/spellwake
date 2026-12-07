@@ -213,6 +213,37 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
         }
         return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));
     }
+    if let [v2::Cost::SkipNextTurn] = costs {
+        let paid = ctx.alloc_binding()?;
+        return Ok(build_ward_triggered_ability(
+            ctx.alloc_triggered_id(),
+            vec![
+                Instruction::BindEnv {
+                    binding: paid,
+                    value: Box::new(ExecValue::Bool(false)),
+                },
+                Instruction::OptionalSequence {
+                    chooser: payer,
+                    instructions: 2,
+                },
+                Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::skip_turns(
+                    PlayerSelector::Resolving(payer),
+                    EngineValueExpr::literal(1),
+                ))),
+                Instruction::BindEnv {
+                    binding: paid,
+                    value: Box::new(ExecValue::Bool(true)),
+                },
+                Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Not(Box::new(
+                        EngineConditionExpr::BoundBool(paid),
+                    ))),
+                    destination: 6,
+                },
+                Instruction::StackOp(Box::new(StackOpSpec::counter_ward_source())),
+            ],
+        ));
+    }
     if let [v2::Cost::Waterbend(mc)] = costs {
         let (fixed, x_cnt, hybrids, snow) = lower_v2_mana_cost(mc)?;
         if x_cnt > 0 || !hybrids.is_empty() || snow > 0 {
@@ -1147,6 +1178,7 @@ pub(crate) fn lower_granted_keywords(
                                 own_step_only: false,
                                 step_owner: None,
                                 skip_current_turn: false,
+                                expires_end_of_turn: false,
                                 body: Box::new(ExecutableBody::new(
                                     BodyTarget::None,
                                     vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -1344,6 +1376,7 @@ pub(crate) fn lower_granted_keywords(
                                 own_step_only: false,
                                 step_owner: None,
                                 skip_current_turn: false,
+                                expires_end_of_turn: false,
                                 body: Box::new(ExecutableBody::new(
                                     BodyTarget::None,
                                     vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -1447,6 +1480,7 @@ pub(crate) fn lower_granted_keywords(
                                 EffectManaYield::RetainedUntilEndOfCombat {
                                     kind: ManaType::Red,
                                     amount: EngineValueExpr::literal(i64::from(*n)),
+                                    firebend: true,
                                 },
                             ),
                         ))],
@@ -1474,6 +1508,7 @@ pub(crate) fn lower_granted_keywords(
                                         subject: ValueObjectRef::AbilitySource,
                                         stat: ObjectStatKind::Power,
                                     },
+                                    firebend: true,
                                 },
                             ),
                         ))],
@@ -1503,6 +1538,7 @@ pub(crate) fn lower_granted_keywords(
                                 EffectManaYield::RetainedUntilEndOfCombat {
                                     kind: ManaType::Red,
                                     amount,
+                                    firebend: true,
                                 },
                             ),
                         ))],
@@ -1859,6 +1895,8 @@ pub(crate) fn simple_keyword_ability(kind: v2::KeywordKind) -> Option<KeywordAbi
         v2::KeywordKind::Flying => Some(KeywordAbility::Flying),
         v2::KeywordKind::FirstStrike => Some(KeywordAbility::FirstStrike),
         v2::KeywordKind::DoubleStrike => Some(KeywordAbility::DoubleStrike),
+        v2::KeywordKind::LastStrike => Some(KeywordAbility::LastStrike),
+        v2::KeywordKind::TripleStrike => Some(KeywordAbility::TripleStrike),
         v2::KeywordKind::Deathtouch => Some(KeywordAbility::Deathtouch),
         v2::KeywordKind::Haste => Some(KeywordAbility::Haste),
         v2::KeywordKind::Hexproof => Some(KeywordAbility::Hexproof),
@@ -2764,6 +2802,31 @@ pub(crate) fn apply_face_keyword(
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:webslinging-cost")?;
             set_conditional_cost(program, ConditionalCastCost::WebSlinging(mana))
         }
+        v2::KeywordKind::BeamMeUp => {
+            if !matches!(program.kind, ProgramKind::Spell(_)) {
+                return Err(LoweringError::Unsupported("v2:kw:beam-me-up-non-spell"));
+            }
+            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:beam-me-up-cost")?;
+            if program.graveyard_self_cast.is_some() {
+                return Err(LoweringError::Unsupported("v2:kw:beam-me-up-duplicate"));
+            }
+            program.graveyard_self_cast = Some(
+                spellwake_engine::program::GraveyardSelfCast::WithAlternativeCost {
+                    mana,
+                    extra: vec![
+                        spellwake_engine::activated::ExtraActivationCost::BouncePermanent {
+                            filter: ObjectFilter::creature(),
+                            count: Some(std::num::NonZeroU8::MIN),
+                            exclude_source: false,
+                            for_beam_me_up: true,
+                            for_granted_beam_me_up: false,
+                        },
+                    ],
+                    exile_if_graveyard: true,
+                },
+            );
+            Ok(())
+        }
         v2::KeywordKind::Harmonize => {
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:harmonize-cost"));
@@ -3128,19 +3191,24 @@ pub(crate) fn apply_face_keyword(
                             power: Some(v2::ValueExpr::Const(1)),
                             toughness: Some(v2::ValueExpr::Const(1)),
                             colors: spellwake_oracle_compiler::ast::ColorMask::RED,
+                            un_colors: Vec::new(),
                             card_types: spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
                             subtypes: vec!["Warrior".to_owned()],
                             keywords: Vec::new(),
                             abilities: Vec::new(),
                             chosen_color: false,
                             chosen_creature_type: false,
+                            name_choices: Vec::new(),
                         },
                         modifiers: v2::EntryModifiers {
                             tapped: true,
                             attacking: true,
                             face_down: false,
                             cloak: false,
+                            airbend: false,
                             transformed: false,
+                            combined_into_one: false,
+                            as_shields: false,
                             with_counter: None,
                             attached_to: None,
                         },
@@ -3552,6 +3620,7 @@ pub(crate) fn apply_face_keyword(
                             own_step_only: false,
                             step_owner: None,
                             skip_current_turn: false,
+                            expires_end_of_turn: false,
                             body: Box::new(ExecutableBody::new(
                                 BodyTarget::None,
                                 vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -4234,6 +4303,7 @@ pub(crate) fn apply_face_keyword(
                             EffectManaYield::RetainedUntilEndOfCombat {
                                 kind: ManaType::Red,
                                 amount,
+                                firebend: true,
                             },
                         ),
                     ))],
@@ -4243,6 +4313,7 @@ pub(crate) fn apply_face_keyword(
         }
         v2::KeywordKind::Offspring if !is_spell => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:offspring-cost")?;
+            program.has_offspring = true;
             program
                 .additional_cast_costs
                 .push(AdditionalCastCost::Kicker(mana));
@@ -4375,6 +4446,7 @@ pub(crate) fn apply_face_keyword(
                 v2::GiftKind::TappedFish => GiftKind::TappedFish,
                 v2::GiftKind::ExtraTurn => GiftKind::ExtraTurn,
                 v2::GiftKind::Octopus => GiftKind::Octopus,
+                v2::GiftKind::Monarchy => GiftKind::Monarchy,
             };
             if program.gift.replace(kind).is_some() {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-gift"));
@@ -4862,7 +4934,24 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Champion => Err(LoweringError::Unsupported("v2:kw:champion")),
+        v2::KeywordKind::HiddenAgenda if spec.param.is_none() => {
+            let ab =
+                spellwake_engine::characteristics::StaticContinuousAbility::CommandZoneActive {
+                    id: ctx.alloc_static_id(),
+                    agenda: spellwake_engine::characteristics::AgendaSpec {
+                        hidden: true,
+                        named_slots: 1,
+                    },
+                };
+            if program.continuous.is_none() {
+                program.continuous = Some(ab);
+            } else {
+                program.additional_battlefield_abilities.push(ab);
+            }
+            Ok(())
+        }
         v2::KeywordKind::HiddenAgenda => Err(LoweringError::Unsupported("v2:kw:hidden-agenda")),
+        v2::KeywordKind::DoubleAgenda => Err(LoweringError::Unsupported("v2:kw:double-agenda")),
         v2::KeywordKind::Meld => Err(LoweringError::Unsupported("v2:kw:meld")),
         v2::KeywordKind::MoreThanMeetsTheEye => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:more-than-meets-the-eye")?;
@@ -4895,6 +4984,7 @@ pub(crate) fn apply_face_keyword(
                     body: copy_body,
                 }],
                 activated: Vec::new(),
+                mana: Vec::new(),
             };
             spell
                 .body
@@ -4989,6 +5079,7 @@ pub(crate) fn apply_face_keyword(
                     body: copy_body,
                 }],
                 activated: Vec::new(),
+                mana: Vec::new(),
             };
             spell
                 .body
@@ -4999,6 +5090,26 @@ pub(crate) fn apply_face_keyword(
                         emblem_def,
                     ),
                 )));
+            Ok(())
+        }
+        v2::KeywordKind::Daunt if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Daunt);
+            Ok(())
+        }
+        v2::KeywordKind::Hope if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Hope);
+            Ok(())
+        }
+        v2::KeywordKind::Squirrellink if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::Squirrellink);
+            Ok(())
+        }
+        v2::KeywordKind::Knightlifelink if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::Knightlifelink);
             Ok(())
         }
         v2::KeywordKind::Trample
@@ -5802,6 +5913,12 @@ pub(crate) fn lower_protection_param(
             }),
         )]),
         v2::KeywordParam::Filter(flt) => lower_protection_filter(flt, ctx),
+        v2::KeywordParam::EnemyColoredMulticolored => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_ENEMY_COLORED_MULTICOLORED,
+                ..ProtectionClause::default()
+            }),
+        )]),
         v2::KeywordParam::ColorsAmong(flt)
             if flt.controller == Some(ControllerRelation::You)
                 && flt.any_permanent

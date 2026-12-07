@@ -95,12 +95,19 @@ pub enum CastResource {
     SacrificeForSpell(crate::object_identity::ObjectId),
     /// Object selected to satisfy a composable `Program::extra_cast_costs` requirement.
     ExtraCost(crate::object_identity::ObjectId),
+    /// Remove `count` counters of the spell's `CastReduction::RemoveCounters` kind from
+    /// `permanent` to reduce the spell's generic casting cost (CR 601.2f / 601.2h).
+    RemoveCounterForReduction {
+        permanent: crate::object_identity::ObjectId,
+        count: u32,
+    },
 }
 impl CastResource {
     /// Exact incarnation selected to pay this cost.
     pub fn object(self) -> crate::object_identity::ObjectId {
         match self {
             Self::Convoke { creature, .. } => creature,
+            Self::RemoveCounterForReduction { permanent, .. } => permanent,
             Self::ExileHandForAlternative(id)
             | Self::RevealColorlessCreature(id)
             | Self::TapForFlashback(id)
@@ -214,12 +221,22 @@ pub struct CastingPayment {
     pub prepare: bool,
     /// Additional cost index and the positive number of times it is paid.
     pub additional: BTreeMap<usize, RulesInteger>,
+    /// Pay a granted Sticker Kicker additional cost while casting this spell (e.g. Wicker Picker).
+    pub sticker_kicker: bool,
     pub mana: Option<ManaPayment>,
     /// Explicit part of the color allocation paid with restricted mana.
     pub restricted_mana: Vec<RestrictedManaSpend>,
     pub objects: Vec<CastResource>,
     /// Creature type chosen as an additional cast cost (e.g. Celestial Reunion).
     pub chosen_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    /// Optional additional generic mana paid for battlefield static abilities that grant
+    /// entering counters per mana paid (keyed by the granting permanent's `ObjectId`,
+    /// e.g. Chorus of the Conclave).
+    pub static_optional_mana: BTreeMap<crate::object_identity::ObjectId, RulesInteger>,
+    /// CR 702.132 Assist: another player chosen to pay some or all of this spell's generic mana cost.
+    pub assist_player: Option<crate::priority::SeatId>,
+    /// CR 702.132 Assist: mana spent by `assist_player` toward this spell's generic mana cost.
+    pub assist_mana: Option<ManaPayment>,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
@@ -407,6 +424,9 @@ pub struct CastManaSummary {
     pub kicker_indices_paid: BTreeSet<usize>,
     /// Value of X chosen when casting this spell, carried to ETB triggers (CR 107.3m).
     pub chosen_x: Option<RulesInteger>,
+    /// Additional entering counters granted by static optional variable-mana costs paid while
+    /// casting this spell (e.g. Chorus of the Conclave).
+    pub static_entering_counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -431,6 +451,7 @@ impl Default for CastManaSummary {
             squad_count: 0,
             kicker_indices_paid: BTreeSet::new(),
             chosen_x: None,
+            static_entering_counters: Vec::new(),
         }
     }
 }
@@ -509,6 +530,139 @@ impl CastManaSummary {
                 *slot = slot.plus(&amount);
             }
         }
+    }
+
+    /// Returns true if some subset (or all) of the mana recorded in `self.mana_by_type` (using at
+    /// most `max_total` total mana, e.g. the mana spent on `{X}`) can pay `cost` with its printed
+    /// `hybrid` alternatives and `snow_mana_count` snow mana symbols (`{S}`). Any `{X}` in the
+    /// target card's mana cost is treated as 0 (CR 107.3b).
+    #[must_use]
+    pub fn can_pay_mana_cost(
+        &self,
+        cost: &ManaCost,
+        hybrid: &[HybridSymbol],
+        snow_mana_count: u8,
+        max_total: &RulesInteger,
+    ) -> bool {
+        fn solve_hybrids(
+            remaining: &mut BTreeMap<ManaType, RulesInteger>,
+            hybrid: &[HybridSymbol],
+            extra_generic: RulesInteger,
+            base_generic: &RulesInteger,
+            spent_so_far: RulesInteger,
+            max_total: &RulesInteger,
+        ) -> bool {
+            let Some((first, rest)) = hybrid.split_first() else {
+                let total_generic = base_generic.plus(&extra_generic);
+                let total_needed = spent_so_far.plus(&total_generic);
+                if &total_needed > max_total {
+                    return false;
+                }
+                let mut avail = RulesInteger::from(0);
+                for v in remaining.values() {
+                    avail = avail.plus(v);
+                }
+                return avail >= total_generic;
+            };
+            let one = RulesInteger::from(1);
+            // Option 1: pay first mana type.
+            if remaining.get(&first.first).is_some_and(|v| v >= &one) {
+                let slot = remaining.entry(first.first).or_insert_with(|| 0.into());
+                *slot = slot.minus(&one);
+                let ok = solve_hybrids(
+                    remaining,
+                    rest,
+                    extra_generic.clone(),
+                    base_generic,
+                    spent_so_far.plus(&one),
+                    max_total,
+                );
+                let slot = remaining.entry(first.first).or_insert_with(|| 0.into());
+                *slot = slot.plus(&one);
+                if ok {
+                    return true;
+                }
+            }
+            // Option 2: alternative mana payment (life is not mana).
+            match first.alternative {
+                HybridAlternative::Mana(alt) | HybridAlternative::ManaOrTwoLife(alt) => {
+                    if remaining.get(&alt).is_some_and(|v| v >= &one) {
+                        let slot = remaining.entry(alt).or_insert_with(|| 0.into());
+                        *slot = slot.minus(&one);
+                        let ok = solve_hybrids(
+                            remaining,
+                            rest,
+                            extra_generic,
+                            base_generic,
+                            spent_so_far.plus(&one),
+                            max_total,
+                        );
+                        let slot = remaining.entry(alt).or_insert_with(|| 0.into());
+                        *slot = slot.plus(&one);
+                        if ok {
+                            return true;
+                        }
+                    }
+                }
+                HybridAlternative::TwoGeneric => {
+                    if solve_hybrids(
+                        remaining,
+                        rest,
+                        extra_generic.plus(&2.into()),
+                        base_generic,
+                        spent_so_far,
+                        max_total,
+                    ) {
+                        return true;
+                    }
+                }
+                HybridAlternative::TwoLife => {}
+            }
+            false
+        }
+
+        let snow_needed = RulesInteger::from(i64::from(snow_mana_count));
+        if snow_mana_count > 0
+            && self.mana_spent_from(crate::program::ManaSourceTrait::Snow) < snow_needed
+        {
+            return false;
+        }
+        // Subtract hybrid `first` symbols from `cost.required` so they are not double-counted
+        // (HybridSymbol::first is already included in `cost.required`).
+        let mut fixed_required = cost.required.clone();
+        let one = RulesInteger::from(1);
+        for h in hybrid {
+            if let Some(slot) = fixed_required.get_mut(&h.first) {
+                *slot = slot.minus(&one).max(0.into());
+                if !slot.is_positive() {
+                    fixed_required.remove(&h.first);
+                }
+            }
+        }
+        let mut remaining = self.mana_by_type.clone();
+        let mut fixed_spent = RulesInteger::from(0);
+        for (&mana_type, needed) in &fixed_required {
+            if !needed.is_positive() {
+                continue;
+            }
+            let Some(avail) = remaining.get_mut(&mana_type) else {
+                return false;
+            };
+            if &*avail < needed {
+                return false;
+            }
+            *avail = avail.minus(needed);
+            fixed_spent = fixed_spent.plus(needed);
+        }
+        let base_generic = cost.generic.plus(&snow_needed);
+        solve_hybrids(
+            &mut remaining,
+            hybrid,
+            0.into(),
+            &base_generic,
+            fixed_spent,
+            max_total,
+        )
     }
 }
 
@@ -703,21 +857,82 @@ pub enum ManaSpecialAction {
     TurnCreatureFaceUp,
     UnlockDoor,
     CumulativeUpkeep,
+    TemporaryInstantAction,
 }
 
 impl ManaSpecialAction {
     /// Every special action variant recognized by mana spending rules.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Foretell,
         Self::TurnFaceUp,
         Self::TurnCreatureFaceUp,
         Self::UnlockDoor,
         Self::CumulativeUpkeep,
+        Self::TemporaryInstantAction,
     ];
 }
 
-/// Action triggered when floating mana carrying a [`ManaSpendRider`] is spent on a matching spell.
+/// Ordered, `Copy`, `BTreeMap`-safe creature token specification for [`ManaSpendRiderKind::CastCreateCreatureToken`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ManaSpendCreatureTokenSpec {
+    pub count: u8,
+    pub power: i16,
+    pub toughness: i16,
+    /// Bitmask of `Color`: W=1, U=2, B=4, R=8, G=16.
+    pub color_bits: u8,
+    pub creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    pub second_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub keyword: Option<crate::characteristics::KeywordAbility>,
+    pub enters_tapped: bool,
+}
+
+impl ManaSpendCreatureTokenSpec {
+    /// Encode a set of colors into `color_bits`.
+    #[must_use]
+    pub fn encode_colors(colors: impl IntoIterator<Item = crate::characteristics::Color>) -> u8 {
+        let mut bits = 0u8;
+        for color in colors {
+            bits |= match color {
+                crate::characteristics::Color::White => 1 << 0,
+                crate::characteristics::Color::Blue => 1 << 1,
+                crate::characteristics::Color::Black => 1 << 2,
+                crate::characteristics::Color::Red => 1 << 3,
+                crate::characteristics::Color::Green => 1 << 4,
+            };
+        }
+        bits
+    }
+
+    /// Decode `color_bits` into a `BTreeSet<Color>`.
+    #[must_use]
+    pub fn decoded_colors(&self) -> std::collections::BTreeSet<crate::characteristics::Color> {
+        let mut out = std::collections::BTreeSet::new();
+        for (bit, color) in [
+            (1 << 0, crate::characteristics::Color::White),
+            (1 << 1, crate::characteristics::Color::Blue),
+            (1 << 2, crate::characteristics::Color::Black),
+            (1 << 3, crate::characteristics::Color::Red),
+            (1 << 4, crate::characteristics::Color::Green),
+        ] {
+            if self.color_bits & bit != 0 {
+                out.insert(color);
+            }
+        }
+        out
+    }
+
+    pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
+        self.count > 0
+            && (self.color_bits & !0x1f) == 0
+            && vocabulary.label(self.creature_type).is_some()
+            && self
+                .second_creature_type
+                .is_none_or(|ct| ct != self.creature_type && vocabulary.label(ct).is_some())
+    }
+}
+
+/// Action triggered when floating mana carrying a [`ManaSpendRider`] is spent on a matching spell.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManaSpendRiderKind {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
@@ -745,6 +960,7 @@ pub enum ManaSpendRiderKind {
     ExileOnResolveLinked {
         optional: bool,
     },
+    CastCreateCreatureToken(Box<ManaSpendCreatureTokenSpec>),
 }
 
 /// Ordered, `BTreeMap`-safe mana spending rider carried inside [`ManaSpendPredicate`]
@@ -770,7 +986,7 @@ impl ManaSpendRider {
     pub fn to_spend_effect(&self) -> Option<ManaSpendEffect> {
         use crate::program::{ObjectClause, ObjectFilter};
 
-        match self.kind {
+        match &self.kind {
             ManaSpendRiderKind::CommanderEntryCounters => {
                 return self
                     .spell_clauses
@@ -807,35 +1023,56 @@ impl ManaSpendRider {
             _ => return None,
         };
 
-        match self.kind {
+        match &self.kind {
             ManaSpendRiderKind::CantBeCountered => Some(ManaSpendEffect::CantBeCountered(filter)),
             ManaSpendRiderKind::GrantKeyword {
                 keyword,
                 until_end_of_turn,
             } => Some(ManaSpendEffect::GrantKeyword {
                 filter,
-                keyword,
-                until_end_of_turn,
+                keyword: *keyword,
+                until_end_of_turn: *until_end_of_turn,
             }),
             ManaSpendRiderKind::GrantRiot => Some(ManaSpendEffect::GrantRiot(filter)),
-            ManaSpendRiderKind::EntryPlusOneCounters { amount } if amount > 0 => {
-                Some(ManaSpendEffect::EntryPlusOneCounters { filter, amount })
+            ManaSpendRiderKind::EntryPlusOneCounters { amount } if *amount > 0 => {
+                Some(ManaSpendEffect::EntryPlusOneCounters {
+                    filter,
+                    amount: *amount,
+                })
             }
             ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn => Some(
                 ManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn(filter),
             ),
-            ManaSpendRiderKind::CastDraw { amount } if amount > 0 => {
-                Some(ManaSpendEffect::CastDraw { filter, amount })
+            ManaSpendRiderKind::CastDraw { amount } if *amount > 0 => {
+                Some(ManaSpendEffect::CastDraw {
+                    filter,
+                    amount: *amount,
+                })
             }
-            ManaSpendRiderKind::CastGainLife { amount } if amount > 0 => {
-                Some(ManaSpendEffect::CastGainLife { filter, amount })
+            ManaSpendRiderKind::CastGainLife { amount } if *amount > 0 => {
+                Some(ManaSpendEffect::CastGainLife {
+                    filter,
+                    amount: *amount,
+                })
             }
-            ManaSpendRiderKind::CastScry { amount } if amount > 0 => {
-                Some(ManaSpendEffect::CastScry { filter, amount })
+            ManaSpendRiderKind::CastScry { amount } if *amount > 0 => {
+                Some(ManaSpendEffect::CastScry {
+                    filter,
+                    amount: *amount,
+                })
             }
             ManaSpendRiderKind::CastCopySpell => Some(ManaSpendEffect::CastCopySpell(filter)),
             ManaSpendRiderKind::ExileOnResolveLinked { optional } => {
-                Some(ManaSpendEffect::ExileOnResolveLinked { filter, optional })
+                Some(ManaSpendEffect::ExileOnResolveLinked {
+                    filter,
+                    optional: *optional,
+                })
+            }
+            ManaSpendRiderKind::CastCreateCreatureToken(token) if token.count > 0 => {
+                Some(ManaSpendEffect::CastCreateCreatureToken {
+                    filter,
+                    token: **token,
+                })
             }
             ManaSpendRiderKind::CommanderEntryCounters
             | ManaSpendRiderKind::SharedCommanderTypeScry
@@ -843,19 +1080,26 @@ impl ManaSpendRider {
             | ManaSpendRiderKind::EntryPlusOneCounters { .. }
             | ManaSpendRiderKind::CastDraw { .. }
             | ManaSpendRiderKind::CastGainLife { .. }
-            | ManaSpendRiderKind::CastScry { .. } => None,
+            | ManaSpendRiderKind::CastScry { .. }
+            | ManaSpendRiderKind::CastCreateCreatureToken(_) => None,
         }
     }
 
     pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
-        self.spell_clauses.iter().all(|c| {
-            c.creature_type
-                .is_none_or(|k| vocabulary.label(k).is_some())
-                && c.exclude_creature_type
+        let kind_valid = match &self.kind {
+            ManaSpendRiderKind::CastCreateCreatureToken(token) => token.valid_authored(vocabulary),
+            _ => true,
+        };
+        kind_valid
+            && self.spell_clauses.iter().all(|c| {
+                c.creature_type
                     .is_none_or(|k| vocabulary.label(k).is_some())
-        }) && self
-            .to_spend_effect()
-            .is_some_and(|effect| effect.valid_authored(vocabulary))
+                    && c.exclude_creature_type
+                        .is_none_or(|k| vocabulary.label(k).is_some())
+            })
+            && self
+                .to_spend_effect()
+                .is_some_and(|effect| effect.valid_authored(vocabulary))
     }
 }
 
@@ -1095,6 +1339,8 @@ pub enum ManaAbilityRef {
     GrantedFixedColor(crate::characteristics::EffectInstanceKey, ManaType),
     /// A player-scoped CR 605 pay-life mana ability rule (e.g. Channel), identified by its static ability ID.
     PayLifeRule(crate::characteristics::StaticAbilityId),
+    /// A mana ability carried by a command-zone emblem (CR 114.4 / CR 605.3a).
+    Emblem(crate::emblem::EmblemId, ManaAbilityId),
 }
 
 /// Mana ability and any color selected during the mana-ability step of a cast.
@@ -1167,6 +1413,11 @@ pub enum ManaSpendEffect {
         filter: crate::program::ObjectFilter,
         optional: bool,
     },
+    /// When spent to cast a spell matching `filter`, the caster creates creature token(s) (e.g. The Unluckiest Planeswalker).
+    CastCreateCreatureToken {
+        filter: crate::program::ObjectFilter,
+        token: ManaSpendCreatureTokenSpec,
+    },
 }
 
 impl ManaSpendEffect {
@@ -1191,6 +1442,9 @@ impl ManaSpendEffect {
             | Self::CastGainLife { filter, amount }
             | Self::CastScry { filter, amount } => {
                 *amount > 0 && filter.validate_vocabulary(vocabulary).is_ok()
+            }
+            Self::CastCreateCreatureToken { filter, token } => {
+                token.valid_authored(vocabulary) && filter.validate_vocabulary(vocabulary).is_ok()
             }
         }
     }
@@ -1967,6 +2221,79 @@ pub(crate) fn apply_mana_spend_conversions(
             }
         }
     }
+}
+
+/// Apply static "for each {M} in a cost, you may pay N life rather than pay that mana"
+/// substitutions (e.g. K'rrik, Son of Yawgmoth) to any required pips of `M` not supplied by
+/// `selected` (or by `available` when auto-paying). Returns the total life to pay.
+pub(crate) fn apply_pay_life_instead_of_mana(
+    cost: &mut ManaCost,
+    substitutions: &BTreeMap<ManaType, u16>,
+    selected: Option<&ManaPayment>,
+    available: impl Fn(ManaType) -> RulesInteger,
+) -> RulesInteger {
+    let mut total_life = RulesInteger::from(0);
+    if substitutions.is_empty() || cost.required.is_empty() {
+        return total_life;
+    }
+    let supply = |m: ManaType| -> RulesInteger {
+        if let Some(pay) = selected {
+            pay.spend
+                .iter()
+                .filter(|s| s.mana_type == m)
+                .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount))
+        } else {
+            available(m)
+        }
+    };
+    // When auto-paying (no explicit `ManaPayment`), compute any total mana deficit across
+    // the entire cost (including generic mana) so a player holding `{B}` can spend `{B}`
+    // on `{1}` and pay 2 life for `{B}` in a `{1}{B}` cost under CR 118.9 / K'rrik.
+    let mut auto_deficit = if selected.is_none() {
+        let total_avail = ManaType::ALL
+            .into_iter()
+            .fold(RulesInteger::from(0), |acc, m| acc.plus(&available(m)));
+        cost.total().minus(&total_avail).max(0.into())
+    } else {
+        RulesInteger::from(0)
+    };
+    for (&mana_type, &life_per_pip) in substitutions {
+        if life_per_pip == 0 {
+            continue;
+        }
+        let Some(req_amt) = cost.required.get(&mana_type).cloned() else {
+            continue;
+        };
+        if !req_amt.is_positive() {
+            continue;
+        }
+        let have = supply(mana_type);
+        let direct_shortfall = req_amt.minus(&have).max(0.into());
+        let after_direct = req_amt.minus(&direct_shortfall);
+        if selected.is_none() && direct_shortfall.is_positive() {
+            auto_deficit = auto_deficit.minus(&direct_shortfall).max(0.into());
+        }
+        let extra_for_generic =
+            if selected.is_none() && auto_deficit.is_positive() && after_direct.is_positive() {
+                let take = after_direct.clone().min(auto_deficit.clone());
+                auto_deficit = auto_deficit.minus(&take);
+                take
+            } else {
+                RulesInteger::from(0)
+            };
+        let total_sub = direct_shortfall.plus(&extra_for_generic);
+        if total_sub.is_positive() {
+            let remaining = req_amt.minus(&total_sub);
+            if remaining.is_positive() {
+                cost.required.insert(mana_type, remaining);
+            } else {
+                cost.required.remove(&mana_type);
+            }
+            let added = total_sub.times(&RulesInteger::from(i64::from(life_per_pip)));
+            total_life = total_life.plus(&added);
+        }
+    }
+    total_life
 }
 
 /// Pure validation. The caller alone owns and debits the actual pool after all

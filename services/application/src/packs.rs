@@ -54,6 +54,15 @@ pub enum SealedFinishKind {
     SilverScroll,
 }
 
+/// Whether a yielded card should start face-down for flip reveal or face-up immediately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SealedRevealMode {
+    #[default]
+    Mystery,
+    Known,
+}
+
 /// One card slot inside a structured sealed container reveal tree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,6 +75,27 @@ pub struct SealedRevealCard {
     pub serial_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal: Option<SealedRevealMode>,
+}
+
+/// One child sealed product granted by unpacking a sealed container (e.g. Booster Boxes from a Master Case or Booster Packs from a Booster Box).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SealedGrant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_product_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory_asset_id: Option<Uuid>,
+    pub sku_key: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_code: Option<String>,
+    pub product_line: String,
+    pub physical_model_kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_count: Option<u32>,
+    pub quantity: Amount,
 }
 
 /// One booster or sub-pack inside a container reveal tree.
@@ -153,10 +183,14 @@ pub struct PackOutcome {
     pub recipe_id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub operation_id: Uuid,
-    #[serde(deserialize_with = "crate::provider_json::objects")]
+    #[serde(default, deserialize_with = "crate::provider_json::objects")]
     pub contents: Vec<OpenedCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal_tree: Option<SealedRevealTree>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed_grants: Vec<SealedGrant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal_mode: Option<SealedRevealMode>,
 }
 
 /// Original-caller result envelope; opening randomness stays private.
@@ -190,10 +224,23 @@ impl PackOutcome {
         ]
         .iter()
         .any(Uuid::is_nil)
-            || self.contents.is_empty()
+            || (self.contents.is_empty() && self.sealed_grants.is_empty())
             || self.contents.len() > 10000
+            || self.sealed_grants.len() > 240
         {
             return Err("invalid pack outcome identities or contents bounds");
+        }
+        for grant in &self.sealed_grants {
+            if grant.title.is_empty()
+                || grant.title.len() > 200
+                || grant.sku_key.is_empty()
+                || grant.sku_key.len() > 128
+                || grant.quantity.is_zero()
+                || grant.sealed_product_id.as_ref().is_some_and(Uuid::is_nil)
+                || grant.inventory_asset_id.as_ref().is_some_and(Uuid::is_nil)
+            {
+                return Err("invalid sealed grant entry");
+            }
         }
         let mut expected = BTreeMap::new();
         let mut total = Amount::from(0);

@@ -9,16 +9,18 @@ import {
 import { Upload } from "@spellwake/ui/icons";
 import { ActionButton, Dialog } from "@spellwake/ui";
 import type {
+  CustomCardBorderColor,
   CustomCardCompileResult,
   CustomCardFileV1,
+  CustomCardFrameEffect,
+  CustomCardFrameStyle,
   CustomCardLayout,
   CustomCardRarity,
+  CustomCardSecurityStamp,
+  CustomCardWatermark,
   VisionImportResult,
 } from "@spellwake/application-contracts";
-import {
-  decodeSwcardJson,
-  extractMetadataFromPng,
-} from "../../custom-cards/codec";
+import { extractMetadataFromPng } from "../../custom-cards/codec";
 import {
   prepareVisionOcrUpload,
   processFaceArtFile,
@@ -31,6 +33,17 @@ export interface ImportedStudioCardPayload {
   layout: CustomCardLayout;
   rarity: CustomCardRarity;
   collectorNote: string | null;
+  frameStyle?: CustomCardFrameStyle;
+  borderColor?: CustomCardBorderColor;
+  frameEffects?: CustomCardFrameEffect[];
+  securityStamp?: CustomCardSecurityStamp;
+  watermark?: CustomCardWatermark | null;
+  setCode?: string | null;
+  collectorNumber?: string | null;
+  collectorTotal?: string | null;
+  collectorLanguage?: string | null;
+  collectorCopyright?: string | null;
+  setSymbolIconId?: string | null;
   faces: StudioDraftFace[];
   compile?: CustomCardCompileResult;
   warnings: string[];
@@ -45,7 +58,9 @@ export interface ImportCardModalProps {
     sourceKind: "external_png" | "external_image";
     imageDataUrl: string;
     fileName: string;
-  }) => Promise<VisionImportResult | null>;
+  }) => Promise<
+    { ok: true; data: VisionImportResult } | { ok: false; message: string }
+  >;
 }
 
 function fileToDraftPayload(
@@ -57,6 +72,29 @@ function fileToDraftPayload(
     layout: card.layout,
     rarity: card.rarity,
     collectorNote: card.collectorNote,
+    ...(card.frameStyle ? { frameStyle: card.frameStyle } : {}),
+    ...(card.borderColor ? { borderColor: card.borderColor } : {}),
+    ...(card.frameEffects && card.frameEffects.length > 0
+      ? { frameEffects: card.frameEffects }
+      : {}),
+    ...(card.securityStamp ? { securityStamp: card.securityStamp } : {}),
+    ...(card.watermark !== undefined ? { watermark: card.watermark } : {}),
+    ...(card.setCode !== undefined ? { setCode: card.setCode } : {}),
+    ...(card.collectorNumber !== undefined
+      ? { collectorNumber: card.collectorNumber }
+      : {}),
+    ...(card.collectorTotal !== undefined
+      ? { collectorTotal: card.collectorTotal }
+      : {}),
+    ...(card.collectorLanguage !== undefined
+      ? { collectorLanguage: card.collectorLanguage }
+      : {}),
+    ...(card.collectorCopyright !== undefined
+      ? { collectorCopyright: card.collectorCopyright }
+      : {}),
+    ...(card.setSymbolIconId !== undefined
+      ? { setSymbolIconId: card.setSymbolIconId }
+      : {}),
     warnings: [],
     faces: card.faces.map((face) => {
       const art = face.art;
@@ -68,6 +106,7 @@ function fileToDraftPayload(
       const comma = art ? art.dataUrl.indexOf(",") : -1;
       return {
         name: face.name,
+        ...(face.flavorName !== undefined ? { flavorName: face.flavorName } : {}),
         manaCost: face.manaCost,
         typeLine: face.typeLine,
         oracleText: face.oracleText,
@@ -75,6 +114,21 @@ function fileToDraftPayload(
         toughness: face.toughness,
         loyalty: face.loyalty,
         defense: face.defense,
+        ...(face.prototypeManaCost !== undefined
+          ? { prototypeManaCost: face.prototypeManaCost }
+          : {}),
+        ...(face.prototypePower !== undefined
+          ? { prototypePower: face.prototypePower }
+          : {}),
+        ...(face.prototypeToughness !== undefined
+          ? { prototypeToughness: face.prototypeToughness }
+          : {}),
+        ...(face.backPowerToughness !== undefined
+          ? { backPowerToughness: face.backPowerToughness }
+          : {}),
+        ...(face.reverseFaceHint !== undefined
+          ? { reverseFaceHint: face.reverseFaceHint }
+          : {}),
         colorIndicator: face.colorIndicator ?? null,
         flavorText: face.flavorText ?? "",
         frameAccent: face.frameAccent ?? "auto",
@@ -150,19 +204,6 @@ export function ImportCardModal({
     });
 
     try {
-      if (lower.endsWith(".swcard.json") || lower.endsWith(".json")) {
-        const text = await file.text();
-        const decoded = decodeSwcardJson(text);
-        if (!decoded.ok) {
-          setErrorMsg(decoded.error);
-          setPhase("error");
-          return;
-        }
-        setStaged(fileToDraftPayload(decoded.card, "Spellwake .swcard.json"));
-        setPhase("ready");
-        return;
-      }
-
       if (lower.endsWith(".png")) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const extracted = extractMetadataFromPng(bytes);
@@ -189,18 +230,27 @@ export function ImportCardModal({
       ) {
         setPhase("reading-vision");
         const prepared = await prepareVisionOcrUpload(file);
-        const vision = await onRunVisionOcr({
+        const visionRes = await onRunVisionOcr({
           sourceKind: lower.endsWith(".png") ? "external_png" : "external_image",
           imageDataUrl: `data:${prepared.mimeType};base64,${prepared.base64}`,
           fileName: file.name,
         });
-        const firstCard = vision?.cards[0];
-        if (!vision || !firstCard) {
-          setErrorMsg("Vision OCR is unavailable right now.");
+        if (!visionRes.ok) {
+          setErrorMsg(visionRes.message);
+          setPhase("error");
+          return;
+        }
+        const vision = visionRes.data;
+        const firstCard = vision.cards[0];
+        if (!firstCard) {
+          setErrorMsg(
+            "Couldn't read card fields from this image. Try a sharper crop or enter the card manually.",
+          );
           setPhase("error");
           return;
         }
         const cropped = await processFaceArtFile(file, firstCard.artCropBox);
+        const extractedArtist = firstCard.artist?.trim() ?? "";
         const faces: StudioDraftFace[] = firstCard.faces.map((face, idx) => ({
           name: face.name,
           manaCost: face.manaCost,
@@ -213,7 +263,7 @@ export function ImportCardModal({
           colorIndicator: face.colorIndicator ?? null,
           flavorText: firstCard.flavorTexts[idx] ?? "",
           frameAccent: "auto",
-          artist: "",
+          artist: extractedArtist,
           artUrl: idx === 0 ? cropped.dataUrl : null,
           artMimeType: idx === 0 ? cropped.mimeType : null,
           artBase64: idx === 0 ? cropped.base64 : null,
@@ -235,7 +285,7 @@ export function ImportCardModal({
         return;
       }
 
-      setErrorMsg("Choose a .swcard.json, .png, .jpg, or .webp file.");
+      setErrorMsg("Choose a .png, .jpg, or .webp file.");
       setPhase("error");
     } catch (err) {
       setErrorMsg(
@@ -295,7 +345,7 @@ export function ImportCardModal({
           <input
             ref={inputRef}
             type="file"
-            accept=".swcard.json,.json,.png,.jpg,.jpeg,.webp,application/json,image/png,image/jpeg,image/webp"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
             className={s.hiddenInput}
             onChange={handleFileChange}
           />
@@ -359,7 +409,7 @@ export function ImportCardModal({
                 ? "Extracting rules & artwork"
                 : phase === "ready" && fileName
                   ? `${fileName} · ${staged?.sourceLabel ?? ""}`
-                  : ".swcard.json, .png, .jpg, .webp"}
+                  : ".png, .jpg, .webp"}
             </p>
           </div>
           {phase === "error" && errorMsg && (

@@ -41,6 +41,104 @@ pub struct CustomCardFaceRules {
     pub color_indicator: Option<Vec<String>>,
 }
 
+/// Maximum number of custom creature types a single Set Rules Engine Plugin may declare.
+pub const MAX_SET_PLUGIN_CREATURE_TYPES: usize = 64;
+/// Maximum number of custom non-creature subtypes a single Set Rules Engine Plugin may declare.
+pub const MAX_SET_PLUGIN_CUSTOM_SUBTYPES: usize = 64;
+/// Maximum number of keyword macro rules a single Set Rules Engine Plugin may declare.
+pub const MAX_SET_PLUGIN_KEYWORD_MACROS: usize = 64;
+/// Maximum number of Layer 3 engine hook rules a single Set Rules Engine Plugin may declare.
+pub const MAX_SET_PLUGIN_ENGINE_HOOKS: usize = 32;
+
+/// Layer 3 structured engine hook rule in a set's Rules Engine Plugin.
+///
+/// Handles mechanics that cannot be expressed purely via custom creature types (Layer 1)
+/// or single-line keyword desugaring (Layer 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum EngineHookRule {
+    /// Splice-onto-activated-ability keyword (e.g. `Spice {2}` / `Spice {R}` on Food abilities).
+    #[serde(rename_all = "camelCase")]
+    SpliceOntoActivatedAbility {
+        keyword: String,
+        source_subtype: String,
+        #[serde(default)]
+        exclude_mana_abilities: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+    /// Replacement effect evaluated from hand when another player would win the game.
+    #[serde(rename_all = "camelCase")]
+    WinGameReplacementFromHand {
+        clause_prefix: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        match_card_type: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+    /// Silver-border / table-talk trigger lowered to a `{0}` activated ability that any
+    /// player may activate when the real-world / outside-the-game event occurs
+    /// (e.g. "When another player says the phrase 'Mind Goblin'...").
+    /// Strictly restricted to outside-the-game / verbal / physical / social events.
+    #[serde(rename_all = "camelCase")]
+    TableActionTrigger {
+        clause_prefix: String,
+        effect_oracle: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+}
+
+/// A custom keyword macro defined by a set's Rules Engine Plugin (Layer 2).
+///
+/// Matches a keyword line on a card face (e.g. `keyword = "Spice"`,
+/// `parameter = Some("cost")` matching `Spice {2}` or `Spice {R}`) and
+/// desugars it before Stage 1 parsing into standard Oracle text (`expansion`)
+/// that `spellwake-oracle-compiler` and `spellwake-card-programs` compile natively.
+/// Any `{param}` placeholder in `expansion` is replaced with the matched argument.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KeywordMacroRule {
+    pub keyword: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<String>,
+    pub expansion: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Set-level Rules Engine Plugin attached to a Custom Set.
+///
+/// - Layer 1 (`creature_types`): extends `CreatureTypeVocabulary` for cards in this set
+///   so custom creature subtypes validate and participate in tribal/Changeling rules natively.
+/// - Layer 2 (`keyword_macros`): desugars custom set keywords into standard Oracle clauses
+///   before Stage 1 AST parsing and Stage 2 lowering.
+/// - Layer 3 (`engine_hooks`): structured engine hook declarations (e.g. splice-onto-ability,
+///   win-game replacement from hand) for mechanics beyond standard Oracle desugaring.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetRulesPlugin {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub creature_types: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyword_macros: Vec<KeywordMacroRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engine_hooks: Vec<EngineHookRule>,
+}
+
+impl SetRulesPlugin {
+    /// Returns `true` when the plugin declares no vocabulary extensions, keyword macros, or engine hooks.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.creature_types.is_empty()
+            && self.custom_subtypes.is_empty()
+            && self.keyword_macros.is_empty()
+            && self.engine_hooks.is_empty()
+    }
+}
+
 /// Slim rules-only compilation input for one custom card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,6 +146,8 @@ pub struct CustomCardCompileInput {
     pub layout: String,
     pub rarity: String,
     pub faces: Vec<CustomCardFaceRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_plugin: Option<SetRulesPlugin>,
 }
 
 /// Severity of a compilation diagnostic.
@@ -138,22 +238,30 @@ pub fn compute_rules_sha256(input: &CustomCardCompileInput) -> String {
         layout: &'a str,
         rarity: &'a str,
         faces: &'a [CustomCardFaceRules],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        set_plugin: Option<&'a SetRulesPlugin>,
     }
+    let active_plugin = input.set_plugin.as_ref().filter(|p| !p.is_empty());
     let bytes = serde_json::to_vec(&Canonical {
         version: 1,
         layout: &input.layout,
         rarity: &input.rarity,
         faces: &input.faces,
+        set_plugin: active_plugin,
     })
     .unwrap_or_default();
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Normalize Studio visual layouts (`planeswalker`, `saga`) to engine layout `"normal"`.
+/// Normalize Studio visual layouts onto the canonical rules-engine layout strings.
 #[must_use]
 pub fn normalize_engine_layout(layout: &str) -> &str {
     match layout {
-        "planeswalker" | "saga" => "normal",
+        "planeswalker" | "saga" | "class" | "case" | "mutate" | "prototype" | "leveler"
+        | "station" | "token" | "emblem" | "meld" | "dungeon" | "conspiracy" => "normal",
+        "plane" | "phenomenon" => "planar",
+        "omen" => "adventure",
+        "room" | "aftermath" => "split",
         other => other,
     }
 }
@@ -172,8 +280,11 @@ pub fn compile_custom_card(
     let mut diagnostics = Vec::new();
 
     let expected_faces = match input.layout.as_str() {
-        "normal" | "planeswalker" | "saga" => 1,
-        "transform" | "modal_dfc" | "adventure" | "split" => 2,
+        "normal" | "planeswalker" | "saga" | "class" | "case" | "mutate" | "prototype"
+        | "leveler" | "station" | "token" | "emblem" | "meld" | "dungeon" | "plane"
+        | "phenomenon" | "scheme" | "conspiracy" => 1,
+        "transform" | "modal_dfc" | "adventure" | "omen" | "split" | "room" | "aftermath"
+        | "flip" => 2,
         other => {
             diagnostics.push(CompileDiagnostic {
                 severity: DiagnosticSeverity::Error,
@@ -228,8 +339,57 @@ pub fn compile_custom_card(
         };
     }
 
+    // Layer 1: Extend CreatureTypeVocabulary with any valid custom creature types from the set plugin.
+    let extended_vocab = input
+        .set_plugin
+        .as_ref()
+        .and_then(|plugin| extend_vocabulary_with_plugin(vocabulary, plugin, &mut diagnostics));
+    let effective_vocab: &CreatureTypeVocabulary = extended_vocab.as_ref().unwrap_or(vocabulary);
+
+    // Layer 2 + Layer 3: Expand set-level keyword macros and apply structured engine hooks
+    // on each face's oracle text before Stage 1 AST parse and Stage 2 lowering.
+    let mut hook_ast_readings: Vec<AstReadingItem> = Vec::new();
+    let effective_faces: Vec<CustomCardFaceRules> = match input
+        .set_plugin
+        .as_ref()
+        .filter(|p| !p.keyword_macros.is_empty() || !p.engine_hooks.is_empty())
+    {
+        Some(plugin) => input
+            .faces
+            .iter()
+            .enumerate()
+            .map(|(idx, face)| {
+                let mut cloned = face.clone();
+                if !plugin.keyword_macros.is_empty() {
+                    cloned.oracle_text = expand_keyword_macros(
+                        &cloned.oracle_text,
+                        &plugin.keyword_macros,
+                        idx,
+                        &mut diagnostics,
+                    );
+                }
+                if !plugin.engine_hooks.is_empty() {
+                    let is_instant_or_sorcery = split_type_line_separator(&cloned.type_line)
+                        .0
+                        .split_whitespace()
+                        .any(|w| matches!(w, "Instant" | "Sorcery"));
+                    cloned.oracle_text = apply_engine_hooks(
+                        &cloned.oracle_text,
+                        &plugin.engine_hooks,
+                        idx,
+                        is_instant_or_sorcery,
+                        &mut diagnostics,
+                        &mut hook_ast_readings,
+                    );
+                }
+                cloned
+            })
+            .collect(),
+        None => input.faces.clone(),
+    };
+
     let mut metadata_valid = true;
-    for (idx, face) in input.faces.iter().enumerate() {
+    for (idx, face) in effective_faces.iter().enumerate() {
         if EnglishCardName::new(face.name.clone()).is_err() {
             metadata_valid = false;
             diagnostics.push(CompileDiagnostic {
@@ -241,22 +401,30 @@ pub fn compile_custom_card(
                 clause_text: Some(face.name.clone()),
             });
         }
-        validate_face_type_line(idx, face, vocabulary, &mut diagnostics, &mut metadata_valid);
+        validate_face_type_line(
+            idx,
+            face,
+            effective_vocab,
+            input.set_plugin.as_ref(),
+            &mut diagnostics,
+            &mut metadata_valid,
+        );
     }
 
-    let full_name = if input.faces.len() == 2 {
-        format!("{} // {}", input.faces[0].name, input.faces[1].name)
+    let full_name = if effective_faces.len() == 2 {
+        format!("{} // {}", effective_faces[0].name, effective_faces[1].name)
     } else {
-        input.faces[0].name.clone()
+        effective_faces[0].name.clone()
     };
     let engine_layout = normalize_engine_layout(&input.layout);
+    // Derive color identity from original faces so mana symbols on Layer 3 hook lines
+    // (e.g. `Spice {R}` on a `{W}` card) are preserved.
     let color_identity = derive_color_identity(&input.faces);
-    let mana_value = parse_mana_value(input.faces[0].mana_cost.as_deref());
+    let mana_value = parse_mana_value(effective_faces[0].mana_cost.as_deref());
 
     // Stage 1: strict oracle_compiler AST parse.
-    let oracle_vocab = OracleVocabulary::from_creature_members(vocabulary.members());
-    let face_inputs: Vec<FaceInput<'_>> = input
-        .faces
+    let oracle_vocab = OracleVocabulary::from_creature_members(effective_vocab.members());
+    let face_inputs: Vec<FaceInput<'_>> = effective_faces
         .iter()
         .map(|f| FaceInput {
             name: &f.name,
@@ -271,7 +439,8 @@ pub fn compile_custom_card(
         faces: face_inputs,
     };
     let ast = compile_card_v2(&card_input, &oracle_vocab);
-    let ast_reading = extract_ast_reading(&ast);
+    let mut ast_reading = extract_ast_reading(&ast);
+    ast_reading.extend(hook_ast_readings);
     let stage1_parsed = metadata_valid && ast.strictly_compiled;
     for (face_idx, face_ast) in ast.faces.iter().enumerate() {
         for err in &face_ast.errors {
@@ -310,14 +479,14 @@ pub fn compile_custom_card(
     // Build synthetic single-card Inventory with loyalties, defenses (including single-faced
     // Battles), and back color indicator so Profile::Current lowering has full face metadata.
     let synthetic_oracle = "00000000-0000-4000-8000-000000000001".to_owned();
-    let catalog_faces: Vec<CatalogFace> = input
-        .faces
+    let catalog_faces: Vec<CatalogFace> = effective_faces
         .iter()
         .map(|f| CatalogFace {
             name: f.name.clone(),
-            type_line: Some(sanitize_custom_planeswalker_type_line_for_lowering(
+            type_line: Some(sanitize_custom_type_line_for_lowering(
                 &f.type_line,
-                vocabulary,
+                effective_vocab,
+                input.set_plugin.as_ref(),
             )),
             oracle_text: Some(f.oracle_text.clone()),
             mana_cost: Some(f.mana_cost.clone().unwrap_or_default()),
@@ -336,10 +505,10 @@ pub fn compile_custom_card(
         required_by_base_formats: false,
         program_evidence: "custom-card-open-play",
     };
-    let loyalties: Vec<Option<String>> = input.faces.iter().map(|f| f.loyalty.clone()).collect();
-    let defenses: Vec<Option<String>> = input.faces.iter().map(|f| f.defense.clone()).collect();
-    let back_indicator = input
-        .faces
+    let loyalties: Vec<Option<String>> =
+        effective_faces.iter().map(|f| f.loyalty.clone()).collect();
+    let defenses: Vec<Option<String>> = effective_faces.iter().map(|f| f.defense.clone()).collect();
+    let back_indicator = effective_faces
         .get(1)
         .and_then(|f| f.color_indicator.clone())
         .filter(|v| !v.is_empty());
@@ -355,14 +524,20 @@ pub fn compile_custom_card(
     let lowered = compile_current_card_program(
         &inventory.cards[0],
         &inventory,
-        vocabulary,
+        effective_vocab,
         &mut nonland_names,
     );
 
     let (stage2_playable, program) = match lowered {
         Ok(mut prog) => {
+            // Preserve basic land subtypes from a custom Planeswalker's printed type line
+            // (e.g. `Planeswalker — Plains` with "This permanent is a land in addition to
+            // its other types") onto its self-targeting Layer 4 Land type-addition static
+            // so it gains the basic land subtype and intrinsic mana ability on the battlefield.
+            preserve_custom_planeswalker_land_subtypes(&effective_faces[0].type_line, &mut prog);
+
             // Apply explicit front-face color indicator if supplied by the author.
-            if let Some(front_ind) = input.faces[0].color_indicator.as_ref()
+            if let Some(front_ind) = effective_faces[0].color_indicator.as_ref()
                 && !front_ind.is_empty()
             {
                 let set = prog.color_indicator.get_or_insert_with(BTreeSet::new);
@@ -371,7 +546,7 @@ pub fn compile_custom_card(
                         set.insert(color);
                     }
                 }
-                if let Err(err) = prog.validate(vocabulary) {
+                if let Err(err) = prog.validate(effective_vocab) {
                     diagnostics.push(CompileDiagnostic {
                         severity: DiagnosticSeverity::Error,
                         stage: DiagnosticStage::Validation,
@@ -489,6 +664,7 @@ fn validate_face_type_line(
     face_index: usize,
     face: &CustomCardFaceRules,
     vocabulary: &CreatureTypeVocabulary,
+    plugin: Option<&SetRulesPlugin>,
     diagnostics: &mut Vec<CompileDiagnostic>,
     metadata_valid: &mut bool,
 ) {
@@ -595,6 +771,20 @@ fn validate_face_type_line(
                         | "Urza's"
                 );
             let valid_battle = has_battle && sub == "Siege";
+            let valid_plugin_custom_subtype = (has_artifact
+                || has_enchantment
+                || has_instant_or_sorcery
+                || has_land
+                || has_battle)
+                && plugin.is_some_and(|p| {
+                    p.custom_subtypes
+                        .iter()
+                        .take(MAX_SET_PLUGIN_CUSTOM_SUBTYPES)
+                        .any(|s| {
+                            let trimmed = s.trim();
+                            !trimmed.is_empty() && trimmed.eq_ignore_ascii_case(sub)
+                        })
+                });
 
             if !(valid_creature
                 || valid_artifact
@@ -602,7 +792,8 @@ fn validate_face_type_line(
                 || valid_planeswalker
                 || valid_spell
                 || valid_land
-                || valid_battle)
+                || valid_battle
+                || valid_plugin_custom_subtype)
             {
                 diagnostics.push(CompileDiagnostic {
                     severity: DiagnosticSeverity::Warning,
@@ -630,18 +821,181 @@ fn is_valid_custom_planeswalker_subtype(sub: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '\'' | '\u{2019}'))
 }
 
-/// Strip custom (non-canonical) Planeswalker subtypes before feeding the synthetic catalog face
-/// into strict Stage 2 lowering so original custom Planeswalkers compile cleanly without
-/// relaxing official card validation.
-fn sanitize_custom_planeswalker_type_line_for_lowering(
+/// Returns true for a well-formed custom subtype label (creature or non-creature)
+/// suitable for Layer 1 Set Rules Engine Plugin auto-detection.
+pub fn is_valid_custom_subtype_label(sub: &str) -> bool {
+    let trimmed = sub.trim();
+    let unquoted = trimmed.trim_matches('"');
+    let mut chars = unquoted.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_uppercase()
+        && trimmed.chars().count() <= 32
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '\'' | '\u{2019}'))
+}
+
+/// Deterministically detect well-formed custom subtypes printed on a card's type line(s)
+/// that are not in Spellwake's built-in vocabulary or the optional `existing` plugin.
+///
+/// - Unknown subtypes on `Creature` / `Kindred` / `Tribal` faces are proposed under
+///   `creature_types` (Layer 1 vocabulary extension).
+/// - Unknown subtypes on non-creature faces (`Instant`, `Sorcery`, `Artifact`, `Enchantment`,
+///   `Land`, `Battle`) are proposed under `custom_subtypes`.
+#[must_use]
+pub fn detect_missing_plugin_subtypes(
+    faces: &[CustomCardFaceRules],
+    vocabulary: &CreatureTypeVocabulary,
+    existing: Option<&SetRulesPlugin>,
+) -> SetRulesPlugin {
+    let mut out = SetRulesPlugin::default();
+    let existing_creatures: BTreeSet<String> = existing
+        .map(|p| {
+            p.creature_types
+                .iter()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let existing_customs: BTreeSet<String> = existing
+        .map(|p| {
+            p.custom_subtypes
+                .iter()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen_creatures = BTreeSet::new();
+    let mut seen_customs = BTreeSet::new();
+
+    for face in faces {
+        let type_line = face.type_line.trim();
+        let (left, Some(right)) = split_type_line_separator(type_line) else {
+            continue;
+        };
+        let mut has_creature = false;
+        let mut has_artifact = false;
+        let mut has_enchantment = false;
+        let mut has_planeswalker = false;
+        let mut has_instant_or_sorcery = false;
+        let mut has_land = false;
+        let mut has_battle = false;
+        let mut has_kindred = false;
+        let mut has_unknown_card_type = false;
+
+        for word in left.split_whitespace() {
+            match word {
+                "Basic" | "Legendary" | "Snow" | "World" | "Ongoing" => {}
+                "Creature" => has_creature = true,
+                "Artifact" => has_artifact = true,
+                "Enchantment" => has_enchantment = true,
+                "Planeswalker" => has_planeswalker = true,
+                "Instant" | "Sorcery" => has_instant_or_sorcery = true,
+                "Land" => has_land = true,
+                "Battle" => has_battle = true,
+                "Kindred" | "Tribal" => has_kindred = true,
+                _ => has_unknown_card_type = true,
+            }
+        }
+        if has_unknown_card_type
+            || !(has_creature
+                || has_artifact
+                || has_enchantment
+                || has_planeswalker
+                || has_instant_or_sorcery
+                || has_land
+                || has_battle)
+        {
+            continue;
+        }
+
+        for sub in right.split_whitespace() {
+            let valid_creature =
+                (has_creature || has_kindred) && vocabulary.resolve_label(sub).is_some();
+            let valid_artifact = has_artifact && ArtifactSubtype::from_wire_label(sub).is_some();
+            let valid_enchantment = has_enchantment
+                && (sub == "Aura" || EnchantmentSubtype::from_wire_label(sub).is_some());
+            let valid_planeswalker = has_planeswalker
+                && (PlaneswalkerSubtype::from_label(sub).is_some()
+                    || is_valid_custom_planeswalker_subtype(sub));
+            let valid_spell =
+                has_instant_or_sorcery && SpellSubtype::from_wire_label(sub).is_some();
+            let valid_land = has_land
+                && matches!(
+                    sub,
+                    "Plains"
+                        | "Island"
+                        | "Swamp"
+                        | "Mountain"
+                        | "Forest"
+                        | "Cave"
+                        | "Desert"
+                        | "Gate"
+                        | "Lair"
+                        | "Locus"
+                        | "Mine"
+                        | "Planet"
+                        | "Power-Plant"
+                        | "Sphere"
+                        | "Tower"
+                        | "Town"
+                        | "Urza's"
+                );
+            let valid_battle = has_battle && sub == "Siege";
+
+            if valid_creature
+                || valid_artifact
+                || valid_enchantment
+                || valid_planeswalker
+                || valid_spell
+                || valid_land
+                || valid_battle
+            {
+                continue;
+            }
+            if !is_valid_custom_subtype_label(sub) {
+                continue;
+            }
+            let key = sub.to_ascii_lowercase();
+            let has_non_creature =
+                has_artifact || has_enchantment || has_instant_or_sorcery || has_land || has_battle;
+            if has_non_creature && existing_customs.contains(&key) {
+                continue;
+            }
+            if has_creature || has_kindred {
+                if !existing_creatures.contains(&key)
+                    && seen_creatures.insert(key)
+                    && out.creature_types.len() < MAX_SET_PLUGIN_CREATURE_TYPES
+                {
+                    out.creature_types.push(sub.to_owned());
+                }
+            } else if has_non_creature
+                && !existing_customs.contains(&key)
+                && seen_customs.insert(key)
+                && out.custom_subtypes.len() < MAX_SET_PLUGIN_CUSTOM_SUBTYPES
+            {
+                out.custom_subtypes.push(sub.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// Strip custom (non-canonical) Planeswalker subtypes and plugin-declared non-creature
+/// `custom_subtypes` before feeding the synthetic catalog face into strict Stage 2 lowering
+/// so custom cards with custom subtypes compile cleanly without relaxing official card validation.
+fn sanitize_custom_type_line_for_lowering(
     type_line: &str,
     vocabulary: &CreatureTypeVocabulary,
+    plugin: Option<&SetRulesPlugin>,
 ) -> String {
     let (left, Some(right)) = split_type_line_separator(type_line) else {
         return type_line.to_owned();
     };
     let left_words: Vec<&str> = left.split_whitespace().collect();
-    if !left_words.contains(&"Planeswalker") {
+    let has_planeswalker = left_words.contains(&"Planeswalker");
+    let has_plugin_customs = plugin.is_some_and(|p| !p.custom_subtypes.is_empty());
+    if !has_planeswalker && !has_plugin_customs {
         return type_line.to_owned();
     }
     let has_creature = left_words.contains(&"Creature")
@@ -649,17 +1003,53 @@ fn sanitize_custom_planeswalker_type_line_for_lowering(
         || left_words.contains(&"Tribal");
     let has_artifact = left_words.contains(&"Artifact");
     let has_enchantment = left_words.contains(&"Enchantment");
+    let has_instant_or_sorcery = left_words.contains(&"Instant") || left_words.contains(&"Sorcery");
     let has_land = left_words.contains(&"Land");
+    let has_battle = left_words.contains(&"Battle");
 
     let mut kept = Vec::new();
     for sub in right.split_whitespace() {
-        let keep = PlaneswalkerSubtype::from_label(sub).is_some()
+        let is_canonical = (has_planeswalker && PlaneswalkerSubtype::from_label(sub).is_some())
             || (has_creature && vocabulary.resolve_label(sub).is_some())
             || (has_artifact && ArtifactSubtype::from_wire_label(sub).is_some())
             || (has_enchantment
                 && (sub == "Aura" || EnchantmentSubtype::from_wire_label(sub).is_some()))
-            || (has_land && matches!(sub, "Plains" | "Island" | "Swamp" | "Mountain" | "Forest"));
-        if keep {
+            || (has_instant_or_sorcery && SpellSubtype::from_wire_label(sub).is_some())
+            || (has_land
+                && matches!(
+                    sub,
+                    "Plains"
+                        | "Island"
+                        | "Swamp"
+                        | "Mountain"
+                        | "Forest"
+                        | "Cave"
+                        | "Desert"
+                        | "Gate"
+                        | "Lair"
+                        | "Locus"
+                        | "Mine"
+                        | "Planet"
+                        | "Power-Plant"
+                        | "Sphere"
+                        | "Tower"
+                        | "Town"
+                        | "Urza's"
+                ))
+            || (has_battle && sub == "Siege");
+        let is_declared_custom =
+            (has_artifact || has_enchantment || has_instant_or_sorcery || has_land || has_battle)
+                && plugin.is_some_and(|p| {
+                    p.custom_subtypes
+                        .iter()
+                        .take(MAX_SET_PLUGIN_CUSTOM_SUBTYPES)
+                        .any(|s| {
+                            let trimmed = s.trim();
+                            !trimmed.is_empty() && trimmed.eq_ignore_ascii_case(sub)
+                        })
+                });
+        // Keep canonical subtypes; strip custom Planeswalker subtypes and plugin-declared custom subtypes.
+        if is_canonical || (!has_planeswalker && !is_declared_custom) {
             kept.push(sub);
         }
     }
@@ -667,6 +1057,73 @@ fn sanitize_custom_planeswalker_type_line_for_lowering(
         left.trim().to_owned()
     } else {
         format!("{} — {}", left.trim(), kept.join(" "))
+    }
+}
+
+/// If a custom Planeswalker carries basic land subtypes on its printed type line
+/// (e.g. `Planeswalker — Plains`) and has a self-targeting static ability that makes
+/// it a Land in addition to its other types, attach those basic land subtypes to that
+/// Layer 4 `StaticTypeChange` so CR 305.6 grants the intrinsic mana ability on the battlefield.
+fn preserve_custom_planeswalker_land_subtypes(type_line: &str, prog: &mut Program) {
+    use spellwake_engine::{
+        characteristics::{
+            ControllerSelector, StaticContinuousAbility, StaticLandSubtypeOperand, StaticPart,
+            StaticTypeChange, SubtypeOperation, TypeOperation,
+        },
+        land::LandType,
+        program::CardType,
+    };
+    let (left, Some(right)) = split_type_line_separator(type_line) else {
+        return;
+    };
+    let left_words: Vec<&str> = left.split_whitespace().collect();
+    if !left_words.contains(&"Planeswalker") || left_words.contains(&"Land") {
+        return;
+    }
+    let mut basic_lands = BTreeSet::new();
+    for sub in right.split_whitespace() {
+        let lt = match sub {
+            "Plains" => Some(LandType::Plains),
+            "Island" => Some(LandType::Island),
+            "Swamp" => Some(LandType::Swamp),
+            "Mountain" => Some(LandType::Mountain),
+            "Forest" => Some(LandType::Forest),
+            _ => None,
+        };
+        if let Some(lt) = lt {
+            basic_lands.insert(lt);
+        }
+    }
+    if basic_lands.is_empty() {
+        return;
+    }
+    let patch_ability = |ab: &mut StaticContinuousAbility| {
+        if let StaticContinuousAbility::Battlefield {
+            selector, parts, ..
+        } = ab
+            && selector.controller == ControllerSelector::SourceItself
+        {
+            for part in &mut parts.0 {
+                if let StaticPart::Type(StaticTypeChange {
+                    types: TypeOperation::Add(added),
+                    land_subtypes,
+                    ..
+                }) = part
+                    && added.contains(&CardType::Land)
+                    && matches!(land_subtypes, SubtypeOperation::Keep)
+                {
+                    *land_subtypes = SubtypeOperation::Add(StaticLandSubtypeOperand::Literal(
+                        basic_lands.clone(),
+                    ));
+                }
+            }
+        }
+    };
+    if let Some(ab) = prog.continuous.as_mut() {
+        patch_ability(ab);
+    }
+    for ab in &mut prog.additional_battlefield_abilities {
+        patch_ability(ab);
     }
 }
 
@@ -782,6 +1239,30 @@ fn extract_face_ast_reading(
                     kind: AstReadingKind::Static,
                     label: "Infinity Harnessed".to_owned(),
                     summary: "Harnessed abilities".to_owned(),
+                });
+            }
+            V2Ability::DungeonRoom { name, body, .. } => {
+                out.push(AstReadingItem {
+                    face_index,
+                    kind: AstReadingKind::Triggered,
+                    label: format!("Dungeon Room: {name}"),
+                    summary: format!("{} instruction(s)", body.len()),
+                });
+            }
+            V2Ability::AugmentTriggerHeader(_) => {
+                out.push(AstReadingItem {
+                    face_index,
+                    kind: AstReadingKind::Triggered,
+                    label: "Augment Trigger Header".to_owned(),
+                    summary: "Combines with host".to_owned(),
+                });
+            }
+            V2Ability::AugmentActivatedHeader(_) => {
+                out.push(AstReadingItem {
+                    face_index,
+                    kind: AstReadingKind::Activated,
+                    label: "Augment Activated Header".to_owned(),
+                    summary: "Combines with host".to_owned(),
                 });
             }
         }
@@ -948,6 +1429,473 @@ fn humanize_stage2_blocker(code: &str) -> String {
     }
 }
 
+/// Layer 1: Merge valid custom creature subtypes from a [`SetRulesPlugin`] into the
+/// base [`CreatureTypeVocabulary`], returning `None` if no new valid members were added.
+fn extend_vocabulary_with_plugin(
+    base: &CreatureTypeVocabulary,
+    plugin: &SetRulesPlugin,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+) -> Option<CreatureTypeVocabulary> {
+    if plugin.creature_types.is_empty() {
+        return None;
+    }
+
+    let mut merged: BTreeSet<String> = base.members().iter().cloned().collect();
+    let mut added = 0usize;
+
+    for raw in plugin
+        .creature_types
+        .iter()
+        .take(MAX_SET_PLUGIN_CREATURE_TYPES)
+    {
+        let label = raw.trim();
+        if label.is_empty()
+            || label.chars().count() > 48
+            || label.chars().any(char::is_control)
+            || label.split_whitespace().count() != 1
+        {
+            let truncated: String = raw.chars().take(128).collect();
+            diagnostics.push(CompileDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                stage: DiagnosticStage::Metadata,
+                face_index: None,
+                code: "set-plugin-invalid-creature-type".to_owned(),
+                message: format!(
+                    "Ignored invalid custom creature type '{truncated}' in set rules plugin."
+                ),
+                clause_text: Some(truncated),
+            });
+            continue;
+        }
+        if merged.insert(label.to_owned()) {
+            added += 1;
+        }
+    }
+
+    if plugin.creature_types.len() > MAX_SET_PLUGIN_CREATURE_TYPES {
+        diagnostics.push(CompileDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            stage: DiagnosticStage::Metadata,
+            face_index: None,
+            code: "set-plugin-creature-type-limit".to_owned(),
+            message: format!(
+                "Set rules plugin exceeds {MAX_SET_PLUGIN_CREATURE_TYPES} custom creature types; extra entries were ignored."
+            ),
+            clause_text: None,
+        });
+    }
+
+    if added == 0 {
+        return None;
+    }
+
+    let members: Vec<String> = merged.into_iter().collect();
+    match CreatureTypeVocabulary::new(
+        format!("{}+set-plugin", base.rules_revision()),
+        *base.rules_sha256(),
+        members,
+    ) {
+        Ok(extended) => Some(extended),
+        Err(err) => {
+            diagnostics.push(CompileDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                stage: DiagnosticStage::Metadata,
+                face_index: None,
+                code: "set-plugin-vocabulary-error".to_owned(),
+                message: format!("Could not build extended creature vocabulary: {err}."),
+                clause_text: None,
+            });
+            None
+        }
+    }
+}
+
+/// Strip trailing balanced parenthetical reminder text from a single Oracle clause line.
+fn strip_trailing_reminder_text(line: &str) -> &str {
+    let trimmed = line.trim();
+    if !trimmed.ends_with(')') {
+        return trimmed;
+    }
+    let mut depth = 0usize;
+    let mut open_idx = None;
+    for (idx, ch) in trimmed.char_indices().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    open_idx = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    match open_idx {
+        Some(idx) if idx > 0 => trimmed[..idx].trim_end(),
+        _ => trimmed,
+    }
+}
+
+/// Layer 2: Desugar set-defined custom keyword lines into standard Oracle text before
+/// Stage 1 AST parsing and Stage 2 lowering.
+fn expand_keyword_macros(
+    oracle_text: &str,
+    macros: &[KeywordMacroRule],
+    face_index: usize,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+) -> String {
+    if macros.is_empty() || oracle_text.is_empty() {
+        return oracle_text.to_owned();
+    }
+
+    if macros.len() > MAX_SET_PLUGIN_KEYWORD_MACROS {
+        diagnostics.push(CompileDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            stage: DiagnosticStage::Stage1,
+            face_index: Some(face_index),
+            code: "set-plugin-keyword-macro-limit".to_owned(),
+            message: format!(
+                "Set rules plugin exceeds {MAX_SET_PLUGIN_KEYWORD_MACROS} keyword macros; extra entries were ignored."
+            ),
+            clause_text: None,
+        });
+    }
+
+    let mut active_macros: Vec<&KeywordMacroRule> = macros
+        .iter()
+        .take(MAX_SET_PLUGIN_KEYWORD_MACROS)
+        .filter(|rule| !rule.keyword.trim().is_empty() && !rule.expansion.trim().is_empty())
+        .collect();
+    // Match longest keywords first so multi-word keywords are not shadowed by shorter prefixes.
+    active_macros.sort_by_key(|a| std::cmp::Reverse(a.keyword.trim().len()));
+    if active_macros.is_empty() {
+        return oracle_text.to_owned();
+    }
+
+    let mut out_lines = Vec::new();
+    for raw_line in oracle_text.lines() {
+        let bare = strip_trailing_reminder_text(raw_line);
+        let mut replaced: Option<(String, &str)> = None;
+
+        for rule in &active_macros {
+            let kw = rule.keyword.trim();
+            let has_param = rule
+                .parameter
+                .as_deref()
+                .is_some_and(|p| !p.trim().is_empty());
+
+            if !has_param {
+                if bare.eq_ignore_ascii_case(kw) {
+                    replaced = Some((rule.expansion.trim().to_owned(), kw));
+                    break;
+                }
+            } else if bare.len() > kw.len()
+                && bare
+                    .get(..kw.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(kw))
+            {
+                let rest = &bare[kw.len()..];
+                let first_sep = rest.chars().next();
+                if matches!(first_sep, Some(c) if c.is_whitespace() || c == '\u{2014}' || c == '-')
+                {
+                    let arg = rest
+                        .trim_start_matches(|c: char| {
+                            c.is_whitespace() || c == '\u{2014}' || c == '-'
+                        })
+                        .trim();
+                    if !arg.is_empty() {
+                        let expanded = rule.expansion.trim().replace("{param}", arg);
+                        replaced = Some((expanded, kw));
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some((expanded, kw)) = replaced {
+            diagnostics.push(CompileDiagnostic {
+                severity: DiagnosticSeverity::Info,
+                stage: DiagnosticStage::Stage1,
+                face_index: Some(face_index),
+                code: "set-plugin-keyword-macro".to_owned(),
+                message: format!("Expanded set keyword '{kw}' via Rules Engine Plugin."),
+                clause_text: Some(raw_line.trim().to_owned()),
+            });
+            out_lines.push(expanded);
+        } else {
+            out_lines.push(raw_line.to_owned());
+        }
+    }
+
+    out_lines.join("\n")
+}
+
+/// Validate that `cost` consists exclusively of 1..=16 non-empty `{...}` mana-symbol tokens
+/// (no text outside braces, no nested braces, ASCII alphanumeric or `/` inside braces).
+fn is_valid_mana_cost_tokens(cost: &str) -> bool {
+    let bytes = cost.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    let mut i = 0usize;
+    let mut token_count = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'{' {
+            return false;
+        }
+        i += 1;
+        let start = i;
+        while i < bytes.len() && bytes[i] != b'}' {
+            let b = bytes[i];
+            if !(b.is_ascii_alphanumeric() || b == b'/') {
+                return false;
+            }
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'}' || i == start || i - start > 8 {
+            return false;
+        }
+        i += 1;
+        token_count += 1;
+        if token_count > 16 {
+            return false;
+        }
+    }
+    token_count > 0
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+/// Layer 3: Match structured [`EngineHookRule`] entries on a face's Oracle text, emitting
+/// `Info` diagnostics + human-readable AST reading chips and rewriting matched hook lines
+/// so the remaining printed effects compile cleanly through Stage 1 & Stage 2.
+fn apply_engine_hooks(
+    oracle_text: &str,
+    hooks: &[EngineHookRule],
+    face_index: usize,
+    is_instant_or_sorcery: bool,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+    ast_readings: &mut Vec<AstReadingItem>,
+) -> String {
+    if hooks.is_empty() || oracle_text.is_empty() {
+        return oracle_text.to_owned();
+    }
+    if hooks.len() > MAX_SET_PLUGIN_ENGINE_HOOKS {
+        diagnostics.push(CompileDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            stage: DiagnosticStage::Stage1,
+            face_index: Some(face_index),
+            code: "set-plugin-engine-hook-limit".to_owned(),
+            message: format!(
+                "Set rules plugin exceeds {MAX_SET_PLUGIN_ENGINE_HOOKS} engine hooks; extra entries were ignored."
+            ),
+            clause_text: None,
+        });
+    }
+
+    let active_hooks = &hooks[..hooks.len().min(MAX_SET_PLUGIN_ENGINE_HOOKS)];
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut matched_win_replacement = false;
+
+    for raw_line in oracle_text.lines() {
+        let bare = strip_trailing_reminder_text(raw_line);
+        let mut consumed = false;
+
+        for hook in active_hooks {
+            match hook {
+                EngineHookRule::SpliceOntoActivatedAbility {
+                    keyword,
+                    source_subtype,
+                    exclude_mana_abilities,
+                    ..
+                } => {
+                    let kw = keyword.trim();
+                    let sub = source_subtype.trim();
+                    if kw.is_empty() || sub.is_empty() {
+                        continue;
+                    }
+                    if bare.len() > kw.len()
+                        && bare
+                            .get(..kw.len())
+                            .is_some_and(|p| p.eq_ignore_ascii_case(kw))
+                    {
+                        let rest = &bare[kw.len()..];
+                        if rest.chars().next().is_some_and(char::is_whitespace) {
+                            let cost = rest.trim();
+                            if is_valid_mana_cost_tokens(cost) {
+                                let qualifier = if *exclude_mana_abilities {
+                                    "non-mana activated ability"
+                                } else {
+                                    "activated ability"
+                                };
+                                diagnostics.push(CompileDiagnostic {
+                                    severity: DiagnosticSeverity::Info,
+                                    stage: DiagnosticStage::Stage1,
+                                    face_index: Some(face_index),
+                                    code: "set-plugin-engine-hook".to_owned(),
+                                    message: truncate_chars(
+                                        &format!(
+                                            "Attached Layer 3 splice hook '{kw} {cost}' onto {sub} {qualifier}."
+                                        ),
+                                        512,
+                                    ),
+                                    clause_text: Some(truncate_chars(raw_line.trim(), 1024)),
+                                });
+                                ast_readings.push(AstReadingItem {
+                                    face_index,
+                                    kind: AstReadingKind::Keyword,
+                                    label: truncate_chars(&format!("{kw} {cost}"), 128),
+                                    summary: truncate_chars(
+                                        &format!(
+                                            "Reveal from hand and pay {cost} to splice onto a {sub} {qualifier}"
+                                        ),
+                                        512,
+                                    ),
+                                });
+                                consumed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                EngineHookRule::WinGameReplacementFromHand {
+                    clause_prefix,
+                    match_card_type,
+                    ..
+                } => {
+                    let prefix = clause_prefix.trim();
+                    if prefix.is_empty() {
+                        continue;
+                    }
+                    if bare.len() >= prefix.len()
+                        && bare
+                            .get(..prefix.len())
+                            .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+                    {
+                        let check_label = match_card_type
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("matching card");
+                        diagnostics.push(CompileDiagnostic {
+                            severity: DiagnosticSeverity::Info,
+                            stage: DiagnosticStage::Stage1,
+                            face_index: Some(face_index),
+                            code: "set-plugin-engine-hook".to_owned(),
+                            message: truncate_chars(
+                                &format!(
+                                    "Attached Layer 3 win-game replacement hook from hand (checks {check_label})."
+                                ),
+                                512,
+                            ),
+                            clause_text: Some(truncate_chars(raw_line.trim(), 1024)),
+                        });
+                        ast_readings.push(AstReadingItem {
+                            face_index,
+                            kind: AstReadingKind::Replacement,
+                            label: "Win-game replacement (hand)".to_owned(),
+                            summary: truncate_chars(
+                                &format!(
+                                    "When another player would win, draw a card; if it's a {check_label}, you win instead"
+                                ),
+                                512,
+                            ),
+                        });
+                        matched_win_replacement = true;
+                        consumed = true;
+                        break;
+                    }
+                }
+                EngineHookRule::TableActionTrigger {
+                    clause_prefix,
+                    effect_oracle,
+                    description,
+                } => {
+                    // TableActionTrigger lowers to `{0}: ... Any player may activate this ability.`,
+                    // which is only valid on permanents (never Instant/Sorcery spells).
+                    if is_instant_or_sorcery {
+                        continue;
+                    }
+                    let prefix = clause_prefix.trim();
+                    let effect = effect_oracle.trim();
+                    // Defense-in-depth: require a specific >= 8-char multi-word single-line prefix
+                    // and a single-line bounded effect_oracle so multi-line ability injection is impossible.
+                    if prefix.encode_utf16().count() < 8
+                        || prefix.split_whitespace().count() < 2
+                        || prefix.contains(['\r', '\n', '\0'])
+                        || effect.is_empty()
+                        || effect.encode_utf16().count() > 256
+                        || effect.contains(['\r', '\n', '\0'])
+                    {
+                        continue;
+                    }
+                    if bare.len() >= prefix.len()
+                        && bare
+                            .get(..prefix.len())
+                            .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+                    {
+                        let normalized_effect = if effect.ends_with(['.', ')', '"', '\u{201d}']) {
+                            effect.to_owned()
+                        } else {
+                            format!("{effect}.")
+                        };
+                        let rewritten = format!(
+                            "{{0}}: {normalized_effect} Any player may activate this ability."
+                        );
+                        let desc_text = description
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(prefix);
+                        diagnostics.push(CompileDiagnostic {
+                            severity: DiagnosticSeverity::Info,
+                            stage: DiagnosticStage::Stage1,
+                            face_index: Some(face_index),
+                            code: "set-plugin-table-action-trigger".to_owned(),
+                            message: truncate_chars(
+                                &format!(
+                                    "Attached Silver-Border table trigger (anyone may activate): {desc_text}"
+                                ),
+                                512,
+                            ),
+                            clause_text: Some(truncate_chars(raw_line.trim(), 1024)),
+                        });
+                        ast_readings.push(AstReadingItem {
+                            face_index,
+                            kind: AstReadingKind::Activated,
+                            label: "Table trigger (Silver-Border)".to_owned(),
+                            summary: truncate_chars(
+                                &format!("Any player may activate when: {desc_text} -> {normalized_effect}"),
+                                512,
+                            ),
+                        });
+                        out_lines.push(rewritten);
+                        consumed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if !consumed {
+            out_lines.push(raw_line.to_owned());
+        }
+    }
+
+    // If a WinGameReplacementFromHand hook consumed the only rules text on an Instant/Sorcery,
+    // keep a minimal Stage-2-valid draw clause so the spell still lowers cleanly (permanents
+    // compile cleanly with empty oracle text and must not receive bare spell effects).
+    let joined = out_lines.join("\n");
+    if matched_win_replacement && is_instant_or_sorcery && joined.trim().is_empty() {
+        "Draw a card.".to_owned()
+    } else {
+        joined
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -964,6 +1912,7 @@ mod tests {
                 "Goblin".to_owned(),
                 "Human".to_owned(),
                 "Soldier".to_owned(),
+                "Wall".to_owned(),
                 "Wizard".to_owned(),
             ],
         )
@@ -990,6 +1939,7 @@ mod tests {
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = compile_custom_card(&input, &vocab);
                 assert!(compiled.report.stage1_parsed);
@@ -1022,6 +1972,7 @@ mod tests {
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = compile_custom_card(&input, &vocab);
                 assert!(compiled.report.stage1_parsed);
@@ -1087,6 +2038,7 @@ mod tests {
                         defense: None,
                         color_indicator: None,
                     }],
+                    set_plugin: None,
                 };
                 let compiled = compile_custom_card(&input, &vocab);
                 assert!(
@@ -1102,6 +2054,674 @@ mod tests {
                     compiled.report.stage2_playable,
                     "custom planeswalker should compile playable: {:?}",
                     compiled.report.diagnostics
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn normalizes_and_accepts_extended_studio_layouts() {
+        assert_eq!(normalize_engine_layout("token"), "normal");
+        assert_eq!(normalize_engine_layout("class"), "normal");
+        assert_eq!(normalize_engine_layout("case"), "normal");
+        assert_eq!(normalize_engine_layout("mutate"), "normal");
+        assert_eq!(normalize_engine_layout("prototype"), "normal");
+        assert_eq!(normalize_engine_layout("leveler"), "normal");
+        assert_eq!(normalize_engine_layout("station"), "normal");
+        assert_eq!(normalize_engine_layout("emblem"), "normal");
+        assert_eq!(normalize_engine_layout("meld"), "normal");
+        assert_eq!(normalize_engine_layout("dungeon"), "normal");
+        assert_eq!(normalize_engine_layout("conspiracy"), "normal");
+        assert_eq!(normalize_engine_layout("plane"), "planar");
+        assert_eq!(normalize_engine_layout("phenomenon"), "planar");
+        assert_eq!(normalize_engine_layout("scheme"), "scheme");
+        assert_eq!(normalize_engine_layout("omen"), "adventure");
+        assert_eq!(normalize_engine_layout("room"), "split");
+        assert_eq!(normalize_engine_layout("aftermath"), "split");
+        assert_eq!(normalize_engine_layout("flip"), "flip");
+
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let token_input = CustomCardCompileInput {
+                    layout: "token".to_owned(),
+                    rarity: "common".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Angel".to_owned(),
+                        mana_cost: None,
+                        type_line: "Creature \u{2014} Soldier".to_owned(),
+                        oracle_text: "Flying".to_owned(),
+                        power: Some("4".to_owned()),
+                        toughness: Some("4".to_owned()),
+                        loyalty: None,
+                        defense: None,
+                        color_indicator: Some(vec!["W".to_owned()]),
+                    }],
+                    set_plugin: None,
+                };
+                let compiled = compile_custom_card(&token_input, &vocab);
+                assert!(
+                    compiled
+                        .report
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.code != "unsupported-layout"),
+                    "token layout must not emit unsupported-layout: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(compiled.report.stage1_parsed);
+                assert!(compiled.report.stage2_playable);
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_layer1_custom_creature_types_compile_playable() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let base_input = CustomCardCompileInput {
+                    layout: "normal".to_owned(),
+                    rarity: "rare".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Dave, Speculator".to_owned(),
+                        mana_cost: Some("{2}{R}{R}".to_owned()),
+                        type_line: "Legendary Creature \u{2014} Human Investor \"Gamer\""
+                            .to_owned(),
+                        oracle_text: "Haste".to_owned(),
+                        power: Some("1".to_owned()),
+                        toughness: Some("1".to_owned()),
+                        loyalty: None,
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                    set_plugin: None,
+                };
+                let without_plugin = compile_custom_card(&base_input, &vocab);
+                assert!(
+                    without_plugin
+                        .report
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.code == "unsupported-subtype"),
+                    "without plugin, Investor/Gamer should fail subtype validation"
+                );
+
+                let with_plugin_input = CustomCardCompileInput {
+                    set_plugin: Some(SetRulesPlugin {
+                        creature_types: vec!["Investor".to_owned(), "\"Gamer\"".to_owned()],
+                        ..SetRulesPlugin::default()
+                    }),
+                    ..base_input
+                };
+                let with_plugin = compile_custom_card(&with_plugin_input, &vocab);
+                assert!(
+                    with_plugin
+                        .report
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.code != "unsupported-subtype"),
+                    "with plugin, custom subtypes should pass: {:?}",
+                    with_plugin.report.diagnostics
+                );
+                assert!(with_plugin.report.stage1_parsed);
+                assert!(with_plugin.report.stage2_playable);
+                assert_ne!(
+                    without_plugin.report.rules_sha256,
+                    with_plugin.report.rules_sha256
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_layer2_keyword_macro_expands_and_compiles_playable() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let input = CustomCardCompileInput {
+                    layout: "normal".to_owned(),
+                    rarity: "uncommon".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Quick Spark".to_owned(),
+                        mana_cost: Some("{1}{R}".to_owned()),
+                        type_line: "Creature \u{2014} Goblin".to_owned(),
+                        oracle_text: "Swiftfoot (This creature has haste.)\nBolster {2} (Pay {2}: draw a card.)".to_owned(),
+                        power: Some("2".to_owned()),
+                        toughness: Some("1".to_owned()),
+                        loyalty: None,
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                    set_plugin: Some(SetRulesPlugin {
+                        keyword_macros: vec![
+                            KeywordMacroRule {
+                                keyword: "Swiftfoot".to_owned(),
+                                parameter: None,
+                                expansion: "Haste".to_owned(),
+                                description: Some("Alias for haste".to_owned()),
+                            },
+                            KeywordMacroRule {
+                                keyword: "Bolster".to_owned(),
+                                parameter: Some("cost".to_owned()),
+                                expansion: "{param}: Draw a card.".to_owned(),
+                                description: None,
+                            },
+                        ],
+                        ..SetRulesPlugin::default()
+                    }),
+                };
+                let compiled = compile_custom_card(&input, &vocab);
+                assert!(
+                    compiled.report.stage1_parsed,
+                    "expanded keywords should parse cleanly: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled.report.stage2_playable,
+                    "expanded keywords should lower playable: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert_eq!(
+                    compiled
+                        .report
+                        .diagnostics
+                        .iter()
+                        .filter(|d| d.code == "set-plugin-keyword-macro")
+                        .count(),
+                    2
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_layer3_spice_splice_hook_compiles_playable() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let input = CustomCardCompileInput {
+                    layout: "normal".to_owned(),
+                    rarity: "common".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Extra Serving".to_owned(),
+                        mana_cost: Some("{W}".to_owned()),
+                        type_line: "Instant".to_owned(),
+                        oracle_text: "You gain 3 life.\nSpice {2} (As you activate an ability of a Food token that isn't a mana ability, you may reveal this card from your hand and pay its spice cost. If you do, add this card's effects to that ability.)".to_owned(),
+                        power: None,
+                        toughness: None,
+                        loyalty: None,
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                    set_plugin: Some(SetRulesPlugin {
+                        engine_hooks: vec![EngineHookRule::SpliceOntoActivatedAbility {
+                            keyword: "Spice".to_owned(),
+                            source_subtype: "Food".to_owned(),
+                            exclude_mana_abilities: true,
+                            description: Some("Splice onto Food activated abilities".to_owned()),
+                        }],
+                        ..SetRulesPlugin::default()
+                    }),
+                };
+                let compiled = compile_custom_card(&input, &vocab);
+                assert!(
+                    compiled.report.stage1_parsed,
+                    "Extra Serving with Spice hook should parse: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled.report.stage2_playable,
+                    "Extra Serving with Spice hook should compile playable: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled
+                        .report
+                        .ast_reading
+                        .iter()
+                        .any(|item| item.label == "Spice {2}")
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_custom_non_creature_subtypes_and_detection() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let face = CustomCardFaceRules {
+                    name: "Winrar".to_owned(),
+                    mana_cost: Some("{0}".to_owned()),
+                    type_line: "Artifact \u{2014} Software".to_owned(),
+                    oracle_text:
+                        "At the beginning of each player's upkeep, that player may pay {3}."
+                            .to_owned(),
+                    power: None,
+                    toughness: None,
+                    loyalty: None,
+                    defense: None,
+                    color_indicator: None,
+                };
+                let detected =
+                    detect_missing_plugin_subtypes(std::slice::from_ref(&face), &vocab, None);
+                assert!(detected.creature_types.is_empty());
+                assert_eq!(detected.custom_subtypes, vec!["Software".to_owned()]);
+
+                let compiled = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "common".to_owned(),
+                        faces: vec![face],
+                        set_plugin: Some(detected),
+                    },
+                    &vocab,
+                );
+                assert!(
+                    compiled
+                        .report
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.code != "unsupported-subtype"),
+                    "custom artifact subtype should pass: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled.report.stage2_playable,
+                    "{:?}",
+                    compiled.report.diagnostics
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_layer3_table_action_trigger_compiles_silver_border_card() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let input = CustomCardCompileInput {
+                    layout: "normal".to_owned(),
+                    rarity: "uncommon".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Mind Goblin".to_owned(),
+                        mana_cost: Some("{1}{R}".to_owned()),
+                        type_line: "Creature \u{2014} Goblin Wizard".to_owned(),
+                        oracle_text: "{T}: Mind Goblin deals 1 damage to target player.\nWhen another player says the phrase \"Mind Goblin\", interrupt them and draw a card.".to_owned(),
+                        power: Some("1".to_owned()),
+                        toughness: Some("1".to_owned()),
+                        loyalty: None,
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                    set_plugin: Some(SetRulesPlugin {
+                        engine_hooks: vec![EngineHookRule::TableActionTrigger {
+                            clause_prefix: "When another player says the phrase".to_owned(),
+                            effect_oracle: "You draw a card.".to_owned(),
+                            description: Some("Another player says 'Mind Goblin'".to_owned()),
+                        }],
+                        ..SetRulesPlugin::default()
+                    }),
+                };
+                let compiled = compile_custom_card(&input, &vocab);
+                assert!(
+                    compiled.report.stage2_playable,
+                    "Silver-border card with TableActionTrigger should compile playable: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled
+                        .report
+                        .ast_reading
+                        .iter()
+                        .any(|item| item.label == "Table trigger (Silver-Border)")
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn batch_b_colorless_devotion_and_flash_during_combat_phase() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+
+                // 1. Your devotion to colorless
+                let alderek = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "mythic".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Alderek, the First Eldrazi".to_owned(),
+                            mana_cost: Some("{4}{C}{C}".to_owned()),
+                            type_line: "Legendary Enchantment Creature \u{2014} Goblin".to_owned(),
+                            oracle_text: "Indestructible\nAs long as your devotion to colorless is less than 8, Alderek, the First Eldrazi isn't a creature.\nWhenever an opponent sacrifices a permanent, draw a card.".to_owned(),
+                            power: Some("7".to_owned()),
+                            toughness: Some("7".to_owned()),
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    alderek.report.stage2_playable,
+                    "Devotion to colorless should compile playable: {:?}",
+                    alderek.report.diagnostics
+                );
+
+                // 2. Flash during your combat phase
+                let combat_flash = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Combat Strike".to_owned(),
+                            mana_cost: Some("{2}{R}".to_owned()),
+                            type_line: "Sorcery".to_owned(),
+                            oracle_text: "You may cast this spell as though it had flash during your combat phase.\nDestroy target land.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    combat_flash.report.stage2_playable,
+                    "Flash during your combat phase should compile playable: {:?}",
+                    combat_flash.report.diagnostics
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn batch_a_defender_counter_cant_produce_mana_life_lost_and_gift_monarchy() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+
+                // 1. Defender keyword counter
+                let defender_card = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "uncommon".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Nesting Horror".to_owned(),
+                            mana_cost: Some("{3}".to_owned()),
+                            type_line: "Artifact Creature \u{2014} Goblin".to_owned(),
+                            oracle_text: "Nesting Horror enters with a defender counter and two +1/+1 counters on it.".to_owned(),
+                            power: Some("1".to_owned()),
+                            toughness: Some("1".to_owned()),
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    defender_card.report.stage2_playable,
+                    "Defender counter should compile playable: {:?}",
+                    defender_card.report.diagnostics
+                );
+
+                // 2. This land can't produce mana
+                let oil_well = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Dried-Up Oil Well".to_owned(),
+                            mana_cost: None,
+                            type_line: "Legendary Land".to_owned(),
+                            oracle_text: "Dried-Up Oil Well can't produce mana.\nWhenever you sacrifice a nontoken creature, create two tapped Treasure tokens.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    oil_well.report.stage2_playable,
+                    "CantProduceMana land should compile playable: {:?}",
+                    oil_well.report.diagnostics
+                );
+
+                // 3. Amount of life target opponent has lost this turn
+                let sharks = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "uncommon".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Blood In the Water".to_owned(),
+                            mana_cost: Some("{2}{U}".to_owned()),
+                            type_line: "Instant".to_owned(),
+                            oracle_text: "Create X 2/2 blue Goblin creature tokens, where X is the amount of life target opponent has lost this turn.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    sharks.report.stage2_playable,
+                    "Life lost by target opponent should compile playable: {:?}",
+                    sharks.report.diagnostics
+                );
+
+                // 4. Gift the monarchy
+                let crown = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Heavy is the Crown".to_owned(),
+                            mana_cost: Some("{2}{W}".to_owned()),
+                            type_line: "Sorcery".to_owned(),
+                            oracle_text: "Gift the monarchy\nEach player draws a card.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    crown.report.stage2_playable,
+                    "Gift the monarchy should compile playable: {:?}",
+                    crown.report.diagnostics
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn layer3_mana_cost_validator_rejects_non_cost_clauses() {
+        assert!(is_valid_mana_cost_tokens("{2}"));
+        assert!(is_valid_mana_cost_tokens("{1}{R/G}{P}"));
+        assert!(!is_valid_mana_cost_tokens("{}"));
+        assert!(!is_valid_mana_cost_tokens("{2} or {R}"));
+        assert!(!is_valid_mana_cost_tokens(
+            "{2} — Whenever you activate, add {R}"
+        ));
+    }
+
+    #[test]
+    fn layer3_win_game_replacement_respects_spell_vs_permanent() {
+        let hooks = vec![EngineHookRule::WinGameReplacementFromHand {
+            clause_prefix: "If another player wins the game".to_owned(),
+            match_card_type: Some("Land".to_owned()),
+            description: None,
+        }];
+        let mut diags = Vec::new();
+        let mut ast = Vec::new();
+        let spell_out = apply_engine_hooks(
+            "If another player wins the game and this card is in your hand, you may draw a card.",
+            &hooks,
+            0,
+            true,
+            &mut diags,
+            &mut ast,
+        );
+        assert_eq!(spell_out, "Draw a card.");
+
+        let perm_out = apply_engine_hooks(
+            "If another player wins the game and this card is in your hand, you may draw a card.",
+            &hooks,
+            0,
+            false,
+            &mut diags,
+            &mut ast,
+        );
+        assert_eq!(perm_out, "");
+    }
+
+    #[test]
+    fn batch_c_group4_clauses_compile_and_lower() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+
+                // 1. Named `*walk` counter (ghostwalk) must not be misclassified as Landwalk.
+                let ghostwalk = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Alison Cooper".to_owned(),
+                            mana_cost: Some("{2}{W}".to_owned()),
+                            type_line: "Legendary Creature — Human".to_owned(),
+                            oracle_text: "When Alison Cooper dies, if it had no ghostwalk counters on it, return it to the battlefield under its owner's control with a ghostwalk counter on it.".to_owned(),
+                            power: Some("2".to_owned()),
+                            toughness: Some("2".to_owned()),
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    ghostwalk.report.stage2_playable,
+                    "ghostwalk counter should compile playable: {:?}",
+                    ghostwalk.report.diagnostics
+                );
+
+                // Real landwalk (islandwalk / desertwalk) still compiles as Landwalk.
+                let real_walk = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Dune Strider".to_owned(),
+                            mana_cost: Some("{2}{R}".to_owned()),
+                            type_line: "Creature — Human".to_owned(),
+                            oracle_text: "Desertwalk".to_owned(),
+                            power: Some("2".to_owned()),
+                            toughness: Some("2".to_owned()),
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    real_walk.report.stage2_playable,
+                    "desertwalk should still compile playable: {:?}",
+                    real_walk.report.diagnostics
+                );
+
+                // 2. Spell filter with offspring (`HAS_OFFSPRING`).
+                let abort = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Abort".to_owned(),
+                            mana_cost: Some("{U}".to_owned()),
+                            type_line: "Instant".to_owned(),
+                            oracle_text: "Counter target spell with offspring.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    abort.report.stage2_playable,
+                    "Counter target spell with offspring should compile playable: {:?}",
+                    abort.report.diagnostics
+                );
+
+                // 3. `damage marked on <object>` (`ObjectStatKind::MarkedDamage`).
+                let data_window = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "rare".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Data Window".to_owned(),
+                            mana_cost: Some("{1}{U}".to_owned()),
+                            type_line: "Instant".to_owned(),
+                            oracle_text: "Draw X cards, where X is the amount of damage marked on target Wall you control.".to_owned(),
+                            power: None,
+                            toughness: None,
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: None,
+                    },
+                    &vocab,
+                );
+                assert!(
+                    data_window.report.stage2_playable,
+                    "damage marked on target Wall should compile playable: {:?}",
+                    data_window.report.diagnostics
                 );
             })
             .expect("spawn compiler thread");

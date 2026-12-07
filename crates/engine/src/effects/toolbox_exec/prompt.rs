@@ -317,6 +317,14 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let source = self.entry_source_object(Some(entry));
+        if meta.category == crate::toolbox::ChoiceCategory::Modal && meta.chosen_count > 0 {
+            let count = self
+                .characteristics
+                .modal_choices_this_turn
+                .entry(meta.chooser)
+                .or_insert(0);
+            *count = count.saturating_add(1);
+        }
         self.choice_history.push(ChoiceRecord {
             turn: self.current_turn_number,
             chooser: meta.chooser,
@@ -368,6 +376,72 @@ impl EffectWindow {
                 Some(idx)
             })
             .collect()
+    }
+
+    /// CR 608.2d: Filter out impossible option branches (e.g. "discard a card" when hand is empty
+    /// or "sacrifice a permanent" when controlling none) whenever at least one other branch can be
+    /// performed. Falls back to `avail` if all branches are impossible.
+    // Explicit resolution context parameters keep feasibility filtering pure without bundling ad-hoc structs.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn feasible_option_indices(
+        &self,
+        entry: &StackEntry,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        spec: &PromptChoiceSpec,
+        labels: &[String],
+        exclude_used_on_source: bool,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+    ) -> Result<Vec<u8>, EffectError> {
+        let avail = self.available_option_indices(source_id, labels, exclude_used_on_source);
+        if spec.option_branches.len() != labels.len() || avail.len() < 2 {
+            return Ok(avail);
+        }
+        let mut feasible = Vec::with_capacity(avail.len());
+        for &idx in &avail {
+            let Some(branch) = spec.option_branches.get(usize::from(idx)) else {
+                feasible.push(idx);
+                continue;
+            };
+            let is_possible = match branch.instructions.as_slice() {
+                [crate::program::Instruction::ZoneOp(zop)] => {
+                    if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &zop.selection {
+                        let min_n = self
+                            .resolve_value_expr_with_source(
+                                controller,
+                                min.as_ref(),
+                                cursor,
+                                source_id,
+                            )?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        if min_n > 0 {
+                            let candidates = self.eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                &zop.source,
+                                cursor,
+                            )?;
+                            candidates.len() >= min_n
+                        } else {
+                            true
+                        }
+                    } else {
+                        true
+                    }
+                }
+                _ => true,
+            };
+            if is_possible {
+                feasible.push(idx);
+            }
+        }
+        if feasible.is_empty() {
+            Ok(avail)
+        } else {
+            Ok(feasible)
+        }
     }
 
     pub(super) fn resolve_mana_payment_spec(
@@ -486,8 +560,9 @@ impl EffectWindow {
     pub(super) fn resolve_prompt_domain(
         &self,
         entry: &StackEntry,
-        domain: &PromptDomain,
+        spec: &PromptChoiceSpec,
     ) -> Result<ResolvedPromptDomain, EffectError> {
+        let domain = &spec.domain;
         let controller = entry.controller();
         let cursor = self.resolution_cursor();
         let source_id = self.entry_source_object(Some(entry));
@@ -559,8 +634,15 @@ impl EffectWindow {
                 exclude_used_on_source,
                 dynamic_count,
             } => {
-                let avail =
-                    self.available_option_indices(source_id, labels, *exclude_used_on_source);
+                let avail = self.feasible_option_indices(
+                    entry,
+                    controller,
+                    source_id,
+                    spec,
+                    labels,
+                    *exclude_used_on_source,
+                    cursor,
+                )?;
                 let offered: Vec<String> = avail
                     .iter()
                     .filter_map(|&idx| labels.get(usize::from(idx)).cloned())
@@ -728,6 +810,90 @@ impl EffectWindow {
             PromptDomain::CardName { nonland_only } => ResolvedPromptDomain::CardName {
                 nonland_only: *nonland_only,
             },
+            PromptDomain::Letter { consonants_only } => {
+                let labels = if *consonants_only {
+                    crate::toolbox::choice::CONSONANT_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                } else {
+                    crate::toolbox::choice::ALL_LETTER_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                };
+                ResolvedPromptDomain::Options {
+                    labels,
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                }
+            }
+            PromptDomain::PrintedCounterKind => ResolvedPromptDomain::Options {
+                labels: crate::effects::CounterKind::PERMANENT
+                    .iter()
+                    .map(|k| k.oracle_label().into_owned())
+                    .collect(),
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+            },
+            PromptDomain::CounterKindOn { query } => {
+                let candidates =
+                    self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                let mut kinds = BTreeSet::new();
+                for id in candidates {
+                    kinds.extend(self.characteristics.present_permanent_counter_kinds(id));
+                }
+                let labels: Vec<String> = kinds.iter().map(|k| format!("{k:?}")).collect();
+                if labels.is_empty() {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 0,
+                        max: 0,
+                        allow_repeat: false,
+                    }
+                } else {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    }
+                }
+            }
+            PromptDomain::AttackedDefenders {
+                attacker_controller,
+            } => {
+                let defenders = self.collect_attacked_defenders(
+                    controller,
+                    Some(entry),
+                    attacker_controller,
+                    cursor,
+                )?;
+                let labels: Vec<String> = defenders
+                    .iter()
+                    .map(|&(seat, pw)| match pw {
+                        None => format!("Player {}", seat.0),
+                        Some(id) => format!("Planeswalker {id:?}"),
+                    })
+                    .collect();
+                if labels.is_empty() {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 0,
+                        max: 0,
+                        allow_repeat: false,
+                    }
+                } else {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    }
+                }
+            }
             PromptDomain::Partition {
                 query,
                 pile_count,
@@ -816,7 +982,7 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let mut option_indices = Vec::new();
-        let chosen_count: usize;
+        let mut chosen_count: usize;
         match reply {
             PromptChoiceReply::Objects(chosen) => {
                 if let PromptDomain::Objects {
@@ -894,6 +1060,17 @@ impl EffectWindow {
                         }
                     }
                 }
+                if spec.category == crate::toolbox::ChoiceCategory::SourceChosenPermanent
+                    && let [chosen_id] = chosen.as_slice()
+                    && self.window.cards().get(*chosen_id).is_some_and(|card| {
+                        card.zone() == crate::object_identity::ObjectZone::Battlefield
+                    })
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .record_entry_chosen_permanent(source.id(), *chosen_id);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());
@@ -947,50 +1124,175 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Options(indices) => {
-                let (is_secret, exclude_used, orig_labels) = match &spec.domain {
-                    PromptDomain::Options {
-                        labels,
-                        secret,
-                        exclude_used_on_source,
-                        ..
-                    } => (*secret, *exclude_used_on_source, Some(labels.as_slice())),
-                    _ => (false, false, None),
-                };
-                let source_id = self.entry_source_object(Some(entry));
-                let mapped_indices: Vec<u8> = if exclude_used && let Some(labels) = orig_labels {
-                    let avail = self.available_option_indices(source_id, labels, true);
-                    indices
-                        .iter()
-                        .filter_map(|&idx| avail.get(usize::from(idx)).copied())
-                        .collect()
-                } else {
-                    indices
-                };
-                if exclude_used && let Some(src) = source_id {
-                    for &orig_idx in &mapped_indices {
-                        self.object_tags.set(
-                            src,
-                            TagKey::Label(format!("used_option:{orig_idx}")),
-                            TagValue::Flag(true),
-                        );
+                if let PromptDomain::CounterKindOn { query } = &spec.domain {
+                    let candidates = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        query,
+                        self.resolution_cursor(),
+                    )?;
+                    let mut kinds = BTreeSet::new();
+                    for id in candidates {
+                        kinds.extend(self.characteristics.present_permanent_counter_kinds(id));
                     }
-                }
-                chosen_count = mapped_indices.len();
-                if !is_secret {
-                    option_indices = mapped_indices.clone();
-                }
-                if let Some(src) = source_id
-                    && let Some(&first) = mapped_indices.first()
+                    let kinds_vec: Vec<crate::effects::CounterKind> = kinds.into_iter().collect();
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&kind) = kinds_vec.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.env.bind(spec.bind_to, ExecValue::CounterKind(kind));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if matches!(spec.domain, PromptDomain::PrintedCounterKind) {
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&kind) =
+                            crate::effects::CounterKind::PERMANENT.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.env.bind(spec.bind_to, ExecValue::CounterKind(kind));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if let PromptDomain::AttackedDefenders {
+                    attacker_controller,
+                } = &spec.domain
                 {
-                    self.characteristics
-                        .entry_player_option_choices
-                        .insert((src, chooser), first);
-                }
-                if let Some(cur) = self.resolution_cursor_mut() {
-                    cur.results.last_action_count = Some(RulesInteger::from_usize(chosen_count));
-                    if let Some(&first) = mapped_indices.first() {
-                        cur.results.chosen_option_index = Some(first);
-                        cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                    let defenders = self.collect_attacked_defenders(
+                        entry.controller(),
+                        Some(entry),
+                        attacker_controller,
+                        self.resolution_cursor(),
+                    )?;
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&def) = defenders.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            match def {
+                                (seat, None) => {
+                                    cur.env.bind(spec.bind_to, ExecValue::Players(vec![seat]));
+                                }
+                                (_, Some(pw_id)) => {
+                                    cur.env.bind(spec.bind_to, ExecValue::Objects(vec![pw_id]));
+                                }
+                            }
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if let PromptDomain::Letter { consonants_only } = &spec.domain {
+                    let alphabet_pos = indices.first().copied().and_then(|idx| {
+                        let i = usize::from(idx);
+                        if *consonants_only {
+                            crate::toolbox::choice::CONSONANT_ALPHABET_INDICES
+                                .get(i)
+                                .copied()
+                        } else if i < 26 {
+                            Some(idx + 1)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(pos) = alphabet_pos {
+                        chosen_count = 1;
+                        let val = RulesInteger::from(i64::from(pos));
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.results.chosen_number = Some(val.clone());
+                            cur.env.bind(spec.bind_to, ExecValue::Int(val));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else {
+                    let (is_secret, exclude_used, orig_labels) = match &spec.domain {
+                        PromptDomain::Options {
+                            labels,
+                            secret,
+                            exclude_used_on_source,
+                            ..
+                        } => (*secret, *exclude_used_on_source, Some(labels.as_slice())),
+                        _ => (false, false, None),
+                    };
+                    let source_id = self.entry_source_object(Some(entry));
+                    let mapped_indices: Vec<u8> = if let Some(labels) = orig_labels
+                        && (exclude_used || !spec.option_branches.is_empty())
+                    {
+                        let avail = self.feasible_option_indices(
+                            entry,
+                            entry.controller(),
+                            source_id,
+                            spec,
+                            labels,
+                            exclude_used,
+                            self.resolution_cursor(),
+                        )?;
+                        indices
+                            .iter()
+                            .filter_map(|&idx| avail.get(usize::from(idx)).copied())
+                            .collect()
+                    } else {
+                        indices
+                    };
+                    if exclude_used && let Some(src) = source_id {
+                        for &orig_idx in &mapped_indices {
+                            self.object_tags.set(
+                                src,
+                                TagKey::Label(format!("used_option:{orig_idx}")),
+                                TagValue::Flag(true),
+                            );
+                        }
+                    }
+                    chosen_count = mapped_indices.len();
+                    if !is_secret {
+                        option_indices = mapped_indices.clone();
+                    }
+                    if let Some(src) = source_id
+                        && let Some(&first) = mapped_indices.first()
+                    {
+                        self.characteristics
+                            .entry_player_option_choices
+                            .insert((src, chooser), first);
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_count =
+                            Some(RulesInteger::from_usize(chosen_count));
+                        if let Some(&first) = mapped_indices.first() {
+                            cur.results.chosen_option_index = Some(first);
+                            cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                        }
                     }
                 }
             }
@@ -1147,6 +1449,13 @@ impl EffectWindow {
                 }
             }
         }
+        if matches!(
+            spec.category,
+            ChoiceCategory::PileSplit | ChoiceCategory::Guess
+        ) || matches!(spec.domain, PromptDomain::Partition { .. })
+        {
+            self.characteristics.record_guess_or_pile_entry(entry.id());
+        }
         self.record_choice_and_emit(
             entry,
             index,
@@ -1158,5 +1467,37 @@ impl EffectWindow {
             },
             append,
         )
+    }
+
+    /// Collect distinct players and planeswalkers currently being attacked by any creature
+    /// controlled by a seat in `attacker_controller`, in deterministic combat-map order.
+    fn collect_attacked_defenders(
+        &self,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        attacker_controller: &crate::toolbox::PlayerSelector,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+    ) -> Result<Vec<(SeatId, Option<ObjectId>)>, EffectError> {
+        let attacker_seats =
+            self.eval_player_selector_at(controller, entry, attacker_controller, cursor)?;
+        let eval = self.evaluated_characteristics().ok();
+        let mut defenders = Vec::new();
+        if let Some(combat) = &self.combat {
+            for attacker in combat.attackers() {
+                let id = attacker.combatant().object();
+                let ctrl = eval
+                    .as_ref()
+                    .and_then(|e| e.get(id))
+                    .and_then(|o| o.controller)
+                    .or_else(|| self.window.cards().get(id).and_then(|c| c.controller()));
+                if ctrl.is_some_and(|c| attacker_seats.contains(&c)) {
+                    let def = (attacker.defender(), attacker.defending_planeswalker());
+                    if !defenders.contains(&def) {
+                        defenders.push(def);
+                    }
+                }
+            }
+        }
+        Ok(defenders)
     }
 }

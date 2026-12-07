@@ -1517,7 +1517,7 @@ fn parse_claims(bearer: &str, issuer: &str) -> Result<Claims, ActorError> {
     if parts.next().is_some()
         || signature.is_empty()
         || header.alg.is_empty()
-        || header.alg == "none"
+        || header.alg.eq_ignore_ascii_case("none")
     {
         return Err(invalid());
     }

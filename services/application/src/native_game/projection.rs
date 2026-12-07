@@ -802,6 +802,9 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::ExileOnResolveLinked { .. } => {
                             PlayerManaSpendEffect::ExileOnResolveLinked
                         }
+                        ManaSpendEffect::CastCreateCreatureToken { .. } => {
+                            PlayerManaSpendEffect::CastCopySpell
+                        }
                     };
                     Ok(PlayerManaLot { id, effect, color: mana(lot.mana_type), amount: quantity(&lot.remaining)? })
                 }).collect::<Result<_,NativeProjectionError>>()?,
@@ -1106,6 +1109,9 @@ impl Projection<'_, '_> {
             FaceDownKind::Cloak => PlayerFaceDownKind::Cloak,
             FaceDownKind::Morph => PlayerFaceDownKind::Morph,
             FaceDownKind::Disguise => PlayerFaceDownKind::Disguise,
+            FaceDownKind::HiddenAgenda | FaceDownKind::FaceDownCreature => {
+                PlayerFaceDownKind::Morph
+            }
         });
         let foretold = source.execution().foretold_on(id);
         let exiled_face_down_viewer = source.execution().face_down_exile_viewer(id);
@@ -2514,6 +2520,13 @@ fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> Playe
         spellwake_engine::program::CardType::Instant => PlayerCardType::Instant,
         spellwake_engine::program::CardType::Sorcery => PlayerCardType::Sorcery,
         spellwake_engine::program::CardType::Stickers => PlayerCardType::Stickers,
+        spellwake_engine::program::CardType::Emblem => PlayerCardType::Emblem,
+        spellwake_engine::program::CardType::Plane => PlayerCardType::Plane,
+        spellwake_engine::program::CardType::Phenomenon => PlayerCardType::Phenomenon,
+        spellwake_engine::program::CardType::Scheme => PlayerCardType::Scheme,
+        spellwake_engine::program::CardType::Conspiracy => PlayerCardType::Conspiracy,
+        spellwake_engine::program::CardType::Dungeon => PlayerCardType::Dungeon,
+        spellwake_engine::program::CardType::HelperCard => PlayerCardType::HelperCard,
     }
 }
 
@@ -2716,6 +2729,7 @@ fn project_mana_spend_rider(
         ManaSpendRiderKind::ExileOnResolveLinked { .. } => {
             PlayerManaSpendRiderKind::ExileOnResolveLinked
         }
+        ManaSpendRiderKind::CastCreateCreatureToken(_) => PlayerManaSpendRiderKind::CastCopySpell,
     };
     Ok(PlayerManaSpendRider {
         spell_clauses,
@@ -2772,6 +2786,7 @@ pub(super) fn project_mana_predicate(
             ManaSpecialAction::TurnCreatureFaceUp => PlayerManaSpecialAction::TurnCreatureFaceUp,
             ManaSpecialAction::UnlockDoor => PlayerManaSpecialAction::UnlockDoor,
             ManaSpecialAction::CumulativeUpkeep => PlayerManaSpecialAction::CumulativeUpkeep,
+            ManaSpecialAction::TemporaryInstantAction => PlayerManaSpecialAction::Foretell,
         })
         .collect();
     let spend_rider = pred

@@ -233,12 +233,19 @@ impl EffectWindow {
     }
 
     pub(super) fn entry_spell_mana_value(&self, id: StackEntryId) -> Option<RulesInteger> {
-        let entry = self
+        let Some(entry) = self
             .window
             .entries()
             .iter()
             .chain(self.window.resolving())
-            .find(|entry| entry.id() == id)?;
+            .find(|entry| entry.id() == id)
+        else {
+            return self.resolution_cursor().and_then(|cursor| {
+                (cursor.results.counter_target_entry == Some(id))
+                    .then(|| cursor.results.counter_target_mana_value.clone())
+                    .flatten()
+            });
+        };
         if let Some(object) = self.window.spell_object(entry) {
             return self.stack_spell_mana_value(object).ok();
         }

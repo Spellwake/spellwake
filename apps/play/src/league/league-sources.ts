@@ -280,7 +280,14 @@ const MONTHS = [
   "Nov",
   "Dec",
 ];
-/** The UTC quarter a moment falls in: "Oct–Dec 2026", ending "Jan 1". */
+/** Canonical compact season identifier for a UTC calendar quarter, e.g. "26-Q4". */
+export function seasonCodeOf(now: Date): string {
+  const year = now.getUTCFullYear();
+  const quarter = Math.floor(now.getUTCMonth() / 3) + 1;
+  return `${String(year).slice(-2)}-Q${quarter}`;
+}
+
+/** The UTC quarter a moment falls in: "26-Q4", ending "Jan 1". */
 export function seasonOf(now: Date): {
   label: string;
   ends: string;
@@ -289,7 +296,7 @@ export function seasonOf(now: Date): {
   const first = Math.floor(now.getUTCMonth() / 3) * 3;
   const end = new Date(Date.UTC(now.getUTCFullYear(), first + 3, 1));
   return {
-    label: `${MONTHS[first]}–${MONTHS[first + 2]} ${now.getUTCFullYear()}`,
+    label: seasonCodeOf(now),
     ends: `${MONTHS[end.getUTCMonth()]} ${end.getUTCDate()}`,
     endAt: end.toISOString(),
   };

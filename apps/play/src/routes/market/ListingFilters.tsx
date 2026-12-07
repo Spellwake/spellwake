@@ -110,7 +110,7 @@ export function ListingFilters({
       )}
       <section className={s.facet} aria-labelledby={`${id}-price`}>
         <h3 className={s.facetLabel} id={`${id}-price`}>
-          Total price
+          Price
         </h3>
         <div className={s.range}>
           <TextField

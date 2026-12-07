@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto SplitStageDialog / shared obsidian-glass modal primitives and Sonner toast (remove raw HTML <table> and FeedbackMessages).
 import {
   useEffect,
   useMemo,
@@ -7,19 +8,18 @@ import {
   type RefObject,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Search, X } from "@spellwake/ui/icons";
+import { Check, CheckToSlot, Search, X } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
-  FeedbackMessages,
-  SupplyIcon,
+  EmptyState,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BALLOT_BUCKET_META,
   BALLOT_BUCKET_ORDER,
   BALLOT_BUCKET_QUOTAS,
   BALLOT_LIMIT,
-  dropQuarterLabel,
   type Ballot,
   type BallotBucket,
   type BallotCandidate,
@@ -96,7 +96,7 @@ function BallotSetCard({
           {checked && <Check size={14} strokeWidth={3} />}
         </span>
         <span className={v.cardFooter}>
-          <span className={v.cardName} title={candidate.name}>
+          <span className={v.cardName}>
             {candidate.name}
           </span>
           {(symbol.url || metaParts.length > 0) && (
@@ -271,9 +271,9 @@ export function VoteDialog({
     setChoices((current) => current.filter((id) => id !== setId));
   };
 
-  const quarter = ready ? dropQuarterLabel(ready.nextDrop) : null;
-  const dialogTitle = quarter
-    ? `${quarter} Supply Drop Vote`
+  const seasonLabel = ready?.seasonLabel ?? null;
+  const dialogTitle = seasonLabel
+    ? `${seasonLabel} Supply Drop Vote`
     : "Supply Drop Vote";
   const badgeText = ready
     ? isResults
@@ -300,9 +300,10 @@ export function VoteDialog({
         ]
       : []),
     ...(save?.kind === "rejected"
-      ? [{ id: "save", text: save.message }]
+      ? [{ id: "save", tone: "error" as const, text: save.message }]
       : []),
   ];
+  useToastFeedback(open ? messages : []);
 
   const showSearch = Boolean(
     ready && !isResults && ready.qualifies && bucketItems.length > 8,
@@ -346,12 +347,12 @@ export function VoteDialog({
           </div>
         ) : ballot.status === "unavailable" ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
             <p className={v.quietTitle}>Couldn't load the ballot.</p>
           </div>
         ) : ballot.status === "none" ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
             <p className={v.quietTitle}>No supply vote is open.</p>
           </div>
         ) : ready && isResults ? (
@@ -381,12 +382,8 @@ export function VoteDialog({
           </div>
         ) : ready && !ready.qualifies && ready.isOpen ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
-            <p className={v.quietTitle}>Play a real match to unlock voting.</p>
-            <p className={v.quietBody}>
-              Complete one qualifying match to cast your quarterly supply
-              ballot.
-            </p>
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
+            <p className={v.quietTitle}>Play a match to unlock voting.</p>
             <ActionButton
               treatment="compact-form"
               onClick={() => {
@@ -463,7 +460,9 @@ export function VoteDialog({
                   })}
                 </ul>
               ) : (
-                <p className={v.emptyText}>No matching sets.</p>
+                <div className={v.emptyText}>
+                  <EmptyState title="No matching sets" illustration="loupe" />
+                </div>
               )}
             </div>
 
@@ -526,12 +525,6 @@ export function VoteDialog({
             </footer>
           </>
         ) : null}
-
-        <FeedbackMessages
-          label="Supply ballot messages"
-          presentation="toast"
-          items={messages}
-        />
       </div>
     </Dialog>
   );

@@ -66,16 +66,93 @@ pub(super) fn parse_subject_cant(
         }
         ts.restore(tax_cp);
     }
+    if ts.eat_phrase(&[
+        "become",
+        "tapped",
+        "unless",
+        "they're",
+        "being",
+        "declared",
+        "as",
+        "attackers",
+    ]) || ts.eat_phrase(&[
+        "become", "tapped", "unless", "it's", "being", "declared", "as", "an", "attacker",
+    ]) {
+        let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+        return Ok(vec![apply_continuous(
+            StaticAbility::RuleRestriction {
+                subject: Some(subject),
+                rule: RuleRestrictionKind::CantBecomeTappedExceptAttacking,
+                condition: None,
+            },
+            duration,
+        )]);
+    }
     let player_opt = match subject {
         SubjectRef::Player(p) => Some(p),
-        SubjectRef::TargetPlayer { opponent_only, .. } => Some(if opponent_only {
-            PlayerRef::TargetOpponent
-        } else {
-            PlayerRef::TargetPlayer
-        }),
+        SubjectRef::TargetPlayer {
+            opponent_only,
+            count,
+        } => match count {
+            crate::v2::ir::TargetCount::Exact(1) => Some(if opponent_only {
+                PlayerRef::TargetOpponent
+            } else {
+                PlayerRef::TargetPlayer
+            }),
+            crate::v2::ir::TargetCount::UpTo(1) => Some(PlayerRef::Targeted {
+                scope: if opponent_only {
+                    crate::v2::ir::PlayerTargetScope::Opponent
+                } else {
+                    crate::v2::ir::PlayerTargetScope::AnyPlayer
+                },
+                count: crate::v2::ir::PlayerTargetCount::UpToOne,
+                filter: crate::v2::ir::PlayerTargetFilter::Any,
+            }),
+            crate::v2::ir::TargetCount::AnyNumber => Some(PlayerRef::Targeted {
+                scope: if opponent_only {
+                    crate::v2::ir::PlayerTargetScope::Opponent
+                } else {
+                    crate::v2::ir::PlayerTargetScope::AnyPlayer
+                },
+                count: crate::v2::ir::PlayerTargetCount::AnyNumber,
+                filter: crate::v2::ir::PlayerTargetFilter::Any,
+            }),
+            _ => None,
+        },
         _ => None,
     };
     if let Some(player) = player_opt {
+        if ts.eat_phrase(&[
+            "choose", "any", "player", "as", "a", "target", "more", "than", "once",
+        ]) {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+            return Ok(vec![apply_continuous(
+                StaticAbility::PlayerRestriction {
+                    player,
+                    restriction: PlayerRestrictionKind::CantTargetSamePlayerMoreThanOnce,
+                    condition: None,
+                },
+                duration,
+            )]);
+        }
+        if ts.eat_phrase(&["attack", "with", "creatures"]) {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok(vec![apply_continuous(
+                StaticAbility::RuleRestriction {
+                    subject: Some(SubjectRef::Each(Box::new(crate::v2::ir::ObjectFilter {
+                        any_types: CardTypeMask::CREATURE,
+                        predicates: vec![crate::v2::ir::FilterPredicate::ControlledByPlayerRef(
+                            player,
+                        )],
+                        ..Default::default()
+                    }))),
+                    rule: RuleRestrictionKind::CantAttack,
+                    condition: None,
+                },
+                duration,
+            )]);
+        }
+        let atk_cp = ts.checkpoint();
         if ts.eat_word("attack")
             && let Ok(atk_tgt) = try_parse(ts, parse_subject_ref)
         {
@@ -105,6 +182,7 @@ pub(super) fn parse_subject_cant(
                 duration,
             )]);
         }
+        ts.restore(atk_cp);
         if ts.eat_phrase(&["activate", "abilities"]) {
             let except_mana = crate::v2::static_ability::eat_except_mana_abilities(ts);
             let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
@@ -422,24 +500,34 @@ pub(super) fn parse_subject_cant(
         {
             let _ = ts.eat_phrase(&["each", "combat"]);
             ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedByMoreThan(n))
-        } else if ts.eat_phrase(&["except", "by"])
-            && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
-        {
-            let pile_cp = ts.checkpoint();
-            if ts.eat_word("and")
-                && let Ok(flt2) = try_parse(ts, crate::v2::filter::parse_object_filter)
-                && ((flt2.any_types.0 & CardTypeMask::CREATURE.0) != 0)
-                && (flt2
-                    .predicates
-                    .contains(&crate::v2::ir::FilterPredicate::InPileWithChosenLabel)
-                    || ts.eat_phrase(&["in", "a", "pile", "with", "the", "chosen", "label"]))
+        } else if ts.eat_phrase(&["except", "by"]) {
+            let ecp = ts.checkpoint();
+            if let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+                && ts.eat_phrase(&["or", "more"])
+                && ts.eat_any_word(&["creature", "creatures"])
             {
-                ObjectMutation::ApplyRule(
-                    RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile,
-                )
+                ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedExceptByCount(n))
             } else {
-                ts.restore(pile_cp);
-                ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedExceptBy(Box::new(flt)))
+                ts.restore(ecp);
+                let flt = crate::v2::filter::parse_object_filter(ts)?;
+                let pile_cp = ts.checkpoint();
+                if ts.eat_word("and")
+                    && let Ok(flt2) = try_parse(ts, crate::v2::filter::parse_object_filter)
+                    && ((flt2.any_types.0 & CardTypeMask::CREATURE.0) != 0)
+                    && (flt2
+                        .predicates
+                        .contains(&crate::v2::ir::FilterPredicate::InPileWithChosenLabel)
+                        || ts.eat_phrase(&["in", "a", "pile", "with", "the", "chosen", "label"]))
+                {
+                    ObjectMutation::ApplyRule(
+                        RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile,
+                    )
+                } else {
+                    ts.restore(pile_cp);
+                    ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedExceptBy(Box::new(
+                        flt,
+                    )))
+                }
             }
         } else if ts.eat_word("by")
             && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
@@ -492,6 +580,15 @@ pub(super) fn parse_subject_cant(
         )]);
     } else if ts.eat_phrase(&["be", "cast"]) || ts.eat_phrase(&["be", "played"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCast)
+    } else if ts.eat_any_phrase(&[
+        &["enter", "from", "exile"],
+        &["enter", "the", "battlefield", "from", "exile"],
+    ]) {
+        ObjectMutation::ApplyRule(RuleRestrictionKind::CantEnterBattlefield {
+            from_zones: vec![crate::v2::ir::ZoneKind::Exile],
+        })
+    } else if ts.eat_phrase(&["be", "set", "in", "motion"]) {
+        ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeSetInMotion)
     } else {
         return Err(ts.err("expected combat restriction after `can't`"));
     };
@@ -632,6 +729,37 @@ pub(super) fn parse_damage_target(ts: &mut TokenStream<'_>) -> PResult<SubjectRe
 }
 
 pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Duration> {
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "next", "time"])
+            && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_any_word(&["cast", "casts"])
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        {
+            return Some(Duration::NextTimeCast {
+                player,
+                subject: Box::new(subj),
+            });
+        }
+        ts.restore(ncp);
+    }
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["for", "as", "long", "as"])
+            && ts.eat_tilde()
+            && ts.eat_phrase(&["remains", "face", "up"])
+        {
+            return Some(Duration::ForAsLongAs(Box::new(
+                crate::v2::ir::ConditionExpr::Not(Box::new(
+                    crate::v2::ir::ConditionExpr::SubjectState {
+                        subject: Box::new(SubjectRef::SelfObject),
+                        state: crate::v2::ir::ObjectStateKind::FaceDown,
+                    },
+                )),
+            )));
+        }
+        ts.restore(cp);
+    }
     if ts.eat_phrase(&["until", "end", "of", "turn"]) {
         // Check `, or until any player rolls a <N>, whichever comes first` (`Drop Tower`)
         let rcp = ts.checkpoint();
@@ -649,6 +777,9 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
     if ts.eat_phrase(&["this", "turn"]) {
         return Some(Duration::UntilEndOfTurn);
     }
+    if ts.eat_phrase(&["that", "turn"]) {
+        return Some(Duration::UntilEndOfThatTurn);
+    }
     {
         let cp = ts.checkpoint();
         if ts.eat_word("until") && ts.eat_tilde() {
@@ -656,6 +787,9 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
                 &["leaves", "the", "battlefield"],
                 &["leave", "the", "battlefield"],
             ]) {
+                if ts.eat_phrase(&["or", "that", "player", "pays", "the", "ransom"]) {
+                    return Some(Duration::UntilSourceLeavesOrRansomPaid);
+                }
                 return Some(Duration::UntilSourceLeaves);
             }
             if ts.eat_phrase(&["is", "cast", "from", "exile"]) {
@@ -669,10 +803,32 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
                     SubjectRef::SelfObject,
                 )));
             }
+            if ts.eat_phrase(&["becomes", "unattached", "from", "it"])
+                || ts.eat_phrase(&["becomes", "unattached"])
+            {
+                return Some(Duration::UntilSourceUnattached);
+            }
         }
         ts.restore(cp);
     }
     const FIXED_DURATIONS: &[(&[&str], Duration)] = &[
+        (
+            &[
+                "until",
+                "a",
+                "player",
+                "planeswalks",
+                "away",
+                "from",
+                "a",
+                "plane",
+            ],
+            Duration::UntilAPlayerPlaneswalks,
+        ),
+        (
+            &["until", "a", "player", "planeswalks"],
+            Duration::UntilAPlayerPlaneswalks,
+        ),
         (
             &["until", "the", "end", "of", "that", "turn"],
             Duration::UntilEndOfThatTurn,
@@ -695,6 +851,46 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
         (
             &["until", "that", "player's", "next", "end", "step"],
             Duration::UntilPlayersNextEndStep(PlayerRef::ThatPlayer),
+        ),
+        (
+            &[
+                "until", "the", "end", "of", "the", "hydra's", "next", "turn",
+            ],
+            Duration::UntilEndOfPlayersNextTurn(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Hydra,
+            )),
+        ),
+        (
+            &[
+                "until", "the", "end", "of", "the", "horde's", "next", "turn",
+            ],
+            Duration::UntilEndOfPlayersNextTurn(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Horde,
+            )),
+        ),
+        (
+            &["until", "the", "end", "of", "xenagos's", "next", "turn"],
+            Duration::UntilEndOfPlayersNextTurn(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Xenagos,
+            )),
+        ),
+        (
+            &["until", "the", "hydra's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Hydra,
+            )),
+        ),
+        (
+            &["until", "the", "horde's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Horde,
+            )),
+        ),
+        (
+            &["until", "xenagos's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Xenagos,
+            )),
         ),
         (
             &[
@@ -808,6 +1004,9 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
     }
     if ts.eat_phrase(&["for", "the", "rest", "of", "the", "game"]) {
         return Some(Duration::ForTheRestOfTheGame);
+    }
+    if ts.eat_phrase(&["for", "the", "rest", "of", "the", "main", "game"]) {
+        return Some(Duration::ForTheRestOfTheMainGame);
     }
     if ts.eat_phrase(&["until", "an", "opponent", "becomes", "the", "monarch"]) {
         return Some(Duration::ForAsLongAs(Box::new(
@@ -2011,7 +2210,97 @@ pub(super) fn parse_extra_subject_predicates(
         ts.restore(cp);
     }
 
+    // 18j. `[permanently] steals <victim>'s text box` (`Phoebe, Head of S.N.E.A.K.`)
+    {
+        let cp = ts.checkpoint();
+        let permanent = ts.eat_word("permanently");
+        if ts.eat_any_word(&["steal", "steals"])
+            && let Some(victim) = try_parse_possessive_victim_for_text_box(ts)
+            && ts.eat_phrase(&["text", "box"])
+        {
+            let duration = if permanent {
+                Duration::Permanent
+            } else {
+                parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn)
+            };
+            return Ok(vec![Effect::StealTextBox {
+                thief: subject,
+                victim,
+                duration,
+            }]);
+        }
+        ts.restore(cp);
+    }
+
+    // 18k. `becomes one of those counters` / `becomes a/an <counter_kind> counter` (`Everythingamajig`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_word(&["become", "becomes"]) {
+            if ts.eat_phrase(&["one", "of", "those", "counters"]) {
+                return Ok(vec![Effect::ChangeCounterKind {
+                    counter: subject,
+                    to: crate::v2::ir::CounterKind::ReferencedByObject,
+                }]);
+            }
+            let _ = ts.eat_any_word(&["a", "an"]);
+            if let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+            {
+                return Ok(vec![Effect::ChangeCounterKind {
+                    counter: subject,
+                    to: kind,
+                }]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 18l. `become(s) blocked by <blocker>` (`Noble Ox`: `all unblocked creatures attacking you become blocked by ~`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["become", "blocked", "by"], &["becomes", "blocked", "by"]])
+            && let Ok(blocker) = try_parse(ts, parse_subject_ref)
+        {
+            return Ok(vec![Effect::BecomeBlockedBy {
+                attackers: subject,
+                blocker,
+            }]);
+        }
+        ts.restore(cp);
+    }
+
     Err(ts.err("expected verb predicate after subject"))
+}
+
+fn try_parse_possessive_victim_for_text_box(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["target", "creature's"]) {
+        return Some(SubjectRef::TargetObject {
+            filter: Box::new(crate::v2::ir::ObjectFilter {
+                all_types: crate::ast::CardTypeMask::CREATURE,
+                ..Default::default()
+            }),
+            count: crate::v2::ir::TargetCount::Exact(1),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["that", "creature's"]) {
+        return Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ));
+    }
+    if ts.eat_phrase(&["target", "permanent's"]) {
+        return Some(SubjectRef::TargetObject {
+            filter: Box::new(crate::v2::ir::ObjectFilter {
+                any_permanent: true,
+                ..Default::default()
+            }),
+            count: crate::v2::ir::TargetCount::Exact(1),
+            another: false,
+        });
+    }
+    ts.restore(cp);
+    None
 }
 
 fn parse_override_mana_spec(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::ManaSpec> {

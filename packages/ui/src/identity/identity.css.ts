@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors with shared obsidian-glass tokens.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { feedbackTransition, standardMotion } from "../control-motion";
 import { controlTokens as t } from "../controls.css";

@@ -28,6 +28,9 @@ const DONT_UNTAP_STEPS: &[&[&str]] = &[
     &["your", "next", "untap", "step"],
     &["its", "controller's", "next", "untap", "step"],
     &["their", "controllers'", "next", "untap", "steps"],
+    &["the", "hydra's", "next", "untap", "step"],
+    &["the", "horde's", "next", "untap", "step"],
+    &["xenagos's", "next", "untap", "step"],
 ];
 
 /// Parse optional defending player (and trailing `or a planeswalker [or battle] they control`) after `attacking`.
@@ -297,6 +300,56 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
             )]);
         }
         ts.restore(dn_cp);
+        if ts.eat_tilde() && ts.eat_phrase(&["can", "be", "your", "commander"]) {
+            return Ok(vec![apply_continuous(
+                StaticAbility::GlobalFlag(crate::v2::ir::StaticFlagKind::CanBeCommander),
+                Duration::Permanent,
+            )]);
+        }
+        ts.restore(dn_cp);
+        // `<subj>'s artist becomes the artist of your choice [dur]` (`Brushstroke Paintermage`)
+        {
+            let acp = ts.checkpoint();
+            let start_idx = ts.pos;
+            for offset in 0..6 {
+                let Some(tok) = ts.tokens.get(start_idx + offset) else {
+                    break;
+                };
+                if let TokenKind::Word(w) = tok.kind
+                    && let Some(stem) = w.strip_suffix("'s").or_else(|| w.strip_suffix("\u{2019}s"))
+                    && !stem.is_empty()
+                    && ts.tokens.get(start_idx + offset + 1).is_some_and(|nt| {
+                        matches!(nt.kind, TokenKind::Word(nw) if nw.eq_ignore_ascii_case("artist"))
+                    })
+                {
+                    let mut synthetic: Vec<crate::v2::lexer::Token<'_>> =
+                        ts.tokens[start_idx..=start_idx + offset].to_vec();
+                    if let Some(last) = synthetic.last_mut() {
+                        last.kind = TokenKind::Word(stem);
+                    }
+                    let mut sub_ts = TokenStream::new(ts.source, &synthetic, ts.vocab, ts.stage);
+                    if let Ok(subject) = parse_subject_ref(&mut sub_ts)
+                        && sub_ts.is_eof()
+                    {
+                        for _ in 0..=offset + 1 {
+                            ts.next_tok();
+                        }
+                        if ts.eat_phrase(&["becomes", "the", "artist", "of", "your", "choice"]) {
+                            let dur = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+                            return Ok(vec![mutate_obj(
+                                subject,
+                                ObjectMutation::SetArtist {
+                                    artist: crate::v2::ir::ArtistSpec::OfYourChoice,
+                                },
+                                dur,
+                            )]);
+                        }
+                    }
+                    break;
+                }
+            }
+            ts.restore(acp);
+        }
     }
     // `(It's|They're) (no longer suspected | no longer snow | goaded [dur])`
     {
@@ -1364,6 +1417,83 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         return Ok(out);
     }
 
+    // 2z. `<subj> perpetually gains/gain <kws>` (Alchemy perpetual keyword grant)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_word("perpetually")
+            && ts.eat_any_word(&["gains", "gain"])
+            && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            && !kws.is_empty()
+        {
+            return Ok(vec![mutate_obj(
+                subject,
+                ObjectMutation::GrantKeywords(kws),
+                Duration::Perpetually,
+            )]);
+        }
+        ts.restore(pcp);
+    }
+
+    // 2z2. Unstable Contraptions: `<subj> assembles/assemble (a | <val>) Contraption(s) [for each <flt>]`
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_any_word(&["assembles", "assemble"]) {
+            let count = if ts.eat_phrase(&["a", "contraption"]) {
+                Some(ValueExpr::Const(1))
+            } else if ts.eat_phrase(&["a", "number", "of", "contraptions", "equal", "to"])
+                && let Ok(v) = try_parse(ts, parse_value_expr)
+            {
+                Some(v)
+            } else if let Ok(v) = try_parse(ts, parse_value_expr)
+                && ts.eat_any_word(&["contraption", "contraptions"])
+            {
+                Some(v)
+            } else {
+                None
+            };
+            if let Some(count) = count {
+                let fe_cp = ts.checkpoint();
+                let final_count = if ts.eat_phrase(&["for", "each"]) {
+                    if let Ok(each_v) = try_parse(ts, parse_for_each_expr) {
+                        if count == ValueExpr::Const(1) {
+                            each_v
+                        } else {
+                            ValueExpr::Mul(Box::new(count), Box::new(each_v))
+                        }
+                    } else {
+                        ts.restore(fe_cp);
+                        count
+                    }
+                } else {
+                    count
+                };
+                return Ok(vec![mutate_obj(
+                    subject,
+                    ObjectMutation::AssembleContraptions { count: final_count },
+                    Duration::Instant,
+                )]);
+            }
+        }
+        ts.restore(acp);
+    }
+
+    // 2z3. Unstable Contraptions: `<subj> reassembles/reassemble <target>`
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_any_word(&["reassembles", "reassemble"])
+            && let Ok(target) = try_parse(ts, parse_subject_ref)
+        {
+            return Ok(vec![mutate_obj(
+                target,
+                ObjectMutation::ReassembleContraption {
+                    assembler: Some(Box::new(subject)),
+                },
+                Duration::Instant,
+            )]);
+        }
+        ts.restore(rcp);
+    }
+
     // 3. `<subj> gains/gain "<quoted ability>" [and "<q2>"] [duration]` OR `<subj> gains/gain [your choice of] <kws> [and gets +P/+T] [duration]`
     //    CRITICAL RULE: Unqualified `gains <kw>` defaults to `Duration::Permanent`!
     if ts.eat_any_word(&["gains", "gain"]) {
@@ -1806,7 +1936,12 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             duration,
         )]);
     }
-    if ts.eat_any_phrase(&[&["enters", "with"], &["enter", "with"]]) {
+    if ts.eat_any_phrase(&[
+        &["enters", "the", "battlefield", "with"],
+        &["enter", "the", "battlefield", "with"],
+        &["enters", "with"],
+        &["enter", "with"],
+    ]) {
         let mut out = Vec::new();
         loop {
             let icp = ts.checkpoint();
@@ -1828,42 +1963,60 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             if ts.eat_word("additional") {
                 additional = true;
             }
-            if let Ok(kind) = try_parse(ts, parse_counter_kind)
+            if let Ok(first_kind) = try_parse(ts, parse_counter_kind)
                 && ts.eat_any_word(&["counters", "counter"])
-                && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
             {
-                if let ValueExpr::Div { rounding, .. } = &mut count
-                    && let Some(round_up) = ts.eat_rounded_modifier()
-                {
-                    *rounding = if round_up {
-                        crate::ast::Rounding::Up
-                    } else {
-                        crate::ast::Rounding::Down
-                    };
+                let mut kinds = vec![first_kind];
+                loop {
+                    let kcp = ts.checkpoint();
+                    let had_comma = ts.eat_comma();
+                    let had_and = ts.eat_word("and");
+                    if (had_comma || had_and)
+                        && let Ok(next_kind) = try_parse(ts, parse_counter_kind)
+                        && ts.eat_any_word(&["counters", "counter"])
+                    {
+                        kinds.push(next_kind);
+                        continue;
+                    }
+                    ts.restore(kcp);
+                    break;
                 }
-                let cond = if ts.eat_word("if") {
-                    opt(ts, parse_condition)
-                } else {
-                    None
-                };
-                let rep = Replacement::EntersWithCounters {
-                    subject: Some(subject.clone()),
-                    kind,
-                    count,
-                    additional,
-                };
-                let eff = apply_replacement(
-                    match cond {
-                        Some(condition) => Replacement::ConditionalEnters {
-                            condition,
-                            inner: Box::new(rep),
-                        },
-                        None => rep,
-                    },
-                    Duration::UntilEndOfTurn,
-                );
-                out.push(eff);
-                continue;
+                if ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
+                    if let ValueExpr::Div { rounding, .. } = &mut count
+                        && let Some(round_up) = ts.eat_rounded_modifier()
+                    {
+                        *rounding = if round_up {
+                            crate::ast::Rounding::Up
+                        } else {
+                            crate::ast::Rounding::Down
+                        };
+                    }
+                    let cond = if ts.eat_word("if") {
+                        opt(ts, parse_condition)
+                    } else {
+                        None
+                    };
+                    for kind in kinds {
+                        let rep = Replacement::EntersWithCounters {
+                            subject: Some(subject.clone()),
+                            kind,
+                            count: count.clone(),
+                            additional,
+                        };
+                        let eff = apply_replacement(
+                            match cond.clone() {
+                                Some(condition) => Replacement::ConditionalEnters {
+                                    condition,
+                                    inner: Box::new(rep),
+                                },
+                                None => rep,
+                            },
+                            Duration::UntilEndOfTurn,
+                        );
+                        out.push(eff);
+                    }
+                    continue;
+                }
             }
             ts.restore(icp);
             break;
@@ -2403,7 +2556,12 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             }
             if ts.eat_any_phrase(&[&["a", "copy", "of"], &["copies", "of"]]) {
                 let is_second = ts.eat_phrase(&["a", "second"]);
-                let mut source = parse_subject_ref(ts)?;
+                let mut source = if ts.eat_word("any") {
+                    let flt = parse_object_filter(ts)?;
+                    SubjectRef::Group(Box::new(flt))
+                } else {
+                    parse_subject_ref(ts)?
+                };
                 if is_second && let SubjectRef::TargetObject { another, .. } = &mut source {
                     *another = true;
                 }
@@ -2652,24 +2810,43 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 return Ok(out);
             }
             let mut keywords = Vec::new();
-            if ts.eat_phrase(&["with", "base", "power", "and", "toughness"])
-                && let Some(pt) = ts.next_base_pt()
+            let mut extra_dyn_pt: Option<(ValueExpr, ValueExpr)> = None;
             {
-                base_pt = Some(pt);
-                let kw_cp = ts.checkpoint();
-                let had_comma = ts.eat_comma();
-                let had_and = ts.eat_word("and");
-                if (had_comma || had_and)
-                    && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
-                {
-                    keywords = kws;
-                } else {
-                    ts.restore(kw_cp);
+                let bcp = ts.checkpoint();
+                if ts.eat_phrase(&["with", "base", "power", "and", "toughness"]) {
+                    if let Some(pt) = ts.next_base_pt() {
+                        base_pt = Some(pt);
+                    } else if ts.eat_word("x")
+                        && matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Slash))
+                        && ts.peek_n(1).is_some_and(
+                            |t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("x")),
+                        )
+                    {
+                        ts.next_tok();
+                        ts.next_tok();
+                        extra_dyn_pt = Some((
+                            ValueExpr::Var(crate::v2::ir::VarName::X),
+                            ValueExpr::Var(crate::v2::ir::VarName::X),
+                        ));
+                    } else {
+                        ts.restore(bcp);
+                    }
+                    if base_pt.is_some() || extra_dyn_pt.is_some() {
+                        let kw_cp = ts.checkpoint();
+                        let had_comma = ts.eat_comma();
+                        let had_and = ts.eat_word("and");
+                        if (had_comma || had_and)
+                            && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+                        {
+                            keywords = kws;
+                        } else {
+                            ts.restore(kw_cp);
+                        }
+                    }
                 }
             }
             let mut extra_abilities = Vec::new();
             let mut gained_all_creature_types = false;
-            let mut extra_dyn_pt: Option<(ValueExpr, ValueExpr)> = None;
             let wcp = ts.checkpoint();
             if ts.eat_word("with") {
                 if ts.eat_phrase(&["all", "creature", "types"]) {
@@ -2744,6 +2921,21 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                             compile_quoted_permanent(ts, quoted.trim_end_matches(','))
                         {
                             extra_abilities.push(compiled);
+                            loop {
+                                let qcp = ts.checkpoint();
+                                let had_comma = ts.eat_comma();
+                                let had_and = ts.eat_word("and");
+                                if (had_comma || had_and)
+                                    && let Some(q2) = ts.next_quoted()
+                                    && let Ok(c2) =
+                                        compile_quoted_permanent(ts, q2.trim_end_matches(','))
+                                {
+                                    extra_abilities.push(c2);
+                                    continue;
+                                }
+                                ts.restore(qcp);
+                                break;
+                            }
                         } else {
                             ts.restore(gcp);
                         }
@@ -3371,6 +3563,28 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         ts.restore(acp);
     }
 
+    // 6. `<subj> is on the battlefield and in <zone> [dur]` (`Masterful Ninja`)
+    {
+        let zcp = ts.checkpoint();
+        if ts.eat_phrase(&["is", "on", "the", "battlefield", "and", "in"])
+            && let Ok(other_zone) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+        {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok(vec![Effect::SimultaneousZones {
+                subject: Box::new(subject),
+                zones: vec![
+                    crate::v2::ir::ZoneRef {
+                        zone: crate::v2::ir::ZoneKind::Battlefield,
+                        owner: crate::v2::ir::ZoneOwner::Default,
+                    },
+                    other_zone,
+                ],
+                duration,
+            }]);
+        }
+        ts.restore(zcp);
+    }
+
     // 6. `<subj> is [also] goaded [duration]` OR `<subj> is/are [a/an] [<color>] <Subtypes> [in addition to its/their other [colors and] types] [dur]`
     if !matches!(subject, SubjectRef::Player(_))
         || (subject == SubjectRef::Player(PlayerRef::ThatPlayer)
@@ -3513,6 +3727,9 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             &["their", "controllers'", "next", "untap", "steps"],
             &["that", "player's", "next", "untap", "step"],
             &["your", "next", "untap", "step"],
+            &["the", "hydra's", "next", "untap", "step"],
+            &["the", "horde's", "next", "untap", "step"],
+            &["xenagos's", "next", "untap", "step"],
             &["its", "controller's", "untap", "step"],
             &["their", "controller's", "untap", "step"],
             &["their", "controllers'", "untap", "steps"],
@@ -3533,6 +3750,14 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
     {
         let loses_cp = ts.checkpoint();
         if ts.eat_any_word(&["loses", "lose"]) {
+            if ts.eat_phrase(&["all", "keyword", "abilities"]) {
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+                return Ok(vec![mutate_obj(
+                    subject,
+                    ObjectMutation::RemoveAllKeywordAbilities,
+                    duration,
+                )]);
+            }
             // `<subj> loses "<quoted>" [and gains "<quoted2>"] [dur]` (`Animate Dead`, `Dance of the Dead`, `Takklemaggot`, `Glittering Lion`, `Glittering Lynx`)
             if let Some(quoted) = ts.next_quoted() {
                 let lost_ab = compile_quoted_permanent(ts, quoted)?;

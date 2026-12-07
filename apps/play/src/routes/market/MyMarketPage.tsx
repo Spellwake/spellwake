@@ -1,13 +1,20 @@
-import { useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   CoinAmount,
   ConfirmationDialog,
   EmptyState,
-  FeedbackMessages,
   SelectMenu,
+  TabBar,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   displayListingName,
   listingName,
@@ -78,12 +85,6 @@ const PREDICTION_EMPTY_TITLES: Record<PredictionStatus, string> = {
   resolved: "No resolved predictions",
 };
 
-const TAB_INDICATOR_SPRING = {
-  type: "spring" as const,
-  stiffness: 460,
-  damping: 36,
-};
-
 /**
  * Standings-style full-height frosted-glass table for your market positions:
  * Listings, Buy orders (with per-order escrowed coins), and Predictions,
@@ -115,6 +116,12 @@ export function MyMarketPage({
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (ready?.completed?.kind === "cancelled") {
+      setCancellingListing(null);
+    }
+  }, [ready?.completed]);
 
   const scryfallSets = useScryfallSets();
   const setNameByCode = useMemo(() => {
@@ -212,6 +219,7 @@ export function MyMarketPage({
         ]
       : []),
   ];
+  useToastFeedback(messages);
 
   const handleConfirmCancelOrder = async () => {
     if (!cancellingOrder || !ready?.cancelBuyOrder) return;
@@ -253,34 +261,19 @@ export function MyMarketPage({
     <section className={s.page} aria-label="My activity">
       <div className={s.boardCard} role="table" aria-label="My activity">
         <header className={s.boardHeader}>
-          <div className={s.tabList} role="tablist" aria-label="Position type">
-            {tabs.map((tab) => {
-              const isSelected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  className={s.tabButton}
-                  aria-selected={isSelected}
-                  onClick={() => setActiveTab(tab.id)}
-                >
-                  <span>{tab.label}</span>
-                  <span className={s.tabCount}>{tab.count}</span>
-                  {isSelected && (
-                    <motion.span
-                      layoutId="my-listings-tab-indicator"
-                      className={s.tabIndicator}
-                      transition={
-                        reducedMotion ? { duration: 0 } : TAB_INDICATOR_SPRING
-                      }
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <TabBar
+            label="Position type"
+            layout="inline"
+            bordered={false}
+            layoutId="my-listings-tab-indicator"
+            value={activeTab}
+            onValueChange={setActiveTab}
+            tabs={tabs.map((tab) => ({
+              value: tab.id,
+              label: tab.label,
+              count: tab.count,
+            }))}
+          />
 
           <div className={s.headerFilter}>
             {activeTab === "listings" && (
@@ -437,7 +430,10 @@ export function MyMarketPage({
                     </div>
                   ) : (
                     <div className={s.quietState}>
-                      <EmptyState title={LISTING_EMPTY_TITLES[listingStatus]} />
+                      <EmptyState
+                        illustration="market"
+                        title={LISTING_EMPTY_TITLES[listingStatus]}
+                      />
                     </div>
                   )}
                 </div>
@@ -549,7 +545,10 @@ export function MyMarketPage({
                     </div>
                   ) : (
                     <div className={s.quietState}>
-                      <EmptyState title={ORDER_EMPTY_TITLES[orderStatus]} />
+                      <EmptyState
+                        illustration="market"
+                        title={ORDER_EMPTY_TITLES[orderStatus]}
+                      />
                     </div>
                   )}
                 </div>
@@ -740,6 +739,7 @@ export function MyMarketPage({
                   ) : (
                     <div className={s.quietState}>
                       <EmptyState
+                        illustration="predictions"
                         title={PREDICTION_EMPTY_TITLES[predictionStatus]}
                       />
                     </div>
@@ -842,12 +842,6 @@ export function MyMarketPage({
           />
         </>
       )}
-
-      <FeedbackMessages
-        label="My activity messages"
-        presentation="toast"
-        items={messages}
-      />
     </section>
   );
 }

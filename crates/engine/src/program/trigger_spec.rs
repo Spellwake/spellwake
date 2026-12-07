@@ -110,6 +110,8 @@ pub enum TriggerPlayerScope {
     Monarch,
     /// The player chosen for this permanent (for example, "As ~ enters, choose a player").
     ChosenPlayer,
+    /// The designated PvE Challenge Deck opponent seat.
+    ChallengeDeck,
     /// A specific player bound when a delayed trigger is scheduled (`None` before scheduling, `Some(seat)` once bound).
     Specific(Option<crate::priority::SeatId>),
 }
@@ -159,10 +161,14 @@ pub enum AttackTriggerMode {
     GroupAtLeast(u8),
     /// At least `u8` matching creatures attack a player in a single attack declaration.
     GroupAtLeastAtPlayer(u8),
+    /// At least `u8` matching creatures attack the ability controller directly in a single attack declaration.
+    GroupAtLeastAtController(u8),
     /// A matching creature attacks the player who is currently the monarch.
     AtMonarch,
     /// A matching creature attacks the player who currently has the initiative.
     AtInitiative,
+    /// A matching creature attacks the player chosen for the source permanent/scheme (`entry_player_choices`).
+    AtChosenPlayer,
     /// Subject attacks a player alongside at least `min_others` other attackers matching
     /// `other_filter` that attack either the same player (`same_target == true`) or different
     /// players (`same_target == false`).
@@ -285,6 +291,8 @@ pub enum StateThresholdKind {
 pub enum DieRollTriggerFilter {
     /// Die roll equals this exact result (e.g., natural 20 for Critical Hit).
     Exact(u16),
+    /// Die roll equals `value` on a die with exactly `sides` sides (e.g., 6 on a d6 for Chicken à la King).
+    ExactWithSides { value: u16, sides: u16 },
     /// Die roll equals the die's highest natural result (`result == sides`, e.g., Netherese Puzzle-Ward).
     HighestNatural,
     /// The Nth die rolled by that player this turn (e.g., third die for Resolute Veggiesaur).
@@ -309,6 +317,8 @@ pub enum PlayerTriggerAction {
     DrewCard {
         nth_each_turn: Option<NonZeroU16>,
     },
+    /// Player drew a card matching `ObjectFilter`.
+    DrewMatchingCard(ObjectFilter),
     Scried,
     Surveilled,
     ArtifactTappedForMana,
@@ -317,6 +327,8 @@ pub enum PlayerTriggerAction {
     SagaFinalChapterResolved,
     /// Player targeted an opponent, anything an opponent controls, or a card in an opponent's graveyard (CR 700.13).
     CommittedCrime,
+    /// Player chose one or more targets for a spell or ability (CR 115.1, e.g. Psychic Battle).
+    ChoseTargets,
     LandPlayed,
     /// Player played a land matching `ObjectFilter`.
     LandPlayedFiltered {
@@ -372,8 +384,47 @@ pub enum PlayerTriggerAction {
     OwnSpellCountered,
     /// Player earthbends a land.
     Earthbent,
+    /// Player firebends (CR 702.189).
+    Firebended,
+    /// Player airbends one or more objects (CR 701.66).
+    Airbended,
     /// Player created one or more tokens matching `ObjectFilter`.
     TokenCreatedFiltered(Box<ObjectFilter>),
+    /// Player discarded one or more cards at random in a single batch (CR 603.2c).
+    DiscardedAtRandom,
+    /// Player selected one or more targets at random (CR 603.2c).
+    SelectedTargetsAtRandom,
+    /// Player chose one or more modes at random (CR 603.2c).
+    ChoseModesAtRandom,
+    /// Player flipped one or more coins in a single batch (CR 603.2c).
+    FlippedOneOrMoreCoins,
+    /// Player rolled one or more dice in a single batch (CR 603.2c).
+    RolledOneOrMoreDice,
+    /// Player opened an Attraction from their Attraction deck (CR 701.49).
+    OpenedAttraction,
+    /// Player visited an Attraction they control (CR 701.49a).
+    VisitedAttraction,
+    /// Player rolled a six-sided die to visit their Attractions (CR 701.49a).
+    RolledToVisitAttractions,
+    /// Player claimed the prize of an Attraction (Unfinity CR 701.51).
+    ClaimedAttractionPrize,
+    /// Player planeswalked to a new plane or phenomenon (CR 901.8 / 901.14).
+    Planeswalked,
+    /// Player rolled the planar die (CR 901.9). When `blank_only` is true, matches only blank results.
+    RolledPlanarDie {
+        blank_only: bool,
+    },
+    /// Player set a scheme in motion (CR 701.25 / CR 904.8).
+    /// When `non_ongoing_only` is true, matches only non-ongoing schemes.
+    SetSchemeInMotion {
+        non_ongoing_only: bool,
+    },
+    /// Player assembled a Contraption (CR 701.39).
+    AssembledContraption,
+    /// Player cranked a Contraption (CR 701.39).
+    CrankedContraption,
+    /// Player cranked one or more Contraptions in a single cranking batch (CR 701.39 / 603.2c).
+    CrankedOneOrMoreContraptions,
 }
 
 /// Status or physical-transition trigger on a permanent.
@@ -513,8 +564,10 @@ pub enum ActivatedAbilityKindFilter {
     Outlast,
     /// A mana ability that resolved and produced mana (CR 605.1 / 605.3).
     ManaAbility,
-    /// An activated ability whose activation cost contains `{X}` (e.g. Unbound Flourishing).
+    /// An activated ability whose activation cost contains `{X}` or X in a cost (e.g. Unbound Flourishing).
     HasXInCost,
+    /// An activated ability whose activation cost specifically contains a `{X}` mana symbol (e.g. Glava, Five-Advents Mage).
+    HasXManaInCost,
 }
 
 /// Kind of stack object targeting the subject in `TriggerEvent::Targeted` / `PlayerTargeted`.
@@ -615,6 +668,12 @@ pub enum TriggerEvent {
         source_filter: ObjectFilter,
         kind: ActivatedAbilityKindFilter,
     },
+    /// A spell and/or ability is put onto the stack (CR 405, e.g. Grip of Chaos).
+    PutOnStack {
+        include_spells: bool,
+        include_abilities: bool,
+        single_target_only: bool,
+    },
     /// An Aura or Equipment matching `subject` becomes attached to a permanent or player (optionally matching `target_filter`).
     BecomesAttached {
         subject: ObjectFilter,
@@ -650,7 +709,7 @@ pub enum TriggerEvent {
     },
     /// A player matching `player` becomes the target of a spell or ability.
     PlayerTargeted {
-        player: PlayerRelation,
+        player: TriggerPlayerScope,
         source_controller: Option<PlayerRelation>,
         source_kind: TargetSourceKind,
     },
@@ -707,17 +766,24 @@ pub enum TriggerEvent {
         subject: ObjectFilter,
     },
     /// Damage threshold trigger: `source` deals at least (or exactly) `min_damage` damage to `recipient`.
+    /// When `batch_by_source` is true, simultaneous damage dealt by a single source to multiple
+    /// matching recipients triggers at most once per source (CR 603.2c).
     DealsAtLeastDamage {
         source: ObjectFilter,
         recipient: DamageTriggerRecipient,
         min_damage: u16,
         exact: bool,
         combat_only: Option<bool>,
+        batch_by_source: bool,
     },
     /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
     AttractionVisited,
-    /// A sticker is put on a permanent matching `subject` (CR 701.51).
+    /// This Contraption is cranked during its controller's upkeep (CR 701.39).
+    ContraptionCranked,
+    /// A sticker matching `kind` is put on a permanent matching `subject` by a player matching `player` (CR 123 / CR 701.51).
     PutSticker {
+        player: PlayerRelation,
+        kind: super::StickerKindFilter,
         subject: ObjectFilter,
     },
     /// Counters of `kind` (or any kind when `None`) are added to (`added = true`) or removed from (`added = false`) a matching player.
@@ -736,6 +802,12 @@ pub enum TriggerEvent {
     PlayerTapsPermanent {
         actor: TriggerPlayerScope,
         subject: ObjectFilter,
+    },
+    /// A spell or ability controlled by this ability's controller causes `player` to lose life
+    /// (excluding damage-induced life loss, CR 120.3a), optionally requiring an exact amount.
+    LifeLossFromControllerSpellOrAbility {
+        player: PlayerRelation,
+        exact_amount: Option<u16>,
     },
 }
 
@@ -848,7 +920,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
             Self::Targeted {
                 subject,
@@ -886,7 +958,10 @@ impl TriggerEvent {
                     _ => {}
                 }
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => {}
+            Self::AttractionVisited
+            | Self::ContraptionCranked
+            | Self::PlayerCountersChanged { .. }
+            | Self::PutOnStack { .. } => {}
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
@@ -949,6 +1024,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
                     | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             }
@@ -958,6 +1034,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
                     | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             } => filter.rewrite_creature_type(from, to),
@@ -978,6 +1055,7 @@ impl TriggerEvent {
             | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
+            | Self::LifeLossFromControllerSpellOrAbility { .. }
             | Self::PlayerLosesGame(_)
             | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)
@@ -1015,7 +1093,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
             Self::Targeted {
                 subject,
@@ -1055,7 +1133,10 @@ impl TriggerEvent {
                 }
                 Ok(())
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => Ok(()),
+            Self::AttractionVisited
+            | Self::ContraptionCranked
+            | Self::PlayerCountersChanged { .. }
+            | Self::PutOnStack { .. } => Ok(()),
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.validate_vocabulary(vocabulary)
             }
@@ -1119,6 +1200,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
                     | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             }
@@ -1128,6 +1210,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
                     | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             } => filter.validate_vocabulary(vocabulary),
@@ -1150,6 +1233,7 @@ impl TriggerEvent {
             | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
+            | Self::LifeLossFromControllerSpellOrAbility { .. }
             | Self::PlayerLosesGame(_)
             | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)

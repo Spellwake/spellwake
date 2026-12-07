@@ -60,6 +60,15 @@ impl EffectWindow {
                         .opponents(self.window.participants(), controller)?,
                 );
             }
+            let forbids_enchanted = Self::permanent_has_restriction(source, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::EnchantedPlayerCannotGainLife
+                )
+            });
+            if forbids_enchanted && let Some(TargetRef::Player(seat)) = source.attached_to {
+                prohibited.insert(seat);
+            }
         }
         Ok(prohibited)
     }
@@ -296,6 +305,13 @@ impl EffectWindow {
                                         .combat_rules
                                         .opponents(self.window.participants(), active.controller)?
                                         .contains(&player),
+                                    crate::program::AffectedPlayers::YourTeam => {
+                                        crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            active.controller,
+                                            player,
+                                        )
+                                    }
                                     crate::program::AffectedPlayers::EachPlayer
                                     | crate::program::AffectedPlayers::OpponentsOf(_)
                                     | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
@@ -334,6 +350,10 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
                         | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
@@ -346,7 +366,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ControlSearch
                         | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
                         | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
-                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                                         crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
                                             spell_or_ability_controller_only,
                                         } => {
@@ -525,6 +546,13 @@ impl EffectWindow {
                                         .combat_rules
                                         .opponents(self.window.participants(), source_ctrl)?
                                         .contains(&player),
+                                    crate::program::AffectedPlayers::YourTeam => {
+                                        crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            source_ctrl,
+                                            player,
+                                        )
+                                    }
                                     crate::program::AffectedPlayers::EachPlayer
                                     | crate::program::AffectedPlayers::One(_)
                                     | crate::program::AffectedPlayers::OpponentsOf(_)
@@ -585,6 +613,10 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
                         | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
@@ -597,7 +629,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ControlSearch
                         | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
                         | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
-                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                                         crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
                                             spell_or_ability_controller_only,
                                         } => {
@@ -690,14 +723,124 @@ impl EffectWindow {
                 }
             }
         }
+        let mut suppressed_set_players = BTreeSet::new();
+        for (&player, adjustment) in adjustments.iter_mut() {
+            if let Some(max_life) = self.player_maximum_life_total(current, player)? {
+                match adjustment {
+                    LifeAdjustment::Gain(amount) if amount.is_positive() => {
+                        if let Some(cur) = self.life.get(player) {
+                            if *cur >= max_life {
+                                *amount = 0.into();
+                            } else {
+                                let room = max_life.minus(cur);
+                                if *amount > room {
+                                    *amount = room;
+                                }
+                            }
+                        }
+                    }
+                    LifeAdjustment::Set(target) => {
+                        if let Some(cur) = self.life.get(player)
+                            && *target > *cur
+                        {
+                            if *cur >= max_life {
+                                suppressed_set_players.insert(player);
+                            } else if *target > max_life {
+                                *target = max_life;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         adjustments.retain(|player, adjustment| {
             !replaced_zero_players.contains(player)
+                && !suppressed_set_players.contains(player)
                 && match adjustment {
                     LifeAdjustment::Gain(a) | LifeAdjustment::Lose(a) => a.is_positive(),
                     LifeAdjustment::Set(_) => true,
                 }
         });
         Ok(outcome)
+    }
+
+    /// Return the strictest active `StaticModifierRule::MaximumLifeTotal` cap for `player`, if any.
+    pub(super) fn player_maximum_life_total(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Result<Option<RulesInteger>, EffectError> {
+        let mut cap: Option<RulesInteger> = None;
+        let mut apply_rule = |relation: crate::program::PlayerRelation,
+                              source_ctrl: SeatId,
+                              max: i32|
+         -> Result<(), EffectError> {
+            let applies = match relation {
+                crate::program::PlayerRelation::Controller => player == source_ctrl,
+                crate::program::PlayerRelation::Opponent => self
+                    .combat_rules
+                    .opponents(self.window.participants(), source_ctrl)?
+                    .contains(&player),
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            if applies {
+                let candidate = RulesInteger::from(i64::from(max));
+                if cap.as_ref().is_none_or(|cur| candidate < *cur) {
+                    cap = Some(candidate);
+                }
+            }
+            Ok(())
+        };
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::MaximumLifeTotal {
+                        player: relation,
+                        max,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+            {
+                apply_rule(*relation, active.controller, *max)?;
+            }
+        }
+        for (source_ctrl, ability) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::MaximumLifeTotal {
+                        player: relation,
+                        max,
+                    },
+                ..
+            } = ability
+            {
+                apply_rule(*relation, *source_ctrl, *max)?;
+            }
+        }
+        for source in current
+            .objects
+            .values()
+            .filter(|perm| perm.zone == ObjectZone::Battlefield)
+        {
+            let Some(source_ctrl) = source.controller else {
+                continue;
+            };
+            for ability in source.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::MaximumLifeTotal {
+                            player: relation,
+                            max,
+                        },
+                    ..
+                } = ability
+                {
+                    apply_rule(*relation, source_ctrl, *max)?;
+                }
+            }
+        }
+        Ok(cap)
     }
 
     /// Each opponent loses life simultaneously. The controller gains the total actually lost.

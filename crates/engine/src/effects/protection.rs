@@ -440,6 +440,18 @@ impl EffectWindow {
         {
             return false;
         }
+        if (clause.flags & PC::FLAG_ENEMY_COLORED_MULTICOLORED) != 0 {
+            use crate::characteristics::Color;
+            let has = |c: Color| source.colors.contains(&c);
+            let is_enemy_colored = (has(Color::White) && has(Color::Black))
+                || (has(Color::Blue) && has(Color::Red))
+                || (has(Color::Black) && has(Color::Green))
+                || (has(Color::Red) && has(Color::White))
+                || (has(Color::Green) && has(Color::Blue));
+            if !is_enemy_colored {
+                return false;
+            }
+        }
         if (clause.flags & PC::FLAG_EXILED_CARD_TYPES) != 0 {
             let shares = window.is_some_and(|w| {
                 defender_object.is_some_and(|def| {
@@ -844,6 +856,13 @@ impl EffectWindow {
                         .cannot_be_targeted_by_non_colors
                         .iter()
                         .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors))
+                    || (source
+                        .controller
+                        .is_some_and(|ctrl| object.controller.is_some_and(|o| o != ctrl))
+                        && object
+                            .cannot_be_targeted_by_opponent_non_colors
+                            .iter()
+                            .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors)))
                     || (!source.is_ability
                         && !object
                             .cannot_be_targeted_by_opponent_spells_of_colors

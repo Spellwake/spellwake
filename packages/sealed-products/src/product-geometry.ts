@@ -141,6 +141,15 @@ function createPackV3MeshGroup(
               ? "Vintage Booster"
               : "Play Booster");
 
+  const cardCountText =
+    tier === "play"
+      ? "14 CARDS"
+      : tier === "set"
+        ? "12 CARDS"
+        : tier === "jumpstart"
+          ? "20 CARDS"
+          : "15 CARDS";
+
   let disposed = false;
   let bakedRef: BakedPackInstance | null = null;
   let pendingProgress = 0;
@@ -177,6 +186,7 @@ function createPackV3MeshGroup(
         {
           setName: skin.title,
           kind: kindLabel,
+          cardCountText,
           tier,
           palette: {
             hue: hexCss(skin.primaryColor),

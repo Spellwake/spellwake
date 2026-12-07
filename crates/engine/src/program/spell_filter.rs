@@ -108,6 +108,7 @@ impl SpellTargetObjectFilter {
             && c.required_counter_kind.is_none()
             && c.forbidden_counter_kind.is_none()
             && c.exact_name.is_none()
+            && c.name_contains.is_none()
             && c.bound_color_filter.is_none()
             && c.bound_relation.is_none()
             && c.controller_controls_land_type.is_none()
@@ -119,6 +120,11 @@ impl SpellTargetObjectFilter {
             && c.target_requirement.is_none()
             && c.targeted_by.is_none()
             && c.attached_host.is_none()
+            && c.counter_put_not_removed_by_source.is_none()
+            && c.originally_printed_in_expansion.is_none()
+            && !c.mana_cost_payable_by_spent_x
+            && c.name_rule.is_none()
+            && c.creature_size.is_none()
     }
 
     fn single_artifact_subtype(subtypes: &SubtypeFilter) -> Option<super::ArtifactSubtype> {
@@ -272,6 +278,8 @@ pub enum SpellTargetShape {
     TargetingPlayer,
     /// Targets only a single player (CR 115.7, e.g. Rebound).
     TargetingOnlyPlayer,
+    /// Targets the player enchanted by the ability source Aura (e.g. Infectious Curse).
+    TargetingEnchantedPlayer,
     /// Targets only the ability source permanent (and at least one target).
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].
@@ -303,6 +311,8 @@ pub enum SpellSpecialFilter {
     SharesColorWithMostRecentSpell,
     /// Caster's first spell cast in the current game (Chancellor of the Annex).
     FirstSpellOfGame,
+    /// Another player spent mana to cast this spell via CR 702.132 Assist.
+    AssistedByAnotherPlayer,
 }
 
 /// Composable predicate over spells on the stack and completed casts,
@@ -612,6 +622,31 @@ impl SpellFilter {
                 && !exact.matches_exact_names(&spell.current_names)
             {
                 return false;
+            }
+            if let Some(substr) = c.name_contains
+                && !substr.matches_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.originally_printed_in_expansion
+                && !expansion.matches_object_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(name_rule) = c.name_rule
+                && !name_rule
+                    .matches_static(&spell.current_names)
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            if let Some(size) = c.creature_size {
+                let Some(pt) = spell.power_toughness.as_ref() else {
+                    return false;
+                };
+                if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
+                    return false;
+                }
             }
             if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
                 return false;

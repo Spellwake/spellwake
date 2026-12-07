@@ -6,6 +6,7 @@ import type {
   CustomCardLayout,
   CustomCardRarity,
   CustomCardSaveArtItem,
+  SetRulesPlugin,
   StandardizeResult,
   VisionImportResult,
 } from "@spellwake/application-contracts";
@@ -23,8 +24,10 @@ export interface CustomCardsStudioSource {
     input: CustomCardCompileInput,
   ) => Promise<CustomCardCompileResult | null>;
   standardize: (
-    faces: CustomCardFaceRules[],
-  ) => Promise<StandardizeResult | null>;
+    input: CustomCardCompileInput,
+  ) => Promise<
+    { ok: true; data: StandardizeResult } | { ok: false; message: string }
+  >;
   saveCard: (input: {
     cardId: string | null;
     expectedRevisionId: string | null;
@@ -35,6 +38,7 @@ export interface CustomCardsStudioSource {
     flavorTexts: Array<string | null>;
     collectorNote: string | null;
     art: CustomCardSaveArtItem[];
+    setPlugin?: SetRulesPlugin;
   }) => Promise<
     | {
         ok: true;
@@ -50,7 +54,9 @@ export interface CustomCardsStudioSource {
     sourceKind: "external_png" | "external_image";
     imageDataUrl: string;
     fileName: string;
-  }) => Promise<VisionImportResult | null>;
+  }) => Promise<
+    { ok: true; data: VisionImportResult } | { ok: false; message: string }
+  >;
 }
 
 export function vaultCardToDraftFaces(card: VaultCard): StudioDraftFace[] {

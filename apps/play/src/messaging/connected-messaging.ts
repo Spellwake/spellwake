@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type { SocialPersonSummary } from "@spellwake/application-contracts";
 import { usePublicPlayerIdentity } from "../account/player-portrait";
 import { useAccount } from "../auth/AccountProvider";
+import { ownerBearer } from "../data/account";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 import { failed, succeeded, type Outcome } from "../decks/deck-sources";
 import {
@@ -29,7 +31,10 @@ const COULDNT = "Couldn’t update this player.";
 const UNCONFIRMED = "Couldn’t confirm the change.";
 const SEND_REFUSED = "Couldn’t send message.";
 
-const personFrom = (person: SocialPersonSummary): MessagingPerson => ({
+const personFrom = (
+  person: SocialPersonSummary,
+  lastMessagePreview?: string | null,
+): MessagingPerson => ({
   id: person.id,
   name: person.username,
   portrait: null,
@@ -48,9 +53,7 @@ const personFrom = (person: SocialPersonSummary): MessagingPerson => ({
       ? "Friend request"
       : person.relationship === "outgoing_request"
         ? "Request sent"
-        : person.conversationId
-          ? "Messages"
-          : null,
+        : (lastMessagePreview ?? null),
 });
 
 /** Runs one social command and settles to its journal, or null when no answer could be had. */
@@ -78,7 +81,7 @@ function settleWith(
 export function useConnectedMessaging(
   personId: string | null,
 ): MessagingSource {
-  const { state } = useAccount();
+  const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
       ? state.session
@@ -94,7 +97,7 @@ export function useConnectedMessaging(
   const directory = useSocialPeople(
     "directory",
     debouncedQuery,
-    debouncedQuery.length > 0,
+    debouncedQuery.length >= 3,
   );
   const status = useSocialStatus(personId, personId !== null);
   const [dismissed, setDismissed] = useState(false);
@@ -102,18 +105,116 @@ export function useConnectedMessaging(
   const [localDrafts, setLocalDrafts] = useState<Record<string, string>>({});
   useEffect(() => setDelivery({ state: "idle" }), [personId]);
 
-  const people = useMemo(
-    () =>
-      (threads.data?.pages ?? []).flatMap((page) => page.items).map(personFrom),
+  const rawSummaries = useMemo(
+    () => (threads.data?.pages ?? []).flatMap((page) => page.items),
     [threads.data],
   );
-  const selected = status.data?.person ?? null;
+  const rawDirectorySummaries = useMemo(
+    () => (directory.data?.pages ?? []).flatMap((page) => page.items),
+    [directory.data],
+  );
+
+  // Fetch the latest message per active conversation for iOS-style sidebar previews.
+  const conversationIds = useMemo(
+    () => [
+      ...new Set(
+        rawSummaries
+          .map((p) => p.conversationId)
+          .filter((id): id is string => id !== null),
+      ),
+    ],
+    [rawSummaries],
+  );
+  const previewQueries = useQueries({
+    queries: conversationIds.map((convId) => ({
+      queryKey: ["dm-preview", owner?.accountId, convId],
+      enabled: !!owner?.accountId && !!services,
+      staleTime: 60_000,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!owner?.accountId || !services) return [convId, null] as const;
+        const bearer = await ownerBearer(services, owner);
+        const result = await services.api.directMessages(
+          bearer,
+          owner.accountId,
+          convId,
+          null,
+          signal,
+        );
+        if (result.status !== "success" || result.data.items.length === 0) {
+          return [convId, null] as const;
+        }
+        const latest = [...result.data.items].sort(
+          (a, b) =>
+            b.sentAt.localeCompare(a.sentAt) || b.id.localeCompare(a.id),
+        )[0];
+        if (!latest) return [convId, null] as const;
+        return [convId, latest.body] as const;
+      },
+    })),
+    combine: (results) =>
+      new Map(
+        results.map((r, index) => [
+          conversationIds[index]!,
+          r.isPending && r.fetchStatus === "fetching"
+            ? ("\u00A0" as string)
+            : (r.data?.[1] ?? null),
+        ]),
+      ),
+  });
+
+  const people = useMemo(
+    () =>
+      rawSummaries.map((summary) =>
+        personFrom(
+          summary,
+          summary.conversationId
+            ? (previewQueries.get(summary.conversationId) ?? null)
+            : null,
+        ),
+      ),
+    [rawSummaries, previewQueries],
+  );
+
+  // Keep the selected person immediately populated from the known list while
+  // useSocialStatus refreshes so switching profiles never flashes blank.
+  const fallbackSummary = useMemo(
+    () =>
+      personId
+        ? (rawSummaries.find((p) => p.id === personId) ??
+            rawDirectorySummaries.find((p) => p.id === personId) ??
+            null)
+        : null,
+    [personId, rawSummaries, rawDirectorySummaries],
+  );
+  const selected =
+    (status.data?.person?.id === personId ? status.data.person : null) ??
+    fallbackSummary;
   const activeIdentity = usePublicPlayerIdentity(selected?.id ?? null);
   const person = selected
-    ? { ...personFrom(selected), portrait: activeIdentity.portrait }
+    ? {
+        ...personFrom(
+          selected,
+          selected.conversationId
+            ? (previewQueries.get(selected.conversationId) ?? null)
+            : null,
+        ),
+        portrait: activeIdentity.portrait,
+      }
     : null;
   const conversationId = selected?.conversationId ?? null;
   const messages = useDirectMessages(conversationId, conversationId !== null);
+  const tradeSessions = useQuery({
+    queryKey: ["trade-sessions", owner?.accountId ?? null],
+    enabled: Boolean(owner && services && personId),
+    refetchInterval: personId ? 5_000 : false,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return [];
+      const bearer = await ownerBearer(services, owner);
+      if (!bearer) return [];
+      const res = await services.api.tradeSessions(bearer, { limit: 30 }, signal);
+      return res.status === "success" ? res.data.items : [];
+    },
+  });
   const draft = useSocialDraft(conversationId);
 
   const friendship = useSocialCommand(
@@ -136,18 +237,37 @@ export function useConnectedMessaging(
   const events = useMemo((): ThreadEvent[] => {
     const all = (messages.data?.pages ?? []).flatMap((page) => page.items);
     const unique = new Map(all.map((message) => [message.id, message]));
-    return [...unique.values()]
-      .sort(
-        (a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id),
-      )
-      .map((message) => ({
-        kind: "message",
-        id: message.id,
-        isMine: message.senderId === owner?.accountId,
-        body: message.body,
-        sentAt: message.sentAt,
-      }));
-  }, [messages.data, owner?.accountId]);
+    const msgEvents: ThreadEvent[] = [...unique.values()].map((message) => ({
+      kind: "message",
+      id: message.id,
+      isMine: message.senderId === owner?.accountId,
+      body: message.body,
+      sentAt: message.sentAt,
+    }));
+    const tradeEvents: ThreadEvent[] = personId
+      ? (tradeSessions.data ?? [])
+          .filter(
+            (sess) =>
+              sess.initiator.id === personId ||
+              sess.counterparty.id === personId,
+          )
+          .map((sess) => ({
+            kind: "trade" as const,
+            id: sess.id,
+            isMine: sess.initiator.id === owner?.accountId,
+            state:
+              sess.state === "active"
+                ? ("open" as const)
+                : sess.state === "completed"
+                  ? ("completed" as const)
+                  : ("canceled" as const),
+            sentAt: sess.createdAt,
+          }))
+      : [];
+    return [...msgEvents, ...tradeEvents].sort(
+      (a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id),
+    );
+  }, [messages.data, owner?.accountId, personId, tradeSessions.data]);
 
   // Seeing unread messages acknowledges exactly those, once settled.
   const acknowledged = useRef("");
@@ -254,38 +374,71 @@ export function useConnectedMessaging(
       : failed(COULDNT);
   };
   const act = async (id: string, action: PersonAction): Promise<Outcome> => {
-    if (id !== personId) return failed(COULDNT);
+    if (!id) return failed(COULDNT);
     const requestId = crypto.randomUUID();
-    if (action === "block" || action === "unblock")
-      return run(block, {
-        kind: "social",
-        input: {
-          kind: "block",
-          command: {
-            requestId,
-            otherAccountId: id,
-            blocked: action === "block",
+    const isBlock = action === "block" || action === "unblock";
+    const intent: SocialIntent = isBlock
+      ? {
+          kind: "social",
+          input: {
+            kind: "block",
+            command: {
+              requestId,
+              otherAccountId: id,
+              blocked: action === "block",
+            },
           },
-        },
-      });
-    return run(friendship, {
-      kind: "social",
-      input: {
-        kind: "friendship",
-        command: {
-          requestId,
-          otherAccountId: id,
-          // Declining, cancelling and removing all end the friendship record.
-          action:
-            action === "add"
-              ? "request"
-              : action === "accept"
-                ? "accept"
-                : "remove",
-        },
-      },
-    });
+        }
+      : {
+          kind: "social",
+          input: {
+            kind: "friendship",
+            command: {
+              requestId,
+              otherAccountId: id,
+              // Declining, cancelling and removing all end the friendship record.
+              action:
+                action === "add"
+                  ? "request"
+                  : action === "accept"
+                    ? "accept"
+                    : "remove",
+            },
+          },
+        };
+    if (id === personId) {
+      return run(isBlock ? block : friendship, intent);
+    }
+    const result = await runSlot(
+      { kind: isBlock ? "block" : "friendship", targetId: id },
+      intent,
+    );
+    if (!result || result.state === "unresolved") return failed(UNCONFIRMED);
+    return result.state === "accepted"
+      ? succeeded(undefined)
+      : failed(COULDNT);
   };
+
+  const activePersonIdRef = useRef(personId);
+  activePersonIdRef.current = personId;
+  const setDeliveryIfActive = (
+    forPersonId: string,
+    next: Delivery,
+  ) => {
+    if (activePersonIdRef.current === forPersonId) setDelivery(next);
+  };
+  useEffect(() => {
+    if (
+      sendDm.journal.status === "saved" &&
+      sendDm.journal.value.state === "unresolved"
+    ) {
+      setDelivery((current) =>
+        current.state === "idle"
+          ? { state: "unconfirmed", isChecking: false }
+          : current,
+      );
+    }
+  }, [sendDm.journal]);
 
   const text = conversationId
     ? draft.text
@@ -294,6 +447,10 @@ export function useConnectedMessaging(
     if (!person || !personId || !canSend(text) || !person.canContact) return;
     if (delivery.state === "sending" || delivery.state === "unconfirmed")
       return;
+    const sendingFor = personId;
+    const rawDraft = text;
+    const body = text.trim();
+    if (!body) return;
     setDelivery({ state: "sending" });
     void (async () => {
       let target = conversationId;
@@ -306,7 +463,7 @@ export function useConnectedMessaging(
             kind: "open_dm",
             command: {
               requestId: crypto.randomUUID(),
-              otherAccountId: personId,
+              otherAccountId: sendingFor,
             },
           },
         });
@@ -314,11 +471,18 @@ export function useConnectedMessaging(
           opened.status === "settled" && opened.journal.state === "accepted"
             ? opened.journal.ack.resourceId
             : null;
-        if (!target)
-          return setDelivery({ state: "rejected", message: SEND_REFUSED });
+        if (!target) {
+          setDeliveryIfActive(sendingFor, {
+            state: "rejected",
+            message: SEND_REFUSED,
+          });
+          return;
+        }
+        // Carry the local draft into the new conversation before refetching so
+        // an unconfirmed or rejected send never wipes what the user typed.
+        draft.change(body);
         await status.refetch();
       }
-      const body = text;
       const sendIntent: SocialIntent = {
         kind: "social",
         input: {
@@ -337,30 +501,36 @@ export function useConnectedMessaging(
           sendIntent,
         );
       } else {
-        const prior =
-          sendDm.journal.status === "saved" ? sendDm.journal.value : null;
-        result = await settleWith(sendDm, {
-          type: "submit",
-          expected: prior?.state === "unresolved" ? null : prior,
-          draft: sendIntent,
-        });
+        const executed = await execute(sendDm, sendIntent);
+        result = executed.status === "settled" ? executed.journal : null;
       }
       if (result?.state === "accepted") {
         // Only the exact text that was sent is cleared; a newer edit stays.
-        draft.clearSent(body);
+        draft.clearSent(rawDraft);
         setLocalDrafts((current) =>
-          current[personId] === body ? { ...current, [personId]: "" } : current,
+          current[sendingFor] === rawDraft
+            ? { ...current, [sendingFor]: "" }
+            : current,
         );
-        setDelivery({ state: "idle" });
-      } else if (result?.state === "rejected")
-        setDelivery({ state: "rejected", message: SEND_REFUSED });
-      else setDelivery({ state: "unconfirmed", isChecking: false });
+        setDeliveryIfActive(sendingFor, { state: "idle" });
+      } else if (result?.state === "rejected") {
+        setDeliveryIfActive(sendingFor, {
+          state: "rejected",
+          message: SEND_REFUSED,
+        });
+      } else {
+        setDeliveryIfActive(sendingFor, {
+          state: "unconfirmed",
+          isChecking: false,
+        });
+      }
     })();
   };
   const checkDelivery = () => {
+    const checkingFor = personId;
     const prior =
       sendDm.journal.status === "saved" ? sendDm.journal.value : null;
-    if (!prior || prior.state !== "unresolved")
+    if (!checkingFor || !prior || prior.state !== "unresolved")
       return setDelivery({ state: "idle" });
     setDelivery({ state: "unconfirmed", isChecking: true });
     void settleWith(sendDm, { type: "recover", expected: prior }).then(
@@ -370,18 +540,24 @@ export function useConnectedMessaging(
           if (sent.kind === "social" && sent.input.kind === "send_dm") {
             const sentBody = sent.input.command.body;
             draft.clearSent(sentBody);
-            if (personId) {
-              setLocalDrafts((current) =>
-                current[personId] === sentBody
-                  ? { ...current, [personId]: "" }
-                  : current,
-              );
-            }
+            setLocalDrafts((current) =>
+              current[checkingFor]?.trim() === sentBody
+                ? { ...current, [checkingFor]: "" }
+                : current,
+            );
           }
-          setDelivery({ state: "idle" });
-        } else if (result?.state === "rejected")
-          setDelivery({ state: "rejected", message: SEND_REFUSED });
-        else setDelivery({ state: "unconfirmed", isChecking: false });
+          setDeliveryIfActive(checkingFor, { state: "idle" });
+        } else if (result?.state === "rejected") {
+          setDeliveryIfActive(checkingFor, {
+            state: "rejected",
+            message: SEND_REFUSED,
+          });
+        } else {
+          setDeliveryIfActive(checkingFor, {
+            state: "unconfirmed",
+            isChecking: false,
+          });
+        }
       },
     );
   };
@@ -396,18 +572,21 @@ export function useConnectedMessaging(
   }
   if (threads.isPending) return { status: "loading" };
   if (threads.isError && people.length === 0) return { status: "unavailable" };
-  const friends = people.filter((p) => p.relationship === "friend");
+  const friends = people.filter(
+    (p) => p.relationship === "friend" && !p.isBlocked,
+  );
   const requests = people.filter(
     (p) =>
-      p.relationship !== "friend" &&
-      (p.relationship !== "none" || p.preview !== null),
+      p.isBlocked ||
+      (p.relationship !== "friend" &&
+        (p.relationship !== "none" || p.preview !== null)),
   );
   return {
     status: "ready",
     friends,
     requests,
     attention: requests.filter(
-      (p) => p.relationship === "incoming" || p.unread > 0,
+      (p) => !p.isBlocked && (p.relationship === "incoming" || p.unread > 0),
     ).length,
     failure: threads.isError && !dismissed ? "Couldn’t load everyone." : null,
     dismissFailure: () => setDismissed(true),
@@ -430,19 +609,23 @@ export function useConnectedMessaging(
     search: {
       query,
       setQuery,
-      state: !trimmed
-        ? "idle"
-        : directory.isPending
-          ? "searching"
-          : directory.isError
-            ? "failed"
-            : "ready",
-      results: (directory.data?.pages ?? [])
-        .flatMap((page) => page.items)
-        .map(personFrom),
+      state:
+        trimmed.length < 3
+          ? "idle"
+          : debouncedQuery.length < 3 ||
+              (directory.isPending && directory.fetchStatus === "fetching")
+            ? "searching"
+            : directory.isError
+              ? "failed"
+              : "ready",
+      results:
+        trimmed.length < 3
+          ? []
+          : rawDirectorySummaries.map((summary) => personFrom(summary)),
     },
     draft: text,
     setDraft: (next) => {
+      if (delivery.state === "rejected") setDelivery({ state: "idle" });
       if (conversationId) draft.change(next);
       else if (personId)
         setLocalDrafts((current) => ({ ...current, [personId]: next }));

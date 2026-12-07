@@ -5,6 +5,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import {
   arrow,
@@ -25,6 +26,8 @@ export interface TooltipProps extends Omit<
   "disabled" | "title" | "content"
 > {
   text: string;
+  /** Optional rich tooltip content (e.g. bullet list). Falls back to `text`. */
+  body?: ReactNode;
   placement?: Placement;
   alignOffset?: number;
   /** Additional space to clear a surrounding panel. */
@@ -34,6 +37,7 @@ export interface TooltipProps extends Omit<
 /** Supplemental text for a focusable button. Use aria-disabled to expose an unavailable action's explanation. */
 export function Tooltip({
   text,
+  body,
   placement = "top",
   alignOffset = 0,
   clearance = 0,
@@ -139,7 +143,7 @@ export function Tooltip({
             ease: controlMotion.ease,
           }}
         >
-          {text}
+          {body ?? text}
           <svg
             aria-hidden="true"
             ref={arrowRef}

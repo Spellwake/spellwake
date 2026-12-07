@@ -377,23 +377,42 @@ const SPEC_BY_ID = new Map<string, CosmeticSleeve3DSpec>(
   ALL_RESOLVABLE_SLEEVE_AND_BACK_SPECS.map((spec) => [spec.id, spec]),
 );
 
+/** Canonical DB UUIDs for all 37 paid store sleeves and card backs (matching 20261205010000 migration). */
+export const STORE_SLEEVE_AND_BACK_CANONICAL_IDS: Readonly<
+  Record<string, string>
+> = Object.fromEntries(
+  LOCKED_SLEEVE_AND_BACK_SPECS.filter((spec) => spec.price !== "Free").map(
+    (spec, index) => [
+      spec.id,
+      `e0000005-0001-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    ],
+  ),
+);
+
 const LEGACY_ID_ALIASES: Readonly<Record<string, string>> = {
   "store-sleeve-blood-red-orig-gloss": "store-solid-blood-red-gloss",
   "00000000-0000-4000-8000-000000000002": "preview-sleeve-classic",
   "00000000-0000-4000-8000-000000000012": "default-sleeve-midnight-gloss",
   "00000000-0000-4000-8000-000000000013": "default-sleeve-midnight-solid-matte",
   "00000000-0000-4000-8000-000000000014": "default-sleeve-charcoal-gloss",
+  // Canonical Paid Store Sleeve & Card Back DB UUIDs
+  ...Object.fromEntries(
+    Object.entries(STORE_SLEEVE_AND_BACK_CANONICAL_IDS).map(([specId, uuid]) => [
+      uuid,
+      specId,
+    ]),
+  ),
   // Canonical Patreon Sleeve & Card Back DB UUIDs
-  "e0000004-0001-4000-8000-000000000001": "patreon-01-initiate-sleeve",
-  "e0000004-0001-4000-8000-000000000002": "patreon-01-initiate-back",
-  "e0000004-0001-4000-8000-000000000005": "patreon-02-adept-sleeve",
-  "e0000004-0001-4000-8000-000000000006": "patreon-02-adept-back",
-  "e0000004-0001-4000-8000-000000000009": "patreon-03-mage-sleeve",
-  "e0000004-0001-4000-8000-000000000010": "patreon-03-mage-back",
-  "e0000004-0001-4000-8000-000000000013": "patreon-04-archmage-sleeve",
-  "e0000004-0001-4000-8000-000000000014": "patreon-04-archmage-back",
-  "e0000004-0001-4000-8000-000000000017": "patreon-05-benefactor-sleeve",
-  "e0000004-0001-4000-8000-000000000018": "patreon-05-benefactor-back",
+  "e0000006-0001-4000-8000-000000000001": "patreon-01-initiate-sleeve",
+  "e0000006-0001-4000-8000-000000000002": "patreon-01-initiate-back",
+  "e0000006-0001-4000-8000-000000000005": "patreon-02-adept-sleeve",
+  "e0000006-0001-4000-8000-000000000006": "patreon-02-adept-back",
+  "e0000006-0001-4000-8000-000000000009": "patreon-03-mage-sleeve",
+  "e0000006-0001-4000-8000-000000000010": "patreon-03-mage-back",
+  "e0000006-0001-4000-8000-000000000013": "patreon-04-archmage-sleeve",
+  "e0000006-0001-4000-8000-000000000014": "patreon-04-archmage-back",
+  "e0000006-0001-4000-8000-000000000017": "patreon-05-benefactor-sleeve",
+  "e0000006-0001-4000-8000-000000000018": "patreon-05-benefactor-back",
   [MAGIC_CARD_BACK_ID]: "preview-back-magic",
 };
 

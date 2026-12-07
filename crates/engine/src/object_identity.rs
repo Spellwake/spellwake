@@ -27,6 +27,10 @@ pub struct CardId(pub u64);
 pub struct ObjectId(u64);
 impl ObjectId {
     pub(crate) const SENTINEL: Self = Self(u64::MAX);
+    #[must_use]
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
     #[cfg(test)]
     pub(crate) const fn for_test(id: u64) -> Self {
         Self(id)
@@ -96,6 +100,9 @@ pub enum ObjectDestination {
     /// Zero-based index from the top of the owner's library (1 = second from the top).
     LibraryFromTop(u8),
     Hand,
+    /// Put the card into a specific player's hand while preserving its original `owner`
+    /// (e.g. drawing from another player's library).
+    HandOf(SeatId),
     Graveyard,
     Battlefield {
         controller: SeatId,
@@ -115,6 +122,7 @@ impl ObjectDestination {
                 (ObjectZone::Library(owner), None)
             }
             Self::Hand => (ObjectZone::Hand(owner), None),
+            Self::HandOf(holder) => (ObjectZone::Hand(holder), None),
             Self::Graveyard => (ObjectZone::Graveyard(owner), None),
             Self::Battlefield { controller } => (ObjectZone::Battlefield, Some(controller)),
             Self::Stack { controller } => (ObjectZone::Stack, Some(controller)),
@@ -279,6 +287,9 @@ impl GameObject {
     pub(crate) fn split_half(&self) -> Option<crate::program::SplitHalf> {
         self.split_half
     }
+    pub(crate) fn is_adventure(&self) -> bool {
+        self.adventure
+    }
     /// Malformed appearance probe only; no admitted registry transition uses this.
     #[cfg(test)]
     pub(crate) fn qualification_without_controller(&self) -> Self {
@@ -299,6 +310,16 @@ impl GameObject {
     /// Current battlefield control interval; absent outside the battlefield.
     pub fn control_epoch(&self) -> Option<ControlEpoch> {
         self.control_history.map(|history| history.epoch)
+    }
+    /// Snapshot of this object prior to conjuring, located outside the game.
+    pub(crate) fn as_outside_the_game(&self) -> Self {
+        let mut copy = self.clone();
+        copy.zone = ObjectZone::OutsideTheGame(self.owner);
+        copy.controller = None;
+        copy.default_controller = None;
+        copy.tapped = None;
+        copy.control_history = None;
+        copy
     }
     /// Whether this incarnation has stayed under its current controller since
     /// that player's most-recent recorded turn start. This history fact does not
@@ -547,6 +568,10 @@ impl GameObjects {
     /// Next checked incarnation allocation, for privileged native inspection.
     pub fn next_identity_sequence(&self) -> u64 {
         self.next_identity
+    }
+    /// Highest `CardId` currently tracked by this registry, if any.
+    pub(crate) fn max_card_id(&self) -> Option<CardId> {
+        self.by_card.keys().next_back().copied()
     }
     /// Select the alternative characteristics in a prospective cast or on the stack.
     pub(crate) fn select_split_half(
@@ -849,6 +874,14 @@ impl GameObjects {
     pub fn library(&self, owner: SeatId) -> &[ObjectId] {
         self.ordered_zone(OrderedZone::Library(owner))
     }
+    /// Privileged top card of every non-empty library.
+    pub fn top_library_cards(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.ordered_zones.iter().filter_map(|(zone, ids)| {
+            matches!(zone, OrderedZone::Library(_))
+                .then(|| ids.first().copied())
+                .flatten()
+        })
+    }
     /// Privileged top-to-bottom physical cards, never a public seat view or a
     /// complete pile of transient token and noncard objects.
     /// Unordered cards owned by `owner` currently outside the game (CR 400.11).
@@ -1018,10 +1051,41 @@ impl GameObjects {
         &mut self,
         player: SeatId,
     ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
-        let Some(top) = self.library(player).first().copied() else {
+        self.draw_card_from_library_in_place(player, player)
+    }
+    /// One actual unreplaced physical draw from `library_owner`'s library into `drawer`'s hand.
+    pub(crate) fn draw_card_from_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(top) = self.library(library_owner).first().copied() else {
             return Ok(None);
         };
-        self.apply_zone_move_in_place(self.revision(), top, ObjectDestination::Hand)
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), top, dest)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
+    /// One actual unreplaced physical draw from the bottom of `library_owner`'s library into `drawer`'s hand.
+    pub(crate) fn draw_card_from_bottom_of_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(bottom) = self.library(library_owner).last().copied() else {
+            return Ok(None);
+        };
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), bottom, dest)
             .and_then(ZoneMoveOutcome::into_moved)
             .map(Some)
     }

@@ -363,6 +363,17 @@ impl EffectWindow {
     }
     fn eligible_attackers(&self, actor: SeatId) -> Result<Vec<ObjectId>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
+        if self.temporary_rules.iter().any(|active| {
+            matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantAttack,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+        }) {
+            return Ok(Vec::new());
+        }
         Ok(self
             .window
             .cards()
@@ -491,6 +502,49 @@ impl EffectWindow {
         let revision = self.next_revision(expected)?;
         if actor != frame.chooser {
             return Err(EffectError::WrongChooser);
+        }
+        if self.pending_entering_attacker_decision().as_ref()
+            == Some(&EffectDecision::ReselectAttackDefender(frame.clone()))
+        {
+            if actor != frame.chooser {
+                return Err(EffectError::WrongChooser);
+            }
+            let Some(target) = selected else {
+                return Err(CombatError::IllegalDefender.into());
+            };
+            let &seat = frame
+                .defenders
+                .get(&target)
+                .ok_or(CombatError::IllegalDefender)?;
+            let mut next = self.clone();
+            next.revision = revision;
+            next.pending_entering_attackers.pop_front();
+            next.put_attacking_at(frame.attacker, seat, target)?;
+            if next.pending_entering_attackers.is_empty()
+                && next.pending_work.is_none()
+                && next.window.resolving().is_none()
+            {
+                return Ok(RuleProgress::new(
+                    next,
+                    RuleResult::Complete {
+                        checks: CheckJournal::default(),
+                        completion: RuleCompletion::Resolution,
+                        declarations: vec![],
+                        assignments: vec![],
+                        permanent_entry: None,
+                        journal: DamageJournal::default(),
+                        draws: DrawJournal::default(),
+                    },
+                    RulesJournal::default(),
+                ));
+            }
+            return next.progress_rules(
+                DamageJournal::default(),
+                vec![],
+                vec![],
+                DrawJournal::default(),
+                RulesJournal::default(),
+            );
         }
         let is_reselect = matches!(
             self.current_instruction()?,
@@ -1079,6 +1133,14 @@ impl EffectWindow {
                     if matching.len() < needed {
                         return Err(EffectError::InvalidCastResource);
                     }
+                    for &id in &matching {
+                        self.turn_face_up_if_pending_before_event(
+                            id,
+                            crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                            cause.clone(),
+                            append,
+                        )?;
+                    }
                     let before = self.rules_snapshot(turn)?;
                     let (window, changes) = self.window.record_combat_cost_taps(
                         self.window.revision(),
@@ -1407,6 +1469,27 @@ impl EffectWindow {
         ))
     }
 
+    /// Pending entering-attacker destination decision (CR 508.4) when a creature enters tapped
+    /// and attacking with more than one legal defending player or planeswalker/battle.
+    pub(super) fn pending_entering_attacker_decision(&self) -> Option<EffectDecision> {
+        let &(object, chooser) = self.pending_entering_attackers.front()?;
+        let evaluated = self.evaluated_characteristics().ok()?;
+        let destinations = self.attack_destinations(chooser, &evaluated).ok()?;
+        if destinations.len() < 2 {
+            return None;
+        }
+        Some(EffectDecision::ReselectAttackDefender(
+            AttackDefenderFrame {
+                revision: self.revision,
+                entry: StackEntryId::entry_replacement_creator(),
+                instruction: 0,
+                attacker: object,
+                chooser,
+                defenders: destinations,
+            },
+        ))
+    }
+
     pub(crate) fn resume_combat(
         &self,
         expected: u64,
@@ -1507,6 +1590,20 @@ impl EffectWindow {
                 {
                     return Err(CombatError::IllegalAttacker.into());
                 }
+                if selected.len() > 1 {
+                    for declaration in &selected {
+                        if self
+                            .current_characteristics(declaration.attacker)?
+                            .is_some_and(|view| {
+                                view.blocking_restrictions.contains(
+                                    &crate::characteristics::BlockingRestriction::CanOnlyAttackAlone,
+                                )
+                            })
+                        {
+                            return Err(CombatError::IllegalAttacker.into());
+                        }
+                    }
+                }
                 if bound.single_attacker()
                     && (selected.len() > 1
                         || (selected.is_empty() && !bound.required_attacks().is_empty()))
@@ -1605,16 +1702,29 @@ impl EffectWindow {
                     })
                     .map(|declaration| declaration.attacker)
                     .collect();
-                let (window, changes) = self.window.record_declaration_taps(
-                    self.window.revision(),
+                let mut next = self.clone();
+                next.revision = revision;
+                next.pending_work = None;
+                let mut append = RulesJournal::default();
+                let attack_tap_cause = EventCause::AttackTaps {
+                    position: turn.position(),
+                    actor: attacking_player,
+                };
+                for &id in &objects {
+                    next.turn_face_up_if_pending_before_event(
+                        id,
+                        crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                        attack_tap_cause.clone(),
+                        &mut append,
+                    )?;
+                }
+                let before_taps = next.rules_snapshot(Some(turn))?;
+                let (window, changes) = next.window.record_declaration_taps(
+                    next.window.revision(),
                     attacking_player,
                     &objects,
                 )?;
-                let mut next = self.clone();
-                next.revision = revision;
                 next.window = window;
-                next.pending_work = None;
-                let mut append = RulesJournal::default();
                 if before_taps.view().combat.is_some() || next.combat.is_some() {
                     return Err(CombatError::InvalidContext.into());
                 }
@@ -1730,6 +1840,17 @@ impl EffectWindow {
                         })
                 {
                     return Err(CombatError::IllegalBlocker.into());
+                }
+                if distinct_blockers.len() > 1 {
+                    for &blocker in &distinct_blockers {
+                        if self.current_characteristics(blocker)?.is_some_and(|view| {
+                            view.blocking_restrictions.contains(
+                                &crate::characteristics::BlockingRestriction::CanOnlyBlockAlone,
+                            )
+                        }) {
+                            return Err(CombatError::IllegalBlocker.into());
+                        }
+                    }
                 }
                 selected.sort_unstable_by_key(|b| b.blocker);
                 let participants = selected

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import { light as configurePackStudioLight } from "@spellwake/booster-pack/three";
 import {
   DEFAULT_PRODUCT_SKIN,
@@ -48,16 +49,10 @@ const RELEASE_AFTER_MS = 4000;
 
 function openStudio(): ProductStudio {
   if (studio) return studio;
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    preserveDrawingBuffer: true,
-  });
-  renderer.setPixelRatio(1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  renderer.setClearColor(0x000000, 0);
+  const renderer = sharedWebGLStudio.getRenderer();
+  if (!renderer) {
+    throw new Error("Shared WebGL studio renderer unavailable.");
+  }
 
   const scene = new THREE.Scene();
   const environment = configureProductStudioLights(scene, renderer);
@@ -73,8 +68,6 @@ function openStudio(): ProductStudio {
 function closeStudio(): void {
   if (!studio || pending > 0) return;
   studio.environment?.dispose();
-  studio.renderer.dispose();
-  studio.renderer.forceContextLoss();
   studio = null;
 }
 
@@ -86,17 +79,27 @@ async function drawProductStill(
 ): Promise<ImageBitmap> {
   const { renderer, scene, camera } = openStudio();
   const safeSize = Math.max(32, Math.min(1024, Math.round(sizePx)));
-  renderer.setSize(safeSize, safeSize, false);
   const isBoosterPack = kind === "booster_pack";
-  camera.position.set(
-    isBoosterPack ? 0.38 : 0.6,
-    isBoosterPack ? 0.3 : 0.52,
-    isBoosterPack ? 3.15 : 4.35,
-  );
-  camera.lookAt(0, 0, 0);
   const product = buildSealedProductModel(kind, skin);
   try {
     await product.ready;
+    // Configure the shared WebGL renderer *after* async texture/GLB loading so
+    // interleaved live RAF renders (e.g. non-square viewports or higher DPR)
+    // cannot leave a mismatched buffer size or aspect ratio on the snapshot.
+    renderer.setPixelRatio(1);
+    renderer.setSize(safeSize, safeSize, false);
+    renderer.setViewport(0, 0, safeSize, safeSize);
+    renderer.setScissorTest(false);
+    renderer.toneMappingExposure = 1.08;
+    renderer.setClearColor(0x000000, 0);
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+    camera.position.set(
+      isBoosterPack ? 0.38 : 0.6,
+      isBoosterPack ? 0.3 : 0.52,
+      isBoosterPack ? 3.15 : 4.35,
+    );
+    camera.lookAt(0, 0, 0);
     product.setOpenProgress(openProgress);
     product.group.rotation.set(
       kind === "booster_pack" ? 0.04 : 0.1,

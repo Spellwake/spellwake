@@ -380,7 +380,7 @@ pub struct PlanarRollResolution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanechaseState {
     planar_deck: VecDeque<PlaneCard>,
-    active_plane: Option<PlaneCard>,
+    active_planes: Vec<PlaneCard>,
     rolls_this_turn: u32,
 }
 
@@ -394,15 +394,28 @@ impl PlanechaseState {
         let active_plane = deck.pop_front().ok_or(VariantError::EmptyPlanarDeck)?;
         Ok(Self {
             planar_deck: deck,
-            active_plane: Some(active_plane),
+            active_planes: vec![active_plane],
             rolls_this_turn: 0,
         })
     }
 
-    /// Currently face-up plane or phenomenon.
+    /// Primary currently face-up plane or phenomenon.
     #[must_use]
     pub fn active_plane(&self) -> Option<&PlaneCard> {
-        self.active_plane.as_ref()
+        self.active_planes.first()
+    }
+
+    /// All currently face-up planes/phenomena (multiple planes may be active simultaneously via
+    /// effects such as Spatial Merging or Norn's Seedcore, CR 901.10).
+    #[must_use]
+    pub fn active_planes(&self) -> &[PlaneCard] {
+        &self.active_planes
+    }
+
+    /// True if `object_id` is currently a face-up active plane or phenomenon.
+    #[must_use]
+    pub fn is_active_plane(&self, object_id: ObjectId) -> bool {
+        self.active_planes.iter().any(|p| p.object_id == object_id)
     }
 
     /// Remaining cards in the planar deck from top to bottom.
@@ -460,17 +473,136 @@ impl PlanechaseState {
         Ok(())
     }
 
+    /// Move the top card of the planar deck to the bottom of the planar deck, if non-empty.
+    pub fn put_top_on_bottom(&mut self) {
+        if let Some(card) = self.planar_deck.pop_front() {
+            self.planar_deck.push_back(card);
+        }
+    }
+
+    /// Inspect up to `count` cards from the top of the planar deck without moving them.
+    #[must_use]
+    pub fn peek_top(&self, count: usize) -> Vec<PlaneCard> {
+        self.planar_deck.iter().take(count).cloned().collect()
+    }
+
+    /// Consume `revealed_count` cards from the top of the planar deck and place them on the
+    /// bottom in the exact index order given by `bottom_order` (appending any unmentioned indices
+    /// in original order).
+    pub fn put_revealed_bottom_ordered(&mut self, revealed_count: usize, bottom_order: &[usize]) {
+        let take = revealed_count.min(self.planar_deck.len());
+        let mut revealed: Vec<Option<PlaneCard>> = Vec::with_capacity(take);
+        for _ in 0..take {
+            if let Some(card) = self.planar_deck.pop_front() {
+                revealed.push(Some(card));
+            }
+        }
+        for &idx in bottom_order {
+            if let Some(slot) = revealed.get_mut(idx)
+                && let Some(card) = slot.take()
+            {
+                self.planar_deck.push_back(card);
+            }
+        }
+        for card in revealed.into_iter().flatten() {
+            self.planar_deck.push_back(card);
+        }
+    }
+
+    /// Reveal up to `count` cards from the top of the planar deck, move them to the bottom
+    /// in order, and return the revealed cards.
+    pub fn reveal_top_and_put_bottom(&mut self, count: usize) -> Vec<PlaneCard> {
+        let take = count.min(self.planar_deck.len());
+        let mut revealed = Vec::with_capacity(take);
+        for _ in 0..take {
+            if let Some(card) = self.planar_deck.pop_front() {
+                revealed.push(card);
+            }
+        }
+        for card in &revealed {
+            self.planar_deck.push_back(card.clone());
+        }
+        revealed
+    }
+
+    /// Inspect cards from the top of the planar deck until `plane_count` non-phenomenon
+    /// plane cards are seen (or the deck is exhausted). Returns `(revealed_cards, plane_indices)`.
+    #[must_use]
+    pub fn peek_until_planes(&self, plane_count: usize) -> (Vec<PlaneCard>, Vec<usize>) {
+        let mut revealed = Vec::new();
+        let mut plane_indices = Vec::new();
+        if plane_count == 0 {
+            return (revealed, plane_indices);
+        }
+        for (idx, card) in self.planar_deck.iter().enumerate() {
+            revealed.push(card.clone());
+            if !card.is_phenomenon {
+                plane_indices.push(idx);
+                if plane_indices.len() >= plane_count {
+                    break;
+                }
+            }
+        }
+        (revealed, plane_indices)
+    }
+
+    /// Consume `revealed_count` cards from the top of the planar deck, place the card at
+    /// `chosen_revealed_index` (if any) back on top, and place the remaining revealed cards
+    /// on the bottom (optionally reversed/rotated by `seed` when random ordering is requested).
+    pub fn apply_reveal_choose_top_rest_bottom(
+        &mut self,
+        revealed_count: usize,
+        chosen_revealed_index: Option<usize>,
+        random_seed: Option<u64>,
+    ) {
+        let take = revealed_count.min(self.planar_deck.len());
+        let mut revealed = Vec::with_capacity(take);
+        for _ in 0..take {
+            if let Some(card) = self.planar_deck.pop_front() {
+                revealed.push(card);
+            }
+        }
+        let chosen = chosen_revealed_index
+            .filter(|&i| i < revealed.len())
+            .map(|i| revealed.remove(i));
+        if let Some(mut state) = random_seed
+            && revealed.len() > 1
+        {
+            for i in (1..revealed.len()).rev() {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let j = (state as usize) % (i + 1);
+                revealed.swap(i, j);
+            }
+        }
+        if let Some(top) = chosen {
+            self.planar_deck.push_front(top);
+        }
+        for card in revealed {
+            self.planar_deck.push_back(card);
+        }
+    }
+
     /// Perform a planeswalk transition: move the active plane to the bottom and reveal the next.
     ///
     /// # Errors
     /// Returns [`VariantError::NoActivePlane`] if no plane is currently active, or
     /// [`VariantError::EmptyPlanarDeck`] if no replacement plane exists.
     pub fn planeswalk(&mut self, actor: SeatId) -> Result<Vec<RulesOccurrence>, VariantError> {
-        let previous = self
-            .active_plane
-            .take()
-            .ok_or(VariantError::NoActivePlane)?;
-        self.planar_deck.push_back(previous.clone());
+        if self.active_planes.is_empty() {
+            return Err(VariantError::NoActivePlane);
+        }
+        let departed: Vec<PlaneCard> = std::mem::take(&mut self.active_planes);
+        let mut occurrences = Vec::with_capacity(departed.len() + 1);
+        for previous in departed {
+            occurrences.push(RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                plane: previous.object_id,
+                player: actor,
+            });
+            self.planar_deck.push_back(previous);
+        }
         let next = self
             .planar_deck
             .pop_front()
@@ -480,19 +612,74 @@ impl PlanechaseState {
         } else {
             PlanarTriggerEvent::PlaneswalkToSelf
         };
-        let occurrences = vec![
-            RulesOccurrence::PlanarEvent {
-                event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
-                plane: previous.object_id,
+        occurrences.push(RulesOccurrence::PlanarEvent {
+            event: enter_event,
+            plane: next.object_id,
+            player: actor,
+        });
+        self.active_planes.push(next);
+        Ok(occurrences)
+    }
+
+    /// Reveal cards from the top of the planar deck until `plane_count` non-phenomenon plane cards
+    /// are revealed (or the planar deck is exhausted), planeswalk to all of them (keeping existing
+    /// active planes if `keep_current_planes` is true, otherwise planeswalking away from them), and
+    /// put all other revealed cards on the bottom of the planar deck (Norn's Seedcore, Spatial
+    /// Merging, CR 901.10).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::NoActivePlane`] if `keep_current_planes` is false and no plane is
+    /// currently active.
+    pub fn planeswalk_reveal_until(
+        &mut self,
+        actor: SeatId,
+        plane_count: usize,
+        keep_current_planes: bool,
+    ) -> Result<Vec<RulesOccurrence>, VariantError> {
+        if !keep_current_planes && self.active_planes.is_empty() {
+            return Err(VariantError::NoActivePlane);
+        }
+        let mut matched: Vec<PlaneCard> = Vec::with_capacity(plane_count);
+        let mut other_revealed: Vec<PlaneCard> = Vec::new();
+        while matched.len() < plane_count {
+            let Some(card) = self.planar_deck.pop_front() else {
+                break;
+            };
+            if card.is_phenomenon {
+                other_revealed.push(card);
+            } else {
+                matched.push(card);
+            }
+        }
+        let mut occurrences = Vec::new();
+        if !keep_current_planes && matched.is_empty() {
+            for rest in other_revealed {
+                self.planar_deck.push_back(rest);
+            }
+            return Ok(occurrences);
+        }
+        if !keep_current_planes {
+            let departed: Vec<PlaneCard> = std::mem::take(&mut self.active_planes);
+            for previous in departed {
+                occurrences.push(RulesOccurrence::PlanarEvent {
+                    event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                    plane: previous.object_id,
+                    player: actor,
+                });
+                self.planar_deck.push_back(previous);
+            }
+        }
+        for dest in matched {
+            occurrences.push(RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::PlaneswalkToSelf,
+                plane: dest.object_id,
                 player: actor,
-            },
-            RulesOccurrence::PlanarEvent {
-                event: enter_event,
-                plane: next.object_id,
-                player: actor,
-            },
-        ];
-        self.active_plane = Some(next);
+            });
+            self.active_planes.push(dest);
+        }
+        for rest in other_revealed {
+            self.planar_deck.push_back(rest);
+        }
         Ok(occurrences)
     }
 
@@ -505,23 +692,65 @@ impl PlanechaseState {
         roller: SeatId,
         entropy_word: u64,
     ) -> Result<PlanarRollResolution, VariantError> {
-        let active_id = self
-            .active_plane
-            .as_ref()
-            .ok_or(VariantError::NoActivePlane)?
-            .object_id;
+        self.roll_planar_die_with_blank_as_chaos(roller, entropy_word, false)
+    }
+
+    /// Roll the planar die, treating blank outcomes as `{CHAOS}` when `blank_is_chaos` is true
+    /// (Planechase: Chaotic Aether).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::NoActivePlane`] if no plane is active.
+    pub fn roll_planar_die_with_blank_as_chaos(
+        &mut self,
+        roller: SeatId,
+        entropy_word: u64,
+        blank_is_chaos: bool,
+    ) -> Result<PlanarRollResolution, VariantError> {
+        self.roll_planar_die_with_overrides(roller, entropy_word, blank_is_chaos, false)
+    }
+
+    /// Roll the planar die with optional outcome overrides:
+    /// - `blank_is_chaos`: blank outcomes become `{CHAOS}` (Chaotic Aether).
+    /// - `planeswalk_is_chaos`: planeswalk outcomes become `{CHAOS}` instead (Fixed Point in Time).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::NoActivePlane`] if no plane is active.
+    pub fn roll_planar_die_with_overrides(
+        &mut self,
+        roller: SeatId,
+        entropy_word: u64,
+        blank_is_chaos: bool,
+        planeswalk_is_chaos: bool,
+    ) -> Result<PlanarRollResolution, VariantError> {
+        if self.active_planes.is_empty() {
+            return Err(VariantError::NoActivePlane);
+        }
+        let active_ids: Vec<ObjectId> = self.active_planes.iter().map(|p| p.object_id).collect();
         let generic_mana_cost = self.next_roll_generic_cost();
         self.rolls_this_turn = self.rolls_this_turn.saturating_add(1);
-        let outcome = PlanarDieOutcome::from_entropy(entropy_word);
-        let occurrences = match outcome {
-            PlanarDieOutcome::Blank => Vec::new(),
-            PlanarDieOutcome::Chaos => vec![RulesOccurrence::PlanarEvent {
-                event: PlanarTriggerEvent::ChaosEnsues,
-                plane: active_id,
-                player: roller,
-            }],
-            PlanarDieOutcome::Planeswalk => self.planeswalk(roller)?,
+        let raw_outcome = PlanarDieOutcome::from_entropy(entropy_word);
+        let outcome = match raw_outcome {
+            PlanarDieOutcome::Blank if blank_is_chaos => PlanarDieOutcome::Chaos,
+            PlanarDieOutcome::Planeswalk if planeswalk_is_chaos => PlanarDieOutcome::Chaos,
+            other => other,
         };
+        let mut occurrences = vec![RulesOccurrence::PlanarDieRolled {
+            player: roller,
+            outcome,
+        }];
+        match outcome {
+            PlanarDieOutcome::Blank => {}
+            PlanarDieOutcome::Chaos => {
+                for active_id in active_ids {
+                    occurrences.push(RulesOccurrence::PlanarEvent {
+                        event: PlanarTriggerEvent::ChaosEnsues,
+                        plane: active_id,
+                        player: roller,
+                    });
+                }
+            }
+            PlanarDieOutcome::Planeswalk => occurrences.extend(self.planeswalk(roller)?),
+        }
         Ok(PlanarRollResolution {
             outcome,
             generic_mana_cost,
@@ -1167,20 +1396,32 @@ mod tests {
         let r1 = pc.roll_planar_die(SeatId(0), 2).unwrap();
         assert_eq!(r1.outcome, PlanarDieOutcome::Blank);
         assert_eq!(r1.generic_mana_cost, 0);
-        assert!(r1.occurrences.is_empty());
+        assert_eq!(
+            r1.occurrences,
+            vec![RulesOccurrence::PlanarDieRolled {
+                player: SeatId(0),
+                outcome: PlanarDieOutcome::Blank,
+            }]
+        );
         assert_eq!(pc.next_roll_generic_cost(), 1);
 
-        // Entropy 1 => Chaos (1 % 6 == 1), costs 1 generic, emits ChaosEnsues.
+        // Entropy 1 => Chaos (1 % 6 == 1), costs 1 generic, emits PlanarDieRolled + ChaosEnsues.
         let r2 = pc.roll_planar_die(SeatId(0), 1).unwrap();
         assert_eq!(r2.outcome, PlanarDieOutcome::Chaos);
         assert_eq!(r2.generic_mana_cost, 1);
         assert_eq!(
             r2.occurrences,
-            vec![RulesOccurrence::PlanarEvent {
-                event: PlanarTriggerEvent::ChaosEnsues,
-                plane: ObjectId::for_test(100),
-                player: SeatId(0),
-            }]
+            vec![
+                RulesOccurrence::PlanarDieRolled {
+                    player: SeatId(0),
+                    outcome: PlanarDieOutcome::Chaos,
+                },
+                RulesOccurrence::PlanarEvent {
+                    event: PlanarTriggerEvent::ChaosEnsues,
+                    plane: ObjectId::for_test(100),
+                    player: SeatId(0),
+                },
+            ]
         );
         assert_eq!(pc.next_roll_generic_cost(), 2);
 
@@ -1192,6 +1433,10 @@ mod tests {
         assert_eq!(
             r3.occurrences,
             vec![
+                RulesOccurrence::PlanarDieRolled {
+                    player: SeatId(0),
+                    outcome: PlanarDieOutcome::Planeswalk,
+                },
                 RulesOccurrence::PlanarEvent {
                     event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
                     plane: ObjectId::for_test(100),

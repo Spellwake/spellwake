@@ -502,6 +502,13 @@ export function classifyMtgjsonProductLine(
     }
     return "draft_booster";
   }
+  if (
+    sub.includes("tournament") ||
+    title.includes("tournament pack") ||
+    title.includes("starter deck")
+  ) {
+    return "tournament_pack";
+  }
   if (cat === "limited_aid_tool" || sub.includes("prerelease") || title.includes("prerelease")) {
     return "prerelease_pack";
   }
@@ -567,11 +574,26 @@ function inferPackCountFromContents(
   if (count > 0) return count;
 
   const lower = title.toLowerCase();
+  const setOfMatch = title.match(/\bset of (\d+)\b/i);
+  if (
+    setOfMatch &&
+    (productLine === "commander_deck" ||
+      productLine === "precon_deck" ||
+      productLine === "duel_deck" ||
+      productLine === "starter_kit" ||
+      productLine === "theme_booster" ||
+      productLine === "secret_lair")
+  ) {
+    const parsed = Number.parseInt(setOfMatch[1] ?? "0", 10);
+    if (Number.isFinite(parsed) && parsed >= 2) {
+      return Math.min(12, parsed);
+    }
+  }
   if (productLine === "booster_box") {
     if (lower.includes("collector")) return 12;
     if (lower.includes("epilogue") || lower.includes("beyond") || lower.includes("jumpstart")) return 24;
     if (lower.includes("masters") || lower.includes("horizons")) return 24;
-    if (lower.includes("play booster")) return 30;
+    if (lower.includes("set booster") || lower.includes("play booster")) return 30;
     return 36;
   }
   if (productLine === "sealed_case") return 6;
@@ -1244,22 +1266,41 @@ export function compileMtgjsonSetListToIndex(
       seenSkus.add(skuKey);
 
       const packCount = inferPackCountFromContents(sp.contents, productLine, sp.name);
-      const msrpUsdCents = estimateMsrpUsdCents(productLine, {
-        packCount,
-        cardCount: sp.cardCount ?? null,
-        title: sp.name,
-      });
-      const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
+      const lowerTitle = sp.name.toLowerCase();
+      const rawCardCount = sp.cardCount ?? null;
       const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount, {
         title: sp.name,
       });
+      const cardCount =
+        lowerTitle.includes("beginner box")
+          ? (rawCardCount && rawCardCount > 3 ? rawCardCount : 200)
+          : productLine === "commander_deck"
+            ? (rawCardCount && rawCardCount > 3 ? rawCardCount : 100)
+            : productLine === "box_set" && (!rawCardCount || rawCardCount <= 3)
+              ? Math.min(400, Math.max(60, packEquivalentUnits * 15))
+              : rawCardCount;
+      const msrpUsdCents = estimateMsrpUsdCents(productLine, {
+        packCount,
+        cardCount,
+        title: sp.name,
+      });
+      const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
+      const isSetOfN =
+        /\bset of \d+\b/i.test(sp.name) &&
+        (packCount ?? 0) > 1 &&
+        (productLine === "commander_deck" ||
+          productLine === "precon_deck" ||
+          productLine === "duel_deck" ||
+          productLine === "starter_kit" ||
+          productLine === "theme_booster" ||
+          productLine === "secret_lair");
       const isContainer =
+        isSetOfN ||
         productLine === "booster_box" ||
         productLine === "sealed_case" ||
         productLine === "prerelease_pack" ||
         productLine === "bundle" ||
-        productLine === "gift_bundle" ||
-        productLine === "multiplayer_box";
+        productLine === "gift_bundle";
 
       entries.push({
         skuKey,
@@ -1274,7 +1315,7 @@ export function compileMtgjsonSetListToIndex(
         physicalModelKind,
         legalityScope,
         packCount,
-        cardCount: sp.cardCount ?? null,
+        cardCount,
         isContainer,
         msrpUsdCents,
         basePriceCoins,

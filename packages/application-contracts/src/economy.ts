@@ -91,13 +91,30 @@ export const sealedFinishKindSchema = z.enum([
 ]);
 export type SealedFinishKindContract = z.infer<typeof sealedFinishKindSchema>;
 
+export const sealedRevealModeSchema = z.enum(["mystery", "known"]);
+export type SealedRevealMode = z.infer<typeof sealedRevealModeSchema>;
+
 export const sealedRevealCardSchema = z.strictObject({
   printingId: identifierSchema,
   finishKind: sealedFinishKindSchema.default("nonfoil"),
   serialNumber: z.string().regex(/^[\x20-\x7E]{1,32}$/).optional(),
   chapter: z.number().int().min(0).max(32).optional(),
+  reveal: sealedRevealModeSchema.optional(),
 });
 export type SealedRevealCard = z.infer<typeof sealedRevealCardSchema>;
+
+export const sealedGrantSchema = z.strictObject({
+  sealedProductId: identifierSchema.nullable().optional(),
+  inventoryAssetId: identifierSchema.nullable().optional(),
+  skuKey: z.string().min(1).max(128),
+  title: z.string().min(1).max(200),
+  setCode: z.string().min(1).max(16).nullable().optional(),
+  productLine: sealedProductLineSchema,
+  physicalModelKind: sealedPhysicalModelKindSchema,
+  packCount: z.number().int().positive().nullable().optional(),
+  quantity: positiveAmountSchema,
+});
+export type SealedGrant = z.infer<typeof sealedGrantSchema>;
 
 export const sealedRevealPackSchema = z.strictObject({
   packCode: z.string().regex(/^[\x20-\x7E]{1,96}$/),
@@ -220,11 +237,19 @@ export const ownedPackOutcomeSchema = z.strictObject({
             quantity: positiveAmountSchema,
           }),
         )
-        .min(1)
+        .min(0)
         .max(10000),
       revealTree: sealedRevealTreeSchema.optional(),
+      sealedGrants: z.array(sealedGrantSchema).max(240).optional(),
+      revealMode: sealedRevealModeSchema.optional(),
     })
     .refine((outcome) => {
+      if (
+        outcome.contents.length === 0 &&
+        (outcome.sealedGrants?.length ?? 0) === 0
+      ) {
+        return false;
+      }
       const expected = new Map<string, bigint>();
       let total = 0n;
       for (const card of outcome.contents) {

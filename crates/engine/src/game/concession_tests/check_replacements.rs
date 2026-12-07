@@ -184,7 +184,7 @@ fn assert_frame_v2(state: &GameState, expected_cause: &str) {
             ZoneEventKey::PermanentEntry { .. } => {
                 panic!("unexpected permanent entry in concession fixture")
             }
-            ZoneEventKey::DrawReveal { .. } => {
+            ZoneEventKey::DrawReveal { .. } | ZoneEventKey::DiscardSpecialAction { .. } => {
                 panic!("unexpected replaced draw in concession fixture")
             }
             ZoneEventKey::DamageFollowup { .. } | ZoneEventKey::LandPlay { .. } => {

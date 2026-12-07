@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — delete once HistoryPage is reworked; replace all hard-coded hex colors with shared obsidian-glass tokens.
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,

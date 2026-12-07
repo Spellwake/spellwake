@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass tokens and card/stage primitives (remove inline styles and hard-coded colors).
 import { useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { Check, Layers, Lock } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";

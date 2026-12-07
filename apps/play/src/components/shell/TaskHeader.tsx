@@ -52,7 +52,7 @@ export function TaskHeader({
       </ActionButton>
       <div className={s.taskTitleRow}>
         {draft === null ? (
-          <h1 className={s.taskTitle} title={title}>
+          <h1 className={s.taskTitle}>
             {title}
           </h1>
         ) : (

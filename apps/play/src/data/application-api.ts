@@ -3577,6 +3577,70 @@ export class ApplicationApi {
     );
   }
 
+  /** Quote an exact coin total for purchasing `quantity` of a sealed product from a set supply pool. */
+  supplyShopQuote(
+    bearer: string,
+    poolId: string,
+    sealedProductId: string,
+    quantity: number,
+    signal?: AbortSignal,
+  ) {
+    const qs = new URLSearchParams({
+      poolId,
+      sealedProductId,
+      quantity: String(quantity),
+    });
+    return this.request(
+      `/v1/supply/shop/quote?${qs}`,
+      bearer,
+      z.object({
+        quote: z.object({
+          poolId: z.string(),
+          sealedProductId: z.string(),
+          quantity: z.string(),
+          remaining: z.string(),
+          availableNow: z.string().optional(),
+          total: z.string().nullable(),
+          policyId: z.string(),
+          revision: z.string(),
+        }),
+      }),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Purchase a sealed product directly from an active shared set supply pool. */
+  buySealedProduct(
+    bearer: string,
+    body: {
+      requestId: string;
+      poolId: string;
+      sealedProductId: string;
+      quantity: number;
+      maxTotalCoins: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/supply/shop/buy",
+      bearer,
+      z.object({
+        operationId: z.string(),
+        poolId: z.string().optional(),
+        sealedProductId: z.string().optional(),
+        assetDefinitionId: z.string().optional(),
+        skuKey: z.string().optional(),
+        quantity: z.coerce.number(),
+        totalCoins: z.string(),
+        unitsDeducted: z.coerce.number().optional(),
+        remainingPackUnits: z.coerce.number(),
+      }),
+      body,
+      signal,
+    );
+  }
+
   /** Read spoiler-free Commander Bracket badge for a deck revision. */
   deckBracketBadge(
     bearer: string,

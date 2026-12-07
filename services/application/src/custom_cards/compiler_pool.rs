@@ -351,6 +351,7 @@ mod tests {
                     defense: None,
                     color_indicator: None,
                 }],
+                set_plugin: None,
             })
             .expect("compile succeeds");
         assert!(compiled.report.stage1_parsed);

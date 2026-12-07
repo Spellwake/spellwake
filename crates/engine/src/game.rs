@@ -39,7 +39,7 @@ pub use attack_mana::{AttackManaChoice, AttackManaId};
 mod conclusion;
 mod counter_replacement;
 mod facts;
-pub use conclusion::{GameConclusion, GameConclusionCause};
+pub use conclusion::{GameConclusion, GameConclusionCause, WinCause};
 #[cfg(test)]
 mod concession_tests;
 #[cfg(test)]
@@ -409,6 +409,9 @@ pub enum GameCommand {
         source: ObjectId,
         payment: Option<ManaPayment>,
     },
+    DiscardSpecialAction {
+        source: ObjectId,
+    },
     PlayLand {
         land: ObjectId,
     },
@@ -677,6 +680,7 @@ pub struct GameState {
     execution: Box<EffectWindow>,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
     pending: Option<Box<DecisionState>>,
+    pending_turn_draw_queue: Option<std::collections::VecDeque<(SeatId, usize)>>,
     counter_replacement: Option<Box<counter_replacement::SuspendedCounterPlacement>>,
     next_decision: u64,
     turn: Option<TurnScheduler>,
@@ -775,6 +779,30 @@ impl GameState {
         self.execution.table_variant()
     }
 
+    /// Register a validated card program in this game's named-card conjure catalog under `name`.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `name` is blank or `program` fails validation.
+    pub fn register_conjure_card(
+        &mut self,
+        name: impl Into<String>,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.execution.register_conjure_card(name, program)
+    }
+
+    /// Register a validated card program in this game's named-card conjure catalog under each
+    /// printed name carried by `program.names`.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `program.names` is empty or `program` fails validation.
+    pub fn register_conjure_program(
+        &mut self,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.execution.register_conjure_program(program)
+    }
+
     /// Seat-to-team mapping for team-based variants.
     #[must_use]
     pub fn seat_teams(&self) -> &BTreeMap<SeatId, crate::variants::TeamId> {
@@ -804,10 +832,33 @@ impl GameState {
         self.execution.planechase()
     }
 
+    /// Current CRANK! counter sprocket (`0` = not yet placed, `1..=3` = active sprocket) for `seat` (CR 701.39).
+    #[must_use]
+    pub fn crank_counter(&self, seat: SeatId) -> u8 {
+        self.execution.crank_counter(seat)
+    }
+
+    /// Sprocket number (`1..=3`) assigned to a Contraption on the battlefield, if any (CR 701.39).
+    #[must_use]
+    pub fn contraption_sprocket(&self, object: ObjectId) -> Option<u8> {
+        self.execution.contraption_sprocket(object)
+    }
+
     /// Archenemy state, if enabled for this game (CR 904).
     #[must_use]
     pub fn archenemy(&self) -> Option<&crate::variants::ArchenemyState> {
         self.execution.archenemy()
+    }
+
+    /// Designated PvE Challenge Deck seat, if configured for this match.
+    #[must_use]
+    pub fn challenge_deck_seat(&self) -> Option<SeatId> {
+        self.execution.challenge_deck_seat()
+    }
+
+    /// Configure the designated PvE Challenge Deck seat for this match.
+    pub fn set_challenge_deck_seat(&mut self, seat: Option<SeatId>) {
+        self.execution.set_challenge_deck_seat(seat);
     }
 
     /// Emperor (3v3) state, if enabled for this game (CR 809).
@@ -853,6 +904,36 @@ impl GameState {
     pub fn with_entropy(mut self, entropy: EntropyTape) -> Self {
         self.random = Some(entropy);
         self
+    }
+
+    /// Seed a supplemental side deck (e.g., Attraction, Sticker, Planar, Contraption) for `owner`.
+    #[must_use]
+    pub fn with_side_deck(
+        mut self,
+        owner: Option<SeatId>,
+        kind: crate::toolbox::SideDeckKind,
+        cards: Vec<crate::object_identity::CardId>,
+    ) -> Self {
+        self.execution
+            .side_decks_mut()
+            .get_mut_or_default(owner, kind)
+            .cards = cards;
+        self
+    }
+
+    /// CR 702.106a: Configure a Conspiracy with Hidden Agenda face down in the command zone
+    /// with its secretly chosen card name before the game begins.
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not a Hidden Agenda Conspiracy in the command zone.
+    pub fn with_hidden_agenda(
+        mut self,
+        object: ObjectId,
+        chosen_name: impl Into<String>,
+    ) -> Result<Self, GameError> {
+        self.execution
+            .configure_hidden_agenda(object, chosen_name)?;
+        Ok(self)
     }
     /// Start a constructed Commander game with the declared command cards face up.
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
@@ -1023,6 +1104,8 @@ impl GameState {
             execution.set_calendar_position(schedule.position());
             if schedule.position().step == Step::Untap {
                 execution = execution.record_turn_start(execution.revision())?;
+            } else {
+                execution.seed_initial_turn_started(active);
             }
             facts.turn_transitions.push(TurnTransition {
                 from: None,
@@ -1044,6 +1127,7 @@ impl GameState {
             library_reveals: Vec::new(),
             cascade_reveals: Vec::new(),
             pending: None,
+            pending_turn_draw_queue: None,
             counter_replacement: None,
             next_decision: 1,
             turn,
@@ -1871,6 +1955,28 @@ impl GameState {
                 )?);
                 None
             }
+            (
+                Some(pending),
+                command @ (GameCommand::CastWithResources { .. }
+                | GameCommand::Cast { .. }
+                | GameCommand::CastPaid { .. }
+                | GameCommand::CastUntargeted { .. }),
+            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_own_library_search(input.actor)) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    return Err(GameError::UnexpectedKernelPhase);
+                };
+                next.cast_while_searching_in_advance(
+                    &self.execution,
+                    self.turn.as_ref(),
+                    revision,
+                    input.actor,
+                    command,
+                    frame,
+                    &mut facts,
+                )?;
+                None
+            }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
             (None, GameCommand::Pass) => {
@@ -1908,6 +2014,20 @@ impl GameState {
                     input.actor,
                     source,
                     payment.as_ref(),
+                    turn,
+                )?;
+                next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::DiscardSpecialAction { source }) => {
+                let turn = self
+                    .turn
+                    .as_ref()
+                    .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                let transition = self.execution.discard_from_hand_special_action(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
                     turn,
                 )?;
                 next.accept_execution(transition, &mut facts);
@@ -2541,6 +2661,67 @@ impl GameState {
             facts,
         })
     }
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn cast_while_searching_in_advance(
+        &mut self,
+        source_exec: &EffectWindow,
+        turn: Option<&TurnScheduler>,
+        revision: u64,
+        actor: SeatId,
+        command: GameCommand,
+        frame: &crate::effects::LibraryTopFrame,
+        facts: &mut TransitionFacts,
+    ) -> Result<(), GameError> {
+        let (spell, target, payment) = match command {
+            GameCommand::CastWithResources {
+                spell,
+                target,
+                payment,
+            } => (spell, target, payment),
+            GameCommand::Cast { spell, target } => {
+                (spell, Some(target), crate::mana::CastingPayment::default())
+            }
+            GameCommand::CastPaid {
+                spell,
+                target,
+                payment,
+            } => (
+                spell,
+                Some(target),
+                crate::mana::CastingPayment {
+                    mana: Some(payment),
+                    ..crate::mana::CastingPayment::default()
+                },
+            ),
+            GameCommand::CastUntargeted { spell, payment } => (
+                spell,
+                None,
+                crate::mana::CastingPayment {
+                    mana: payment,
+                    ..crate::mana::CastingPayment::default()
+                },
+            ),
+            _ => return Err(GameError::UnexpectedKernelPhase),
+        };
+        let (cast, updated_frame) = source_exec.cast_while_searching_library(
+            source_exec.revision(),
+            actor,
+            spell,
+            target,
+            payment,
+            turn,
+            frame,
+        )?;
+        let payment = self.accept_execution(cast, facts);
+        if !self.execution.has_deferred_payment() {
+            facts.mana_payment = Some(payment);
+        }
+        self.basis.revision = revision;
+        self.bind_decision(RuleFrame::LibraryTop(updated_frame))?;
+        Ok(())
+    }
+
     fn validate_basis(&self, basis: &GameBasis) -> Result<(), GameError> {
         if basis.game != self.basis.game {
             return Err(GameError::WrongGame);
@@ -2763,6 +2944,17 @@ impl GameState {
                     }
                     facts.permanent_entry = entry;
                 }
+                if state.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    state.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = state
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    return self.accept_rule_progress(next, facts);
+                }
                 self.execution = state;
                 self.pending = None;
                 if let Some((deferred_schedule, preselected_active)) =
@@ -2796,6 +2988,17 @@ impl GameState {
                         facts.shuffle_journal.push(shuffle);
                         return self.accept_rule_progress(next, facts);
                     }
+                }
+                if state.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    state.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = state
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    return self.accept_rule_progress(next, facts);
                 }
                 if state.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -2871,6 +3074,19 @@ impl GameState {
                 self.bind_decision(frame.into())?;
                 return Ok(self);
             }
+            if self.execution.post_resolution_shuffle_pending() {
+                let empty = EntropyTape::new(vec![]);
+                self.execution
+                    .preflight_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                let (next, entropy, shuffle) = self
+                    .execution
+                    .clone()
+                    .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                self.random = Some(entropy);
+                facts.shuffle_journal.push(shuffle);
+                self.accept_rule_progress(next, facts)?;
+                continue;
+            }
             if let Some(frame) = self.execution.pending_resolution_decision() {
                 if self.execution.graveyard_shuffle_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -2886,6 +3102,20 @@ impl GameState {
                         self.accept_rule_progress(next, facts)?;
                         continue;
                     }
+                }
+                if self.execution.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    self.execution.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = self
+                        .execution
+                        .clone()
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    self.accept_rule_progress(next, facts)?;
+                    continue;
                 }
                 if self.execution.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -3002,29 +3232,76 @@ impl GameState {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
-                            let turn =
-                                self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
-                            let transition = self.execution.progress_direct_draw(
-                                self.execution.revision(),
-                                self.execution.window().active_player(),
-                                1.into(),
-                                DrawOrigin::Turn {
-                                    position: turn.position(),
-                                },
-                            )?;
-                            match self.accept_execution(transition, facts) {
-                                Ok(journal) => facts.draw_journal.append(journal),
-                                Err(frame) => {
-                                    facts
-                                        .draw_journal
-                                        .append(self.execution.take_draw_receipts());
-                                    self.bind_decision(frame.into())?;
-                                    return Ok(self);
+                            let turn_position = self
+                                .turn
+                                .as_ref()
+                                .ok_or(GameError::UnexpectedKernelPhase)?
+                                .position();
+                            if self.pending_turn_draw_queue.is_none() {
+                                let active_player = self.execution.window().active_player();
+                                let evaluated = self.execution.evaluated_characteristics()?;
+                                let mut queue = std::collections::VecDeque::new();
+                                queue.push_back((active_player, 1));
+                                for seat in self
+                                    .execution
+                                    .window()
+                                    .apnap_players()
+                                    .map_err(EffectError::from)?
+                                    .filter(|seat| *seat != active_player)
+                                {
+                                    let count = evaluated.controlled_rules(seat, |rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                                rule: crate::characteristics::StaticDrawRule::DrawDuringOpponentsDrawStep,
+                                                ..
+                                            }
+                                        )
+                                    });
+                                    if count > 0 {
+                                        queue.push_back((seat, count));
+                                    }
+                                }
+                                self.pending_turn_draw_queue = Some(queue);
+                            }
+                            while let Some((seat, count)) = self
+                                .pending_turn_draw_queue
+                                .as_ref()
+                                .and_then(|q| q.front().copied())
+                            {
+                                let amount = i64::try_from(count).unwrap_or(i64::MAX);
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    seat,
+                                    amount.into(),
+                                    DrawOrigin::Turn {
+                                        position: turn_position,
+                                    },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => {
+                                        if let Some(q) = self.pending_turn_draw_queue.as_mut() {
+                                            q.pop_front();
+                                        }
+                                        facts.draw_journal.append(journal);
+                                    }
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    self.pending_turn_draw_queue = None;
+                                    break;
                                 }
                             }
                             if self.execution.won_by_effect.is_some() {
                                 continue;
                             }
+                            self.pending_turn_draw_queue = None;
                             WorkCompleted::Draw
                         }
                         TurnWork::Cleanup => {
@@ -3319,6 +3596,7 @@ mod tests {
             library_reveals: Vec::new(),
             cascade_reveals: Vec::new(),
             pending: None,
+            pending_turn_draw_queue: None,
             counter_replacement: None,
             next_decision: 1,
             opening: None,

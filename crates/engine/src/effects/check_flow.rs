@@ -225,11 +225,41 @@ impl EffectWindow {
     }
     fn cleanup_discard_count(&self, cards_in_hand: usize) -> Result<usize, EffectError> {
         let active = self.window.active_player();
-        let emblem = self.characteristics.emblems.values().any(|emblem| {
-            emblem.controller == active
-                && emblem.definition
-                    == crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn
-        });
+        let Some(max_hand_size) = self.effective_max_hand_size(active)? else {
+            return Ok(0);
+        };
+        Ok(cards_in_hand.saturating_sub(max_hand_size))
+    }
+
+    /// Compute `player`'s effective maximum hand size (`None` = no maximum hand size, CR 402.2).
+    pub(crate) fn effective_max_hand_size(
+        &self,
+        active: SeatId,
+    ) -> Result<Option<usize>, EffectError> {
+        let emblem = self
+            .characteristics
+            .emblems
+            .values()
+            .any(|emblem| match &emblem.definition {
+                crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn => {
+                    emblem.controller == active
+                }
+                crate::emblem::EmblemDefinition::Authored { continuous, .. } => {
+                    continuous.iter().any(|ab| match ab {
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                            ..
+                        } => emblem.controller == active,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule:
+                                crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                            ..
+                        } => true,
+                        _ => false,
+                    })
+                }
+                _ => false,
+            });
         let evaluated = self.evaluated_characteristics()?;
         let temp_no_limit = self.temporary_rules.iter().any(|rule_entry| {
             self.active_temporary_static(rule_entry, &evaluated)
@@ -267,7 +297,7 @@ impl EffectWindow {
                     })
             });
         if no_limit {
-            return Ok(0);
+            return Ok(None);
         }
         // CR 402.2: If multiple effects modify maximum hand size, the one with the latest timestamp wins.
         let mut best_limit: Option<(crate::characteristics::CharacteristicTimestamp, usize)> = None;
@@ -323,6 +353,9 @@ impl EffectWindow {
                             }
                             crate::program::AffectedPlayers::EachOpponent
                             | crate::program::AffectedPlayers::EachOtherPlayer => active != ctrl,
+                            crate::program::AffectedPlayers::YourTeam => {
+                                crate::variants::are_teammates(&self.seat_teams, ctrl, active)
+                            }
                             crate::program::AffectedPlayers::EachPlayer => true,
                             _ => false,
                         };
@@ -364,7 +397,7 @@ impl EffectWindow {
             .saturating_add(i64::from(delta))
             .max(0);
         let max_hand_size = usize::try_from(adjusted).unwrap_or(0);
-        Ok(cards_in_hand.saturating_sub(max_hand_size))
+        Ok(Some(max_hand_size))
     }
     fn cleanup_hand(&self) -> Vec<ObjectId> {
         let active = self.window.active_player();
@@ -746,7 +779,12 @@ impl EffectWindow {
         let expiring = self
             .characteristics
             .effects()
-            .any(|effect| effect.duration.expires_at_cleanup(active, number));
+            .any(|effect| effect.duration.expires_at_cleanup(active, number))
+            || self
+                .characteristics
+                .temporary_statics
+                .values()
+                .any(|temp| temp.duration.expires_at_cleanup(active, number));
         self.floating_mana.end_turn_effects();
         self.state_tracks
             .clear_player_key_prefix("rolled_die_this_turn:");
@@ -1311,7 +1349,7 @@ impl EffectWindow {
                 });
             }
         }
-        let raw_max = if let Some(expr) = &spec.dynamic_max {
+        let mut raw_max = if let Some(expr) = &spec.dynamic_max {
             let val = if let crate::program::ValueExpr::ObjectStat {
                 subject: crate::program::ValueObjectRef::TriggerSubject,
                 stat,
@@ -1354,6 +1392,23 @@ impl EffectWindow {
         } else {
             spec.maximum
         };
+        if let Some((cond, cond_max)) = &spec.conditional_maximum {
+            let lhs = self.resolve_value_expr_with_source(
+                controller,
+                &cond.left,
+                None,
+                source.map(|s| s.object.id()),
+            )?;
+            let rhs = self.resolve_value_expr_with_source(
+                controller,
+                &cond.right,
+                None,
+                source.map(|s| s.object.id()),
+            )?;
+            if cond.comparison.evaluate(&lhs, &rhs) {
+                raw_max = raw_max.max(*cond_max);
+            }
+        }
         let maximum = if spec.allow_repeat {
             if modes.is_empty() { 0 } else { raw_max }
         } else {
@@ -1759,6 +1814,8 @@ impl EffectWindow {
                     .extend(captured.target_controllers);
             }
             let before = next.rules_snapshot(turn)?;
+            let selected_at_random = captured.selected_at_random;
+            let chooser = frame.chooser();
             next.emit_from(
                 crate::occurrence::EventCause::TriggerTargetsBound {
                     entry: target_entry,
@@ -1766,7 +1823,16 @@ impl EffectWindow {
                 &before,
                 turn,
                 &mut append,
-                |_, _, _| Ok(Vec::new()),
+                |_, _, _| {
+                    let mut events = Vec::new();
+                    if selected_at_random {
+                        events.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: chooser,
+                            action: crate::program::PlayerTriggerAction::SelectedTargetsAtRandom,
+                        });
+                    }
+                    Ok(events)
+                },
             )?;
             return next.progress_checks(CheckJournal::default(), append, turn);
         }
@@ -2181,8 +2247,24 @@ impl EffectWindow {
                     p.modes = chosen_modes;
                     p.bindings.trigger = waiting.trigger;
                 }
-                self.payloads.insert(placement.entry, payload);
+                let placed_entry = placement.entry;
+                let placed_controller = placement.controller;
+                self.payloads.insert(placed_entry, payload);
                 append.records.push(RulesRecord::TriggerPlaced(placement));
+                if let Some(modal_choice) =
+                    self.record_modal_choice_if_any(placed_entry, placed_controller, None)
+                {
+                    let before = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::TriggerTargetsBound {
+                            entry: placed_entry,
+                        },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| Ok(vec![modal_choice]),
+                    )?;
+                }
             }
         } else if let Some((_, beneficiary)) = self.triggers.take_monarch(placement.instance) {
             let instruction = match beneficiary {
@@ -2241,7 +2323,12 @@ impl EffectWindow {
                 let ability_controller = waiting.controller;
                 self.install_waiting_payload(placed_entry, waiting, selected)?;
                 append.records.push(RulesRecord::TriggerPlaced(placement));
-                if let Some((cause, causing_permanent)) = triggering_cause {
+                let modal_choice = self.record_modal_choice_if_any(
+                    placed_entry,
+                    ability_controller,
+                    Some(ability_source),
+                );
+                if triggering_cause.is_some() || modal_choice.is_some() {
                     let before = self.rules_snapshot(None)?;
                     self.emit_from(
                         EventCause::TriggerTargetsBound {
@@ -2251,13 +2338,20 @@ impl EffectWindow {
                         None,
                         append,
                         |_, _, _| {
-                            Ok(vec![RulesOccurrence::TriggeredAbilityPlaced {
-                                entry: placed_entry,
-                                ability_source,
-                                ability_controller,
-                                cause,
-                                causing_permanent,
-                            }])
+                            let mut events = Vec::new();
+                            if let Some((cause, causing_permanent)) = triggering_cause {
+                                events.push(RulesOccurrence::TriggeredAbilityPlaced {
+                                    entry: placed_entry,
+                                    ability_source,
+                                    ability_controller,
+                                    cause,
+                                    causing_permanent,
+                                });
+                            }
+                            if let Some(choice) = modal_choice {
+                                events.push(choice);
+                            }
+                            Ok(events)
                         },
                     )?;
                 }
@@ -2642,11 +2736,50 @@ impl EffectWindow {
                     .get(&object)
                     .is_some_and(RulesInteger::is_positive)
             {
-                dead.entry(object)
-                    .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))
-                    .or_insert_with(|| {
-                        StateBasedMoveReasons::new(StateBasedMoveReason::ZeroLoyalty)
-                    });
+                let exempted = current.objects.values().any(|source| {
+                    source.zone == ObjectZone::Battlefield
+                        && source.controller.is_some_and(|src_ctrl| {
+                            source.has_battlefield_rule(|rule| match rule {
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule:
+                                        crate::characteristics::StaticRestriction::DontDieForZeroLoyalty(
+                                            filter,
+                                        ),
+                                    ..
+                                } => {
+                                    let wctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &current.objects,
+                                        source: source.object,
+                                        controller: src_ctrl,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject: None,
+                                        related_player: None,
+                                        defending_player: None,
+                                        mana: Some(&self.mana),
+                                    };
+                                    crate::characteristics::matches_world_object_filter(
+                                        &wctx, **filter, view,
+                                    )
+                                }
+                                _ => false,
+                            })
+                        })
+                });
+                if !exempted {
+                    dead.entry(object)
+                        .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))
+                        .or_insert_with(|| {
+                            StateBasedMoveReasons::new(StateBasedMoveReason::ZeroLoyalty)
+                        });
+                }
             }
         }
         for object in self.characteristics.world_eliminations(&current)? {
@@ -2669,10 +2802,12 @@ impl EffectWindow {
             if self.characteristics.bestowed_auras.contains_key(&id) {
                 detach.insert(id);
             } else if object.has_type(CardType::Enchantment)
-                && matches!(
+                && (matches!(
                     object.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(_))
-                )
+                ) || object
+                    .current_enchantment_subtypes
+                    .contains(&crate::program::EnchantmentSubtype::Aura))
             {
                 dead.entry(id)
                     .and_modify(|causes| causes.insert(StateBasedMoveReason::IllegalAura))
@@ -2717,6 +2852,7 @@ impl EffectWindow {
                 }
             }
         }
+        dead.retain(|id, _| !current.get(*id).is_some_and(|c| c.cant_leave_battlefield));
         let mut losses = BTreeSet::new();
         for &player in &self.failed_draws {
             if self.window.participants().contains(&player)
@@ -2827,6 +2963,20 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
     ) -> Result<RuleProgress, EffectError> {
         loop {
+            if let Some(frame) = self.pending_scheme_choice_decision()? {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: journal,
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal: DamageJournal::default(),
+                        declarations: vec![],
+                        assignments: vec![],
+                        draws: DrawJournal::default(),
+                    },
+                    append,
+                ));
+            }
             if let Some(frame) = self.linked_return_decision()? {
                 return Ok(RuleProgress::new(
                     self,

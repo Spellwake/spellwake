@@ -230,6 +230,13 @@ pub enum PlayerCardType {
     Instant,
     Sorcery,
     Stickers,
+    Emblem,
+    Plane,
+    Phenomenon,
+    Scheme,
+    Conspiracy,
+    Dungeon,
+    HelperCard,
 }
 impl TryFrom<String> for PlayerCardType {
     type Error = InvalidPlayerWire;
@@ -245,6 +252,13 @@ impl TryFrom<String> for PlayerCardType {
             "instant" => Ok(Self::Instant),
             "sorcery" => Ok(Self::Sorcery),
             "stickers" => Ok(Self::Stickers),
+            "emblem" => Ok(Self::Emblem),
+            "plane" => Ok(Self::Plane),
+            "phenomenon" => Ok(Self::Phenomenon),
+            "scheme" => Ok(Self::Scheme),
+            "conspiracy" => Ok(Self::Conspiracy),
+            "dungeon" => Ok(Self::Dungeon),
+            "helper-card" => Ok(Self::HelperCard),
             _ => Err(InvalidPlayerWire),
         }
     }

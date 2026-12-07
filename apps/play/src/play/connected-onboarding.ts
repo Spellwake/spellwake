@@ -12,6 +12,7 @@ import {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
+import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 
 export type OnboardingQueryState =
   | { readonly status: "idle" | "loading" | "unavailable" }
@@ -68,8 +69,8 @@ export function useConnectedOnboarding(): {
       if (res.status !== "success") {
         throw new Error(
           res.status === "fail"
-            ? Object.values(res.data)[0] ?? "Couldn't claim starter deck."
-            : res.message,
+            ? friendlyFailMessage(res.data, "Couldn’t claim starter deck.")
+            : friendlyErrorMessage(res.message, "Couldn’t claim starter deck."),
         );
       }
       return claimStarterDeckResponseSchema.parse(res.data);
@@ -97,8 +98,8 @@ export function useConnectedOnboarding(): {
       if (res.status !== "success") {
         throw new Error(
           res.status === "fail"
-            ? Object.values(res.data)[0] ?? "Couldn't finish onboarding."
-            : res.message,
+            ? friendlyFailMessage(res.data, "Couldn’t finish onboarding.")
+            : friendlyErrorMessage(res.message, "Couldn’t finish onboarding."),
         );
       }
       return saveOnboardingReferralResponseSchema.parse(res.data);

@@ -96,24 +96,15 @@ export const filterControls = style({
   },
 });
 export const filterSelect = style({
-  minWidth: "168px",
+  width: t.size.toolbarSelectMd,
+  flexShrink: 0,
   "@container": {
     [TOOLBAR_STACKED]: {
-      flex: "1 1 140px",
+      flex: "1 1 160px",
+      width: "auto",
+      minWidth: "160px",
     },
   },
-});
-globalStyle(`${filterSelect} button`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  boxShadow: "none",
 });
 
 export const scroll = style({
@@ -161,32 +152,38 @@ export const tile = style({
   display: "flex",
   flexDirection: "column",
 });
-export const tileButton = style({
-  appearance: "none",
-  width: "100%",
+export const tileFooterRow = style({
   display: "flex",
-  flexDirection: "column",
   alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  width: "100%",
+  minWidth: 0,
+});
+/** Top-right sparkle notification dot for newly acquired sealed products in the grid. */
+export const newPackDot = style({
+  top: "10px",
+  right: "10px",
+  zIndex: 4,
+});
+export const inspectorTitleRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  minWidth: 0,
+});
+export const packQtyBadge = style({
+  flexShrink: 0,
+  minWidth: "46px",
+  padding: "5px 11px 6px",
+  borderRadius: "10px",
+  border: "1px solid rgba(215, 183, 124, 0.36)",
+  background: "rgba(65, 48, 29, 0.38)",
+  color: "#f0dfc0",
+  font: `21px/1 ${shellTokens.serif}`,
   textAlign: "center",
-  padding: "18px 16px 20px",
-  borderRadius: "16px",
-  border: "1px solid rgba(255, 244, 214, 0.08)",
-  background: "rgba(11, 14, 22, 0.54)",
-  color: shellTokens.ink,
-  cursor: "pointer",
-  transition: "border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: "rgba(232, 196, 122, 0.34)",
-      background: "rgba(16, 20, 31, 0.72)",
-    },
-    '&[aria-pressed="true"]': {
-      borderColor: "rgba(232, 196, 122, 0.72)",
-      background: "rgba(18, 23, 36, 0.82)",
-      boxShadow: "0 0 0 1px rgba(232, 196, 122, 0.24), 0 14px 32px rgba(0, 0, 0, 0.45)",
-    },
-    "&:focus-visible": focus,
-  },
+  whiteSpace: "nowrap",
 });
 export const wrapperSlot = style({
   position: "relative",
@@ -209,33 +206,12 @@ export const setName = style({
   color: shellTokens.ink,
   selectors: { [phone]: { fontSize: "19px", marginTop: "12px" } },
 });
-export const packProductSub = style({
-  margin: "4px 0 0",
-  font: `14px/1.3 ${t.font.face}`,
-  color: "#c6bca8",
-});
-export const inspectorStage = style({
-  position: "relative",
-  zIndex: 1,
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "20px 12px 12px",
-});
 export const inspectorTitle = style({
   position: "relative",
   zIndex: 1,
   margin: "8px 0 0",
   font: `500 28px/1.18 ${shellTokens.serif}`,
   color: shellTokens.ink,
-});
-export const inspectorMeta = style({
-  position: "relative",
-  zIndex: 1,
-  margin: "6px 0 0",
-  font: `15px/1.35 ${t.font.face}`,
-  color: "#cfc4b1",
 });
 export const inspectorAction = style({
   position: "relative",
@@ -249,9 +225,6 @@ export const owned = style({
   font: `24px/1.2 ${shellTokens.serif}`,
   color: "#e8dcc6",
 });
-export const openButton = style({ marginTop: "18px" });
-globalStyle(`${openButton} > button`, { minWidth: "194px" });
-
 /** A pack on the shelf: the 3D still, or the drawn wrapper until it is ready. */
 export const packArt = style({
   position: "relative",
@@ -273,23 +246,6 @@ export const still = style({
   },
 });
 /** Light crossing the foil on hover or focus, inside the pinked crimps. */
-export const stillSheen = style({
-  position: "absolute",
-  inset: "0.8% 0",
-  overflow: "hidden",
-  pointerEvents: "none",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      background:
-        "linear-gradient(100deg, transparent 30%, #ffffff38 46%, #ffffff10 54%, transparent 66%)",
-      mixBlendMode: "screen",
-      transform: "translateX(-120%) skewX(-16deg)",
-    },
-  },
-});
 /** A sealed pack, drawn in code: a foil wrapper with crimped ends, the set symbol and the label. */
 export const wrapper = style({
   position: "relative",
@@ -346,14 +302,6 @@ export const sheen = style({
     },
   },
 });
-globalStyle(
-  `${tile}:hover ${stillSheen}::after, ${tile}:focus-within ${stillSheen}::after`,
-  {
-    "@media": {
-      [standardMotion]: { animation: `${sheenSweep} 1.6s ${arrive} 1` },
-    },
-  },
-);
 export const emblem = style({
   position: "absolute",
   left: "50%",
@@ -402,35 +350,6 @@ export const label = style({
   textShadow: "0 2px 6px #000c",
 });
 /** The set's name, sized to the wrapper so a long word shrinks instead of breaking. */
-export const labelSet = style({
-  font: `9.5cqw/1.02 ${shellTokens.serif}`,
-  textTransform: "uppercase",
-  letterSpacing: "0.02em",
-  textWrap: "balance",
-});
-export const labelRule = style({
-  width: "74%",
-  height: "1px",
-  background: "linear-gradient(90deg, transparent, #f6e2b6, transparent)",
-  position: "relative",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      left: "50%",
-      top: "50%",
-      width: "6px",
-      height: "6px",
-      background: "#f6e2b6",
-      transform: "translate(-50%, -50%) rotate(45deg)",
-    },
-  },
-});
-export const labelKind = style({
-  font: `13px/1 ${shellTokens.serif}`,
-  letterSpacing: "0.24em",
-  textTransform: "uppercase",
-});
 /** A pack still loading: the wrapper's shape, dark and plain. */
 export const blank = style({
   display: "block",
@@ -459,22 +378,6 @@ export const quietTitle = style({
   color: shellTokens.ink,
   textAlign: "center",
 });
-export const textLink = style({
-  appearance: "none",
-  display: "block",
-  margin: "14px auto 0",
-  padding: "6px 4px",
-  border: 0,
-  background: "none",
-  color: shellTokens.ink,
-  font: `25px/1.2 ${shellTokens.serif}`,
-  textDecoration: "underline",
-  textUnderlineOffset: "5px",
-  cursor: "pointer",
-  selectors: { "&:focus-visible": focus },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-
 /** The opening stage: borderless over the whole window, the library inert below. */
 export const stage = style({
   position: "fixed",
@@ -522,7 +425,8 @@ export const stageHead = style({
   alignItems: "start",
   gap: "12px",
   paddingTop: "30px",
-  selectors: { [phone]: { paddingTop: "6px" } },
+  paddingBottom: "20px",
+  selectors: { [phone]: { paddingTop: "6px", paddingBottom: "12px" } },
 });
 export const stageClose = style({
   justifySelf: "end",
@@ -549,11 +453,38 @@ globalStyle(`${stageClose} svg`, { width: "30px", height: "30px" });
 export const stageTitle = style({
   gridColumn: 2,
   margin: 0,
-  font: `44px/1.15 ${shellTokens.serif}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "11px",
+  font: `28px/1.18 ${shellTokens.serif}`,
   fontWeight: 400,
   textAlign: "center",
   textShadow: "0 2px 10px #000",
-  selectors: { [phone]: { fontSize: "30px", paddingTop: "6px" } },
+  selectors: { [phone]: { fontSize: "21px", gap: "8px", paddingTop: "4px" } },
+});
+export const stageTitleSymbol = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7))",
+});
+globalStyle(`${stageTitleSymbol} img`, {
+  width: "26px",
+  height: "26px",
+  maxWidth: "26px",
+  maxHeight: "26px",
+});
+globalStyle(`${stageTitleSymbol} img`, {
+  "@media": {
+    "(max-width: 767px)": {
+      width: "20px",
+      height: "20px",
+      maxWidth: "20px",
+      maxHeight: "20px",
+    },
+  },
 });
 export const stageBody = style({
   flex: 1,
@@ -562,10 +493,14 @@ export const stageBody = style({
   flexDirection: "column",
   alignItems: "center",
   overflowY: "auto",
-  padding: "0 4% 40px",
+  padding: "16px 4% 40px",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  selectors: { [phone]: { padding: "0 4px 28px" } },
+  WebkitMaskImage:
+    "linear-gradient(180deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
+  maskImage:
+    "linear-gradient(180deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
+  selectors: { [phone]: { padding: "12px 4px 28px" } },
 });
 export const status = style({
   display: "flex",
@@ -580,6 +515,7 @@ export const status = style({
 export const packArea = style({
   flex: 1,
   minHeight: "240px",
+  margin: "12px 0 28px",
   alignSelf: "stretch",
 });
 export const statusStaged = style([
@@ -603,32 +539,55 @@ export const spinner = style({
 });
 
 export const cards = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(7, minmax(0, 184px))",
+  display: "flex",
+  flexWrap: "wrap",
   justifyContent: "center",
   gap: "22px 16px",
   width: "100%",
-  margin: "56px 0 0",
-  padding: 0,
+  maxWidth: "calc(5 * 184px + 4 * 16px)",
+  margin: "auto",
+  padding: "16px 0",
   listStyle: "none",
   perspective: "1400px",
   selectors: {
     [phone]: {
-      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+      maxWidth: "100%",
       gap: "14px 10px",
-      marginTop: "28px",
+      margin: "20px auto auto",
     },
-    [phoneLandscape]: { gridTemplateColumns: "repeat(7, minmax(0, 1fr))" },
-  },
-  "@media": {
-    "(max-aspect-ratio: 1/1)": {
-      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+    [phoneLandscape]: {
+      maxWidth: "100%",
     },
   },
 });
+globalStyle(`${cards} > li`, {
+  flex: "0 0 min(184px, calc((100% - 64px) / 5))",
+  minWidth: 0,
+  "@media": {
+    "(max-aspect-ratio: 1/1)": {
+      flex: "0 0 calc((100% - 48px) / 4)",
+    },
+  },
+});
+globalStyle(`:root[data-device="phone"] ${cards} > li`, {
+  flex: "0 0 calc((100% - 20px) / 3)",
+});
 /** Laid out but unseen while the 3D cards are dealt onto it. */
 export const cardsDealing = style([cards, { opacity: 0 }]);
-/** One card slot: a button that turns the card over. Revealed, it stays focusable. */
+/** Interactive tilt wrapper around each card slot so revealed cards react in 3D on hover. */
+export const slotTilt = style({
+  position: "relative",
+  width: "100%",
+  transformStyle: "preserve-3d",
+  transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+  willChange: "transform",
+  selectors: {
+    "&:hover": {
+      zIndex: 4,
+    },
+  },
+});
+/** One card slot: a button that turns the card over or zooms it forward once revealed. */
 export const slot = style({
   appearance: "none",
   position: "relative",
@@ -643,7 +602,6 @@ export const slot = style({
   transformStyle: "preserve-3d",
   selectors: {
     "&:focus-visible": focus,
-    '&[aria-disabled="true"]': { cursor: "default" },
   },
 });
 export const side = style({
@@ -676,14 +634,23 @@ export const actions = style({
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "center",
-  gap: "40px",
-  marginTop: "auto",
-  paddingTop: "48px",
-  selectors: { [phone]: { gap: "14px", paddingTop: "28px" } },
+  alignItems: "center",
+  minHeight: "84px",
+  marginTop: "0",
+  paddingTop: "24px",
+  selectors: { [phone]: { paddingTop: "18px" } },
+});
+export const actionsGroup = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  alignItems: "center",
+  gap: "24px",
+  selectors: { [phone]: { gap: "14px" } },
 });
 export const actionsDealing = style([actions, { opacity: 0 }]);
-globalStyle(`${actions} > button`, { minWidth: "234px" });
-globalStyle(`${actions} > button`, {
+globalStyle(`${actionsGroup} > button`, { minWidth: "234px" });
+globalStyle(`${actionsGroup} > button`, {
   "@media": { [touch]: { minWidth: "150px" } },
 });
 /** Named for assistive technology only: the section's heading, where focus lands when the last pack goes. */
@@ -694,4 +661,94 @@ export const srOnly = style({
   overflow: "hidden",
   clip: "rect(0 0 0 0)",
   whiteSpace: "nowrap",
+});
+export const openAnotherBtn = style({});
+export const openAnotherArrow = style({
+  position: "relative",
+  top: "-0.5px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  lineHeight: 0,
+  flexShrink: 0,
+  transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${openAnotherBtn}:hover:not(:disabled) &`]: {
+      transform: "translateX(3px)",
+    },
+  },
+});
+
+/** Centered 3D opening stage for non-booster-pack sealed containers & boxes. */
+export const sealedStageHost = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 2,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  pointerEvents: "none",
+  transition: "opacity 240ms ease, transform 240ms ease",
+  opacity: 1,
+  transform: "scale(1)",
+});
+export const sealedStageExiting = style([
+  sealedStageHost,
+  {
+    opacity: 0,
+    transform: "scale(1.06)",
+  },
+]);
+export const sealedStageModel = style({
+  width: "min(520px, 78vw)",
+  height: "min(520px, 66vh)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+
+/** Bare borderless 3D sealed product slot in the opening result grid (no card chrome, badge, or label). */
+export const sealedGrantSlot = style({
+  appearance: "none",
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  aspectRatio: "63 / 88",
+  padding: 0,
+  border: 0,
+  borderRadius: t.radius.md,
+  background: "none",
+  cursor: "pointer",
+  selectors: {
+    "&:focus-visible": focus,
+  },
+});
+export const sealedGrantStill = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  height: "100%",
+  filter: "drop-shadow(0 16px 22px rgba(0, 0, 0, 0.72))",
+});
+export const sealedZoomSubject = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  pointerEvents: "auto",
+  cursor: "grab",
+  filter: "drop-shadow(0 28px 46px rgba(0, 0, 0, 0.78))",
+});
+export const sealedZoomStill = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  pointerEvents: "none",
 });

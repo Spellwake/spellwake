@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fetchImageCors } from "./fetch-image-cors";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   buildBakedPackMaps,
@@ -76,36 +77,6 @@ function mixRgb(
   ];
 }
 
-async function fetchImageCors(
-  url: string | null | undefined,
-): Promise<ImageBitmap | HTMLImageElement | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { mode: "cors", credentials: "omit" });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (typeof createImageBitmap === "function") {
-      try {
-        return await createImageBitmap(blob);
-      } catch {
-        // Fallback for SVG blobs.
-      }
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      return await new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = objectUrl;
-      });
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    return null;
-  }
-}
 
 function renderTintedSymbol(
   symbolImg: ImageBitmap | HTMLImageElement | null,
@@ -374,18 +345,24 @@ function paintPrereleasePanel(
   bCtx.fillStyle = "rgb(212, 212, 212)";
   bCtx.fillText(displayName, cx, titleBaselineY);
 
-  // Dark pill badge
+  // Dark pill badge — dynamic from product label/override rather than hardcoding "PRERELEASE PACK".
+  const badgeLabel = (skin.retailBadgeOverride || "PRERELEASE PACK")
+    .trim()
+    .toUpperCase();
+  const isPrerelease = badgeLabel.includes("PRERELEASE");
   const subTxt =
     panelKind === "lid" || panelKind === "marquee"
       ? (
           skin.contentsLineOverride ??
-          "PRERELEASE PACK  ·  6 PLAY BOOSTERS  ·  FOIL PROMO  ·  D20"
+          (isPrerelease
+            ? "PRERELEASE PACK  ·  6 BOOSTERS  ·  FOIL PROMO  ·  D20"
+            : skin.packCount
+              ? `${badgeLabel}  ·  ${skin.packCount} PACKS`
+              : badgeLabel)
         )
           .trim()
           .toUpperCase()
-      : panelKind === "front"
-        ? "PRERELEASE PACK"
-        : "PRERELEASE";
+      : badgeLabel;
 
   let subPx = Math.max(
     13,

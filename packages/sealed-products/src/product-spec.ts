@@ -88,6 +88,8 @@ export interface SealedProductSkin {
   readonly retailBadgeOverride?: string | null;
   /** Optional custom contents micro-line printed on packaging (e.g. "12 COLLECTOR BOOSTERS · 15 CARDS"). */
   readonly contentsLineOverride?: string | null;
+  /** Hide interior booster-pack meshes when a multi-deck box (e.g. Beginner Box) contains only fixed decks/cards. */
+  readonly hideInnerBoosterPacks?: boolean;
   /** Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats. */
   readonly legalityScope?: SealedLegalityScope;
 }

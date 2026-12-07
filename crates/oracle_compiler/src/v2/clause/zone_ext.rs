@@ -648,10 +648,10 @@ pub(super) fn try_parse_put_ext(
         ts.restore(cp);
     }
 
-    // 7. `put(s) that pile <dest> [and the other <dest2>]`
+    // 7. `put(s) [the cards in] that pile <dest> [and (the other [pile] | the rest) <dest2>]`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["that", "pile"])
+        if ts.eat_any_phrase(&[&["the", "cards", "in", "that", "pile"], &["that", "pile"]])
             && let Ok((mut d1, m1)) = try_parse(ts, parse_zone_dest)
         {
             parse_trailing_under_control(ts, &mut d1);
@@ -664,8 +664,11 @@ pub(super) fn try_parse_put_ext(
                 None,
             )];
             let ocp = ts.checkpoint();
-            if ts.eat_any_phrase(&[&["and", "the", "other", "pile"], &["and", "the", "other"]])
-                && let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest)
+            if ts.eat_any_phrase(&[
+                &["and", "the", "other", "pile"],
+                &["and", "the", "other"],
+                &["and", "the", "rest"],
+            ]) && let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest)
             {
                 parse_trailing_under_control(ts, &mut d2);
                 out.push(move_zone_op(
@@ -1913,30 +1916,58 @@ pub(super) fn try_parse_exile_ext(
             } else {
                 None
             };
-            if let Some(count) = cnt_opt
-                && ts.eat_phrase(&["of", "each", "of", "those"])
-            {
-                let zowner = if ts.eat_phrase(&["opponents'", "libraries"]) {
-                    Some(ZoneOwner::ThoseOpponents)
-                } else if ts.eat_phrase(&["players'", "libraries"]) {
-                    Some(ZoneOwner::ThosePlayers)
-                } else {
-                    None
-                };
-                if let Some(owner) = zowner {
-                    let zone = ZoneRef {
-                        zone: ZoneKind::Library,
-                        owner,
+            if let Some(count) = cnt_opt {
+                if ts.eat_phrase(&["of", "each", "of", "those"]) {
+                    let zowner = if ts.eat_phrase(&["opponents'", "libraries"]) {
+                        Some(ZoneOwner::ThoseOpponents)
+                    } else if ts.eat_phrase(&["players'", "libraries"]) {
+                        Some(ZoneOwner::ThosePlayers)
+                    } else {
+                        None
                     };
-                    return Some(Ok((
-                        vec![Effect::ExileFromLibraryPosition {
-                            actor,
-                            zone,
-                            position: crate::v2::ir::LibraryPosition::Top,
-                            count: exact_count(count),
-                        }],
-                        (),
-                    )));
+                    if let Some(owner) = zowner {
+                        let zone = ZoneRef {
+                            zone: ZoneKind::Library,
+                            owner,
+                        };
+                        return Some(Ok((
+                            vec![Effect::ExileFromLibraryPosition {
+                                actor,
+                                zone,
+                                position: crate::v2::ir::LibraryPosition::Top,
+                                count: exact_count(count),
+                            }],
+                            (),
+                        )));
+                    }
+                } else if ts.eat_word("of")
+                    && let Some(n) = ts.next_number(false)
+                    && n >= 1
+                    && let Ok(n_u8) = u8::try_from(n)
+                    && ts.eat_word("target")
+                {
+                    let zowner = if ts.eat_phrase(&["opponents'", "libraries"]) {
+                        Some(ZoneOwner::TargetOpponents(n_u8))
+                    } else if ts.eat_phrase(&["players'", "libraries"]) {
+                        Some(ZoneOwner::TargetPlayers(n_u8))
+                    } else {
+                        None
+                    };
+                    if let Some(owner) = zowner {
+                        let zone = ZoneRef {
+                            zone: ZoneKind::Library,
+                            owner,
+                        };
+                        return Some(Ok((
+                            vec![Effect::ExileFromLibraryPosition {
+                                actor,
+                                zone,
+                                position: crate::v2::ir::LibraryPosition::Top,
+                                count: exact_count(count),
+                            }],
+                            (),
+                        )));
+                    }
                 }
             }
         }
@@ -2260,12 +2291,20 @@ pub(super) fn try_parse_exile_ext(
                     ZoneOwner::ThoseOpponents => Some(PlayerRef::ThoseOpponents),
                     ZoneOwner::ThosePlayers => Some(PlayerRef::ThosePlayers),
                     ZoneOwner::EnchantedPlayer => Some(PlayerRef::EnchantedPlayer),
+                    ZoneOwner::ChallengeDeck(c) => Some(PlayerRef::ChallengeDeck(c)),
                     ZoneOwner::Default
                     | ZoneOwner::Any
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
                     | ZoneOwner::TheirControllers
-                    | ZoneOwner::ThatCreatureOwner => None,
+                    | ZoneOwner::ThatCreatureOwner
+                    | ZoneOwner::TargetPlayers(_)
+                    | ZoneOwner::TargetOpponents(_)
+                    | ZoneOwner::UpToOneTargetOpponent
+                    | ZoneOwner::PlayerToRight
+                    | ZoneOwner::PlayerToLeft
+                    | ZoneOwner::SelfOwnersOpponent
+                    | ZoneOwner::HandContainingSelf => None,
                 };
                 if let Some(player) = player_opt {
                     return Some(Ok((
@@ -2340,6 +2379,32 @@ pub(super) fn try_parse_discard_ext(
         hand: false,
         random: false,
     };
+    // 0. `discard(s) a total of <val> <flt>` (`Event: Krang's Stratagem`)
+    {
+        let tcp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "total", "of"])
+            && let Ok(count) = try_parse(ts, parse_value_expr)
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            let random = ts.eat_phrase(&["at", "random"]);
+            return Some(Ok((
+                vec![counted_zone_op(
+                    actor,
+                    ZoneOpKind::DiscardTotal { random },
+                    SubjectRef::Group(Box::new(flt)),
+                    default_hand(),
+                    None,
+                    Some(CountSpec {
+                        count,
+                        up_to: false,
+                        any_number: false,
+                    }),
+                )],
+                (),
+            )));
+        }
+        ts.restore(tcp);
+    }
     // 1. `discard(s) (half | a third of) the cards in their/your hand [, rounded up/down]`
     {
         let cp = ts.checkpoint();
@@ -2566,6 +2631,29 @@ pub(super) fn try_parse_return_ext(
                 )],
                 (),
             )));
+        }
+        ts.restore(cp);
+    }
+
+    // 3b. `return(s) one of those cards [from <zone>] <dest>` (`Goblin Scrapdelver`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["one", "of", "those", "cards"]) {
+            let from = super::parse_from_zone_list(ts).unwrap_or_default();
+            if let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest) {
+                parse_trailing_under_control(ts, &mut dest);
+                return Some(Ok((
+                    vec![move_zone_op(
+                        actor,
+                        SubjectRef::OneOfThem(ValueExpr::Const(1)),
+                        from,
+                        dest,
+                        modifiers,
+                        None,
+                    )],
+                    (),
+                )));
+            }
         }
         ts.restore(cp);
     }
@@ -3029,6 +3117,30 @@ pub(super) fn try_parse_reveal_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    // `reveal(s) it and place(s) it anywhere within (their|your) program` (`The Grand Calcutron`)
+    if ts.eat_phrase(&["it", "and"])
+        && ts.eat_any_word(&["place", "places"])
+        && ts.eat_phrase(&["it", "anywhere", "within"])
+        && ts.eat_any_phrase(&[&["their", "program"], &["your", "program"]])
+    {
+        return Some(Ok((
+            vec![
+                super::simple_zone_op(
+                    actor,
+                    ZoneOpKind::Reveal,
+                    SubjectRef::Anaphora(AnaphoraRef::It),
+                    Vec::new(),
+                    None,
+                ),
+                Effect::PlaceInProgram {
+                    player: actor,
+                    object: SubjectRef::Anaphora(AnaphoraRef::It),
+                },
+            ],
+            (),
+        )));
+    }
+    ts.restore(cp);
     // `reveal(s) the number (you|they) chose` (`The Toymaker's Trap`)
     if ts.eat_any_phrase(&[
         &["the", "number", "you", "chose"],

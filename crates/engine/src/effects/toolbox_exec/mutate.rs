@@ -42,12 +42,38 @@ impl EffectWindow {
             entry: entry.id(),
             instruction: index,
         };
+        let explicit_library_owner = match &spec.library_owner {
+            Some(owner_sel) => self
+                .eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    owner_sel,
+                    self.resolution_cursor(),
+                )?
+                .first()
+                .copied(),
+            None => None,
+        };
         let mut drawn_ids = Vec::new();
         for seat in seats {
             if !amount.is_positive() {
                 continue;
             }
-            match self.draw_with_replacements(seat, amount.clone(), origin, ctx.append)? {
+            let lib_owner = if spec.library_owner.is_some() {
+                let Some(owner) = explicit_library_owner else {
+                    continue;
+                };
+                owner
+            } else {
+                seat
+            };
+            match self.draw_with_replacements_from_library(
+                seat,
+                lib_owner,
+                amount.clone(),
+                origin,
+                ctx.append,
+            )? {
                 Ok(completed) => {
                     for ev in &completed.events {
                         if let crate::draw::DrawEvent::Drawn { after, .. } = ev {
@@ -394,6 +420,22 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
                     self.triggers
                         .delay_earthbend_return(target, source_appearance, controller);
+                    let before_bend = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_bend,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                player: controller,
+                                action: crate::program::PlayerTriggerAction::Earthbent,
+                            }])
+                        },
+                    )?;
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
@@ -448,6 +490,7 @@ impl EffectWindow {
         let pending_reply = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_prompt_reply.take());
+        let had_pending_reply = pending_reply.is_some();
         if let ObjectMutation::Counters(CounterOp::EachKind(
             crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { from },
         )) = &spec.op
@@ -684,14 +727,33 @@ impl EffectWindow {
 
         match &spec.op {
             ObjectMutation::TapState(TapStateOp::Set(tap)) => {
+                let evaluated = if *tap {
+                    Some(self.evaluated_characteristics()?)
+                } else {
+                    None
+                };
                 let changing: Vec<ObjectId> = selected
                     .iter()
                     .copied()
                     .filter(|id| {
                         self.window.cards().get(*id).and_then(GameObject::tapped) == Some(!*tap)
+                            && !evaluated.as_ref().is_some_and(|ev| {
+                                ev.get(*id)
+                                    .is_some_and(|o| o.cant_become_tapped_except_attacking)
+                            })
                     })
                     .collect();
                 if !changing.is_empty() {
+                    if *tap {
+                        for &id in &changing {
+                            self.turn_face_up_if_pending_before_event(
+                                id,
+                                crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                        }
+                    }
                     let before = self.rules_snapshot(None)?;
                     let occurrences = if *tap {
                         let (window, changes) =
@@ -708,11 +770,15 @@ impl EffectWindow {
                 mutated = selected;
             }
             ObjectMutation::TapState(TapStateOp::Toggle) => {
+                let evaluated = self.evaluated_characteristics()?;
                 let to_tap: Vec<ObjectId> = selected
                     .iter()
                     .copied()
                     .filter(|id| {
                         self.window.cards().get(*id).and_then(GameObject::tapped) == Some(false)
+                            && !evaluated
+                                .get(*id)
+                                .is_some_and(|o| o.cant_become_tapped_except_attacking)
                     })
                     .collect();
                 let to_untap: Vec<ObjectId> = selected
@@ -723,6 +789,14 @@ impl EffectWindow {
                     })
                     .collect();
                 if !to_tap.is_empty() {
+                    for &id in &to_tap {
+                        self.turn_face_up_if_pending_before_event(
+                            id,
+                            crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                            cause.clone(),
+                            ctx.append,
+                        )?;
+                    }
                     let before = self.rules_snapshot(None)?;
                     let (window, changes) = self.window.tap_for_effect(entry.id(), &to_tap)?;
                     self.window = window;
@@ -763,6 +837,18 @@ impl EffectWindow {
                             combat.reconcile(|combatant, _| {
                                 changed.binary_search(&combatant.object()).is_err()
                             });
+                        }
+                        if let Some(src) = match entry.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            StackKind::CardSpell(id) => Some(*id),
+                            _ => None,
+                        } {
+                            self.characteristics
+                                .phased_out_by_source
+                                .entry(src)
+                                .or_default()
+                                .extend(changed.iter().copied());
                         }
                         mutated = changed.clone();
                         succeeded = true;
@@ -844,6 +930,11 @@ impl EffectWindow {
                     let before = self.rules_snapshot(None)?;
                     let changed = self.window.phase_in(&to_phase_in)?;
                     if !changed.is_empty() {
+                        self.phased_out_until_attraction_roll
+                            .retain(|(id, _, _)| !changed.contains(id));
+                        for id in &changed {
+                            self.phased_out_until_planeswalk.remove(id);
+                        }
                         mutated = changed.clone();
                         succeeded = true;
                         self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
@@ -901,6 +992,125 @@ impl EffectWindow {
                         for &id in &changed {
                             holds.push((id, *tap_on_phase_in));
                         }
+                        self.characteristics
+                            .phased_out_by_source
+                            .entry(src)
+                            .or_default()
+                            .extend(changed.iter().copied());
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilAttractionRollAtMost {
+                player,
+                max_roll,
+            }) => {
+                let source_id = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                if !selected.is_empty() {
+                    let roller_seat =
+                        self.resolving_player_identity_at(*player, self.resolution_cursor())?;
+                    let before = self.rules_snapshot(None)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        if let Some(src) = source_id {
+                            self.characteristics
+                                .phased_out_by_source
+                                .entry(src)
+                                .or_default()
+                                .extend(changed.iter().copied());
+                        }
+                        for &id in &changed {
+                            self.phased_out_until_attraction_roll.push((
+                                id,
+                                roller_seat,
+                                *max_roll,
+                            ));
+                        }
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilPlaneswalk) => {
+                let source_id = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                if !selected.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        if let Some(src) = source_id {
+                            self.characteristics
+                                .phased_out_by_source
+                                .entry(src)
+                                .or_default()
+                                .extend(changed.iter().copied());
+                        }
+                        self.phased_out_until_planeswalk
+                            .extend(changed.iter().copied());
                         mutated = changed.clone();
                         succeeded = true;
                         self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
@@ -944,6 +1154,7 @@ impl EffectWindow {
                         continue;
                     }
                     let before = self.rules_snapshot(None)?;
+                    self.characteristics.turn_face_up_before_events.remove(&id);
                     self.window.set_orientation(id, None)?;
                     mutated.push(id);
                     self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
@@ -1016,6 +1227,16 @@ impl EffectWindow {
                     )?;
                     mutated = selected;
                     succeeded = true;
+                }
+            }
+            ObjectMutation::RemoveAllMarkedDamage => {
+                for &id in &selected {
+                    let had_dmg = self.damage.remove(&id).is_some();
+                    let had_dt = self.deathtouch_damage.remove(&id);
+                    if had_dmg || had_dt {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
                 }
             }
             ObjectMutation::Goad { by, duration } => {
@@ -1500,12 +1721,51 @@ impl EffectWindow {
                     self.resolution_cursor(),
                     source_id,
                 )?;
-                if n.is_positive() && !selected.is_empty() {
+                let placed = if n.is_positive() && !selected.is_empty() {
                     let pairs: Vec<(ObjectId, RulesInteger)> =
                         selected.iter().map(|&id| (id, n.clone())).collect();
-                    self.place_divided_counters(*kind, pairs, cause, ctx.append)?;
-                    mutated = selected;
-                    succeeded = true;
+                    self.place_divided_counters_recorded(*kind, pairs, cause, ctx.append)?
+                } else {
+                    Vec::new()
+                };
+                mutated = placed.iter().map(|(id, _)| *id).collect();
+                succeeded = !placed.is_empty();
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_counters_placed = placed
+                        .into_iter()
+                        .map(|(id, amt)| (id, *kind, amt))
+                        .collect();
+                }
+            }
+            ObjectMutation::Counters(CounterOp::AddBoundKind {
+                kind_binding,
+                amount,
+            }) => {
+                if let Some(kind) = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.counter_kind(*kind_binding))
+                {
+                    let n = self.resolve_value_expr_with_source(
+                        controller,
+                        amount,
+                        self.resolution_cursor(),
+                        source_id,
+                    )?;
+                    let placed = if n.is_positive() && !selected.is_empty() {
+                        let pairs: Vec<(ObjectId, RulesInteger)> =
+                            selected.iter().map(|&id| (id, n.clone())).collect();
+                        self.place_divided_counters_recorded(kind, pairs, cause, ctx.append)?
+                    } else {
+                        Vec::new()
+                    };
+                    mutated = placed.iter().map(|(id, _)| *id).collect();
+                    succeeded = !placed.is_empty();
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_counters_placed = placed
+                            .into_iter()
+                            .map(|(id, amt)| (id, kind, amt))
+                            .collect();
+                    }
                 }
             }
             ObjectMutation::Counters(CounterOp::Remove { kind, amount }) => {
@@ -2091,14 +2351,59 @@ impl EffectWindow {
                     }
                 }
             }
-            ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker { kind, optional: _ }) => {
-                let kind_str = match kind {
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                kind,
+                optional: _,
+                free,
+                max_ticket_cost,
+            }) => {
+                // CR 123.1: Putting "a sticker" (`StickerKind::Any`) chooses a concrete sticker
+                // kind (name, art, ability, or power/toughness) before placing it.
+                let resolved_kind = if *kind == crate::toolbox::StickerKind::Any
+                    && !selected.is_empty()
+                {
+                    let chosen = self
+                        .resolution_cursor_mut()
+                        .and_then(|c| c.chosen_option_index.take());
+                    let Some(idx) = chosen else {
+                        if had_pending_reply && let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_prompt_reply = Some(PromptChoiceReply::Objects(selected));
+                        }
+                        return Ok(StepOutcome::Pending(self.option_frame(
+                            entry.id(),
+                            index,
+                            controller,
+                            vec![
+                                "Name sticker".to_owned(),
+                                "Art sticker".to_owned(),
+                                "Ability sticker".to_owned(),
+                                "Power/Toughness sticker".to_owned(),
+                            ],
+                        )?));
+                    };
+                    match idx {
+                        0 => crate::toolbox::StickerKind::Name,
+                        1 => crate::toolbox::StickerKind::Art,
+                        2 => crate::toolbox::StickerKind::Ability,
+                        _ => crate::toolbox::StickerKind::PowerToughness,
+                    }
+                } else {
+                    *kind
+                };
+                let kind_str = match resolved_kind {
                     crate::toolbox::StickerKind::Any => "any",
                     crate::toolbox::StickerKind::Name => "name",
                     crate::toolbox::StickerKind::Art => "art",
                     crate::toolbox::StickerKind::Ability => "ability",
                     crate::toolbox::StickerKind::PowerToughness => "power_toughness",
                 };
+                let max_cost: Option<RulesInteger> = match max_ticket_cost {
+                    Some(expr) => Some(self.resolve_value_expr(controller, expr)?.max(0.into())),
+                    None => None,
+                };
+                let ticket_kind = crate::effects::CounterKind::from_oracle_label("ticket");
+                let before = self.rules_snapshot(None)?;
+                let mut stickered_ids: Vec<ObjectId> = Vec::new();
                 for id in selected {
                     if self.window.cards().get(id).is_some() {
                         let sheet_card = {
@@ -2108,29 +2413,89 @@ impl EffectWindow {
                             );
                             deck.active.or_else(|| deck.advance_top())
                         };
-                        let sticker_val = sheet_card
+                        let sheet_opt = sheet_card
                             .and_then(|cid| self.programs.get(&cid))
-                            .and_then(|prog| prog.sticker_sheet.as_deref())
-                            .and_then(|sheet| match kind {
-                                crate::toolbox::StickerKind::PowerToughness => sheet
-                                    .pt_rows
-                                    .first()
-                                    .map(|pt| format!("{}/{}", pt.power, pt.toughness)),
-                                crate::toolbox::StickerKind::Ability => {
-                                    sheet.ability_rows.first().map(|row| format!("{row:?}"))
+                            .and_then(|prog| prog.sticker_sheet.as_deref());
+                        let available_tickets = ticket_kind.map_or_else(
+                            || RulesInteger::from(0),
+                            |tk| self.player_counters_of_kind(controller, tk),
+                        );
+                        let row_eligible = |cost: u8| -> bool {
+                            let c = RulesInteger::from(i64::from(cost));
+                            max_cost.as_ref().is_none_or(|cap| c <= *cap)
+                                && (*free || c <= available_tickets)
+                        };
+                        let mut paid_ticket_cost: u8 = 0;
+                        let placed_ability_row =
+                            if resolved_kind == crate::toolbox::StickerKind::Ability {
+                                if let Some(sheet) = sheet_opt {
+                                    let Some(row) = sheet
+                                        .ability_rows
+                                        .iter()
+                                        .find(|r| row_eligible(r.ticket_cost))
+                                        .cloned()
+                                    else {
+                                        // CR 123.5b: No eligible ability sticker meets max_ticket_cost / {TK}.
+                                        continue;
+                                    };
+                                    paid_ticket_cost = row.ticket_cost;
+                                    Some(row)
+                                } else {
+                                    None
                                 }
-                                crate::toolbox::StickerKind::Any
-                                | crate::toolbox::StickerKind::Name
-                                | crate::toolbox::StickerKind::Art => sheet_card
-                                    .and_then(|cid| self.programs.get(&cid))
-                                    .and_then(|prog| prog.names.iter().next())
-                                    .map(|name| name.as_str().to_owned()),
-                            })
-                            .map_or(
-                                crate::toolbox::TagValue::Flag(true),
-                                crate::toolbox::TagValue::Text,
-                            );
-                        if *kind == crate::toolbox::StickerKind::Name
+                            } else {
+                                None
+                            };
+                        let placed_pt_row =
+                            if resolved_kind == crate::toolbox::StickerKind::PowerToughness {
+                                if let Some(sheet) = sheet_opt {
+                                    let Some(pt) = sheet
+                                        .pt_rows
+                                        .iter()
+                                        .find(|r| row_eligible(r.ticket_cost))
+                                        .cloned()
+                                    else {
+                                        // CR 123.5c: No eligible P/T sticker meets max_ticket_cost / {TK}.
+                                        continue;
+                                    };
+                                    paid_ticket_cost = pt.ticket_cost;
+                                    Some(pt)
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            };
+                        if !*free
+                            && paid_ticket_cost > 0
+                            && let Some(tk) = ticket_kind
+                        {
+                            let cost_int = RulesInteger::from(i64::from(paid_ticket_cost));
+                            if let Some(row) = self.characteristics.player_counters.get_mut(&tk)
+                                && let Some(count) = row.get_mut(&controller)
+                            {
+                                *count = count.minus(&cost_int).max(0.into());
+                            }
+                        }
+                        let sticker_val = match resolved_kind {
+                            crate::toolbox::StickerKind::PowerToughness => placed_pt_row
+                                .as_ref()
+                                .map(|pt| format!("{}/{}", pt.power, pt.toughness)),
+                            crate::toolbox::StickerKind::Ability => {
+                                placed_ability_row.as_ref().map(|row| format!("{row:?}"))
+                            }
+                            crate::toolbox::StickerKind::Any
+                            | crate::toolbox::StickerKind::Name
+                            | crate::toolbox::StickerKind::Art => sheet_card
+                                .and_then(|cid| self.programs.get(&cid))
+                                .and_then(|prog| prog.names.iter().next())
+                                .map(|name| name.as_str().to_owned()),
+                        }
+                        .map_or(
+                            crate::toolbox::TagValue::Flag(true),
+                            crate::toolbox::TagValue::Text,
+                        );
+                        if resolved_kind == crate::toolbox::StickerKind::Name
                             && let crate::toolbox::TagValue::Text(ref name) = sticker_val
                         {
                             self.characteristics
@@ -2138,6 +2503,12 @@ impl EffectWindow {
                                 .entry(id)
                                 .or_default()
                                 .push(name.clone());
+                        }
+                        if let Some(row) = placed_ability_row {
+                            self.characteristics.record_ability_sticker(id, row)?;
+                        }
+                        if let Some(pt) = placed_pt_row {
+                            self.characteristics.record_pt_sticker(id, pt)?;
                         }
                         self.object_tags.set(
                             id,
@@ -2149,9 +2520,31 @@ impl EffectWindow {
                             crate::toolbox::TagKey::Label("STICKERED".to_owned()),
                             crate::toolbox::TagValue::Flag(true),
                         );
+                        stickered_ids.push(id);
                         mutated.push(id);
                         succeeded = true;
                     }
+                }
+                if !stickered_ids.is_empty() {
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(stickered_ids
+                                .iter()
+                                .map(|&object| RulesOccurrence::StickerPut {
+                                    player: controller,
+                                    object,
+                                    kind: resolved_kind,
+                                })
+                                .collect())
+                        },
+                    )?;
                 }
             }
             ObjectMutation::Control(ControlOp::Gain {
@@ -2305,6 +2698,7 @@ impl EffectWindow {
                 defender_object,
             }) => {
                 let res_cursor = self.resolution_cursor();
+                let eval = self.evaluated_characteristics()?;
                 let mut target_pair: Option<(SeatId, Option<ObjectId>)> = None;
                 if let Some(do_q) = defender_object
                     && let Some(obj_id) = self
@@ -2313,7 +2707,10 @@ impl EffectWindow {
                         .next()
                     && let Some(obj) = self.window.cards().get(obj_id)
                     && obj.zone() == ObjectZone::Battlefield
-                    && let Some(ctrl) = obj.controller()
+                    && let Some(ctrl) = eval
+                        .get(obj_id)
+                        .and_then(|e| e.controller)
+                        .or_else(|| obj.controller())
                 {
                     target_pair = Some((ctrl, Some(obj_id)));
                 }
@@ -2329,19 +2726,24 @@ impl EffectWindow {
                 if let Some((defender_seat, defender_walker)) = target_pair
                     && self.combat.is_some()
                 {
-                    let eval = self.evaluated_characteristics()?;
                     let mut eligible: Vec<crate::combat::Combatant> = Vec::new();
                     for &id in &selected {
                         let Some(obj) = self.window.cards().get(id) else {
                             continue;
                         };
+                        let current_ctrl = eval
+                            .get(id)
+                            .and_then(|e| e.controller)
+                            .or_else(|| obj.controller());
                         if obj.zone() != ObjectZone::Battlefield
-                            || obj.controller() == Some(defender_seat)
+                            || current_ctrl == Some(defender_seat)
                         {
                             continue;
                         }
                         if eval.get(id).is_some_and(|e| e.is_creature())
-                            && let Some(combatant) = crate::combat::Combatant::from_object(obj)
+                            && let Some(ctrl) = current_ctrl
+                            && let Some(combatant) =
+                                crate::combat::Combatant::from_object_with_controller(obj, ctrl)
                         {
                             eligible.push(combatant);
                         }
@@ -2364,6 +2766,13 @@ impl EffectWindow {
                 if !selected.is_empty() {
                     let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();
                     if let Some(combat) = &mut self.combat {
+                        for &id in &affected {
+                            if let Some(blocker) = combat.blocker(id) {
+                                self.characteristics
+                                    .last_removed_blocker_assignments
+                                    .insert(id, blocker.attackers().clone());
+                            }
+                        }
                         combat.reconcile(|combatant, _| !affected.contains(&combatant.object()));
                     }
                     mutated = selected;
@@ -2383,6 +2792,77 @@ impl EffectWindow {
                         mutated.push(blocker_id);
                     }
                     succeeded = !mutated.is_empty();
+                }
+            }
+            ObjectMutation::Combat(ObjectCombatOp::ExchangeBlockerAssignments) => {
+                if let [id_a, id_b] = selected.as_slice()
+                    && id_a != id_b
+                {
+                    let prev_for = |id: ObjectId| -> BTreeSet<ObjectId> {
+                        if let Some(blk) = self.combat.as_ref().and_then(|c| c.blocker(id)) {
+                            blk.attackers().clone()
+                        } else {
+                            self.characteristics
+                                .last_removed_blocker_assignments
+                                .get(&id)
+                                .cloned()
+                                .unwrap_or_default()
+                        }
+                    };
+                    let atk_a = prev_for(*id_a);
+                    let atk_b = prev_for(*id_b);
+                    if let Some(combat) = &mut self.combat {
+                        combat.reconcile(|combatant, _| {
+                            let obj = combatant.object();
+                            obj != *id_a && obj != *id_b
+                        });
+                    }
+                    for &atk in &atk_b {
+                        self.put_blocking(*id_a, atk)?;
+                    }
+                    for &atk in &atk_a {
+                        self.put_blocking(*id_b, atk)?;
+                    }
+                    if !atk_a.is_empty() || !atk_b.is_empty() {
+                        mutated.push(*id_a);
+                        mutated.push(*id_b);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::Combat(ObjectCombatOp::SwapBlockersBetweenAttackers { attackers }) => {
+                let resolved_attackers = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    attackers,
+                    self.resolution_cursor(),
+                )?;
+                if let [atk_a, atk_b] = resolved_attackers.as_slice()
+                    && atk_a != atk_b
+                    && let Some(combat) = &mut self.combat
+                {
+                    let mut swaps: Vec<(ObjectId, ObjectId, ObjectId)> = Vec::new();
+                    for &blk_id in &selected {
+                        if let Some(blk) = combat.blocker(blk_id) {
+                            let blocks_a = blk.attackers().contains(atk_a);
+                            let blocks_b = blk.attackers().contains(atk_b);
+                            if blocks_a ^ blocks_b {
+                                let (from, to) = if blocks_a {
+                                    (*atk_a, *atk_b)
+                                } else {
+                                    (*atk_b, *atk_a)
+                                };
+                                swaps.push((blk_id, from, to));
+                            }
+                        }
+                    }
+                    for (blk_id, from, to) in swaps {
+                        if combat.swap_blocker_between_attackers(blk_id, from, to) {
+                            self.characteristics.record_blocked_by_this_turn(blk_id, to);
+                            mutated.push(blk_id);
+                            succeeded = true;
+                        }
+                    }
                 }
             }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
@@ -2407,11 +2887,41 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::Harness) => {
+                for &id in &selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                        && self.characteristics.harnessed.insert(id)
+                    {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearGoaded) => {
                 for &id in &selected {
                     let removed = self.goaded.remove(&id).is_some()
                         | self.characteristics.goaded_objects.remove(&id);
                     if removed {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::Abandon) => {
+                for &id in &selected {
+                    // CR 701.26: Only active ongoing schemes can be abandoned; abandoning puts
+                    // the scheme face down on the bottom of its owner's scheme deck.
+                    if let Some(ae) = self.archenemy.as_mut()
+                        && ae.abandon_ongoing_scheme(id).is_ok()
+                    {
+                        self.characteristics.entry_player_choices.remove(&id);
+                        if let Some(active) = &mut self.characteristics.active_ongoing_schemes {
+                            active.remove(&id);
+                        }
                         mutated.push(id);
                         succeeded = true;
                     }

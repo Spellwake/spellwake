@@ -45,8 +45,7 @@ export function ImportDeckDialog({
       dropPrompt="Drop a deck file here"
       fileExtensions={DECK_FILE_TYPES}
       maxFileBytes={MAX_DECK_FILE_BYTES}
-      invalidFileMessage="Choose a .txt, .dek, or .cod file."
-      workingText="Importing deck…"
+      invalidFileMessage="Choose a .txt, .dek, .cod, .dec, .mwdeck, or .csv file."
       parseFile={(filename, contents) => {
         const read = deckTextFromFile(filename, contents);
         return read.status === "read"

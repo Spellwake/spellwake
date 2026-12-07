@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   defaultFinishForProductLine,
@@ -9,6 +15,7 @@ import {
   type SealedProductSkin,
 } from "@spellwake/sealed-products";
 import { inferPackTier } from "@spellwake/booster-pack";
+import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { paletteFor } from "./pack-palette";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 
@@ -32,6 +39,7 @@ export function buildSealedProductSkin(options: {
   commanderCardUrl?: string | null;
   dropCardUrls?: readonly string[];
   packCount?: number | null;
+  hideInnerBoosterPacks?: boolean;
 }): SealedProductSkin {
   const {
     setCode,
@@ -44,9 +52,15 @@ export function buildSealedProductSkin(options: {
     commanderCardUrl,
     dropCardUrls,
     packCount,
+    hideInnerBoosterPacks,
   } = options;
   const palette = paletteFor(setName);
   const packTier = inferPackTier(title);
+  const cleanProductLabel = stripLeadingSetName(setName, title).trim();
+  const retailBadge =
+    cleanProductLabel.length > 0 && cleanProductLabel.toLowerCase() !== setName.trim().toLowerCase()
+      ? cleanProductLabel.toUpperCase()
+      : productLine.replaceAll("_", " ").toUpperCase();
   return {
     setCode: setCode.toUpperCase(),
     title: setName,
@@ -64,7 +78,8 @@ export function buildSealedProductSkin(options: {
       ? { packThickness: defaultPackThicknessForProductLine(productLine) }
       : {}),
     ...(packCount ? { packCount } : {}),
-    retailBadgeOverride: productLine.replaceAll("_", " ").toUpperCase(),
+    ...(hideInnerBoosterPacks ? { hideInnerBoosterPacks: true } : {}),
+    retailBadgeOverride: retailBadge,
   };
 }
 
@@ -82,6 +97,8 @@ export function SealedProductStill({
   artUrl,
   packCount,
   soldOut = false,
+  eager = false,
+  fillHeight = false,
   className,
 }: {
   setCode: string;
@@ -92,10 +109,14 @@ export function SealedProductStill({
   artUrl?: string | null;
   packCount?: number | null;
   soldOut?: boolean;
+  /** Skip IntersectionObserver delay for above-the-fold tiles so cached stills paint on frame 1. */
+  eager?: boolean;
+  /** Size the 1:1 square canvas to match the host height (ideal for portrait booster slots with transparent side margins). */
+  fillHeight?: boolean;
   className?: string;
 }): ReactElement {
   const hostRef = useRef<HTMLSpanElement>(null);
-  const [inView, setInView] = useState(false);
+  const [inView, setInView] = useState(eager);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -114,11 +135,13 @@ export function SealedProductStill({
   }, [inView]);
 
   const symbol = useSetSymbol(setCode, setName);
-  const showcase = useSetShowcaseArt(setCode, inView);
+  const resolvedCode = symbol.code ?? setCode;
+  const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
+  const showcase = useSetShowcaseArt(resolvedCode, inView && needsShowcase);
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const still = useQuery({
     queryKey: [
-      "sealed-product-still-v4",
+      "sealed-product-still-v6",
       modelKind,
       productLine,
       setCode.toUpperCase(),
@@ -132,7 +155,8 @@ export function SealedProductStill({
       packCount ?? null,
       STILL_SIZE,
     ],
-    enabled: inView && symbol.isSettled && showcase.isSettled,
+    enabled:
+      inView && symbol.isSettled && (!needsShowcase || showcase.isSettled),
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,
@@ -159,7 +183,7 @@ export function SealedProductStill({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bitmap = still.data ?? null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !bitmap) return;
@@ -181,9 +205,18 @@ export function SealedProductStill({
           width={bitmap.width}
           height={bitmap.height}
           style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
+            ...(fillHeight
+              ? {
+                  height: "100%",
+                  width: "auto",
+                  aspectRatio: `${bitmap.width} / ${bitmap.height}`,
+                  flexShrink: 0,
+                }
+              : {
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "contain",
+                }),
             display: "block",
             filter: soldOut ? "grayscale(1) contrast(0.92)" : undefined,
             opacity: soldOut ? 0.56 : 1,

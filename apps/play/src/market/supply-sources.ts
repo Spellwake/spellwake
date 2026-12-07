@@ -88,13 +88,44 @@ export function sortTiles(
 ): SupplyTile[] {
   if (sort === "default") {
     return [...tiles].sort((a, b) => {
-      const rank = (tile: SupplyTile): number => {
+      // 1. In-stock products before checking/sold-out items.
+      const availRank = (tile: SupplyTile): number => {
+        const status = tileAvailability(tile);
+        if (status === "available") return 0;
+        if (status === "checking") return 1;
+        return 2;
+      };
+      const byAvail = availRank(a) - availRank(b);
+      if (byAvail !== 0) return byAvail;
+
+      // 2. Newest set release date first.
+      const relA = a.releasedAt ?? "";
+      const relB = b.releasedAt ?? "";
+      if (relA !== relB) return relB.localeCompare(relA);
+
+      // 3. Booster packs before other sealed products (boxes, bundles, precons).
+      const modelRank = (tile: SupplyTile): number => {
         if (tile.kind !== "product") return 2;
         return (tile.physicalModelKind ?? "booster_pack") === "booster_pack"
           ? 0
           : 1;
       };
-      return rank(a) - rank(b);
+      const byModel = modelRank(a) - modelRank(b);
+      if (byModel !== 0) return byModel;
+
+      // 4. Price: low to high.
+      const priceA =
+        a.kind === "product" ? (a.quote?.total ?? Infinity) : Infinity;
+      const priceB =
+        b.kind === "product" ? (b.quote?.total ?? Infinity) : Infinity;
+      if (priceA !== priceB) return priceA - priceB;
+
+      // 5. Final alphabetical tie-breaker.
+      const bySet = a.setName.localeCompare(b.setName);
+      if (bySet !== 0) return bySet;
+      const nameA = a.kind === "product" ? a.fullName : a.setName;
+      const nameB = b.kind === "product" ? b.fullName : b.setName;
+      return nameA.localeCompare(nameB);
     });
   }
   return [...tiles].sort((a, b) => {
@@ -150,6 +181,7 @@ export type SupplyTile =
       setId: string;
       setName: string;
       setCode: string | null;
+      releasedAt?: string | null;
       keyArtUrl?: string | null;
       /** "Play Booster", "Booster Box", "Commander Deck", etc. */
       product: string;
@@ -167,6 +199,7 @@ export type SupplyTile =
       id: string;
       setName: string;
       setCode: string | null;
+      releasedAt?: string | null;
       keyArtUrl?: string | null;
     };
 
@@ -339,6 +372,8 @@ export type Ballot =
       closes: string;
       /** "Jan 1". */
       nextDrop: string;
+      /** Compact season code for the drop being voted on, e.g. "27-Q1". */
+      seasonLabel: string;
       isOpen: boolean;
       /** Open, and this account is mature (7d + 25 PvP) with 5+ quarterly Collection Play games. */
       canVote: boolean;
@@ -408,24 +443,3 @@ export const shortDate = (date: Date): string =>
     day: "numeric",
     timeZone: "UTC",
   });
-
-const QUARTER_BY_MONTH: Readonly<Record<string, string>> = {
-  Jan: "Q1",
-  Feb: "Q1",
-  Mar: "Q1",
-  Apr: "Q2",
-  May: "Q2",
-  Jun: "Q2",
-  Jul: "Q3",
-  Aug: "Q3",
-  Sep: "Q3",
-  Oct: "Q4",
-  Nov: "Q4",
-  Dec: "Q4",
-};
-
-/** Quarter label derived from a `shortDate` drop string (e.g. `"Jan 1"` -> `"Q1"`). */
-export function dropQuarterLabel(nextDrop: string): string | null {
-  const month = nextDrop.trim().split(/\s+/)[0] ?? "";
-  return QUARTER_BY_MONTH[month] ?? null;
-}

@@ -1,5 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t, splitStageTokens as stage } from "@spellwake/ui/tokens";
+import {
+  buttonSpotlight,
+  controlTokens as t,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { stageEmpty } from "../../components/stage-empty.css";
@@ -15,9 +19,9 @@ const compact = ':root[data-shell="compact"] &';
 const phone = ':root[data-device="phone"] &';
 const rule = "#a698774c";
 const danger = "#e98a7a";
-const glassSurface = "rgba(12, 13, 18, 0.78)";
-const glassControl = "rgba(14, 15, 20, 0.74)";
-const glassEdge = "rgba(255, 255, 255, 0.11)";
+const glassSurface = t.glass.panel;
+const glassControl = t.glass.control;
+const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.24)";
 const ivory = "#efe9d8";
 const ivoryHover = "#f7f2e6";
@@ -68,8 +72,8 @@ globalStyle(`${search} > div > div`, {
   minHeight: "48px",
   borderRadius: "12px",
   backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   borderColor: glassEdge,
   boxShadow: "none",
 });
@@ -94,8 +98,8 @@ export const capsule = style({
   borderRadius: "999px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: mutedInk,
   fontFamily: t.font.face,
   fontSize: "16px",
@@ -184,67 +188,62 @@ export const toolbarActions = style({
 });
 
 export const sortWrap = style({
-  width: "268px",
-});
-globalStyle(`${sortWrap} button`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: "999px",
-  backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: glassEdge,
-  fontFamily: t.font.face,
-  fontSize: "16px",
-  paddingInline: "18px",
-  whiteSpace: "nowrap",
+  width: t.size.toolbarSelectLg,
+  flexShrink: 0,
 });
 globalStyle(`${sortWrap} [role="option"]`, {
   whiteSpace: "nowrap",
 });
 
-export const primaryPill = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "8px",
-  minBlockSize: "48px",
-  padding: "0 20px",
-  borderRadius: "999px",
-  border: `1px solid ${ivory}`,
-  backgroundColor: ivory,
-  color: ivoryInk,
-  fontFamily: t.font.face,
-  fontSize: "16px",
-  fontWeight: 600,
-  lineHeight: 1,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  boxShadow: "0 6px 20px rgba(0, 0, 0, 0.32)",
-  selectors: {
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+export const primaryPill = style([
+  buttonSpotlight,
+  {
+    appearance: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "8px",
+    minBlockSize: "48px",
+    padding: "0 20px",
+    borderRadius: "999px",
+    border: `1px solid ${ivory}`,
+    backgroundColor: ivory,
+    color: ivoryInk,
+    fontFamily: t.font.face,
+    fontSize: "16px",
+    fontWeight: 600,
+    lineHeight: 1,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    boxShadow: "0 6px 20px rgba(0, 0, 0, 0.32)",
+    selectors: {
+      "&:focus-visible": {
+        outline: `2px solid ${t.color.focus}`,
+        outlineOffset: "2px",
+      },
+      "&:disabled": { opacity: 0.45, cursor: "default" },
     },
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          backgroundColor: ivoryHover,
-          borderColor: ivoryHover,
+    "@media": {
+      "(hover: hover)": {
+        selectors: {
+          "&:hover:not(:disabled)": {
+            backgroundColor: ivoryHover,
+            borderColor: ivoryHover,
+            boxShadow: t.shadow.panel,
+          },
         },
       },
+      "(prefers-reduced-motion: no-preference)": {
+        transition:
+          "background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease",
+        selectors: {
+          "&:enabled:active": { transform: "scale(.98)" },
+        },
+      },
+      "(pointer: coarse)": { minBlockSize: "44PX" },
     },
-    "(prefers-reduced-motion: no-preference)": {
-      transition:
-        "background-color 140ms ease, border-color 140ms ease, transform 120ms ease",
-    },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
   },
-});
+]);
 
 export const chevronIcon = style({
   width: "16px",
@@ -336,8 +335,8 @@ export const productCard = style({
   borderRadius: "16px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassSurface,
-  backdropFilter: "blur(18px) saturate(130%)",
-  WebkitBackdropFilter: "blur(18px) saturate(130%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
   color: "#f2ede2",
   textAlign: "left",
@@ -495,10 +494,11 @@ export const inspectorCard = style({
   flexDirection: "column",
   borderRadius: "18px",
   border: `1px solid ${glassEdge}`,
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.92) 68%, rgba(11, 13, 19, 0.96) 100%)",
-  backdropFilter: "blur(20px) saturate(135%)",
-  WebkitBackdropFilter: "blur(20px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backgroundImage:
+    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.045) 0%, transparent 68%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 22px 58px rgba(0, 0, 0, 0.54)",
   overflow: "hidden",
   selectors: {
@@ -604,57 +604,65 @@ export const inspectorTitle = style({
   color: "#f6f2e8",
 });
 
-export const inspectorAction = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "7px",
-  marginTop: "6px",
-  width: "100%",
-  minBlockSize: "52px",
-  padding: "0 20px",
-  borderRadius: "999px",
-  border: `1px solid ${ivory}`,
-  backgroundColor: ivory,
-  color: ivoryInk,
-  fontFamily: t.font.face,
-  fontSize: "18px",
-  fontWeight: 600,
-  lineHeight: 1,
-  cursor: "pointer",
-  boxShadow: "0 10px 26px rgba(0, 0, 0, 0.38)",
-  selectors: {
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-    '&[data-tone="danger"]': {
-      backgroundColor: "rgba(183, 88, 74, 0.18)",
-      borderColor: "rgba(233, 138, 122, 0.55)",
-      color: danger,
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        '&:hover:not(:disabled):not([data-tone="danger"])': {
-          backgroundColor: ivoryHover,
-          borderColor: ivoryHover,
-        },
-        '&:hover:not(:disabled)[data-tone="danger"]': {
-          backgroundColor: "rgba(183, 88, 74, 0.28)",
-          borderColor: danger,
-        },
+export const inspectorAction = style([
+  buttonSpotlight,
+  {
+    appearance: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "7px",
+    marginTop: "6px",
+    width: "100%",
+    minBlockSize: "52px",
+    padding: "0 20px",
+    borderRadius: "999px",
+    border: `1px solid ${ivory}`,
+    backgroundColor: ivory,
+    color: ivoryInk,
+    fontFamily: t.font.face,
+    fontSize: "18px",
+    fontWeight: 600,
+    lineHeight: 1,
+    cursor: "pointer",
+    boxShadow: "0 10px 26px rgba(0, 0, 0, 0.38)",
+    selectors: {
+      "&:focus-visible": {
+        outline: `2px solid ${t.color.focus}`,
+        outlineOffset: "2px",
+      },
+      "&:disabled": { opacity: 0.45, cursor: "default" },
+      '&[data-tone="danger"]': {
+        backgroundColor: "rgba(183, 88, 74, 0.18)",
+        borderColor: "rgba(233, 138, 122, 0.55)",
+        color: danger,
       },
     },
-    "(prefers-reduced-motion: no-preference)": {
-      transition: "background-color 140ms ease, border-color 140ms ease",
+    "@media": {
+      "(hover: hover)": {
+        selectors: {
+          '&:hover:not(:disabled):not([data-tone="danger"])': {
+            backgroundColor: ivoryHover,
+            borderColor: ivoryHover,
+            boxShadow: t.shadow.panel,
+          },
+          '&:hover:not(:disabled)[data-tone="danger"]': {
+            backgroundColor: "rgba(183, 88, 74, 0.28)",
+            borderColor: danger,
+          },
+        },
+      },
+      "(prefers-reduced-motion: no-preference)": {
+        transition:
+          "background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease",
+        selectors: {
+          "&:enabled:active": { transform: "scale(.98)" },
+        },
+      },
+      "(pointer: coarse)": { minBlockSize: "44PX" },
     },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
   },
-});
+]);
 
 /** A pack's drawn wrapper inside a listing's artwork box. */
 export const packArt = style({
@@ -856,47 +864,54 @@ export const bidAskActions = style({
   gap: "10px",
 });
 
-export const inspectorActionSecondary = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "6px",
-  width: "100%",
-  minBlockSize: "46px",
-  padding: "0 14px",
-  borderRadius: "999px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: "rgba(255, 255, 255, 0.05)",
-  color: "#f2ede2",
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  fontWeight: 500,
-  lineHeight: 1,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+export const inspectorActionSecondary = style([
+  buttonSpotlight,
+  {
+    appearance: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "6px",
+    width: "100%",
+    minBlockSize: "46px",
+    padding: "0 14px",
+    borderRadius: "999px",
+    border: `1px solid ${glassEdge}`,
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    color: "#f2ede2",
+    fontFamily: t.font.face,
+    fontSize: "15px",
+    fontWeight: 500,
+    lineHeight: 1,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    selectors: {
+      "&:focus-visible": {
+        outline: `2px solid ${t.color.focus}`,
+        outlineOffset: "2px",
+      },
+      "&:disabled": { opacity: 0.42, cursor: "default" },
     },
-    "&:disabled": { opacity: 0.42, cursor: "default" },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(255, 255, 255, 0.1)",
+    "@media": {
+      "(hover: hover)": {
+        selectors: {
+          "&:hover:not(:disabled)": {
+            borderColor: glassEdgeHover,
+            backgroundColor: "rgba(255, 255, 255, 0.1)",
+          },
         },
       },
+      "(prefers-reduced-motion: no-preference)": {
+        transition:
+          "border-color 140ms ease, background-color 140ms ease, transform 120ms ease",
+        selectors: {
+          "&:enabled:active": { transform: "scale(.98)" },
+        },
+      },
+      "(pointer: coarse)": { minBlockSize: "44PX" },
     },
-    "(prefers-reduced-motion: no-preference)": {
-      transition: "border-color 140ms ease, background-color 140ms ease",
-    },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
   },
-});
+]);
 
 /** Dedicated "My listings" quiet stacked-section styles. */
 export const myMarketSections = style({
@@ -1524,6 +1539,10 @@ globalStyle(`${splitShowcaseArt} > *`, {
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
+});
+globalStyle(`${splitShowcaseArt} > ${packArt}`, {
+  width: "100%",
+  height: "100%",
 });
 globalStyle(`${splitShowcaseArt} [data-card-face]`, {
   overflow: "visible",

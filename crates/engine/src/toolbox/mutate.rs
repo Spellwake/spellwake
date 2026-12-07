@@ -52,6 +52,9 @@ pub struct TokenCopyModification {
     pub pt_transform: Option<CopyPtTransform>,
     /// True when this token copy was created by an embalm ability (CR 702.128a).
     pub from_embalm: bool,
+    /// When true (e.g. inside `Instruction::ForEach`), append created tokens to
+    /// `cursor.last_created_tokens` instead of overwriting across iterations.
+    pub append_created_tokens: bool,
 }
 
 /// Configuration for creating token copies of selected object(s).
@@ -92,6 +95,9 @@ pub struct TokenCopySpec {
 pub struct DrawCardsSpec {
     pub players: PlayerSelector,
     pub amount: ValueExpr,
+    /// Optional library owner whose library the card(s) are drawn from (defaults to each drawing
+    /// player's own library when `None`; used for e.g. `Spy Eye` and `Very Cryptic Command`).
+    pub library_owner: Option<PlayerSelector>,
     /// Optional binding receiving the drawn object IDs in [`crate::toolbox::ExecEnv`].
     pub bind_drawn: Option<BindingId>,
 }
@@ -103,13 +109,19 @@ impl DrawCardsSpec {
         Self {
             players,
             amount,
+            library_owner: None,
             bind_drawn: None,
         }
     }
 
     #[must_use]
     pub fn uses_target(&self) -> bool {
-        self.players.uses_target() || self.amount.uses_target()
+        self.players.uses_target()
+            || self.amount.uses_target()
+            || self
+                .library_owner
+                .as_ref()
+                .is_some_and(PlayerSelector::uses_target)
     }
 
     pub(crate) fn validate_vocabulary(
@@ -117,6 +129,9 @@ impl DrawCardsSpec {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.players.validate_vocabulary(vocabulary)?;
+        if let Some(owner) = &self.library_owner {
+            owner.validate_vocabulary(vocabulary)?;
+        }
         self.amount
             .validate_vocabulary(vocabulary)
             .map_err(|_| DefinitionError::InvalidInstruction)
@@ -144,8 +159,18 @@ pub enum OrientationOp {
     /// Phase in each selected phased-out permanent (CR 702.26).
     PhaseIn,
     /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
-    PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
+    PhaseOutUntilSourceLeaves {
+        tap_on_phase_in: bool,
+    },
+    /// Phase out each selected permanent until `player` rolls `max_roll` or less while rolling to visit
+    /// their Attractions (CR 702.26o / Unfinity, e.g. Ferris Wheel).
+    PhaseOutUntilAttractionRollAtMost {
+        player: crate::program::ResolvingPlayer,
+        max_roll: u8,
+    },
     /// Transform each selected double-faced permanent (CR 701.28).
+    /// Phase out selected permanents until a player planeswalks (CR 702.26 / CR 901.14; e.g. Unyaro).
+    PhaseOutUntilPlaneswalk,
     Transform,
     /// Turn each selected face-down permanent face up (CR 708).
     TurnFaceUp,
@@ -220,6 +245,12 @@ pub enum CounterOp {
         kind: CounterKind,
         amount: ValueExpr,
     },
+    /// Put `amount` counters of the `CounterKind` bound at `kind_binding` in [`crate::toolbox::ExecEnv`]
+    /// on each selected object (no-op if `kind_binding` is unbound).
+    AddBoundKind {
+        kind_binding: BindingId,
+        amount: ValueExpr,
+    },
     /// Remove up to `amount` counters of `kind` (or any kind if `None`) from each selected object.
     Remove {
         kind: Option<CounterKind>,
@@ -286,6 +317,12 @@ pub enum ObjectCombatOp {
     /// Put selected battlefield creatures into combat blocking the resolved attacking creature
     /// (CR 509.1 / 509.5, e.g. False Orders, Balduvian Warlord).
     PutBlockingTarget(Box<ObjectQuery>),
+    /// For two selected blocking creatures `[a, b]`, have each block all attacking creatures the
+    /// other is/was blocking (e.g. Sorrow's Path).
+    ExchangeBlockerAssignments,
+    /// For two resolved attacking creatures `[a, b]`, each selected blocker currently blocking
+    /// exactly one of `[a, b]` stops blocking it and blocks the other (e.g. General Jarkeld).
+    SwapBlockersBetweenAttackers { attackers: Box<ObjectQuery> },
 }
 
 /// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
@@ -318,12 +355,17 @@ pub enum ObjectStateMarkerOp {
     SolveCase,
     /// Mark the resolving permanent prepared.
     SetPrepared,
+    /// Mark each selected battlefield permanent harnessed (CR 701.64).
+    Harness,
     /// Mark each selected permanent saddled until cleanup (CR 702.171).
     BecomeSaddled,
     /// Clear the prepared state on each selected permanent.
     ClearPrepared,
     /// Clear all goad designations on each selected permanent.
     ClearGoaded,
+    /// Abandon each selected active ongoing scheme, putting it on the bottom of its owner's
+    /// scheme deck (CR 701.26). Non-ongoing or inactive objects are unaffected.
+    Abandon,
     /// Monstrosity N on the resolving permanent (CR 701.31).
     BecomeMonstrous { amount: ValueExpr },
     /// Unlock (or lock when `allow_lock` is true) a Room door on each selected permanent (CR 709.5).
@@ -336,7 +378,12 @@ pub enum ObjectStateMarkerOp {
     /// Remember the targeted permanent in resolution cursor state for later instructions.
     RememberPermanentTarget,
     /// Put a sticker of `kind` onto each selected permanent (CR 701.51).
-    PutSticker { kind: StickerKind, optional: bool },
+    PutSticker {
+        kind: StickerKind,
+        optional: bool,
+        free: bool,
+        max_ticket_cost: Option<Box<ValueExpr>>,
+    },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -378,6 +425,11 @@ pub enum TokenAttachOp {
         definition: Box<crate::token::TokenDefinition>,
         up_to_one: bool,
     },
+    /// Create an Aura token attached to a player selected by `player` (e.g. Curse tokens).
+    CreateAuraAttachedToPlayer {
+        player: Box<super::PlayerSelector>,
+        definition: Box<crate::token::TokenDefinition>,
+    },
     /// Create a token and attach the resolving source (e.g. Living Weapon, For Mirrodin!, Job Select).
     CreateAndAttach {
         definition: Box<crate::token::TokenDefinition>,
@@ -395,6 +447,8 @@ pub enum ObjectMutation {
     Orientation(OrientationOp),
     /// Create a regeneration shield on each selected permanent (CR 701.15).
     Regenerate,
+    /// Remove all marked damage (and deathtouch damage flags) from each selected permanent.
+    RemoveAllMarkedDamage,
     /// Goad each selected creature under the first player resolved by `by` for `duration` (CR 701.38).
     Goad {
         by: PlayerSelector,
@@ -449,12 +503,20 @@ impl ObjectMutation {
             Self::Attach(AttachOp::ToPlayer { player }) => player.uses_target(),
             Self::Attach(
                 AttachOp::Unattach | AttachOp::UnattachFromHost | AttachOp::Licid { .. },
-            )
-            | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => false,
+            ) => false,
+            Self::StateMarker(ObjectStateMarkerOp::PutSticker {
+                max_ticket_cost: Some(expr),
+                ..
+            }) => expr.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::PutSticker {
+                max_ticket_cost: None,
+                ..
+            }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
             Self::Counters(
                 CounterOp::Add { amount, .. }
+                | CounterOp::AddBoundKind { amount, .. }
                 | CounterOp::Remove { amount, .. }
                 | CounterOp::RemoveExact { amount, .. }
                 | CounterOp::Distribute { total: amount, .. },
@@ -497,6 +559,9 @@ impl ObjectMutation {
             }
             Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
             Self::Combat(ObjectCombatOp::PutBlockingTarget(attacker)) => attacker.uses_target(),
+            Self::Combat(ObjectCombatOp::SwapBlockersBetweenAttackers { attackers }) => {
+                attackers.uses_target()
+            }
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)
@@ -516,9 +581,13 @@ impl ObjectMutation {
                             if PlayerSelector::Resolving(p).uses_target()
                     )
             }
+            Self::Orientation(OrientationOp::PhaseOutUntilAttractionRollAtMost {
+                player, ..
+            }) => PlayerSelector::Resolving(*player).uses_target(),
             Self::TapState(_)
             | Self::Orientation(_)
             | Self::Regenerate
+            | Self::RemoveAllMarkedDamage
             | Self::Counters(
                 CounterOp::Clear { .. }
                 | CounterOp::Double { .. }
@@ -529,7 +598,8 @@ impl ObjectMutation {
                 ObjectCombatOp::RemoveFromCombat
                 | ObjectCombatOp::ReselectAttackDefender
                 | ObjectCombatOp::Enlist
-                | ObjectCombatOp::SoulbondPair { .. },
+                | ObjectCombatOp::SoulbondPair { .. }
+                | ObjectCombatOp::ExchangeBlockerAssignments,
             )
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
@@ -540,9 +610,11 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::Harness
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded
+                | ObjectStateMarkerOp::Abandon
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_),
             )
@@ -557,7 +629,9 @@ impl ObjectMutation {
             | Self::Unearth
             | Self::Ninjutsu
             | Self::TokenAttach(
-                TokenAttachOp::CreateAuraAttached { .. } | TokenAttachOp::CreateAndAttach { .. },
+                TokenAttachOp::CreateAuraAttached { .. }
+                | TokenAttachOp::CreateAuraAttachedToPlayer { .. }
+                | TokenAttachOp::CreateAndAttach { .. },
             ) => false,
         }
     }
@@ -572,14 +646,22 @@ impl ObjectMutation {
             Self::Attach(AttachOp::ToPlayer { player }) => player.validate_vocabulary(vocabulary),
             Self::Attach(
                 AttachOp::Unattach | AttachOp::UnattachFromHost | AttachOp::Licid { .. },
-            )
-            | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => Ok(()),
+            ) => Ok(()),
+            Self::StateMarker(ObjectStateMarkerOp::PutSticker {
+                max_ticket_cost: Some(expr),
+                ..
+            }) => expr.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::PutSticker {
+                max_ticket_cost: None,
+                ..
+            }) => Ok(()),
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }
             Self::Control(ControlOp::Exchange { other }) => other.validate_vocabulary(vocabulary),
             Self::Counters(
                 CounterOp::Add { amount, .. }
+                | CounterOp::AddBoundKind { amount, .. }
                 | CounterOp::Remove { amount, .. }
                 | CounterOp::RemoveExact { amount, .. }
                 | CounterOp::Distribute { total: amount, .. },
@@ -613,6 +695,12 @@ impl ObjectMutation {
             ) => definition
                 .validate(vocabulary)
                 .map_err(|_| DefinitionError::TokenDefinition),
+            Self::TokenAttach(TokenAttachOp::CreateAuraAttachedToPlayer { player, definition }) => {
+                player.validate_vocabulary(vocabulary)?;
+                definition
+                    .validate(vocabulary)
+                    .map_err(|_| DefinitionError::TokenDefinition)
+            }
             Self::TokenAttach(TokenAttachOp::CreateCopy(copy)) => {
                 copy.count
                     .validate_vocabulary(vocabulary)
@@ -657,9 +745,16 @@ impl ObjectMutation {
                 }
                 Ok(())
             }
+            Self::Orientation(OrientationOp::PhaseOutUntilAttractionRollAtMost {
+                player, ..
+            }) => {
+                let _ = player;
+                Ok(())
+            }
             Self::TapState(_)
             | Self::Orientation(_)
             | Self::Regenerate
+            | Self::RemoveAllMarkedDamage
             | Self::Counters(
                 CounterOp::Clear { .. }
                 | CounterOp::Double { .. }
@@ -680,9 +775,11 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::Harness
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded
+                | ObjectStateMarkerOp::Abandon
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget,
@@ -1018,6 +1115,20 @@ impl MutateObjectSpec {
             ObjectMutation::TokenAttach(TokenAttachOp::CreateAuraAttached {
                 definition,
                 up_to_one,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn create_aura_token_attached_to_player(
+        player: super::PlayerSelector,
+        definition: Box<crate::token::TokenDefinition>,
+    ) -> Self {
+        Self::all(
+            ObjectQuery::Source,
+            ObjectMutation::TokenAttach(TokenAttachOp::CreateAuraAttachedToPlayer {
+                player: Box::new(player),
+                definition,
             }),
         )
     }

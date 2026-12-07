@@ -23,6 +23,7 @@ import {
   type MatchPhase,
 } from "@spellwake/ui";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as frame from "../../components/shell/frames.css";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
@@ -85,6 +86,11 @@ function Controls({ source }: { source: Ready }): ReactElement {
     const timer = window.setTimeout(() => go(step + 1), PLAY_STEP_MS);
     return () => window.clearTimeout(timer);
   }, [playing, step, last, go]);
+  useToastFeedback(
+    source.notice
+      ? [{ id: "replay-notice", tone: "error", text: source.notice }]
+      : [],
+  );
   const turn = source.snapshot?.turn ?? null;
   const phase = turn
     ? PHASE_MAP[turn.phase]
@@ -243,11 +249,6 @@ function Controls({ source }: { source: Ready }): ReactElement {
             </div>
           )}
         </>
-      )}
-      {source.notice && (
-        <p className={s.notice} role="status">
-          {source.notice}
-        </p>
       )}
     </section>
   );

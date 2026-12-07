@@ -364,6 +364,37 @@ impl EffectWindow {
                     }
                     continue;
                 }
+                CastResource::RemoveCounterForReduction { permanent, count } => {
+                    if count == 0 {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let Some((filter, counter_kind)) = spell
+                        .printed_text
+                        .cast_reductions
+                        .iter()
+                        .find_map(|r| match r {
+                            crate::program::CastReduction::RemoveCounters {
+                                filter,
+                                counter_kind,
+                                ..
+                            } => Some((**filter, *counter_kind)),
+                            _ => None,
+                        })
+                    else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    let excluded = BTreeSet::new();
+                    let matches_target = self
+                        .matches_object_filter(filter, subject, actor, None, &excluded, evaluated);
+                    if subject.zone != ObjectZone::Battlefield
+                        || !matches_target
+                        || self.counters_of_kind(permanent, counter_kind)
+                            < RulesInteger::from(i64::from(count))
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    continue;
+                }
                 CastResource::RevealColorlessCreature(_) => {
                     if subject.zone != ObjectZone::Hand(actor)
                         || physical.card_id().is_none()
@@ -424,6 +455,7 @@ impl EffectWindow {
                 }
                 CastResource::TapForFlashback(_) => {
                     if !untapped
+                        || subject.cant_become_tapped_except_attacking
                         || !subject.is_creature()
                         || !subject.current_colors.contains(&Color::White)
                     {
@@ -439,6 +471,7 @@ impl EffectWindow {
                         return Err(EffectError::InvalidCastResource);
                     };
                     if !untapped
+                        || subject.cant_become_tapped_except_attacking
                         || !match quality {
                             crate::program::CastTapQuality::Artifact => {
                                 subject.has_type(CardType::Artifact)
@@ -452,7 +485,12 @@ impl EffectWindow {
                     }
                     continue;
                 }
-                CastResource::WebSlinging(_) | CastResource::Sneak(_) => continue, // The announcement already checked the returned creature for this price.
+                CastResource::WebSlinging(_) | CastResource::Sneak(_) => {
+                    if subject.cant_leave_battlefield {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    continue;
+                }
                 CastResource::Emerge(_) | CastResource::Offering(_) => continue, // Chosen and priced when the total cost was locked.
                 CastResource::Bargain(_) => {
                     if bargained
@@ -589,6 +627,10 @@ impl EffectWindow {
                             .madness
                             .as_ref()
                             .is_some_and(|m| !m.extra_costs.is_empty())
+                        || (matches!(spell.zone, ObjectZone::Graveyard(_))
+                            && spell.has_keyword(
+                                crate::characteristics::KeywordAbility::BeamMeUpEqualToManaCost,
+                            ))
                         || matches!(
                             spell.printed_text.graveyard_self_cast,
                             Some(
@@ -660,6 +702,7 @@ impl EffectWindow {
                             KeywordAbility::Improvise,
                         ))
                         && untapped
+                        && !subject.cant_become_tapped_except_attacking
                         && subject.has_type(CardType::Artifact) =>
                 {
                     &mut cost.generic
@@ -673,6 +716,7 @@ impl EffectWindow {
                             KeywordAbility::Convoke,
                         ))
                         && untapped
+                        && !subject.cant_become_tapped_except_attacking
                         && subject.is_creature() =>
                 {
                     if let Some(color) = color {
@@ -732,11 +776,22 @@ impl EffectWindow {
             .collect();
         let remaining;
         let resources = if let Some(first) = selected.first() {
-            let before = self.rules_snapshot(turn)?;
             let ids = selected
                 .iter()
                 .map(|resource| resource.object())
                 .collect::<Vec<_>>();
+            for &id in &ids {
+                self.turn_face_up_if_pending_before_event(
+                    id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                    EventCause::CastObjectPayment {
+                        entry,
+                        resource: *first,
+                    },
+                    append,
+                )?;
+            }
+            let before = self.rules_snapshot(turn)?;
             let (window, changes) = self.window.tap_for_cast_cost(entry, &ids)?;
             self.window = window;
             let paid_creatures = selected
@@ -1108,14 +1163,67 @@ impl EffectWindow {
                     self.pay_cast_resources(&remaining, entry, turn, append)
                 };
             }
+            if let CastResource::RemoveCounterForReduction { permanent, count } = resource {
+                let entry_snapshot = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .cloned()
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let spell_obj = match entry_snapshot.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    _ => return Err(EffectError::InvalidCastResource),
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let counter_kind = evaluated
+                    .get(spell_obj)
+                    .and_then(|s| {
+                        s.printed_text.cast_reductions.iter().find_map(|r| match r {
+                            crate::program::CastReduction::RemoveCounters {
+                                counter_kind, ..
+                            } => Some(*counter_kind),
+                            _ => None,
+                        })
+                    })
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let removed = self.remove_counters_from_objects(
+                    &entry_snapshot,
+                    0,
+                    &[permanent],
+                    Some(counter_kind),
+                    Some(&ValueExpr::literal(RulesInteger::from(i64::from(count)))),
+                    append,
+                )?;
+                if removed != RulesInteger::from(i64::from(count)) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                continue;
+            }
             if matches!(resource, CastResource::Escape(_)) {
                 if !escape_paid {
                     let before = self.rules_snapshot(turn)?;
+                    let spell_obj = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == entry)
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            _ => None,
+                        });
+                    let mut escaped_creature_kws = BTreeSet::new();
                     let mut moves = Vec::new();
                     for &card in resources
                         .iter()
                         .filter(|r| matches!(r, CastResource::Escape(_)))
                     {
+                        if let CastResource::Escape(card_id) = card
+                            && let Some(view) = before.view().evaluated.get(card_id)
+                            && view.has_type(CardType::Creature)
+                        {
+                            escaped_creature_kws.extend(view.keywords.iter().copied());
+                        }
                         let (window, original, after) =
                             self.window.pay_cast_resource(entry, card, false)?;
                         self.window = window;
@@ -1123,6 +1231,13 @@ impl EffectWindow {
                             before: original,
                             after,
                         });
+                    }
+                    if let Some(spell_obj) = spell_obj
+                        && !escaped_creature_kws.is_empty()
+                    {
+                        self.characteristics
+                            .escape_exiled_creature_keywords
+                            .insert(spell_obj, escaped_creature_kws);
                     }
                     self.emit_from(
                         EventCause::EscapePayment { entry },
@@ -1497,10 +1612,30 @@ impl EffectWindow {
                         | crate::program::ConditionalCastCost::Harmonize(_)
                 )
             );
-        if stack_entry.cast_from_graveyard
+        let gy_alt_exiles_self = matches!(
+            &program.graveyard_self_cast,
+            Some(
+                crate::program::GraveyardSelfCast::WithAlternativeCost {
+                    exile_if_graveyard: true,
+                    ..
+                } | crate::program::GraveyardSelfCast::ConditionalAlternative {
+                    exile_if_graveyard: true,
+                    ..
+                }
+            )
+        );
+        if stack_entry.cast_with_beam_me_up() {
+            supplementary.push(crate::activated::ExtraActivationCost::BouncePermanent {
+                filter: crate::program::ObjectFilter::creature(),
+                count: Some(std::num::NonZeroU8::MIN),
+                exclude_source: false,
+                for_beam_me_up: true,
+                for_granted_beam_me_up: true,
+            });
+        } else if stack_entry.cast_from_graveyard
             && !stack_entry.cast_with_flashback()
             && !stack_entry.cast_with_jump_start()
-            && !stack_entry.exiles_if_put_into_graveyard()
+            && (!stack_entry.exiles_if_put_into_graveyard() || gy_alt_exiles_self)
             && !paid_other_gy_alt
             && !self.source_cast_pending.contains_key(&entry)
             && !resources

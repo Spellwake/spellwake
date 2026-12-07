@@ -1,6 +1,7 @@
 import type {
   CustomCardColor,
   CustomCardFrameAccent,
+  CustomCardReverseFaceHint,
   CustomCardSummary,
 } from "@spellwake/application-contracts";
 
@@ -8,6 +9,7 @@ export type VaultCard = CustomCardSummary;
 
 export interface StudioDraftFace {
   name: string;
+  flavorName?: string | null;
   manaCost: string | null;
   typeLine: string;
   oracleText: string;
@@ -15,6 +17,11 @@ export interface StudioDraftFace {
   toughness: string | null;
   loyalty: string | null;
   defense: string | null;
+  prototypeManaCost?: string | null;
+  prototypePower?: string | null;
+  prototypeToughness?: string | null;
+  backPowerToughness?: string | null;
+  reverseFaceHint?: CustomCardReverseFaceHint | null;
   colorIndicator: CustomCardColor[] | null;
   flavorText: string;
   frameAccent: CustomCardFrameAccent;

@@ -702,6 +702,16 @@ impl Combatant {
             control_epoch: object.control_epoch()?,
         })
     }
+    pub(crate) fn from_object_with_controller(
+        object: &GameObject,
+        controller: SeatId,
+    ) -> Option<Self> {
+        Some(Self {
+            object: object.id(),
+            controller,
+            control_epoch: object.control_epoch()?,
+        })
+    }
     pub fn object(&self) -> ObjectId {
         self.object
     }
@@ -770,6 +780,7 @@ pub struct CombatState {
     had_attackers: bool,
     blockers_started: bool,
     first_strike_participants: BTreeMap<ObjectId, Combatant>,
+    last_strike_participants: BTreeMap<ObjectId, Combatant>,
 }
 impl CombatState {
     pub(crate) fn new(attackers: Vec<(Combatant, SeatId)>) -> Result<Self, CombatError> {
@@ -804,6 +815,7 @@ impl CombatState {
             attackers: current,
             blockers: BTreeMap::new(),
             first_strike_participants: BTreeMap::new(),
+            last_strike_participants: BTreeMap::new(),
         })
     }
     pub(crate) fn set_planeswalker_targets(
@@ -914,12 +926,41 @@ impl CombatState {
     pub fn blocker(&self, object: ObjectId) -> Option<&BlockingCreature> {
         self.blockers.get(&object)
     }
-    /// Combatants with first or double strike when the first combat damage step began.
+    /// Reassign `blocker` so it stops blocking `from` and instead blocks `to` (e.g. General Jarkeld).
+    pub(crate) fn swap_blocker_between_attackers(
+        &mut self,
+        blocker: ObjectId,
+        from: ObjectId,
+        to: ObjectId,
+    ) -> bool {
+        if !self.attackers.contains_key(&to) {
+            return false;
+        }
+        let Some(entry) = self.blockers.get_mut(&blocker) else {
+            return false;
+        };
+        if !entry.attackers.remove(&from) {
+            return false;
+        }
+        entry.attackers.insert(to);
+        if let Some(target) = self.attackers.get_mut(&to) {
+            target.block_status = BlockStatus::Blocked;
+        }
+        true
+    }
+    /// Combatants with first, double, or triple strike when the first combat damage step began.
     pub fn first_strike_participants(&self) -> &BTreeMap<ObjectId, Combatant> {
         &self.first_strike_participants
     }
     pub(crate) fn begin_first_strike(&mut self, participants: BTreeMap<ObjectId, Combatant>) {
         self.first_strike_participants = participants;
+    }
+    /// Combatants with last strike or triple strike participating in the trailing last-strike combat damage step.
+    pub fn last_strike_participants(&self) -> &BTreeMap<ObjectId, Combatant> {
+        &self.last_strike_participants
+    }
+    pub(crate) fn begin_last_strike(&mut self, participants: BTreeMap<ObjectId, Combatant>) {
+        self.last_strike_participants = participants;
     }
 
     /// Distinct players attacked during declarations, including those whose attackers subsequently left.

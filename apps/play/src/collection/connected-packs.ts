@@ -7,7 +7,16 @@ import {
   formatPrintingTreatment,
   parseBorderColor,
 } from "../cosmetics/card-foils";
-import type { SealedRevealTree } from "@spellwake/application-contracts";
+import type {
+  SealedRevealMode,
+  SealedRevealTree,
+} from "@spellwake/application-contracts";
+import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+  type SealedProductLine,
+  type SealedProductModelKind,
+} from "@spellwake/sealed-products";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { usePackOutcome, usePackProducts } from "../data/economy-queries";
@@ -23,6 +32,7 @@ import type {
   OwnedPack,
   PackCard,
   PacksSource,
+  SealedGrantItem,
 } from "./pack-sources";
 
 const LOAD_FAILED = "Couldn’t load packs.";
@@ -30,7 +40,13 @@ const REJECTED = "This pack is no longer available.";
 const RESTRICTED = "Pack opening is unavailable.";
 const RETRY_PAUSE_MS = 500;
 
-type Target = { assetId: string; product: string };
+type Target = {
+  assetId: string;
+  product: string;
+  productLine?: SealedProductLine;
+  modelKind?: SealedProductModelKind;
+  packCount?: number | null;
+};
 type Owner = { origin: string; accountId: string };
 
 /** Whether an earlier opening of this pack never got its answer. Reading it sends nothing. */
@@ -52,6 +68,7 @@ function hasUnresolvedOpening(owner: Owner, assetId: string): boolean {
 function useOpeningCards(
   contents: readonly { printingId: string; quantity: string }[] | null,
   revealTree: SealedRevealTree | null | undefined,
+  revealMode: SealedRevealMode | null | undefined,
 ) {
   const { state, services } = useAccount();
   const owner =
@@ -87,7 +104,9 @@ function useOpeningCards(
         string,
         {
           definitionId: string;
+          rarity: string;
           finish: string;
+          collectorNumber: string | null;
           externalPrintingRef: string | null;
           setCode: string | null;
           promoTypes: readonly string[] | null;
@@ -102,7 +121,9 @@ function useOpeningCards(
           .printings)
           printings.set(printing.id, {
             definitionId: printing.definitionId,
+            rarity: printing.rarity,
             finish: printing.finish,
+            collectorNumber: printing.collectorNumber ?? null,
             externalPrintingRef: printing.externalPrintingRef,
             setCode: printing.set.code?.toUpperCase() ?? null,
             promoTypes:
@@ -165,6 +186,7 @@ function useOpeningCards(
                 frameEffects: printing?.frameEffects ?? null,
                 borderColor: printing?.borderColor ?? null,
               }),
+              reveal: slot.reveal ?? revealMode ?? "mystery",
               ...(promoTypes ? { promoTypes } : {}),
               ...(printing?.layout ? { layout: printing.layout } : {}),
               ...(slot.serialNumber ? { serialNumber: slot.serialNumber } : {}),
@@ -177,7 +199,25 @@ function useOpeningCards(
       }
 
       // Duplicates arrive as separate cards, never as a count.
-      return contents.flatMap((card) => {
+      // Order in authentic booster progression: Commons -> Uncommons -> Rare/Mythic -> Special -> Foil.
+      const rarityRank = (rarity: string | undefined): number => {
+        switch ((rarity ?? "").trim().toLowerCase()) {
+          case "common":
+            return 0;
+          case "uncommon":
+            return 1;
+          case "rare":
+            return 2;
+          case "mythic":
+            return 3;
+          case "special":
+          case "bonus":
+            return 4;
+          default:
+            return 0;
+        }
+      };
+      const ranked = contents.flatMap((card) => {
         const printing = printings.get(card.printingId);
         const name = printing ? names.get(printing.definitionId) : undefined;
         const squareCorners =
@@ -191,24 +231,44 @@ function useOpeningCards(
         const isRawNonfoil =
           rawFinish === "nonfoil" || rawFinish === "non-foil";
         const promoTypes = !isRawNonfoil ? (printing?.promoTypes ?? null) : null;
+        const slotRank = rarityRank(printing?.rarity) + (isRawNonfoil ? 0 : 10);
+        const collectorNum = Number.parseInt(
+          printing?.collectorNumber ?? "",
+          10,
+        );
+        const sortCollector = Number.isFinite(collectorNum)
+          ? collectorNum
+          : Number.MAX_SAFE_INTEGER;
         return Array.from({ length: Number(card.quantity) }, (_, copy) => ({
-          key: `${card.printingId}-${copy}`,
-          name: name ?? "Unknown card",
-          faceUrl: printing?.externalPrintingRef
-            ? scryfallImage(printing.externalPrintingRef, "normal")
-            : null,
-          finish: formatPrintingTreatment({
-            finish: printing?.finish ?? "nonfoil",
-            promoTypes: printing?.promoTypes ?? null,
-            frameEffects: printing?.frameEffects ?? null,
-            borderColor: printing?.borderColor ?? null,
-          }),
-          ...(promoTypes ? { promoTypes } : {}),
-          ...(printing?.layout ? { layout: printing.layout } : {}),
-          ...(squareCorners ? { squareCorners: true } : {}),
-          ...(borderColor ? { borderColor } : {}),
+          slotRank,
+          sortCollector,
+          card: {
+            key: `${card.printingId}-${copy}`,
+            name: name ?? "Unknown card",
+            faceUrl: printing?.externalPrintingRef
+              ? scryfallImage(printing.externalPrintingRef, "normal")
+              : null,
+            finish: formatPrintingTreatment({
+              finish: printing?.finish ?? "nonfoil",
+              promoTypes: printing?.promoTypes ?? null,
+              frameEffects: printing?.frameEffects ?? null,
+              borderColor: printing?.borderColor ?? null,
+            }),
+            reveal: revealMode ?? "mystery",
+            ...(promoTypes ? { promoTypes } : {}),
+            ...(printing?.layout ? { layout: printing.layout } : {}),
+            ...(squareCorners ? { squareCorners: true } : {}),
+            ...(borderColor ? { borderColor } : {}),
+          } satisfies PackCard,
         }));
       });
+      ranked.sort(
+        (a, b) =>
+          a.slotRank - b.slotRank ||
+          a.sortCollector - b.sortCollector ||
+          a.card.name.localeCompare(b.card.name),
+      );
+      return ranked.map((entry) => entry.card);
     },
   });
 }
@@ -258,9 +318,52 @@ export function useConnectedPacks(): PacksSource {
   const outcome = usePackOutcome(outcomeId, outcomeId !== null);
   const contents = outcome.data?.outcome.contents ?? null;
   const revealTree = outcome.data?.outcome.revealTree ?? null;
-  const opened = useOpeningCards(contents, revealTree);
+  const revealMode = outcome.data?.outcome.revealMode ?? null;
+  const rawSealedGrants = outcome.data?.outcome.sealedGrants ?? null;
+  const opened = useOpeningCards(contents, revealTree, revealMode);
 
   const sets = useAllSets();
+  const setByCodeMap = useMemo(() => {
+    const byCode = new Map<
+      string,
+      { name: string; code: string | null; keyArtUrl: string | null }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const entry of page.items) {
+        if (entry.code) {
+          byCode.set(entry.code.toUpperCase(), {
+            name: entry.name,
+            code: entry.code ?? null,
+            keyArtUrl: entry.keyArtUrl ?? null,
+          });
+        }
+      }
+    }
+    return byCode;
+  }, [sets.data]);
+
+  const sealedGrants = useMemo((): readonly SealedGrantItem[] | null => {
+    if (!rawSealedGrants || rawSealedGrants.length === 0) return null;
+    return rawSealedGrants.map((grant, idx) => {
+      const code = grant.setCode?.toUpperCase() ?? null;
+      const setMeta = code ? setByCodeMap.get(code) : undefined;
+      return {
+        key: `${grant.skuKey}-${idx}`,
+        sealedProductId: grant.sealedProductId ?? null,
+        inventoryAssetId: grant.inventoryAssetId ?? null,
+        skuKey: grant.skuKey,
+        title: grant.title,
+        setCode: code ?? setMeta?.code ?? null,
+        setName: setMeta?.name ?? code ?? "Sealed product",
+        keyArtUrl: setMeta?.keyArtUrl ?? null,
+        productLine: grant.productLine as SealedProductLine,
+        modelKind: grant.physicalModelKind as SealedProductModelKind,
+        packCount: grant.packCount ?? null,
+        quantity: Number(grant.quantity),
+      };
+    });
+  }, [rawSealedGrants, setByCodeMap]);
+
   const packs = useMemo((): OwnedPack[] => {
     const setById = new Map<
       string,
@@ -287,19 +390,52 @@ export function useConnectedPacks(): PacksSource {
     );
     return inventory.pages.flatMap((items) =>
       items.flatMap((item): OwnedPack[] => {
+        if (item.asset.kind === "sealed_product") {
+          const code = item.asset.setCode?.toUpperCase() ?? null;
+          const setMeta = code ? setByCodeMap.get(code) : undefined;
+          const title = item.asset.title ?? "Sealed product";
+          const productLine =
+            (item.asset.productLine as SealedProductLine | undefined) ??
+            classifyMtgjsonProductLine(undefined, undefined, title);
+          const modelKind =
+            (item.asset.physicalModelKind as SealedProductModelKind | undefined) ??
+            productLineToModelKind(productLine);
+          return [
+            {
+              id: item.id,
+              setName: setMeta?.name ?? code ?? "Sealed product",
+              product: title,
+              setCode: code ?? setMeta?.code ?? null,
+              keyArtUrl: setMeta?.keyArtUrl ?? null,
+              productLine,
+              modelKind,
+              owned: Number(item.owned),
+              held: Number(item.held),
+              available: Number(item.available),
+            },
+          ];
+        }
         if (item.asset.kind !== "pack") return [];
         const product = named.get(item.asset.recipeId);
         const setMeta = product
           ? (setById.get(product.setId) ??
             setByName.get(product.setName.toLowerCase()))
           : undefined;
+        const title = product?.name ?? "Sealed pack";
+        const productLine = classifyMtgjsonProductLine(
+          undefined,
+          undefined,
+          title,
+        );
         return [
           {
-            id: item.assetId,
+            id: item.id,
             setName: product?.setName ?? "Sealed pack",
-            product: product?.name ?? "Sealed pack",
+            product: title,
             setCode: product?.setCode ?? setMeta?.code ?? null,
             keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
+            productLine,
+            modelKind: productLineToModelKind(productLine),
             owned: Number(item.owned),
             held: Number(item.held),
             available: Number(item.available),
@@ -307,7 +443,7 @@ export function useConnectedPacks(): PacksSource {
         ];
       }),
     );
-  }, [inventory.pages, products.data, sets.data]);
+  }, [inventory.pages, products.data, sets.data, setByCodeMap]);
 
   const close = useCallback((message: string | null) => {
     setTarget(null);
@@ -324,7 +460,14 @@ export function useConnectedPacks(): PacksSource {
         setOutcomeId(journal.ack.resourceId);
         setStage("loading");
       } else if (journal?.state === "rejected") {
-        close("account" in journal.errors ? RESTRICTED : REJECTED);
+        const errors = journal.errors;
+        close(
+          "account" in errors
+            ? RESTRICTED
+            : "pack" in errors || "assets" in errors || "inventory" in errors
+              ? REJECTED
+              : "Couldn’t open pack. Try again.",
+        );
       } else setStage("unconfirmed");
     },
     [close],
@@ -383,10 +526,17 @@ export function useConnectedPacks(): PacksSource {
     }, RETRY_PAUSE_MS);
     return () => window.clearTimeout(timer);
   }, [outcomeFailed, outcomeErrorUpdatedAt, refetchOutcome]);
+  const hasResolvedGrantsOnly =
+    contents !== null &&
+    contents.length === 0 &&
+    sealedGrants !== null &&
+    sealedGrants.length > 0;
   useEffect(() => {
-    if (opened.data && stage === "loading") setStage("opened");
+    if ((opened.data || hasResolvedGrantsOnly) && stage === "loading") {
+      setStage("opened");
+    }
     if (opened.isError && stage === "loading") setStage("unconfirmed");
-  }, [opened.data, opened.isError, stage]);
+  }, [opened.data, opened.isError, hasResolvedGrantsOnly, stage]);
 
   const checkOpening = useCallback(() => {
     if (outcomeId) {
@@ -414,13 +564,38 @@ export function useConnectedPacks(): PacksSource {
       ? {
           packId: target.assetId,
           product: target.product,
+          ...(target.productLine ? { productLine: target.productLine } : {}),
+          ...(target.modelKind ? { modelKind: target.modelKind } : {}),
+          ...(target.packCount !== undefined
+            ? { packCount: target.packCount }
+            : {}),
           stage,
-          cards: stage === "opened" ? (opened.data ?? null) : null,
+          cards:
+            stage === "opened"
+              ? (opened.data ?? (hasResolvedGrantsOnly ? [] : null))
+              : null,
+          sealedGrants: stage === "opened" ? sealedGrants : null,
         }
       : null;
 
   if (gap) return { status: gap };
-  if (inventory.isPending) return { status: "loading" };
+  const hasPackItems = inventory.pages.some((items) =>
+    items.some(
+      (item) =>
+        item.asset.kind === "pack" || item.asset.kind === "sealed_product",
+    ),
+  );
+  const productsLoading =
+    products.isPending ||
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  if (
+    inventory.isPending ||
+    (hasPackItems && (productsLoading || setsLoading))
+  ) {
+    return { status: "loading" };
+  }
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {
     status: "ready",
@@ -441,7 +616,13 @@ export function useConnectedPacks(): PacksSource {
       // Open another starts from a resolved opening; anything unresolved blocks a new one.
       if (!pack || pack.available < 1 || (target && stage !== "opened")) return;
       setOutcomeId(null);
-      setTarget({ assetId: pack.id, product: pack.product });
+      setTarget({
+        assetId: pack.id,
+        product: pack.product,
+        ...(pack.productLine ? { productLine: pack.productLine } : {}),
+        ...(pack.modelKind ? { modelKind: pack.modelKind } : {}),
+        ...(pack.packCount !== undefined ? { packCount: pack.packCount } : {}),
+      });
       setStage("opening");
       setWantsSubmit(true);
     },

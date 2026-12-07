@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fetchImageCors } from "./fetch-image-cors";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   buildBakedPackMaps,
@@ -78,36 +79,6 @@ function mixRgb(
   ];
 }
 
-async function fetchImageCors(
-  url: string | null | undefined,
-): Promise<ImageBitmap | HTMLImageElement | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { mode: "cors", credentials: "omit" });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (typeof createImageBitmap === "function") {
-      try {
-        return await createImageBitmap(blob);
-      } catch {
-        // Fallback for SVG blobs.
-      }
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      return await new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = objectUrl;
-      });
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    return null;
-  }
-}
 
 function renderTintedSymbol(
   symbolImg: ImageBitmap | HTMLImageElement | null,
@@ -755,13 +726,17 @@ export async function createBakedMultiplayerBoxInstance(
       oversizedCard = node;
       oversizedBasePos = node.position.clone();
     } else if (lower.startsWith("foilpack_")) {
-      const match = lower.match(/foilpack_(\d+)_/);
-      const idx = match ? Number.parseInt(match[1] ?? "0", 10) : 0;
-      foilPacks.push({
-        node,
-        basePos: node.position.clone(),
-        index: idx,
-      });
+      if (skin.hideInnerBoosterPacks) {
+        node.visible = false;
+      } else {
+        const match = lower.match(/foilpack_(\d+)_/);
+        const idx = match ? Number.parseInt(match[1] ?? "0", 10) : 0;
+        foilPacks.push({
+          node,
+          basePos: node.position.clone(),
+          index: idx,
+        });
+      }
     }
     if (node instanceof THREE.Mesh) {
       if (Array.isArray(node.material)) {

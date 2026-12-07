@@ -3,6 +3,10 @@ import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
+import {
+  friendlyErrorMessage,
+  friendlyFailMessage,
+} from "../../lib/friendly-errors";
 import { CustomCardBuilderPage } from "./CustomCardBuilderPage";
 import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
 import type { CustomCardsStudioSource } from "./custom-cards-types";
@@ -75,17 +79,51 @@ function useCustomCardsSource(): CustomCardsStudioSource {
           return null;
         }
       },
-      standardize: async (faces) => {
-        if (!services) return null;
+      standardize: async (input) => {
+        if (!services) {
+          return {
+            ok: false,
+            message: "Spellwake is unavailable right now. Try again in a moment.",
+          };
+        }
         try {
-          const res = await services.api.standardizeCustomCard(await getToken(), faces);
-          return res.status === "success" ? res.data : null;
+          const res = await services.api.standardizeCustomCard(
+            await getToken(),
+            input,
+          );
+          if (res.status === "success") {
+            return { ok: true, data: res.data };
+          }
+          if (res.status === "fail" && res.data.rate === "limited") {
+            return {
+              ok: false,
+              message: "Too many phrasing requests. Try again in a moment.",
+            };
+          }
+          return {
+            ok: false,
+            message:
+              res.status === "error"
+                ? friendlyErrorMessage(
+                    res.message,
+                    "Couldn’t rewrite phrasing right now.",
+                  )
+                : "Couldn’t rewrite phrasing right now.",
+          };
         } catch {
-          return null;
+          return {
+            ok: false,
+            message: "Card phrasing assistant isn’t available right now.",
+          };
         }
       },
       saveCard: async (input) => {
-        if (!services) return { ok: false, message: "Application API unavailable." };
+        if (!services) {
+          return {
+            ok: false,
+            message: "Spellwake is unavailable right now. Try again in a moment.",
+          };
+        }
         try {
           const token = await getToken();
           const req = {
@@ -98,6 +136,7 @@ function useCustomCardsSource(): CustomCardsStudioSource {
             flavorTexts: input.flavorTexts,
             collectorNote: input.collectorNote,
             art: input.art,
+            ...(input.setPlugin ? { setPlugin: input.setPlugin } : {}),
           };
           const res = input.cardId
             ? await services.api.saveCustomCardRevision(token, input.cardId, req)
@@ -113,11 +152,14 @@ function useCustomCardsSource(): CustomCardsStudioSource {
           }
           const msg =
             res.status === "fail"
-              ? Object.values(res.data)[0] ?? "Could not save custom card."
-              : res.message;
+              ? friendlyFailMessage(res.data, "Couldn’t save custom card.")
+              : friendlyErrorMessage(res.message, "Couldn’t save custom card.");
           return { ok: false, message: msg };
         } catch {
-          return { ok: false, message: "Could not reach Spellwake to save this card." };
+          return {
+            ok: false,
+            message: "Couldn’t connect. Check your connection and try again.",
+          };
         }
       },
       archiveCard: async (cardId, archived) => {
@@ -154,15 +196,59 @@ function useCustomCardsSource(): CustomCardsStudioSource {
         }
       },
       importVision: async ({ sourceKind, imageDataUrl }) => {
-        if (!services) return null;
+        if (!services) {
+          return { ok: false, message: "Sign in to scan a card image." };
+        }
         try {
           const res = await services.api.importCustomCardVision(await getToken(), {
             sourceKind,
             imageDataUrl,
           });
-          return res.status === "success" ? res.data : null;
-        } catch {
-          return null;
+          if (res.status === "success") {
+            return { ok: true, data: res.data };
+          }
+          if (res.status === "fail") {
+            const firstKey = Object.keys(res.data)[0];
+            const reason = firstKey ? res.data[firstKey] : undefined;
+            if (firstKey === "rate" || reason === "limited") {
+              return {
+                ok: false,
+                message: "Too many imports right now. Wait a moment and try again.",
+              };
+            }
+            if (reason === "could_not_extract_card") {
+              return {
+                ok: false,
+                message:
+                  "Couldn’t read card fields from this image. Try a sharper crop or enter the card manually.",
+              };
+            }
+            if (firstKey === "image") {
+              return {
+                ok: false,
+                message: "This image format or size isn’t supported.",
+              };
+            }
+            return {
+              ok: false,
+              message: "Couldn’t import this image. Try again or enter the card manually.",
+            };
+          }
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              res.message,
+              "Card scanning is unavailable right now.",
+            ),
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              err instanceof Error ? err.message : null,
+              "Card scanning is unavailable right now.",
+            ),
+          };
         }
       },
     }),

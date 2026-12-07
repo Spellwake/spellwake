@@ -192,6 +192,7 @@ impl EffectWindow {
             self.characteristics.detach(source);
         }
         self.characteristics.attach(source, target, false)?;
+        self.queue_as_becomes_attached_choices(source, current);
         if reconfigure {
             self.characteristics
                 .stop_being_creature_while_attached(entry, source)?;
@@ -203,6 +204,295 @@ impl EffectWindow {
                 after: Some(target),
             },
         ))
+    }
+
+    /// Queue any active `AsBecomesAttachedChoice` decisions for `source` when it becomes
+    /// attached to a permanent or player (CR 701.3a / 701.3c).
+    pub(super) fn queue_as_becomes_attached_choices(
+        &mut self,
+        source: ObjectId,
+        current: &EvaluatedCharacteristics,
+    ) {
+        if let Some(view) = current.get(source)
+            && let Some(chooser) = view.controller
+        {
+            for ability in view.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice {
+                    choices,
+                    ..
+                } = ability
+                {
+                    for &rule in choices {
+                        self.pending_attached_choices
+                            .push_back(PendingAttachedChoice {
+                                object: source,
+                                chooser,
+                                rule,
+                            });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Evaluate characteristics and queue `AsBecomesAttachedChoice` decisions for `source`
+    /// when it enters the battlefield attached (CR 701.3c).
+    pub(super) fn queue_as_becomes_attached_choices_now(&mut self, source: ObjectId) {
+        if let Ok(current) = self.evaluated_characteristics() {
+            self.queue_as_becomes_attached_choices(source, &current);
+        }
+    }
+
+    pub(super) fn linked_exile_choice_candidates(
+        &self,
+        source: ObjectId,
+        creature_only: bool,
+    ) -> Vec<ObjectId> {
+        let mut out = Vec::new();
+        let iter = self
+            .characteristics
+            .linked_exiles
+            .get(&source)
+            .into_iter()
+            .flatten()
+            .chain(
+                self.independent_exile_links
+                    .get(&(source, crate::program::LinkedExileGroup::SourceLinked))
+                    .into_iter()
+                    .flatten(),
+            );
+        for &id in iter {
+            if out.contains(&id) {
+                continue;
+            }
+            let Some(card) = self.window.cards().get(id) else {
+                continue;
+            };
+            if card.zone() != ObjectZone::Exile {
+                continue;
+            }
+            if creature_only {
+                let Some(prog) = card.base_program(&self.programs) else {
+                    continue;
+                };
+                if !prog
+                    .card_types
+                    .contains(&crate::program::CardType::Creature)
+                {
+                    continue;
+                }
+            }
+            out.push(id);
+        }
+        out
+    }
+
+    pub(super) fn pending_scheme_choice_decision(
+        &self,
+    ) -> Result<Option<EntryChoiceFrame>, EffectError> {
+        let Some(pending) = self.pending_scheme_choices.front() else {
+            return Ok(None);
+        };
+        Ok(Some(EntryChoiceFrame {
+            revision: self.revision,
+            chooser: pending.chooser,
+            object: pending.object,
+            rule: pending.rule,
+            eligible_reveals: Vec::new(),
+            card_names: None,
+        }))
+    }
+
+    pub(super) fn apply_scheme_choice(
+        &mut self,
+        pending: PendingSchemeChoice,
+        choice: crate::land::EntryChoice,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<RulesJournal, EffectError> {
+        let crate::land::EntryChoice::Opponent(seat) = choice else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        let before = self.rules_snapshot(turn)?;
+        self.characteristics
+            .entry_player_choices
+            .insert(pending.object, seat);
+        if pending.ongoing
+            && let Some(active_schemes) = &mut self.characteristics.active_ongoing_schemes
+        {
+            active_schemes.insert(pending.object);
+        }
+        let mut append = RulesJournal::default();
+        self.emit_from(
+            crate::occurrence::EventCause::StepBegan {
+                position: pending.position,
+            },
+            &before,
+            turn,
+            &mut append,
+            |_, _, _| {
+                Ok(vec![
+                    crate::occurrence::RulesOccurrence::SchemeSetInMotion {
+                        scheme: pending.object,
+                        archenemy: pending.chooser,
+                    },
+                ])
+            },
+        )?;
+        Ok(append)
+    }
+
+    pub(super) fn pending_attached_choice_decision(
+        &self,
+    ) -> Result<Option<EntryChoiceFrame>, EffectError> {
+        for pending in &self.pending_attached_choices {
+            let Some(card) = self.window.cards().get(pending.object) else {
+                continue;
+            };
+            if card.zone() != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(definition) = self.copiable_program(pending.object) else {
+                continue;
+            };
+            let card_names = self.entry_card_names_for(pending.rule, definition);
+            if matches!(
+                pending.rule,
+                crate::land::EntryTap::ChooseCardName
+                    | crate::land::EntryTap::ChooseNonlandCardName
+                    | crate::land::EntryTap::ChooseCreatureCardName
+            ) && card_names
+                .as_ref()
+                .is_none_or(|table| table.options().is_empty())
+            {
+                continue;
+            }
+            let eligible_reveals = match pending.rule {
+                crate::land::EntryTap::ChooseLinkedExileCard { creature_only } => {
+                    let candidates =
+                        self.linked_exile_choice_candidates(pending.object, creature_only);
+                    if candidates.is_empty() {
+                        continue;
+                    }
+                    candidates
+                }
+                _ => Vec::new(),
+            };
+            return Ok(Some(EntryChoiceFrame {
+                revision: self.revision,
+                chooser: pending.chooser,
+                object: pending.object,
+                rule: pending.rule,
+                eligible_reveals,
+                card_names,
+            }));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn prune_stale_attached_choices(&mut self) {
+        while let Some(front) = self.pending_attached_choices.front() {
+            let valid_object = self
+                .window
+                .cards()
+                .get(front.object)
+                .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                && self.copiable_program(front.object).is_some();
+            if !valid_object {
+                self.pending_attached_choices.pop_front();
+                continue;
+            }
+            if matches!(
+                front.rule,
+                crate::land::EntryTap::ChooseCardName
+                    | crate::land::EntryTap::ChooseNonlandCardName
+                    | crate::land::EntryTap::ChooseCreatureCardName
+            ) && let Some(def) = self.copiable_program(front.object)
+                && self
+                    .entry_card_names_for(front.rule, def)
+                    .is_none_or(|table| table.options().is_empty())
+            {
+                self.pending_attached_choices.pop_front();
+                continue;
+            }
+            if let crate::land::EntryTap::ChooseLinkedExileCard { creature_only } = front.rule
+                && self
+                    .linked_exile_choice_candidates(front.object, creature_only)
+                    .is_empty()
+            {
+                self.pending_attached_choices.pop_front();
+                continue;
+            }
+            break;
+        }
+    }
+
+    pub(super) fn apply_attached_choice(
+        &mut self,
+        pending: PendingAttachedChoice,
+        choice: crate::land::EntryChoice,
+        bound: &EntryChoiceFrame,
+    ) -> Result<(), EffectError> {
+        match (pending.rule, choice) {
+            (
+                crate::land::EntryTap::ChooseColor | crate::land::EntryTap::ChooseColorExcept(_),
+                crate::land::EntryChoice::Color(mana),
+            ) => {
+                self.entry_color_choices.insert(pending.object, mana);
+                if let Some(color) = mana.color() {
+                    self.characteristics
+                        .entry_color_choices
+                        .insert(pending.object, color);
+                }
+            }
+            (
+                crate::land::EntryTap::ChooseCreatureType,
+                crate::land::EntryChoice::CreatureType(kind),
+            ) => {
+                self.entry_creature_type_choices
+                    .insert(pending.object, kind);
+            }
+            (
+                crate::land::EntryTap::ChooseCardName
+                | crate::land::EntryTap::ChooseNonlandCardName
+                | crate::land::EntryTap::ChooseCreatureCardName,
+                crate::land::EntryChoice::CardName(index),
+            ) => {
+                let Some(card_name) = bound.card_names().get(index.0) else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                self.characteristics
+                    .named_cards
+                    .insert(pending.object, card_name.as_str().to_owned());
+            }
+            (
+                crate::land::EntryTap::ChooseCardType | crate::land::EntryTap::ChooseBasicLandType,
+                crate::land::EntryChoice::OptionIndex(idx),
+            ) => {
+                self.characteristics
+                    .entry_option_choices
+                    .insert(pending.object, idx);
+            }
+            (
+                crate::land::EntryTap::ChooseLinkedExileCard { .. },
+                crate::land::EntryChoice::Reveal(Some(card_id)),
+            ) => {
+                if !bound.eligible_reveals.contains(&card_id) {
+                    return Err(EffectError::IllegalTarget);
+                }
+                let Some(donor_card) = self.window.cards().get(card_id) else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let Some(donor_program) = donor_card.base_program(&self.programs).cloned() else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                self.characteristics
+                    .record_entry_chosen_permanent(pending.object, card_id);
+                self.characteristics
+                    .record_entry_chosen_permanent_snapshot(pending.object, donor_program);
+            }
+            _ => return Err(EffectError::IllegalTarget),
+        }
+        Ok(())
     }
     pub(super) fn token_equipment_selection(
         &self,
@@ -350,19 +640,57 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let Some(host) = host else { return false };
-        let exempt_from_protection = matches!(
-            host,
-            TargetRef::Object(host_id)
-                if evaluated
-                    .get(host_id)
-                    .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
-        );
-        let blocked_other_aura = match self.attachment_kind(attachment.object) {
+        let is_already_attached =
+            self.characteristics.attachments.get(&attachment.object) == Some(&host);
+        let attachment_kind = self.attachment_kind(attachment.object);
+        let (retained_protection, retained_cant_be_enchanted) = match (is_already_attached, host) {
+            (true, TargetRef::Object(host_id)) => {
+                evaluated.get(host_id).map_or((false, false), |view| {
+                    let mut prot = false;
+                    let mut cant_ench = false;
+                    for rule in &view.retained_attachment_rules {
+                        if rule
+                            .controller
+                            .is_some_and(|c| attachment.controller != Some(c))
+                        {
+                            continue;
+                        }
+                        match attachment_kind {
+                            Some(AttachmentKind::Aura(_)) => {
+                                if rule.exempt_protection {
+                                    prot = true;
+                                }
+                                if rule.exempt_cant_be_enchanted {
+                                    cant_ench = true;
+                                }
+                            }
+                            Some(AttachmentKind::Equipment)
+                                if rule.include_equipment && rule.exempt_protection =>
+                            {
+                                prot = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    (prot, cant_ench)
+                })
+            }
+            _ => (false, false),
+        };
+        let exempt_from_protection = retained_protection
+            || matches!(
+                host,
+                TargetRef::Object(host_id)
+                    if evaluated
+                        .get(host_id)
+                        .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
+            );
+        let blocked_other_aura = match attachment_kind {
             Some(AttachmentKind::Aura(_)) => matches!(
                 host,
                 TargetRef::Object(host_id)
                     if evaluated.get(host_id).is_some_and(|view| {
-                        view.cannot_be_enchanted
+                        (view.cannot_be_enchanted && !retained_cant_be_enchanted)
                             || view
                                 .cannot_be_enchanted_by_other_auras
                                 .iter()

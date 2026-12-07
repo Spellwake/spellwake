@@ -2,10 +2,11 @@ import { useRef, useState, type DragEvent, type ReactElement } from "react";
 import {
   ActionButton,
   Dialog,
-  FeedbackMessages,
+  TabBar,
   TextField,
   toast,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../lib/use-toast-feedback";
 import { useCommand, useNotice } from "../routes/account/operation";
 import { succeeded } from "../decks/deck-sources";
 import * as s from "../routes/import/import.css";
@@ -117,6 +118,7 @@ export function ImportListDialog({
   const chooser = useRef<HTMLInputElement>(null);
   const command = useCommand();
   const notice = useNotice();
+  useToastFeedback(notice.items);
   const { say } = notice;
   const isBusy = command.isBusy;
   const fieldProblem = problem?.tab === tab ? problem.text : null;
@@ -255,26 +257,14 @@ export function ImportListDialog({
       }
     >
       <div className={s.body} data-import-source={tab}>
-        <div className={s.tabBar} role="tablist" aria-label={sourceLabel}>
-          {tabs.map(({ value, label }) => {
-            const active = tab === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                disabled={isBusy}
-                className={s.tabButton}
-                onClick={() => {
-                  if (!isBusy) setTab(value);
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <TabBar
+          label={sourceLabel}
+          layout="inline"
+          disabled={isBusy}
+          value={tab}
+          onValueChange={setTab}
+          tabs={tabs}
+        />
 
         <div className={s.panel} role="tabpanel" inert={isBusy || undefined}>
           {tab === "paste" && (
@@ -342,7 +332,7 @@ export function ImportListDialog({
                 className={s.chooseAction}
                 onClick={() => chooser.current?.click()}
               >
-                Choose file
+                {file ? "Change file" : "Choose file"}
               </ActionButton>
               <input
                 ref={chooser}
@@ -364,15 +354,6 @@ export function ImportListDialog({
             </p>
           )}
         </div>
-        {workingText && (
-          <div className={s.notice}>
-            <FeedbackMessages
-              label="Import messages"
-              presentation="toast"
-              items={notice.items}
-            />
-          </div>
-        )}
       </div>
     </Dialog>
   );

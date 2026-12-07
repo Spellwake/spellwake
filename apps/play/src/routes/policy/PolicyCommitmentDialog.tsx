@@ -687,7 +687,7 @@ export function PolicyCommitmentDialog({
   return (
     <Dialog
       open
-      title="Policy & Commitment"
+      title="Policy & Terms"
       chrome="bare"
       className={s.modalShell}
       onClose={onClose}

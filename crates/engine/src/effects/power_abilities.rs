@@ -12,16 +12,27 @@ impl EffectWindow {
     fn power_ability_contribution(
         &self,
         kind: PowerAbility,
+        source: ObjectId,
         contributor: ObjectId,
         current: &EvaluatedCharacteristics,
-    ) -> (bool, RulesInteger) {
-        let kind_bit: u8 = match kind {
-            PowerAbility::Crew => 1,
-            PowerAbility::Saddle => 2,
-            PowerAbility::Station => 4,
+    ) -> (bool, RulesInteger, RulesInteger) {
+        let matches_kind = |abilities: u8| -> bool {
+            match kind {
+                PowerAbility::Crew => (abilities & 1) != 0,
+                PowerAbility::Saddle => (abilities & 2) != 0,
+                PowerAbility::Station => {
+                    (abilities & 4) != 0
+                        || ((abilities & 8) != 0
+                            && current.get(source).is_some_and(|s| {
+                                s.current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Spacecraft)
+                            }))
+                }
+            }
         };
         let mut use_toughness = false;
         let mut total_bonus = RulesInteger::from(0);
+        let mut total_multiplier = RulesInteger::from(1);
         let mut apply_rule = |src: ObjectId, ctrl: SeatId, rule: &StaticContinuousAbility| {
             if let StaticContinuousAbility::Modifier {
                 rule:
@@ -32,7 +43,7 @@ impl EffectWindow {
                     },
                 ..
             } = rule
-                && (*abilities & kind_bit) != 0
+                && matches_kind(*abilities)
                 && selector_matches_permanent(
                     self.window.cards(),
                     current,
@@ -49,6 +60,10 @@ impl EffectWindow {
                     }
                     crate::characteristics::PowerAbilityContribution::UseToughness => {
                         use_toughness = true;
+                    }
+                    crate::characteristics::PowerAbilityContribution::Multiply(factor) => {
+                        total_multiplier =
+                            total_multiplier.times(&RulesInteger::from(i64::from(*factor)));
                     }
                 }
             }
@@ -76,7 +91,7 @@ impl EffectWindow {
         for (owner, rule) in &current.emblem_rules {
             apply_rule(ObjectId::SENTINEL, *owner, rule);
         }
-        (use_toughness, total_bonus)
+        (use_toughness, total_bonus, total_multiplier)
     }
 
     /// Check whether `contributors` (a single permanent) can pay an active
@@ -171,13 +186,14 @@ impl EffectWindow {
                 .as_ref()
                 .ok_or(EffectError::InconsistentProgram)?
                 .derived;
-            let (use_toughness, bonus) = self.power_ability_contribution(kind, member, current);
+            let (use_toughness, bonus, multiplier) =
+                self.power_ability_contribution(kind, source, member, current);
             let base_stat = if use_toughness {
                 &stats.toughness
             } else {
                 &stats.power
             };
-            power = power.plus(&base_stat.plus(&bonus));
+            power = power.plus(&base_stat.times(&multiplier).plus(&bonus));
         }
         let required = RulesInteger::try_from(minimum.to_string())
             .map_err(|_| EffectError::InconsistentProgram)?;
@@ -242,8 +258,9 @@ impl EffectWindow {
                     return Err(EffectError::InconsistentProgram);
                 };
                 let evaluated = self.evaluated_characteristics()?;
-                let (use_toughness, bonus) = self.power_ability_contribution(
+                let (use_toughness, bonus, multiplier) = self.power_ability_contribution(
                     PowerAbility::Station,
+                    source,
                     *contributor,
                     &evaluated,
                 );
@@ -255,7 +272,7 @@ impl EffectWindow {
                         } else {
                             pair.power
                         };
-                        base.plus(&bonus).max(0.into())
+                        base.times(&multiplier).plus(&bonus).max(0.into())
                     },
                 );
                 let added = power.times(&super::permanent_counters::effect_counter_multiplier(

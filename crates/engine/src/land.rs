@@ -126,6 +126,8 @@ pub enum EntryTap {
     ChooseCardName,
     /// Choose a name using the source-qualified nonland card catalogue.
     ChooseNonlandCardName,
+    /// Choose a creature card name as this permanent enters or becomes attached.
+    ChooseCreatureCardName,
     /// Choose an opponent as this permanent enters, without changing its tapped status.
     ChooseOpponent,
     /// Choose any player as this permanent enters, without changing its tapped status.
@@ -180,6 +182,29 @@ pub enum EntryTap {
         optional: bool,
         attach_to_chosen: bool,
     },
+    /// Choose an exiled card linked to this permanent (e.g. a card used to craft it, CR 607.2a / 701.3a;
+    /// e.g. Dinosaur Headdress).
+    ChooseLinkedExileCard {
+        creature_only: bool,
+    },
+    /// CR 614.1c: controller may choose to have this permanent enter tapped; if they do,
+    /// `Program::entry_tap_riders` execute synchronously as it enters.
+    MayEnterTapped,
+}
+
+/// Synchronous CR 614.1c rider executed when a controller chooses to have a permanent
+/// enter tapped via [`EntryTap::MayEnterTapped`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryTapRider {
+    /// Controller gains `amount` counters of `kind` (e.g. rad, energy, poison, experience).
+    GainPlayerCounters {
+        kind: crate::effects::CounterKind,
+        amount: u16,
+    },
+    /// Controller gains `amount` life.
+    GainLife(u16),
+    /// Controller loses `amount` life.
+    LoseLife(u16),
 }
 
 impl EntryTap {
@@ -205,6 +230,7 @@ impl EntryTap {
             Self::Riot => Some(&["+1/+1 counter", "Haste"]),
             Self::Tribute(_) => Some(&["Pay tribute", "Decline tribute"]),
             Self::ChooseModalFace => Some(&["Front face", "Back face"]),
+            Self::MayEnterTapped => Some(&["Enter untapped", "Enter tapped"]),
             _ => None,
         }
     }

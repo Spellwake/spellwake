@@ -6,6 +6,7 @@ import {
   recordLong,
   recordShort,
   rewardOf,
+  seasonCodeOf,
   seasonOf,
   tierOf,
 } from "../league/league-sources";
@@ -95,15 +96,22 @@ describe("ranks (hybrid-ladder-v1)", () => {
 
   test("the season is the UTC quarter", () => {
     expect(seasonOf(new Date("2026-11-22T12:00:00Z"))).toEqual({
-      label: "Oct–Dec 2026",
+      label: "26-Q4",
       ends: "Jan 1",
       endAt: "2027-01-01T00:00:00.000Z",
     });
     expect(seasonOf(new Date("2027-02-28T23:59:59Z"))).toEqual({
-      label: "Jan–Mar 2027",
+      label: "27-Q1",
       ends: "Apr 1",
       endAt: "2027-04-01T00:00:00.000Z",
     });
+    expect(
+      [
+        seasonCodeOf(new Date("2027-04-01T00:00:00Z")),
+        seasonCodeOf(new Date("2026-10-01T00:00:00Z")),
+        seasonCodeOf(new Date("2027-01-01T00:00:00Z")),
+      ].sort(),
+    ).toEqual(["26-Q4", "27-Q1", "27-Q2"]);
   });
 });
 

@@ -22,40 +22,57 @@ import {
   Upload,
 } from "@spellwake/ui/icons";
 import {
+  renderCardFrameToPngBytes,
+  type CardFrameBorder,
+  type CardFrameEffect,
+  type CardFrameStyle,
+  type CardSecurityStamp,
+  type CardWatermarkId,
+} from "@spellwake/card-renderer";
+import {
   ActionButton,
   ActionMenu,
   ConfirmationDialog,
   Dialog,
+  MultiSelect,
   SelectMenu,
   SplitStageBackdrop,
   TextField,
   Tooltip,
-  renderCardFrameToPngBytes,
   toast,
-  type CardFrameBorder,
-  type CardFrameStyle,
 } from "@spellwake/ui";
 import {
+  CUSTOM_CARD_COLORS,
   CUSTOM_CARD_FRAME_ACCENTS,
   CUSTOM_CARD_LAYOUTS,
   CUSTOM_CARD_RARITIES,
   TWO_FACE_CUSTOM_CARD_LAYOUTS,
+  setRulesPluginSchema,
+  type CustomCardColor,
   type CustomCardCompileResult,
   type CustomCardFileV1,
   type CustomCardFrameAccent,
   type CustomCardLayout,
   type CustomCardRarity,
+  type EngineHookRule,
+  type KeywordMacroRule,
+  type SetRulesPlugin,
 } from "@spellwake/application-contracts";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
 import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
+  hasActiveSetRulesPlugin,
+  nextAvailableCollectorNumber,
+} from "../../custom-cards/card-printing";
+import {
   createEmptyDraftFace,
   type StudioDraftFace,
   type VaultCard,
 } from "../../custom-cards/studio-draft";
 import { normalizeTypeLine } from "../../custom-cards/type-line";
+import { normalizeOracleDashes } from "../../custom-cards/rich-text-markup";
 import * as builderCss from "../builder/builder.css";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
@@ -69,15 +86,25 @@ import {
   BUILTIN_SET_ICONS,
   CUSTOM_BORDER_COLORS,
   CUSTOM_FOIL_FINISHES,
+  CUSTOM_FRAME_EFFECTS,
   CUSTOM_FRAME_STYLES,
+  CUSTOM_SECURITY_STAMPS,
+  CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
+  bakeAndSaveCustomCardFaces,
   buildCustomCardFrameInput,
+  countCardsInCustomSet,
   createDefaultPrinting,
+  createDefaultPrintingFromRevision,
   customCardPrintingsAtom,
   customSetIconDataUrl,
   customSetsAtom,
+  deleteBakedCardsForCard,
   formatCustomCardDiagnostic,
+  hydrateImportedPrintingAndSet,
+  isFlippableTwoFaceLayout,
   processCustomSetSymbolImage,
+  resolvePrintingFaceAccent,
   useCustomCardPreviewUrl,
   useResolvedCustomCardFaces,
   type BuiltinSetIconId,
@@ -88,6 +115,13 @@ import {
   vaultCardToDraftFaces,
   type CustomCardsStudioSource,
 } from "./custom-cards-types";
+import {
+  applyLayoutDefaultsToFace0,
+  createDefaultSecondFace,
+  getLayoutFaceGuide,
+  getPreviewRotation,
+  isDefaultSecondFace,
+} from "./layout-guides";
 import * as s from "./custom-cards.css";
 
 const LAYOUT_LABELS: Record<CustomCardLayout, string> = {
@@ -95,9 +129,27 @@ const LAYOUT_LABELS: Record<CustomCardLayout, string> = {
   transform: "Transform",
   modal_dfc: "Modal DFC",
   adventure: "Adventure",
+  omen: "Omen",
   split: "Split",
+  room: "Room",
+  aftermath: "Aftermath",
+  flip: "Flip",
   planeswalker: "Planeswalker",
   saga: "Saga",
+  class: "Class",
+  case: "Case",
+  mutate: "Mutate",
+  prototype: "Prototype",
+  leveler: "Leveler",
+  station: "Station / Spacecraft",
+  token: "Token",
+  emblem: "Emblem",
+  meld: "Meld",
+  dungeon: "Dungeon",
+  plane: "Plane (Planechase)",
+  phenomenon: "Phenomenon",
+  scheme: "Scheme (Archenemy)",
+  conspiracy: "Conspiracy",
 };
 
 const RARITY_LABELS: Record<CustomCardRarity, string> = {
@@ -168,37 +220,44 @@ export function CustomCardBuilderPage({
   const [faceIndex, setFaceIndex] = useState<0 | 1>(0);
 
   const [printings, setPrintings] = useState<CustomCardPrinting[]>(() => {
-    if (existingCard) {
-      const saved = printingsMap[existingCard.id];
+    const initialCardId = existingCard?.id ?? navState?.cardId ?? null;
+    if (initialCardId) {
+      const saved = printingsMap[initialCardId];
       if (saved && saved.length > 0) return saved;
+    }
+    if (importedCard) {
+      const { printing } = hydrateImportedPrintingAndSet({
+        cardId: initialCardId ?? "imported",
+        imported: importedCard,
+        existingSets: customSets,
+      });
+      return [printing];
+    }
+    if (existingCard) {
       return [
-        createDefaultPrinting({
-          id: `${existingCard.id}-default`,
-          label: "Original",
-          frameAccent: existingCard.currentRevision.visualFrameAccents[0] ?? "auto",
-          flavorTexts: [
-            existingCard.currentRevision.flavorTexts[0] ?? "",
-            existingCard.currentRevision.flavorTexts[1] ?? "",
-          ],
+        createDefaultPrintingFromRevision({
+          cardId: existingCard.id,
+          visualFrameAccents: existingCard.currentRevision.visualFrameAccents,
+          flavorTexts: existingCard.currentRevision.flavorTexts,
           artist: existingCard.currentRevision.art[0]?.artist ?? "",
         }),
       ];
     }
-    if (importedCard) {
-      return [
-        createDefaultPrinting({
-          id: `${navState?.cardId ?? "imported"}-default`,
-          label: "Original",
-          frameAccent: importedCard.faces[0]?.frameAccent ?? "auto",
-          flavorTexts: [
-            importedCard.faces[0]?.flavorText ?? "",
-            importedCard.faces[1]?.flavorText ?? "",
-          ],
-          artist: importedCard.faces[0]?.artist ?? "",
-        }),
-      ];
-    }
-    return [createDefaultPrinting({ label: "Original" })];
+    const initialSetId = customSets[0]?.id ?? DEFAULT_CUSTOM_SET.id;
+    const initialCollector = nextAvailableCollectorNumber({
+      setId: initialSetId,
+      printingsMap,
+      currentCardId: null,
+      currentPrintings: [],
+      defaultSetId: initialSetId,
+    });
+    return [
+      createDefaultPrinting({
+        label: "Original",
+        setId: initialSetId,
+        collectorNumber: initialCollector,
+      }),
+    ];
   });
   const [activePrintingId, setActivePrintingId] = useState<string>(
     () => printings[0]!.id,
@@ -219,23 +278,27 @@ export function CustomCardBuilderPage({
     const nextPrintings =
       saved && saved.length > 0
         ? saved
-        : [
-            createDefaultPrinting({
-              id: `${existingCard.id}-default`,
-              label: "Original",
-              frameAccent:
-                existingCard.currentRevision.visualFrameAccents[0] ?? "auto",
-              flavorTexts: [
-                existingCard.currentRevision.flavorTexts[0] ?? "",
-                existingCard.currentRevision.flavorTexts[1] ?? "",
-              ],
-              artist: existingCard.currentRevision.art[0]?.artist ?? "",
-            }),
-          ];
+        : importedCard
+          ? [
+              hydrateImportedPrintingAndSet({
+                cardId: existingCard.id,
+                imported: importedCard,
+                existingSets: customSets,
+              }).printing,
+            ]
+          : [
+              createDefaultPrintingFromRevision({
+                cardId: existingCard.id,
+                visualFrameAccents:
+                  existingCard.currentRevision.visualFrameAccents,
+                flavorTexts: existingCard.currentRevision.flavorTexts,
+                artist: existingCard.currentRevision.art[0]?.artist ?? "",
+              }),
+            ];
     setPrintings(nextPrintings);
     setActivePrintingId(nextPrintings[0]!.id);
     setIsDirty(false);
-  }, [existingCard, printingsMap]);
+  }, [existingCard, printingsMap, importedCard, customSets]);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [showCompileSpinner, setShowCompileSpinner] = useState(false);
@@ -273,6 +336,15 @@ export function CustomCardBuilderPage({
   const [newSetUploadedIcon, setNewSetUploadedIcon] = useState<string | null>(
     null,
   );
+  const [newSetCreatureTypes, setNewSetCreatureTypes] = useState<string[]>([]);
+  const [newSetCustomSubtypes, setNewSetCustomSubtypes] = useState<string[]>([]);
+  const [newSetCreatureTypeDraft, setNewSetCreatureTypeDraft] = useState("");
+  const [newSetKeywordMacros, setNewSetKeywordMacros] = useState<
+    KeywordMacroRule[]
+  >([]);
+  const [newSetEngineHooks, setNewSetEngineHooks] = useState<EngineHookRule[]>(
+    [],
+  );
 
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
   const artUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -290,17 +362,58 @@ export function CustomCardBuilderPage({
     null;
 
   const isTwoFaced = TWO_FACE_CUSTOM_CARD_LAYOUTS.has(layout);
+  const isFlippable = isFlippableTwoFaceLayout(layout);
+  const faceTabLabels: readonly [string, string] =
+    layout === "adventure"
+      ? ["Creature", "Adventure"]
+      : layout === "omen"
+        ? ["Creature", "Omen"]
+        : layout === "split"
+          ? ["Left", "Right"]
+          : layout === "room"
+            ? ["Left Door", "Right Door"]
+            : layout === "aftermath"
+              ? ["Top", "Aftermath"]
+              : layout === "flip"
+                ? ["Top", "Flipped"]
+                : ["Front", "Back"];
   const activeFace = faces[faceIndex] ?? faces[0]!;
 
-  // Ensure 2 faces exist when switching to a DFC/split layout
+  // Ensure 2 faces exist when switching to a DFC/adventure/split/room/omen/aftermath/flip layout
   useEffect(() => {
     if (isTwoFaced && faces.length < 2) {
-      setFaces((prev) => [...prev, createEmptyDraftFace("Back Face")]);
+      setFaces((prev) => [...prev, createDefaultSecondFace(layout)]);
     } else if (!isTwoFaced && faces.length > 1) {
       setFaces((prev) => [prev[0]!]);
       setFaceIndex(0);
     }
-  }, [isTwoFaced, faces.length]);
+  }, [isTwoFaced, layout, faces.length]);
+
+  const handleLayoutChange = useCallback(
+    (nextLayout: CustomCardLayout) => {
+      const nextIsTwoFaced = TWO_FACE_CUSTOM_CARD_LAYOUTS.has(nextLayout);
+      setLayout(nextLayout);
+      setFaces((prev) => {
+        const nextFace0 = applyLayoutDefaultsToFace0(
+          prev[0] ?? createEmptyDraftFace("Untitled Card"),
+          nextLayout,
+        );
+        if (!nextIsTwoFaced) {
+          return [nextFace0];
+        }
+        const existingSecond = prev[1];
+        const nextFace1 = isDefaultSecondFace(existingSecond)
+          ? createDefaultSecondFace(nextLayout)
+          : existingSecond!;
+        return [nextFace0, nextFace1];
+      });
+      if (!nextIsTwoFaced) {
+        setFaceIndex(0);
+      }
+      setIsDirty(true);
+    },
+    [],
+  );
 
   const updateFace = useCallback(
     (patch: Partial<StudioDraftFace>) => {
@@ -324,7 +437,10 @@ export function CustomCardBuilderPage({
     [activePrinting.id],
   );
 
-  // Live Stage 1 + Stage 2 compilation as rules change
+  // Live Stage 1 + Stage 2 compilation as rules or set plugin change
+  const activeSetPlugin = hasActiveSetRulesPlugin(activeSet?.rulesPlugin)
+    ? activeSet.rulesPlugin
+    : undefined;
   const compileInput = useMemo(
     () => ({
       layout,
@@ -333,17 +449,20 @@ export function CustomCardBuilderPage({
         name: f.name || "Untitled Card",
         manaCost: f.manaCost,
         typeLine: normalizeTypeLine(f.typeLine) || "Card",
-        oracleText: stripCardRichMarkup(f.oracleText),
+        oracleText: normalizeOracleDashes(stripCardRichMarkup(f.oracleText)),
         power: f.power,
         toughness: f.toughness,
         loyalty: f.loyalty,
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
+      ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
     }),
-    [layout, rarity, faces],
+    [layout, rarity, faces, activeSetPlugin],
   );
   const compileKey = JSON.stringify(compileInput);
+  const compileKeyRef = useRef(compileKey);
+  compileKeyRef.current = compileKey;
 
   useEffect(() => {
     if (!isDirty) return;
@@ -404,6 +523,29 @@ export function CustomCardBuilderPage({
   const resolvedArtUrl =
     safePrintingArt ?? resolvedFaces[faceIndex]?.artUrl ?? null;
 
+  const derivedSetTotal = useMemo(
+    () =>
+      String(
+        countCardsInCustomSet(
+          activePrinting.setId ?? activeSet?.id ?? null,
+          source.cards,
+          printingsMap,
+          cardId,
+        ),
+      ),
+    [activePrinting.setId, activeSet?.id, source.cards, printingsMap, cardId],
+  );
+
+  const effectiveActivePrinting = useMemo<CustomCardPrinting>(
+    () => ({
+      ...activePrinting,
+      collectorTotal: derivedSetTotal,
+      collectorLanguage: "EN",
+      collectorCopyright: "Spellwake",
+    }),
+    [activePrinting, derivedSetTotal],
+  );
+
   const frameInput = useMemo(
     () =>
       buildCustomCardFrameInput({
@@ -411,18 +553,188 @@ export function CustomCardBuilderPage({
         rarity,
         faces: resolvedFaces,
         faceIndex,
-        printing: activePrinting,
+        printing: effectiveActivePrinting,
         setCode: activeSet?.code ?? null,
         customSet: activeSet,
       }),
-    [layout, rarity, resolvedFaces, faceIndex, activePrinting, activeSet],
+    [layout, rarity, resolvedFaces, faceIndex, effectiveActivePrinting, activeSet],
   );
   const previewUrl = useCustomCardPreviewUrl(frameInput, 90);
 
-  const hasRulesText = faces.some((f) => f.oracleText.trim().length > 0);
+  const hasRulesText = faces.some(
+    (f) => stripCardRichMarkup(f.oracleText).trim().length > 0,
+  );
+  const canStandardize =
+    hasRulesText ||
+    (compileReport !== null && !compileReport.stage2Playable);
+
+  const mergeClientSetPlugins = (
+    existing: SetRulesPlugin | undefined,
+    incoming: SetRulesPlugin,
+  ): SetRulesPlugin => {
+    const creatureTypes = [...(existing?.creatureTypes ?? [])];
+    for (const raw of incoming.creatureTypes) {
+      if (creatureTypes.length >= 64) break;
+      const trimmed = raw.trim();
+      if (
+        trimmed &&
+        !creatureTypes.some((t) => t.toLowerCase() === trimmed.toLowerCase())
+      ) {
+        creatureTypes.push(trimmed);
+      }
+    }
+    const customSubtypes = [...(existing?.customSubtypes ?? [])];
+    for (const raw of incoming.customSubtypes ?? []) {
+      if (customSubtypes.length >= 64) break;
+      const trimmed = raw.trim();
+      if (
+        trimmed &&
+        !customSubtypes.some((t) => t.toLowerCase() === trimmed.toLowerCase())
+      ) {
+        customSubtypes.push(trimmed);
+      }
+    }
+    const keywordMacros = [...(existing?.keywordMacros ?? [])];
+    for (const rule of incoming.keywordMacros) {
+      if (keywordMacros.length >= 64) break;
+      const kw = rule.keyword.trim();
+      if (
+        kw &&
+        !keywordMacros.some((m) => m.keyword.toLowerCase() === kw.toLowerCase())
+      ) {
+        keywordMacros.push(rule);
+      }
+    }
+    const engineHooks = [...(existing?.engineHooks ?? [])];
+    for (const hook of incoming.engineHooks ?? []) {
+      if (engineHooks.length >= 32) break;
+      const exists = engineHooks.some((e) => {
+        if (e.kind !== hook.kind) return false;
+        if (
+          e.kind === "spliceOntoActivatedAbility" &&
+          hook.kind === "spliceOntoActivatedAbility"
+        ) {
+          return (
+            e.keyword.trim().toLowerCase() === hook.keyword.trim().toLowerCase()
+          );
+        }
+        if (
+          e.kind === "winGameReplacementFromHand" &&
+          hook.kind === "winGameReplacementFromHand"
+        ) {
+          return (
+            e.clausePrefix.trim().toLowerCase() ===
+            hook.clausePrefix.trim().toLowerCase()
+          );
+        }
+        if (
+          e.kind === "tableActionTrigger" &&
+          hook.kind === "tableActionTrigger"
+        ) {
+          return (
+            e.clausePrefix.trim().toLowerCase() ===
+            hook.clausePrefix.trim().toLowerCase()
+          );
+        }
+        return false;
+      });
+      if (!exists) engineHooks.push(hook);
+    }
+    return { creatureTypes, customSubtypes, keywordMacros, engineHooks };
+  };
+
+  const extractUsedPluginRulesForFaces = (
+    plugin: SetRulesPlugin | undefined,
+    cardFaces: readonly StudioDraftFace[],
+  ): SetRulesPlugin | null => {
+    if (!hasActiveSetRulesPlugin(plugin)) return null;
+    const typeWords = new Set<string>();
+    const oracleLines: string[] = [];
+    for (const face of cardFaces) {
+      for (const word of normalizeTypeLine(face.typeLine).split(/\s+/)) {
+        if (word) typeWords.add(word.toLowerCase());
+      }
+      for (const rawLine of stripCardRichMarkup(face.oracleText).split(/\r?\n/)) {
+        const trimmed = rawLine.trim().toLowerCase();
+        if (trimmed) oracleLines.push(trimmed);
+      }
+    }
+    const creatureTypes = plugin.creatureTypes.filter((ct) =>
+      typeWords.has(ct.trim().toLowerCase()),
+    );
+    const customSubtypes = (plugin.customSubtypes ?? []).filter((st) =>
+      typeWords.has(st.trim().toLowerCase()),
+    );
+    const keywordMacros = plugin.keywordMacros.filter((m) => {
+      const kw = m.keyword.trim().toLowerCase();
+      return (
+        kw.length > 0 &&
+        oracleLines.some(
+          (line) =>
+            line === kw ||
+            line.startsWith(`${kw} `) ||
+            line.startsWith(`${kw}(`) ||
+            line.startsWith(`${kw}-`) ||
+            line.startsWith(`${kw}\u2014`),
+        )
+      );
+    });
+    const engineHooks = (plugin.engineHooks ?? []).filter((hook) => {
+      if (hook.kind === "spliceOntoActivatedAbility") {
+        const kw = hook.keyword.trim().toLowerCase();
+        return (
+          kw.length > 0 &&
+          oracleLines.some((line) => line.startsWith(`${kw} `))
+        );
+      }
+      const prefix = hook.clausePrefix.trim().toLowerCase();
+      const minLen = hook.kind === "tableActionTrigger" ? 8 : 1;
+      return (
+        prefix.length >= minLen &&
+        oracleLines.some((line) => line.startsWith(prefix))
+      );
+    });
+    if (
+      creatureTypes.length === 0 &&
+      customSubtypes.length === 0 &&
+      keywordMacros.length === 0 &&
+      engineHooks.length === 0
+    ) {
+      return null;
+    }
+    return { creatureTypes, customSubtypes, keywordMacros, engineHooks };
+  };
+
+  const carryOverPluginRulesToSet = (targetSetId: string | null) => {
+    if (!targetSetId || !activeSet || activeSet.id === targetSetId) return;
+    const used = extractUsedPluginRulesForFaces(activeSet.rulesPlugin, faces);
+    if (!used) return;
+    const targetSet = availableSets.find((entry) => entry.id === targetSetId);
+    const mergedCount =
+      used.creatureTypes.length +
+      (used.customSubtypes?.length ?? 0) +
+      used.keywordMacros.length +
+      (used.engineHooks?.length ?? 0);
+    setCustomSets((prev) => {
+      const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+      return base.map((entry) =>
+        entry.id === targetSetId
+          ? { ...entry, rulesPlugin: mergeClientSetPlugins(entry.rulesPlugin, used) }
+          : entry,
+      );
+    });
+    if (targetSet) {
+      toast.info(
+        `Carried over ${mergedCount} ${mergedCount === 1 ? "set rule" : "set rules"} to ${targetSet.name}.`,
+      );
+    }
+  };
 
   const handleStandardize = async () => {
-    if (isStandardizing || !hasRulesText) return;
+    if (isStandardizing || !canStandardize) return;
+    const sentOracleTexts = faces.map((f) => f.oracleText);
+    const sentTargetSetId = activeSet?.id ?? DEFAULT_CUSTOM_SET.id;
+    const sentCompileKey = compileKey;
     setIsStandardizing(true);
     try {
       const res = await source.standardize(compileInput);
@@ -438,6 +750,56 @@ export function CustomCardBuilderPage({
         );
         return;
       }
+      if (data.suggestedSetPlugin) {
+        const incomingPlugin = data.suggestedSetPlugin;
+        let updatedSet = false;
+        setCustomSets((prev) => {
+          const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+          return base.map((entry) => {
+            if (entry.id !== sentTargetSetId) return entry;
+            updatedSet = true;
+            return {
+              ...entry,
+              rulesPlugin: mergeClientSetPlugins(
+                entry.rulesPlugin,
+                incomingPlugin,
+              ),
+            };
+          });
+        });
+        if (!updatedSet) {
+          toast.info("Target custom set was removed before the plugin could be saved.");
+          return;
+        }
+        if (data.changed) {
+          const canApplyFaces = compileKeyRef.current === sentCompileKey;
+          if (canApplyFaces) {
+            setFaces((prev) =>
+              prev.map((face, idx) => {
+                const updated = data.faces[idx];
+                if (!updated) return face;
+                if (face.oracleText !== sentOracleTexts[idx]) return face;
+                return {
+                  ...face,
+                  name: updated.name,
+                  manaCost: updated.manaCost ?? "",
+                  typeLine: updated.typeLine,
+                  oracleText: updated.oracleText,
+                };
+              }),
+            );
+            setIsDirty(true);
+          }
+        }
+        if (data.compileReport && compileKeyRef.current === sentCompileKey) {
+          setCompileReport(data.compileReport);
+        }
+        toast.success(
+          data.pluginSummary ??
+            "Updated set Rules Engine Plugin — card is now playable.",
+        );
+        return;
+      }
       if (!data.changed) {
         if (data.compileReport) {
           setCompileReport(data.compileReport);
@@ -445,21 +807,28 @@ export function CustomCardBuilderPage({
         toast.info("Rules phrasing is already standardized.");
         return;
       }
-      if (data.compileReport) {
-        setCompileReport(data.compileReport);
-      }
+      let appliedAny = false;
       setFaces((prev) =>
         prev.map((face, idx) => {
           const updated = data.faces[idx];
           if (!updated) return face;
+          // Preserve newer edits if the user typed while standardize was in flight.
+          if (face.oracleText !== sentOracleTexts[idx]) return face;
+          if (updated.oracleText === face.oracleText) return face;
+          appliedAny = true;
           return {
             ...face,
             oracleText: updated.oracleText,
           };
         }),
       );
-      setIsDirty(true);
-      toast.success("Standardized rules phrasing.");
+      if (appliedAny) {
+        if (data.compileReport) {
+          setCompileReport(data.compileReport);
+        }
+        setIsDirty(true);
+        toast.success("Standardized rules phrasing.");
+      }
     } finally {
       setIsStandardizing(false);
     }
@@ -472,6 +841,11 @@ export function CustomCardBuilderPage({
     setNewSetIconKind("builtin");
     setNewSetBuiltinIcon("sparkles");
     setNewSetUploadedIcon(null);
+    setNewSetCreatureTypes([]);
+    setNewSetCustomSubtypes([]);
+    setNewSetCreatureTypeDraft("");
+    setNewSetKeywordMacros([]);
+    setNewSetEngineHooks([]);
     setNewSetOpen(true);
   };
 
@@ -482,7 +856,133 @@ export function CustomCardBuilderPage({
     setNewSetIconKind(target.iconKind);
     setNewSetBuiltinIcon(target.builtinIconId);
     setNewSetUploadedIcon(target.uploadedIconDataUrl);
+    setNewSetCreatureTypes(target.rulesPlugin?.creatureTypes ?? []);
+    setNewSetCustomSubtypes(target.rulesPlugin?.customSubtypes ?? []);
+    setNewSetCreatureTypeDraft("");
+    setNewSetKeywordMacros(target.rulesPlugin?.keywordMacros ?? []);
+    setNewSetEngineHooks(target.rulesPlugin?.engineHooks ?? []);
     setNewSetOpen(true);
+  };
+
+  const parseCreatureTypeTokens = (raw: string): string[] =>
+    raw
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+  const handleAddCreatureType = () => {
+    const tokens = parseCreatureTypeTokens(newSetCreatureTypeDraft);
+    if (tokens.length === 0) return;
+    if (tokens.some((tok) => tok.split(/\s+/).length > 1 || tok.length > 48)) {
+      toast.error("Each creature type must be a single word (max 48 characters).");
+      return;
+    }
+    setNewSetCreatureTypes((prev) => {
+      const next = [...prev];
+      for (const tok of tokens) {
+        if (next.length >= 64) {
+          toast.error("Maximum of 64 custom creature types per set.");
+          break;
+        }
+        if (!next.some((t) => t.toLowerCase() === tok.toLowerCase())) {
+          next.push(tok);
+        }
+      }
+      return next;
+    });
+    setNewSetCreatureTypeDraft("");
+  };
+
+  const buildDraftRulesPlugin = (): {
+    ok: true;
+    plugin: SetRulesPlugin | undefined;
+  } | { ok: false; message: string } => {
+    const pendingTokens = parseCreatureTypeTokens(newSetCreatureTypeDraft);
+    if (
+      pendingTokens.some((tok) => tok.split(/\s+/).length > 1 || tok.length > 48)
+    ) {
+      return {
+        ok: false,
+        message: "Each creature type must be a single word (max 48 characters).",
+      };
+    }
+    const creatureTypes = [...newSetCreatureTypes];
+    for (const tok of pendingTokens) {
+      if (!creatureTypes.some((t) => t.toLowerCase() === tok.toLowerCase())) {
+        creatureTypes.push(tok);
+      }
+    }
+    const keywordMacros = newSetKeywordMacros
+      .map((m) => ({
+        keyword: m.keyword.trim(),
+        parameter: m.parameter?.trim() || null,
+        expansion: m.expansion.trim(),
+        ...(m.description?.trim() ? { description: m.description.trim() } : {}),
+      }))
+      .filter((m) => m.keyword.length > 0 && m.expansion.length > 0);
+    const engineHooks = newSetEngineHooks
+      .map((hook) =>
+        hook.kind === "spliceOntoActivatedAbility"
+          ? {
+              ...hook,
+              keyword: hook.keyword.trim(),
+              sourceSubtype: hook.sourceSubtype.trim(),
+              ...(hook.description?.trim()
+                ? { description: hook.description.trim() }
+                : { description: null }),
+            }
+          : hook.kind === "tableActionTrigger"
+            ? {
+                ...hook,
+                clausePrefix: hook.clausePrefix.trim(),
+                effectOracle: hook.effectOracle.trim(),
+                ...(hook.description?.trim()
+                  ? { description: hook.description.trim() }
+                  : { description: null }),
+              }
+            : {
+                ...hook,
+                clausePrefix: hook.clausePrefix.trim(),
+                matchCardType: hook.matchCardType?.trim() || null,
+                ...(hook.description?.trim()
+                  ? { description: hook.description.trim() }
+                  : { description: null }),
+              },
+      )
+      .filter((hook) =>
+        hook.kind === "spliceOntoActivatedAbility"
+          ? hook.keyword.length > 0 || hook.sourceSubtype.length > 0
+          : hook.kind === "tableActionTrigger"
+            ? hook.clausePrefix.length > 0 || hook.effectOracle.length > 0
+            : hook.clausePrefix.length > 0,
+      );
+    const customSubtypes = newSetCustomSubtypes
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .slice(0, 64);
+    if (
+      creatureTypes.length === 0 &&
+      customSubtypes.length === 0 &&
+      keywordMacros.length === 0 &&
+      engineHooks.length === 0
+    ) {
+      return { ok: true, plugin: undefined };
+    }
+    const parsed = setRulesPluginSchema.safeParse({
+      creatureTypes,
+      customSubtypes,
+      keywordMacros,
+      engineHooks,
+    });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message:
+          parsed.error.issues[0]?.message ??
+          "Invalid Rules Engine Plugin entry.",
+      };
+    }
+    return { ok: true, plugin: parsed.data };
   };
 
   const handleSetIconUpload = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -509,6 +1009,12 @@ export function CustomCardBuilderPage({
       toast.error("Enter a set name and set code.");
       return;
     }
+    const pluginRes = buildDraftRulesPlugin();
+    if (!pluginRes.ok) {
+      toast.error(pluginRes.message);
+      return;
+    }
+    const rulesPlugin = pluginRes.plugin;
     if (editingSetId) {
       const updated: CustomSet = {
         id: editingSetId,
@@ -517,6 +1023,7 @@ export function CustomCardBuilderPage({
         iconKind: newSetIconKind,
         builtinIconId: newSetBuiltinIcon,
         uploadedIconDataUrl: newSetUploadedIcon,
+        ...(rulesPlugin ? { rulesPlugin } : {}),
       };
       setCustomSets((prev) => {
         const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
@@ -527,6 +1034,13 @@ export function CustomCardBuilderPage({
       toast.success(`Updated set ${updated.name} (${updated.code}).`);
       return;
     }
+    const carriedRules = extractUsedPluginRulesForFaces(
+      activeSet?.rulesPlugin,
+      faces,
+    );
+    const mergedCreatedPlugin = carriedRules
+      ? mergeClientSetPlugins(rulesPlugin, carriedRules)
+      : rulesPlugin;
     const created: CustomSet = {
       id: crypto.randomUUID(),
       name: trimmedName,
@@ -534,30 +1048,72 @@ export function CustomCardBuilderPage({
       iconKind: newSetIconKind,
       builtinIconId: newSetBuiltinIcon,
       uploadedIconDataUrl: newSetUploadedIcon,
+      ...(mergedCreatedPlugin ? { rulesPlugin: mergedCreatedPlugin } : {}),
     };
     setCustomSets((prev) => {
       const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
       return [...base, created];
     });
-    updateActivePrinting({ setId: created.id });
+    updateActivePrinting({
+      setId: created.id,
+      collectorNumber: nextAvailableCollectorNumber({
+        setId: created.id,
+        printingsMap,
+        currentCardId: cardId,
+        currentPrintings: printings,
+        excludePrintingId: activePrinting.id,
+        defaultSetId: availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id,
+      }),
+    });
     setNewSetName("");
     setNewSetCode("");
     setNewSetUploadedIcon(null);
     setNewSetIconKind("builtin");
+    setNewSetCreatureTypes([]);
+    setNewSetCustomSubtypes([]);
+    setNewSetCreatureTypeDraft("");
+    setNewSetKeywordMacros([]);
+    setNewSetEngineHooks([]);
     setNewSetOpen(false);
     toast.success(`Created custom set ${created.name} (${created.code}).`);
   };
 
   const handleAddPrinting = () => {
-    const nextNum = String(printings.length + 1).padStart(3, "0");
+    const nextNum = nextAvailableCollectorNumber({
+      setId: activePrinting.setId,
+      printingsMap,
+      currentCardId: cardId,
+      currentPrintings: printings,
+      defaultSetId: availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id,
+    });
     const created = createDefaultPrinting({
       label: `Printing ${printings.length + 1}`,
       setId: activePrinting.setId,
       collectorNumber: nextNum,
+      ...(activePrinting.collectorTotal !== undefined
+        ? { collectorTotal: activePrinting.collectorTotal }
+        : {}),
+      ...(activePrinting.collectorLanguage !== undefined
+        ? { collectorLanguage: activePrinting.collectorLanguage }
+        : {}),
+      ...(activePrinting.collectorCopyright !== undefined
+        ? { collectorCopyright: activePrinting.collectorCopyright }
+        : {}),
       finish: activePrinting.finish,
       frameAccent: activePrinting.frameAccent,
+      frameAccents: [
+        resolvePrintingFaceAccent(activePrinting, 0, faces[0]?.frameAccent ?? "auto"),
+        resolvePrintingFaceAccent(activePrinting, 1, faces[1]?.frameAccent ?? "auto"),
+      ],
       frameStyle: activePrinting.frameStyle ?? "modern",
       borderColor: activePrinting.borderColor ?? "black",
+      ...(activePrinting.frameEffects
+        ? { frameEffects: [...activePrinting.frameEffects] }
+        : {}),
+      ...(activePrinting.securityStamp !== undefined
+        ? { securityStamp: activePrinting.securityStamp }
+        : {}),
+      watermark: activePrinting.watermark ?? null,
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
       artDataUrls: [...activePrinting.artDataUrls] as [
@@ -594,15 +1150,19 @@ export function CustomCardBuilderPage({
         name: f.name.trim() || "Untitled Card",
         manaCost: f.manaCost,
         typeLine: normalizeTypeLine(f.typeLine) || "Card",
-        oracleText: f.oracleText,
+        oracleText: normalizeOracleDashes(f.oracleText),
         power: f.power,
         toughness: f.toughness,
         loyalty: f.loyalty,
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
-      visualFrameAccents: faces.map(
-        (f, idx) => (idx === 0 ? primaryPrinting.frameAccent : f.frameAccent),
+      visualFrameAccents: faces.map((f, idx) =>
+        resolvePrintingFaceAccent(
+          primaryPrinting,
+          idx === 1 ? 1 : 0,
+          f.frameAccent,
+        ),
       ),
       flavorTexts: faces.map(
         (f, idx) =>
@@ -638,6 +1198,7 @@ export function CustomCardBuilderPage({
           return null;
         })
         .filter((item): item is NonNullable<typeof item> => item !== null),
+      ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
     });
     setIsSaving(false);
 
@@ -663,6 +1224,16 @@ export function CustomCardBuilderPage({
     );
     const sanitizedPrintings = printings.map((p) => ({
       ...p,
+      collectorTotal: String(
+        countCardsInCustomSet(
+          p.setId ?? activeSet?.id ?? null,
+          source.cards,
+          printingsMap,
+          res.cardId,
+        ),
+      ),
+      collectorLanguage: "EN",
+      collectorCopyright: "Spellwake",
       artDataUrls: [
         p.artDataUrls[0] && !p.artDataUrls[0].startsWith("blob:")
           ? p.artDataUrls[0]
@@ -676,6 +1247,19 @@ export function CustomCardBuilderPage({
       ...prev,
       [res.cardId]: sanitizedPrintings,
     }));
+    // Automatically bake and persist the rendered card face image(s) for this revision
+    // so Gallery, Inspector, and Live Matches use the saved image until edited again.
+    void bakeAndSaveCustomCardFaces({
+      cardId: res.cardId,
+      revisionId: res.revisionId,
+      layout,
+      rarity,
+      faces: resolvedFaces,
+      printing: sanitizedPrintings[0] ?? primaryPrinting,
+      customSet: activeSet,
+      apiOrigin: source.apiOrigin,
+      bearer: source.bearer,
+    });
     setIsDirty(false);
     toast.success("Custom card saved.");
     if (!existingCard && !options?.skipRedirect) {
@@ -685,7 +1269,7 @@ export function CustomCardBuilderPage({
   };
 
   const buildCardFile = (): CustomCardFileV1 => {
-    const primaryPrinting = printings[0] ?? activePrinting;
+    const primaryPrinting = effectiveActivePrinting;
     return {
       schema: "spellwake-custom-card-v1",
       layout,
@@ -693,22 +1277,84 @@ export function CustomCardBuilderPage({
       collectorNote: activeSet
         ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
         : null,
-      faces: faces.map((f, idx) => ({
-        name: f.name.trim() || "Untitled Card",
-        manaCost: f.manaCost,
-        typeLine: normalizeTypeLine(f.typeLine) || "Card",
-        oracleText: f.oracleText,
-        power: f.power,
-        toughness: f.toughness,
-        loyalty: f.loyalty,
-        defense: f.defense,
-        colorIndicator: f.colorIndicator,
-        flavorText:
-          (primaryPrinting.flavorTexts[idx] || f.flavorText || "").trim() ||
-          null,
-        frameAccent: idx === 0 ? primaryPrinting.frameAccent : f.frameAccent,
-        art: null,
-      })),
+      frameStyle: primaryPrinting.frameStyle ?? "modern",
+      borderColor: primaryPrinting.borderColor ?? "black",
+      ...(primaryPrinting.frameEffects && primaryPrinting.frameEffects.length > 0
+        ? { frameEffects: primaryPrinting.frameEffects }
+        : {}),
+      ...(primaryPrinting.securityStamp && primaryPrinting.securityStamp !== "auto"
+        ? { securityStamp: primaryPrinting.securityStamp }
+        : {}),
+      watermark: primaryPrinting.watermark ?? null,
+      setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
+      collectorNumber: primaryPrinting.collectorNumber?.trim() || null,
+      ...(primaryPrinting.collectorTotal?.trim()
+        ? { collectorTotal: primaryPrinting.collectorTotal.trim() }
+        : {}),
+      ...(primaryPrinting.collectorLanguage?.trim()
+        ? { collectorLanguage: primaryPrinting.collectorLanguage.trim().toUpperCase() }
+        : {}),
+      ...(primaryPrinting.collectorCopyright?.trim()
+        ? { collectorCopyright: primaryPrinting.collectorCopyright.trim() }
+        : {}),
+      setSymbolIconId:
+        activeSet?.iconKind === "builtin" ? activeSet.builtinIconId : null,
+      faces: resolvedFaces.map((f, idx) => {
+        const faceIdx: 0 | 1 = idx === 1 ? 1 : 0;
+        const candidateUrl =
+          primaryPrinting.artDataUrls[faceIdx] ?? f.artUrl ?? null;
+        const validArtDataUrl =
+          candidateUrl &&
+          candidateUrl.length <= 180_000 &&
+          /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(candidateUrl)
+            ? candidateUrl
+            : null;
+        const artistName = (primaryPrinting.artist || f.artist).trim() || null;
+        return {
+          name: f.name.trim() || "Untitled Card",
+          ...(f.flavorName?.trim() ? { flavorName: f.flavorName.trim() } : {}),
+          manaCost: f.manaCost,
+          typeLine: normalizeTypeLine(f.typeLine) || "Card",
+          oracleText: normalizeOracleDashes(f.oracleText),
+          power: f.power,
+          toughness: f.toughness,
+          loyalty: f.loyalty,
+          defense: f.defense,
+          ...(f.prototypeManaCost?.trim()
+            ? { prototypeManaCost: f.prototypeManaCost.trim() }
+            : {}),
+          ...(f.prototypePower?.trim()
+            ? { prototypePower: f.prototypePower.trim() }
+            : {}),
+          ...(f.prototypeToughness?.trim()
+            ? { prototypeToughness: f.prototypeToughness.trim() }
+            : {}),
+          ...(f.backPowerToughness?.trim()
+            ? { backPowerToughness: f.backPowerToughness.trim() }
+            : {}),
+          ...(f.reverseFaceHint?.typeLine.trim()
+            ? { reverseFaceHint: f.reverseFaceHint }
+            : {}),
+          colorIndicator: f.colorIndicator,
+          flavorText:
+            (primaryPrinting.flavorTexts[faceIdx] || f.flavorText || "").trim() ||
+            null,
+          frameAccent: resolvePrintingFaceAccent(
+            primaryPrinting,
+            faceIdx,
+            f.frameAccent,
+          ),
+          art: validArtDataUrl
+            ? {
+                dataUrl: validArtDataUrl,
+                cropX: f.cropX,
+                cropY: f.cropY,
+                zoom: f.zoom,
+                artist: artistName,
+              }
+            : null,
+        };
+      }),
     };
   };
 
@@ -786,7 +1432,7 @@ export function CustomCardBuilderPage({
             : f.name.trim() || "Back Face",
         manaCost: f.manaCost,
         typeLine: normalizeTypeLine(f.typeLine) || "Card",
-        oracleText: f.oracleText,
+        oracleText: normalizeOracleDashes(f.oracleText),
         power: f.power,
         toughness: f.toughness,
         loyalty: f.loyalty,
@@ -794,7 +1440,11 @@ export function CustomCardBuilderPage({
         colorIndicator: f.colorIndicator,
       })),
       visualFrameAccents: faces.map((f, idx) =>
-        idx === 0 ? primaryPrinting.frameAccent : f.frameAccent,
+        resolvePrintingFaceAccent(
+          primaryPrinting,
+          idx === 1 ? 1 : 0,
+          f.frameAccent,
+        ),
       ),
       flavorTexts: faces.map(
         (f, idx) =>
@@ -805,6 +1455,7 @@ export function CustomCardBuilderPage({
         ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
         : null,
       art: artItems,
+      ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
     });
     if (!res.ok) {
       toast.error(res.message);
@@ -812,6 +1463,16 @@ export function CustomCardBuilderPage({
     }
     const sanitizedPrintings = printings.map((p) => ({
       ...p,
+      collectorTotal: String(
+        countCardsInCustomSet(
+          p.setId ?? activeSet?.id ?? null,
+          source.cards,
+          printingsMap,
+          res.cardId,
+        ),
+      ),
+      collectorLanguage: "EN",
+      collectorCopyright: "Spellwake",
       artDataUrls: [
         p.artDataUrls[0] && !p.artDataUrls[0].startsWith("blob:")
           ? p.artDataUrls[0]
@@ -825,6 +1486,21 @@ export function CustomCardBuilderPage({
       ...prev,
       [res.cardId]: sanitizedPrintings,
     }));
+    // Automatically bake and persist the rendered card face image(s) for this revision
+    // so Gallery, Inspector, and Live Matches use the saved image until edited again.
+    void bakeAndSaveCustomCardFaces({
+      cardId: res.cardId,
+      revisionId: res.revisionId,
+      layout,
+      rarity,
+      faces: resolvedFaces.map((f, idx) =>
+        idx === 0 ? { ...f, name: `${f.name.trim() || "Untitled Card"} (Copy)` } : f,
+      ),
+      printing: sanitizedPrintings[0] ?? primaryPrinting,
+      customSet: activeSet,
+      apiOrigin: source.apiOrigin,
+      bearer: source.bearer,
+    });
     setIsDirty(false);
     toast.success("Card duplicated.");
     void navigate(`/open-play/custom-cards/${res.cardId}`);
@@ -836,7 +1512,7 @@ export function CustomCardBuilderPage({
       .replace(/[^a-z0-9]+/g, "-");
     try {
       const pngBytes = await renderCardFrameToPngBytes(frameInput, {
-        width: 745,
+        width: 1062,
       });
       const embedded = embedMetadataInPng(pngBytes, buildCardFile());
       const copy = new Uint8Array(embedded.byteLength);
@@ -848,7 +1524,7 @@ export function CustomCardBuilderPage({
       a.download = `${slug}.png`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("Card exported.");
+      toast.success("Card exported at 300 DPI.");
     } catch {
       toast.error("Could not export card.");
     }
@@ -867,6 +1543,7 @@ export function CustomCardBuilderPage({
       delete next[cardId];
       return next;
     });
+    void deleteBakedCardsForCard(cardId);
     setIsDirty(false);
     toast.success(result === "deleted" ? "Card deleted." : "Card archived.");
     void navigate("/open-play/custom-cards", { replace: true });
@@ -880,15 +1557,46 @@ export function CustomCardBuilderPage({
   const hasCompileReport = compileReport !== null;
   const playable = compileReport?.stage2Playable ?? false;
   const diagnostics = compileReport?.diagnostics ?? [];
+  const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
     ? "compiling"
     : playable
       ? "playable"
       : "blocked";
-  const isCreature = activeFace.typeLine.toLowerCase().includes("creature");
+  const activeTypeLower = activeFace.typeLine.toLowerCase();
+  const hasPowerToughness =
+    activeTypeLower.includes("creature") ||
+    activeTypeLower.includes("vehicle") ||
+    layout === "station" ||
+    layout === "prototype" ||
+    layout === "leveler" ||
+    activeTypeLower.includes("spacecraft");
   const isPlaneswalker =
-    layout === "planeswalker" ||
-    activeFace.typeLine.toLowerCase().includes("planeswalker");
+    layout === "planeswalker" || activeTypeLower.includes("planeswalker");
+  const isBattle = activeTypeLower.includes("battle");
+  const showColorIndicator =
+    !activeFace.manaCost?.trim() || (activeFace.colorIndicator?.length ?? 0) > 0;
+  const showStatRow =
+    hasPowerToughness || isPlaneswalker || isBattle || showColorIndicator;
+  const layoutGuide = useMemo(
+    () => getLayoutFaceGuide(layout, faceIndex),
+    [layout, faceIndex],
+  );
+  const previewRotation = getPreviewRotation(layout, faceIndex, activeFace.typeLine);
+  const activeFaceOracleEmpty =
+    stripCardRichMarkup(activeFace.oracleText).trim().length === 0;
+  const activeFaceAccent = resolvePrintingFaceAccent(
+    activePrinting,
+    faceIndex,
+    activeFace.frameAccent,
+  );
+  const toggleColorIndicator = (color: CustomCardColor) => {
+    const current = new Set<CustomCardColor>(activeFace.colorIndicator ?? []);
+    if (current.has(color)) current.delete(color);
+    else current.add(color);
+    const ordered = CUSTOM_CARD_COLORS.filter((c) => current.has(c));
+    updateFace({ colorIndicator: ordered.length > 0 ? ordered : null });
+  };
 
   return (
     <section className={builderCss.page} aria-label="Custom card builder">
@@ -907,8 +1615,11 @@ export function CustomCardBuilderPage({
         {(() => {
           const statusLabel = playable ? "Playable" : "Unplayable";
           const diagnosticSummary =
-            !showCompileSpinner && hasCompileReport && !playable && diagnostics[0]
-              ? formatCustomCardDiagnostic(diagnostics[0]).summary
+            !showCompileSpinner &&
+            hasCompileReport &&
+            !playable &&
+            issueDiagnostics[0]
+              ? formatCustomCardDiagnostic(issueDiagnostics[0]).summary
               : null;
           const tooltipText = showCompileSpinner
             ? null
@@ -1016,10 +1727,11 @@ export function CustomCardBuilderPage({
                   url={previewUrl}
                   name={activeFace.name || "Untitled Card"}
                   finish={activePrinting.finish}
-                  flipped={faceIndex === 1}
+                  rotation={previewRotation}
+                  flipped={isFlippable && faceIndex === 1}
                   size="builder"
                 />
-                {isTwoFaced && (
+                {isFlippable && (
                   <ActionButton
                     treatment="compact-form"
                     icon={<RefreshCw />}
@@ -1112,14 +1824,14 @@ export function CustomCardBuilderPage({
                       emphasis={faceIndex === 0 ? "primary" : "neutral"}
                       onClick={() => setFaceIndex(0)}
                     >
-                      Front
+                      {faceTabLabels[0]}
                     </ActionButton>
                     <ActionButton
                       treatment="compact-form"
                       emphasis={faceIndex === 1 ? "primary" : "neutral"}
                       onClick={() => setFaceIndex(1)}
                     >
-                      Back
+                      {faceTabLabels[1]}
                     </ActionButton>
                   </div>
                 )}
@@ -1164,14 +1876,15 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Layout</span>
                       <SelectMenu
                         label="Layout"
+                        searchable
+                        searchPlaceholder="Search layouts…"
                         value={layout}
                         options={CUSTOM_CARD_LAYOUTS.map((value) => ({
                           value,
                           label: LAYOUT_LABELS[value],
                         }))}
                         onValueChange={(val) => {
-                          setLayout(val as CustomCardLayout);
-                          setIsDirty(true);
+                          handleLayoutChange(val as CustomCardLayout);
                         }}
                       />
                     </div>
@@ -1184,7 +1897,7 @@ export function CustomCardBuilderPage({
                         label="Type line"
                         hideLabel
                         treatment="compact-form"
-                        placeholder="Creature — Drake"
+                        placeholder={layoutGuide.typePlaceholder}
                         value={activeFace.typeLine}
                         onValueChange={(typeLine) => updateFace({ typeLine })}
                         onBlur={() => {
@@ -1214,9 +1927,9 @@ export function CustomCardBuilderPage({
                     </div>
                   </div>
 
-                  {(isCreature || isPlaneswalker) && (
-                    <div className={s.fieldRow2}>
-                      {isCreature && (
+                  {showStatRow && (
+                    <div className={s.statRow}>
+                      {hasPowerToughness && (
                         <div className={s.fieldGroup}>
                           <span className={s.fieldLabel}>Power / Toughness</span>
                           <div className={s.ptRow} role="group" aria-label="Power and toughness">
@@ -1255,19 +1968,131 @@ export function CustomCardBuilderPage({
                           <label className={s.fieldLabel} htmlFor="cc-loyalty">
                             Starting loyalty
                           </label>
-                          <TextField
-                            id="cc-loyalty"
-                            label="Starting loyalty"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="4"
-                            value={activeFace.loyalty ?? ""}
-                            onValueChange={(val) =>
-                              updateFace({ loyalty: val || null })
+                          <div className={s.compactStatBox}>
+                            <input
+                              id="cc-loyalty"
+                              type="text"
+                              className={s.ptInput}
+                              aria-label="Starting loyalty"
+                              placeholder="4"
+                              maxLength={4}
+                              value={activeFace.loyalty ?? ""}
+                              onChange={(event) =>
+                                updateFace({ loyalty: event.currentTarget.value || null })
+                              }
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {isBattle && (
+                        <div className={s.fieldGroup}>
+                          <label className={s.fieldLabel} htmlFor="cc-defense">
+                            Starting defense
+                          </label>
+                          <div className={s.compactStatBox}>
+                            <input
+                              id="cc-defense"
+                              type="text"
+                              className={s.ptInput}
+                              aria-label="Starting defense"
+                              placeholder="5"
+                              maxLength={4}
+                              value={activeFace.defense ?? ""}
+                              onChange={(event) =>
+                                updateFace({ defense: event.currentTarget.value || null })
+                              }
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {showColorIndicator && (
+                        <div className={s.fieldGroup}>
+                          <span className={s.fieldLabel}>Color indicator</span>
+                          <div
+                            className={s.colorIndicatorRow}
+                            role="group"
+                            aria-label="Color indicator"
+                          >
+                            {CUSTOM_CARD_COLORS.map((c) => {
+                              const active =
+                                activeFace.colorIndicator?.includes(c) ?? false;
+                              return (
+                                <button
+                                  key={c}
+                                  type="button"
+                                  className={s.colorIndicatorBtn}
+                                  data-color={c}
+                                  data-active={active}
+                                  aria-pressed={active}
+                                  aria-label={`Color indicator ${ACCENT_LABELS[c]}`}
+                                  onClick={() => toggleColorIndicator(c)}
+                                >
+                                  {c}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {layout === "prototype" && (
+                    <div className={s.fieldRow2}>
+                      <div className={s.fieldGroup}>
+                        <label className={s.fieldLabel} htmlFor="cc-proto-cost">
+                          Prototype mana cost
+                        </label>
+                        <ManaCostEditor
+                          id="cc-proto-cost"
+                          ariaLabel="Prototype mana cost"
+                          placeholder="{1}{B}{B}"
+                          value={activeFace.prototypeManaCost ?? ""}
+                          onChange={(val) =>
+                            updateFace({ prototypeManaCost: val || null })
+                          }
+                        />
+                      </div>
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Prototype P / T</span>
+                        <div
+                          className={s.ptRow}
+                          role="group"
+                          aria-label="Prototype power and toughness"
+                        >
+                          <input
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Prototype power"
+                            placeholder="3"
+                            maxLength={6}
+                            value={activeFace.prototypePower ?? ""}
+                            onChange={(event) =>
+                              updateFace({
+                                prototypePower:
+                                  event.currentTarget.value || null,
+                              })
+                            }
+                          />
+                          <span className={s.ptSlash} aria-hidden="true">
+                            /
+                          </span>
+                          <input
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Prototype toughness"
+                            placeholder="3"
+                            maxLength={6}
+                            value={activeFace.prototypeToughness ?? ""}
+                            onChange={(event) =>
+                              updateFace({
+                                prototypeToughness:
+                                  event.currentTarget.value || null,
+                              })
                             }
                           />
                         </div>
-                      )}
+                      </div>
                     </div>
                   )}
 
@@ -1280,14 +2105,23 @@ export function CustomCardBuilderPage({
                     <CardRichTextEditor
                       id="cc-rules"
                       ariaLabel="Rules text"
-                      placeholder="Flying, vigilance"
+                      placeholder={layoutGuide.rulesPlaceholder}
                       value={activeFace.oracleText}
+                      quickInserts={layoutGuide.quickInserts}
+                      {...(activeFaceOracleEmpty && layoutGuide.starterTemplate
+                        ? {
+                            onInsertTemplate: () =>
+                              updateFace({
+                                oracleText: layoutGuide.starterTemplate!,
+                              }),
+                          }
+                        : {})}
                       toolbarRightExtra={
                         isStandardizing ||
                         (hasCompileReport &&
                           !playable &&
-                          diagnostics.length > 0 &&
-                          hasRulesText) ? (
+                          issueDiagnostics.length > 0 &&
+                          canStandardize) ? (
                           <button
                             type="button"
                             className={s.richSymbolTrigger}
@@ -1316,7 +2150,7 @@ export function CustomCardBuilderPage({
                       }}
                       onChange={(oracleText) => updateFace({ oracleText })}
                     />
-                    {hasCompileReport && !playable && diagnostics.length > 0 && (
+                    {hasCompileReport && !playable && issueDiagnostics.length > 0 && (
                       <div
                         className={s.diagnosticsSection}
                         role="alert"
@@ -1328,9 +2162,9 @@ export function CustomCardBuilderPage({
                             aria-hidden="true"
                           />
                           <span className={s.diagnosticsCount}>
-                            {diagnostics.length === 1
+                            {issueDiagnostics.length === 1
                               ? "1 issue"
-                              : `${diagnostics.length} issues`}
+                              : `${issueDiagnostics.length} issues`}
                           </span>
                           <span
                             className={s.sectionCutTail}
@@ -1338,7 +2172,7 @@ export function CustomCardBuilderPage({
                           />
                         </div>
                         <ul className={s.diagnosticsList}>
-                          {diagnostics.map((d, idx) => {
+                          {issueDiagnostics.map((d, idx) => {
                             const formatted = formatCustomCardDiagnostic(d);
                             return (
                               <li
@@ -1393,7 +2227,7 @@ export function CustomCardBuilderPage({
                     <h3 className={s.formSectionTitle}>Release</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
-                  <div className={s.fieldRow2}>
+                  <div className={s.releaseRow}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Set</span>
                       <SelectMenu
@@ -1436,8 +2270,19 @@ export function CustomCardBuilderPage({
                           } else if (val === EDIT_SET_VALUE) {
                             if (activeSet) openEditSetModal(activeSet);
                           } else {
+                            const nextSetId = val === NO_SET_VALUE ? null : val;
+                            carryOverPluginRulesToSet(nextSetId);
+                            const nextCollector = nextAvailableCollectorNumber({
+                              setId: nextSetId,
+                              printingsMap,
+                              currentCardId: cardId,
+                              currentPrintings: printings,
+                              excludePrintingId: activePrinting.id,
+                              defaultSetId: availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id,
+                            });
                             updateActivePrinting({
-                              setId: val === NO_SET_VALUE ? null : val,
+                              setId: nextSetId,
+                              collectorNumber: nextCollector,
                             });
                           }
                         }}
@@ -1445,7 +2290,7 @@ export function CustomCardBuilderPage({
                     </div>
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-collector-num">
-                        Collector number
+                        Collector #
                       </label>
                       <TextField
                         id="cc-collector-num"
@@ -1465,14 +2310,16 @@ export function CustomCardBuilderPage({
                 <div className={s.formSection}>
                   <div className={s.sectionHeader}>
                     <span className={s.sectionCutLead} aria-hidden="true" />
-                    <h3 className={s.formSectionTitle}>Frame &amp; Finish</h3>
+                    <h3 className={s.formSectionTitle}>Frame</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
-                  <div className={s.fieldRow2}>
+                  <div className={s.fieldRowEqual}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame style</span>
                       <SelectMenu
                         label="Frame style"
+                        searchable
+                        searchPlaceholder="Search frame styles…"
                         value={activePrinting.frameStyle ?? "modern"}
                         options={CUSTOM_FRAME_STYLES.map((item) => ({
                           value: item.value,
@@ -1486,9 +2333,51 @@ export function CustomCardBuilderPage({
                       />
                     </div>
                     <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Frame color</span>
+                      <SelectMenu
+                        label="Frame color"
+                        searchable
+                        searchPlaceholder="Search frame colors…"
+                        value={activeFaceAccent}
+                        options={CUSTOM_CARD_FRAME_ACCENTS.map((value) => ({
+                          value,
+                          label: ACCENT_LABELS[value],
+                        }))}
+                        onValueChange={(val) => {
+                          const nextAccent = val as CustomCardFrameAccent;
+                          const nextAccents: [
+                            CustomCardFrameAccent,
+                            CustomCardFrameAccent,
+                          ] = [
+                            resolvePrintingFaceAccent(
+                              activePrinting,
+                              0,
+                              faces[0]?.frameAccent ?? "auto",
+                            ),
+                            resolvePrintingFaceAccent(
+                              activePrinting,
+                              1,
+                              faces[1]?.frameAccent ?? "auto",
+                            ),
+                          ];
+                          nextAccents[faceIndex] = nextAccent;
+                          updateActivePrinting({
+                            frameAccents: nextAccents,
+                            ...(faceIndex === 0 ? { frameAccent: nextAccent } : {}),
+                          });
+                          updateFace({ frameAccent: nextAccent });
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={s.fieldRowEqual}>
+                    <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Border</span>
                       <SelectMenu
                         label="Border color"
+                        searchable
+                        searchPlaceholder="Search borders…"
                         value={activePrinting.borderColor ?? "black"}
                         disabled={
                           activePrinting.frameStyle === "borderless" ||
@@ -1505,29 +2394,148 @@ export function CustomCardBuilderPage({
                         }
                       />
                     </div>
-                  </div>
-
-                  <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Frame color</span>
+                      <span className={s.fieldLabel}>Security stamp</span>
                       <SelectMenu
-                        label="Frame color"
-                        value={activePrinting.frameAccent}
-                        options={CUSTOM_CARD_FRAME_ACCENTS.map((value) => ({
-                          value,
-                          label: ACCENT_LABELS[value],
+                        label="Security stamp"
+                        searchable
+                        searchPlaceholder="Search security stamps…"
+                        value={activePrinting.securityStamp ?? "auto"}
+                        options={CUSTOM_SECURITY_STAMPS.map((item) => ({
+                          value: item.value,
+                          label: item.label,
                         }))}
                         onValueChange={(val) =>
                           updateActivePrinting({
-                            frameAccent: val as CustomCardFrameAccent,
+                            securityStamp: val as CardSecurityStamp,
                           })
                         }
                       />
                     </div>
+                  </div>
+
+                  <div className={s.fieldGroup}>
+                    <span className={s.fieldLabel}>Frame treatments</span>
+                    <MultiSelect
+                      label="Frame treatments"
+                      placeholder="None"
+                      options={CUSTOM_FRAME_EFFECTS.map((effect) => effect.label)}
+                      values={(activePrinting.frameEffects ?? [])
+                        .map(
+                          (val) =>
+                            CUSTOM_FRAME_EFFECTS.find((e) => e.value === val)
+                              ?.label ?? null,
+                        )
+                        .filter((lbl): lbl is string => lbl !== null)}
+                      onValuesChange={(selectedLabels) => {
+                        const next: CardFrameEffect[] = selectedLabels
+                          .map(
+                            (lbl) =>
+                              CUSTOM_FRAME_EFFECTS.find((e) => e.label === lbl)
+                                ?.value ?? null,
+                          )
+                          .filter((val): val is CardFrameEffect => val !== null);
+                        updateActivePrinting({ frameEffects: next });
+                      }}
+                    />
+                  </div>
+
+                  {layout === "transform" && faceIndex === 0 && (
+                    <div className={s.fieldGroup}>
+                      <label className={s.fieldLabel} htmlFor="cc-back-pt">
+                        Reverse P/T peek
+                      </label>
+                      <div className={s.compactStatBox}>
+                        <input
+                          id="cc-back-pt"
+                          type="text"
+                          className={s.ptInput}
+                          aria-label="Reverse power and toughness peek"
+                          placeholder="3/2"
+                          maxLength={7}
+                          value={activeFace.backPowerToughness ?? ""}
+                          onChange={(event) =>
+                            updateFace({
+                              backPowerToughness:
+                                event.currentTarget.value || null,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {layout === "modal_dfc" && (
+                    <div className={s.fieldRowEqual}>
+                      <div className={s.fieldGroup}>
+                        <label className={s.fieldLabel} htmlFor="cc-mdfc-type">
+                          Reverse face hint type
+                        </label>
+                        <TextField
+                          id="cc-mdfc-type"
+                          label="Reverse face hint type"
+                          hideLabel
+                          treatment="compact-form"
+                          placeholder="Land"
+                          value={activeFace.reverseFaceHint?.typeLine ?? ""}
+                          onValueChange={(val) =>
+                            updateFace({
+                              reverseFaceHint: val.trim()
+                                ? {
+                                    typeLine: val,
+                                    manaHint:
+                                      activeFace.reverseFaceHint?.manaHint ?? null,
+                                    color: activeFace.reverseFaceHint?.color ?? null,
+                                  }
+                                : null,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className={s.fieldGroup}>
+                        <label className={s.fieldLabel} htmlFor="cc-mdfc-mana">
+                          Reverse face mana hint
+                        </label>
+                        <TextField
+                          id="cc-mdfc-mana"
+                          label="Reverse face mana hint"
+                          hideLabel
+                          treatment="compact-form"
+                          placeholder="{T}: Add {W}."
+                          value={activeFace.reverseFaceHint?.manaHint ?? ""}
+                          onValueChange={(val) =>
+                            updateFace({
+                              reverseFaceHint:
+                                activeFace.reverseFaceHint?.typeLine || val.trim()
+                                  ? {
+                                      typeLine:
+                                        activeFace.reverseFaceHint?.typeLine || "Land",
+                                      manaHint: val || null,
+                                      color:
+                                        activeFace.reverseFaceHint?.color ?? null,
+                                    }
+                                  : null,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className={s.formSection}>
+                  <div className={s.sectionHeader}>
+                    <span className={s.sectionCutLead} aria-hidden="true" />
+                    <h3 className={s.formSectionTitle}>Finish</h3>
+                    <span className={s.sectionCutTail} aria-hidden="true" />
+                  </div>
+                  <div className={s.fieldRowEqual}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Foil &amp; finish</span>
                       <SelectMenu
                         label="Foil and finish"
+                        searchable
+                        searchPlaceholder="Search finishes…"
                         value={activePrinting.finish}
                         options={CUSTOM_FOIL_FINISHES.map((item) => ({
                           value: item.value,
@@ -1535,6 +2543,24 @@ export function CustomCardBuilderPage({
                         }))}
                         onValueChange={(finish) =>
                           updateActivePrinting({ finish })
+                        }
+                      />
+                    </div>
+                    <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Watermark</span>
+                      <SelectMenu
+                        label="Watermark"
+                        searchable
+                        searchPlaceholder="Search watermarks…"
+                        value={activePrinting.watermark ?? ""}
+                        options={CUSTOM_WATERMARKS.map((item) => ({
+                          value: item.value,
+                          label: item.label,
+                        }))}
+                        onValueChange={(val) =>
+                          updateActivePrinting({
+                            watermark: val ? (val as CardWatermarkId) : null,
+                          })
                         }
                       />
                     </div>
@@ -1752,138 +2778,538 @@ export function CustomCardBuilderPage({
 
           <div className={s.fieldGroup}>
             <span className={s.fieldLabel}>Set symbol</span>
-            <div className={s.iconPickerGrid}>
-              {BUILTIN_SET_ICONS.map((icon) => {
-                const selected =
-                  newSetIconKind === "builtin" && newSetBuiltinIcon === icon.id;
-                return (
-                  <button
-                    key={icon.id}
-                    type="button"
-                    className={s.iconChoice}
-                    data-selected={selected}
-                    aria-label={icon.label}
-                    onClick={() => {
-                      setNewSetIconKind("builtin");
-                      setNewSetBuiltinIcon(icon.id);
-                    }}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width={24}
-                      height={24}
-                      fill="#e8dcc4"
-                      aria-hidden="true"
+            <div className={s.setSymbolBlock}>
+              <div className={s.iconPickerGrid}>
+                {BUILTIN_SET_ICONS.map((icon) => {
+                  const selected =
+                    newSetIconKind === "builtin" && newSetBuiltinIcon === icon.id;
+                  return (
+                    <button
+                      key={icon.id}
+                      type="button"
+                      className={s.iconChoice}
+                      data-selected={selected}
+                      aria-label={icon.label}
+                      onClick={() => {
+                        setNewSetIconKind("builtin");
+                        setNewSetBuiltinIcon(icon.id);
+                      }}
                     >
-                      <path d={icon.svgPath} fillRule="evenodd" />
-                    </svg>
-                  </button>
-                );
-              })}
+                      <svg
+                        viewBox="0 0 24 24"
+                        width={24}
+                        height={24}
+                        fill="#e8dcc4"
+                        aria-hidden="true"
+                      >
+                        <path d={icon.svgPath} fillRule="evenodd" />
+                      </svg>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className={s.customSymbolCard}>
+                <div className={s.customSymbolPreviewGroup}>
+                  <div className={s.customSymbolSwatch} aria-hidden="true">
+                    {newSetIconKind === "upload" && newSetUploadedIcon ? (
+                      <img
+                        src={newSetUploadedIcon}
+                        alt=""
+                        width={26}
+                        height={26}
+                        style={{ objectFit: "contain", display: "block" }}
+                      />
+                    ) : (
+                      <svg
+                        viewBox="0 0 24 24"
+                        width={24}
+                        height={24}
+                        fill="#e8dcc4"
+                      >
+                        <path
+                          fillRule="evenodd"
+                          d={
+                            (
+                              BUILTIN_SET_ICONS.find(
+                                (entry) => entry.id === newSetBuiltinIcon,
+                              ) ?? BUILTIN_SET_ICONS[0]!
+                            ).svgPath
+                          }
+                        />
+                      </svg>
+                    )}
+                  </div>
+                  <div className={s.rarityPreviewRow} aria-label="Rarity preview">
+                    {(
+                      [
+                        { key: "common", fill: "#1b1d22", bg: "rgba(255,255,255,0.72)" },
+                        { key: "uncommon", fill: "#9eb2c7", bg: "rgba(255,255,255,0.06)" },
+                        { key: "rare", fill: "#d4ab48", bg: "rgba(255,255,255,0.06)" },
+                        { key: "mythic", fill: "#dc5e28", bg: "rgba(255,255,255,0.06)" },
+                      ] as const
+                    ).map((r) => (
+                      <span
+                        key={r.key}
+                        className={s.rarityPreviewChip}
+                        style={{ background: r.bg }}
+                      >
+                        {newSetIconKind === "upload" && newSetUploadedIcon ? (
+                          <span
+                            style={{
+                              width: "16px",
+                              height: "16px",
+                              backgroundColor: r.fill,
+                              WebkitMaskImage: `url("${newSetUploadedIcon}")`,
+                              maskImage: `url("${newSetUploadedIcon}")`,
+                              WebkitMaskRepeat: "no-repeat",
+                              maskRepeat: "no-repeat",
+                              WebkitMaskPosition: "center",
+                              maskPosition: "center",
+                              WebkitMaskSize: "contain",
+                              maskSize: "contain",
+                              display: "block",
+                            }}
+                          />
+                        ) : (
+                          <svg
+                            viewBox="0 0 24 24"
+                            width={16}
+                            height={16}
+                            fill={r.fill}
+                          >
+                            <path
+                              fillRule="evenodd"
+                              d={
+                                (
+                                  BUILTIN_SET_ICONS.find(
+                                    (entry) => entry.id === newSetBuiltinIcon,
+                                  ) ?? BUILTIN_SET_ICONS[0]!
+                                ).svgPath
+                              }
+                            />
+                          </svg>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  ref={setIconInputRef}
+                  type="file"
+                  accept="image/svg+xml,image/png,image/webp"
+                  hidden
+                  onChange={(e) => void handleSetIconUpload(e)}
+                />
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Upload />}
+                  onClick={() => setIconInputRef.current?.click()}
+                >
+                  {newSetIconKind === "upload" ? "Replace" : "Upload"}
+                </ActionButton>
+              </div>
             </div>
           </div>
 
-          <div className={s.fieldGroup}>
-            <span className={s.fieldLabel}>Custom icon</span>
-            <div className={s.customSymbolCard}>
-              <div className={s.customSymbolPreviewGroup}>
-                <div className={s.customSymbolSwatch} aria-hidden="true">
-                  {newSetIconKind === "upload" && newSetUploadedIcon ? (
-                    <img
-                      src={newSetUploadedIcon}
-                      alt=""
-                      width={26}
-                      height={26}
-                      style={{ objectFit: "contain", display: "block" }}
-                    />
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      width={24}
-                      height={24}
-                      fill="#e8dcc4"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d={
-                          (
-                            BUILTIN_SET_ICONS.find(
-                              (entry) => entry.id === newSetBuiltinIcon,
-                            ) ?? BUILTIN_SET_ICONS[0]!
-                          ).svgPath
-                        }
-                      />
-                    </svg>
-                  )}
+          <div className={s.pluginSection}>
+            <div className={s.pluginHeader}>
+              <span className={s.fieldLabel}>Rules Engine Plugin</span>
+              {newSetCreatureTypes.length +
+                newSetCustomSubtypes.length +
+                newSetKeywordMacros.length +
+                newSetEngineHooks.length >
+                0 && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <span className={s.pluginCount}>
+                    {newSetCreatureTypes.length +
+                      newSetCustomSubtypes.length +
+                      newSetKeywordMacros.length +
+                      newSetEngineHooks.length}{" "}
+                    {newSetCreatureTypes.length +
+                      newSetCustomSubtypes.length +
+                      newSetKeywordMacros.length +
+                      newSetEngineHooks.length ===
+                    1
+                      ? "rule"
+                      : "rules"}
+                  </span>
+                  <ActionButton
+                    treatment="compact-form"
+                    aria-label="Clear all plugin rules"
+                    onClick={() => {
+                      setNewSetCreatureTypes([]);
+                      setNewSetCustomSubtypes([]);
+                      setNewSetCreatureTypeDraft("");
+                      setNewSetKeywordMacros([]);
+                      setNewSetEngineHooks([]);
+                    }}
+                  >
+                    Clear all
+                  </ActionButton>
                 </div>
-                <div className={s.rarityPreviewRow} aria-label="Rarity preview">
-                  {(
-                    [
-                      { key: "common", fill: "#1b1d22", bg: "rgba(255,255,255,0.72)" },
-                      { key: "uncommon", fill: "#9eb2c7", bg: "rgba(255,255,255,0.06)" },
-                      { key: "rare", fill: "#d4ab48", bg: "rgba(255,255,255,0.06)" },
-                      { key: "mythic", fill: "#dc5e28", bg: "rgba(255,255,255,0.06)" },
-                    ] as const
-                  ).map((r) => (
-                    <span
-                      key={r.key}
-                      className={s.rarityPreviewChip}
-                      style={{ background: r.bg }}
-                    >
-                      {newSetIconKind === "upload" && newSetUploadedIcon ? (
-                        <span
-                          style={{
-                            width: "16px",
-                            height: "16px",
-                            backgroundColor: r.fill,
-                            WebkitMaskImage: `url("${newSetUploadedIcon}")`,
-                            maskImage: `url("${newSetUploadedIcon}")`,
-                            WebkitMaskRepeat: "no-repeat",
-                            maskRepeat: "no-repeat",
-                            WebkitMaskPosition: "center",
-                            maskPosition: "center",
-                            WebkitMaskSize: "contain",
-                            maskSize: "contain",
-                            display: "block",
-                          }}
-                        />
-                      ) : (
-                        <svg
-                          viewBox="0 0 24 24"
-                          width={16}
-                          height={16}
-                          fill={r.fill}
-                        >
-                          <path
-                            fillRule="evenodd"
-                            d={
-                              (
-                                BUILTIN_SET_ICONS.find(
-                                  (entry) => entry.id === newSetBuiltinIcon,
-                                ) ?? BUILTIN_SET_ICONS[0]!
-                              ).svgPath
-                            }
-                          />
-                        </svg>
-                      )}
+              )}
+            </div>
+
+            {newSetCustomSubtypes.length > 0 && (
+              <div className={s.pluginSubgroup}>
+                <span className={s.pluginSubLabel}>Custom subtypes</span>
+                <div className={s.pluginChipRow}>
+                  {newSetCustomSubtypes.map((subName) => (
+                    <span key={subName} className={s.pluginChip}>
+                      <span>{subName}</span>
+                      <button
+                        type="button"
+                        className={s.pluginChipRemove}
+                        aria-label={`Remove ${subName}`}
+                        onClick={() =>
+                          setNewSetCustomSubtypes((prev) =>
+                            prev.filter((entry) => entry !== subName),
+                          )
+                        }
+                      >
+                        ×
+                      </button>
                     </span>
                   ))}
                 </div>
               </div>
-              <input
-                ref={setIconInputRef}
-                type="file"
-                accept="image/svg+xml,image/png,image/webp"
-                hidden
-                onChange={(e) => void handleSetIconUpload(e)}
-              />
-              <ActionButton
-                treatment="compact-form"
-                icon={<Upload />}
-                onClick={() => setIconInputRef.current?.click()}
-              >
-                Upload
-              </ActionButton>
+            )}
+
+            <div className={s.pluginSubgroup}>
+              <span className={s.pluginSubLabel}>Custom creature types</span>
+              {newSetCreatureTypes.length > 0 && (
+                <div className={s.pluginChipRow}>
+                  {newSetCreatureTypes.map((typeName) => (
+                    <span key={typeName} className={s.pluginChip}>
+                      <span>{typeName}</span>
+                      <button
+                        type="button"
+                        className={s.pluginChipRemove}
+                        aria-label={`Remove ${typeName}`}
+                        onClick={() =>
+                          setNewSetCreatureTypes((prev) =>
+                            prev.filter((entry) => entry !== typeName),
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className={s.pluginInlineAdd}>
+                <div style={{ flex: 1 }}>
+                  <TextField
+                    label="Add creature type"
+                    hideLabel
+                    treatment="compact-form"
+                    placeholder="Investor, Gamer…"
+                    value={newSetCreatureTypeDraft}
+                    onValueChange={setNewSetCreatureTypeDraft}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCreatureType();
+                      }
+                    }}
+                  />
+                </div>
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Plus />}
+                  onClick={handleAddCreatureType}
+                >
+                  Add
+                </ActionButton>
+              </div>
+            </div>
+
+            <div className={s.pluginSubgroup}>
+              <div className={s.pluginHeader}>
+                <span className={s.pluginSubLabel}>Keyword macros</span>
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Plus />}
+                  disabled={newSetKeywordMacros.length >= 64}
+                  onClick={() =>
+                    setNewSetKeywordMacros((prev) =>
+                      prev.length >= 64
+                        ? prev
+                        : [
+                            ...prev,
+                            { keyword: "", parameter: null, expansion: "" },
+                          ],
+                    )
+                  }
+                >
+                  Add keyword
+                </ActionButton>
+              </div>
+              {newSetKeywordMacros.length === 0 ? (
+                <p className={s.pluginEmpty}>
+                  Shared by every card in this set. Use {"{param}"} in the
+                  expansion to forward a keyword cost or value.
+                </p>
+              ) : (
+                <div className={s.pluginMacroList}>
+                  {newSetKeywordMacros.map((macro, idx) => (
+                    <div key={idx} className={s.pluginMacroCard}>
+                      <div className={s.pluginMacroTopRow}>
+                        <TextField
+                          label="Keyword"
+                          hideLabel
+                          treatment="compact-form"
+                          placeholder="Keyword (e.g. Bolster)"
+                          value={macro.keyword}
+                          onValueChange={(v) =>
+                            setNewSetKeywordMacros((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, keyword: v.slice(0, 48) }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <TextField
+                          label="Parameter"
+                          hideLabel
+                          treatment="compact-form"
+                          placeholder="Param (optional)"
+                          value={macro.parameter ?? ""}
+                          onValueChange={(v) =>
+                            setNewSetKeywordMacros((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      parameter: v.slice(0, 32) || null,
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <ActionButton
+                          treatment="compact-form"
+                          aria-label="Remove keyword macro"
+                          icon={<Trash2 />}
+                          onClick={() =>
+                            setNewSetKeywordMacros((prev) =>
+                              prev.filter((_, i) => i !== idx),
+                            )
+                          }
+                        />
+                      </div>
+                      <TextField
+                        label="Oracle expansion"
+                        hideLabel
+                        treatment="compact-form"
+                        placeholder="Expands to Oracle text (e.g. {param}: Draw a card.)"
+                        value={macro.expansion}
+                        onValueChange={(v) =>
+                          setNewSetKeywordMacros((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, expansion: v.slice(0, 512) }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className={s.pluginSubgroup}>
+              <div className={s.pluginHeader}>
+                <span className={s.pluginSubLabel}>Engine hooks</span>
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Plus />}
+                  disabled={newSetEngineHooks.length >= 32}
+                  onClick={() =>
+                    setNewSetEngineHooks((prev) =>
+                      prev.length >= 32
+                        ? prev
+                        : [
+                            ...prev,
+                            {
+                              kind: "spliceOntoActivatedAbility",
+                              keyword: "",
+                              sourceSubtype: "Food",
+                              excludeManaAbilities: true,
+                              description: null,
+                            },
+                          ],
+                    )
+                  }
+                >
+                  Add splice hook
+                </ActionButton>
+              </div>
+              {newSetEngineHooks.length === 0 ? (
+                <p className={s.pluginEmpty}>
+                  Advanced Layer 3 rules (such as Spice splice-onto-ability or
+                  win-game replacement hooks) appear here when added or
+                  synthesized by Standardize.
+                </p>
+              ) : (
+                <div className={s.pluginMacroList}>
+                  {newSetEngineHooks.map((hook, idx) => (
+                    <div key={idx} className={s.pluginMacroCard}>
+                      {hook.kind === "spliceOntoActivatedAbility" ? (
+                        <div className={s.pluginMacroTopRow}>
+                          <TextField
+                            label="Splice keyword"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="Keyword (e.g. Spice)"
+                            value={hook.keyword}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "spliceOntoActivatedAbility"
+                                    ? { ...item, keyword: v.slice(0, 48) }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <TextField
+                            label="Source subtype"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="Subtype (e.g. Food)"
+                            value={hook.sourceSubtype}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "spliceOntoActivatedAbility"
+                                    ? { ...item, sourceSubtype: v.slice(0, 48) }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <ActionButton
+                            treatment="compact-form"
+                            aria-label="Remove engine hook"
+                            icon={<Trash2 />}
+                            onClick={() =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                          />
+                        </div>
+                      ) : hook.kind === "tableActionTrigger" ? (
+                        <div className={s.pluginMacroTopRow}>
+                          <TextField
+                            label="Table trigger clause prefix"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="When another player says…"
+                            value={hook.clausePrefix}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "tableActionTrigger"
+                                    ? { ...item, clausePrefix: v.slice(0, 160) }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <TextField
+                            label="Table trigger effect"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="Effect (e.g. You draw a card.)"
+                            value={hook.effectOracle}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "tableActionTrigger"
+                                    ? { ...item, effectOracle: v.slice(0, 256) }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <ActionButton
+                            treatment="compact-form"
+                            aria-label="Remove engine hook"
+                            icon={<Trash2 />}
+                            onClick={() =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <div className={s.pluginMacroTopRow}>
+                          <TextField
+                            label="Replacement clause prefix"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="If another player wins the game…"
+                            value={hook.clausePrefix}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "winGameReplacementFromHand"
+                                    ? { ...item, clausePrefix: v.slice(0, 160) }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <TextField
+                            label="Match card type"
+                            hideLabel
+                            treatment="compact-form"
+                            placeholder="Type (e.g. Land)"
+                            value={hook.matchCardType ?? ""}
+                            onValueChange={(v) =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx &&
+                                  item.kind === "winGameReplacementFromHand"
+                                    ? {
+                                        ...item,
+                                        matchCardType: v.slice(0, 48) || null,
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <ActionButton
+                            treatment="compact-form"
+                            aria-label="Remove engine hook"
+                            icon={<Trash2 />}
+                            onClick={() =>
+                              setNewSetEngineHooks((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

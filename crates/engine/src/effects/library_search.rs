@@ -230,6 +230,8 @@ impl EffectWindow {
                         || c.relation_predicate.is_some()
                         || c.bound_relation.is_some()
                         || c.bound_color_filter.is_some()
+                        || c.name_rule
+                            .is_some_and(crate::program::NameRuleFilter::needs_runtime_context)
                 };
                 let has_dynamic =
                     clause_is_dynamic(&c0) || c1.as_ref().is_some_and(clause_is_dynamic);
@@ -855,6 +857,9 @@ impl EffectWindow {
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                     opponents.contains(&ctrl)
                 }
+                AffectedPlayers::YourTeam => {
+                    crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
+                }
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
@@ -893,6 +898,7 @@ impl EffectWindow {
     }
 
     fn search_library_player_matches(
+        &self,
         opponents: &[SeatId],
         searcher: SeatId,
         ctrl: SeatId,
@@ -903,6 +909,9 @@ impl EffectWindow {
             AffectedPlayers::One(ResolvingPlayer::Controller) => searcher == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
+            }
+            AffectedPlayers::YourTeam => {
+                crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
             }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
@@ -948,7 +957,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !Self::search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                if !self.search_library_player_matches(&opponents, searcher, ctrl, rel) {
                     continue;
                 }
                 let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -978,7 +987,7 @@ impl EffectWindow {
             else {
                 continue;
             };
-            if !Self::search_library_player_matches(&opponents, searcher, active.controller, rel) {
+            if !self.search_library_player_matches(&opponents, searcher, active.controller, rel) {
                 continue;
             }
             let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1037,7 +1046,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !Self::search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                if !self.search_library_player_matches(&opponents, searcher, ctrl, rel) {
                     continue;
                 }
                 let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1071,7 +1080,7 @@ impl EffectWindow {
             else {
                 continue;
             };
-            if !Self::search_library_player_matches(&opponents, searcher, active.controller, rel) {
+            if !self.search_library_player_matches(&opponents, searcher, active.controller, rel) {
                 continue;
             }
             let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1158,6 +1167,7 @@ impl EffectWindow {
                     free: false,
                     cast_only: false,
                     one_shot_group: None,
+                    alt_cost: None,
                 });
             }
             next.emit_from(
@@ -2683,6 +2693,7 @@ impl EffectWindow {
                     }
                     if let Some(host) = self.resolution_aura_choices.remove(&movement.before.id()) {
                         self.characteristics.attach(id, host, true)?;
+                        self.queue_as_becomes_attached_choices_now(id);
                     }
                     if tapped {
                         self.window.enter_tapped(id)?;

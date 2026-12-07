@@ -5,7 +5,7 @@
 //! Activated abilities, Triggered abilities, Keyword lines, Replacements, Statics, Spell effects),
 //! and records every unparsed clause as an explicit fail-closed [`ParseError`].
 
-use crate::ast::{CardTypeMask, ColorMask, CompareOp};
+use crate::ast::{CardTypeMask, ColorMask};
 use crate::preprocess::{
     BULLET, EM_DASH, normalize_self, split_cost_and_effect, split_loyalty_line, split_saga_line,
     strip_reminder, strip_reminder_multiline,
@@ -57,6 +57,146 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
     compile_face_v2_inner(face, vocab, false)
 }
 
+/// CR 702.159b: Inline a `Prize — <effect>` paragraph immediately after each `ClaimAttractionPrize`
+/// action inside the Attraction's Visit ability body so claiming the prize executes inline without
+/// creating a separate triggered ability on the stack.
+fn inline_prize_into_effects(effects: &mut Vec<Effect>, prize_body: &[Effect]) -> bool {
+    let mut found = false;
+    let mut idx = 0;
+    while idx < effects.len() {
+        let is_claim = matches!(
+            &effects[idx],
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::Action(
+                    crate::v2::ir::PlayerActionKind::ClaimAttractionPrize
+                ),
+                ..
+            }
+        );
+        if is_claim {
+            found = true;
+            let insert_at = idx + 1;
+            effects.splice(insert_at..insert_at, prize_body.iter().cloned());
+            idx = insert_at + prize_body.len();
+            continue;
+        }
+        match &mut effects[idx] {
+            Effect::Optional { body, .. }
+            | Effect::IfPrevious { body, .. }
+            | Effect::ReflexiveTrigger(body)
+            | Effect::ReplacePrevious(body)
+            | Effect::Unless { body, .. }
+            | Effect::ForEach { body, .. }
+            | Effect::BindVariable { body, .. }
+            | Effect::DelayedTrigger { body, .. } => {
+                if inline_prize_into_effects(body, prize_body) {
+                    found = true;
+                }
+            }
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                if inline_prize_into_effects(then_body, prize_body) {
+                    found = true;
+                }
+                if inline_prize_into_effects(else_body, prize_body) {
+                    found = true;
+                }
+            }
+            Effect::UnlessEffect { body, unless, .. } => {
+                if inline_prize_into_effects(body, prize_body) {
+                    found = true;
+                }
+                if inline_prize_into_effects(unless, prize_body) {
+                    found = true;
+                }
+            }
+            Effect::PromptChoice { kind, .. } => match kind {
+                ChoiceKind::Modal { modes, .. } => {
+                    for mode in modes {
+                        if inline_prize_into_effects(&mut mode.body, prize_body) {
+                            found = true;
+                        }
+                    }
+                }
+                ChoiceKind::Spree { modes, .. } => {
+                    for mode in modes {
+                        if inline_prize_into_effects(&mut mode.body, prize_body) {
+                            found = true;
+                        }
+                    }
+                }
+                ChoiceKind::ChooseBranch(branches)
+                | ChoiceKind::VillainousChoice { options: branches } => {
+                    for branch in branches {
+                        if inline_prize_into_effects(branch, prize_body) {
+                            found = true;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        idx += 1;
+    }
+    found
+}
+
+/// Normalize typographic quotes and spaced separator dashes (` - `, ` -- `, ` – `, etc.)
+/// into canonical Oracle punctuation (`"`, `'`, `\u{2014}`) so user-authored custom cards
+/// using normal hyphens or en dashes compile identically to Scryfall em-dash text while
+/// preserving `-1/-1`, `-2:`, `LEVEL 3-7`, and hyphenated words like `non-Elf`.
+fn normalize_oracle_punctuation(raw: &str) -> String {
+    let quotes_fixed = raw
+        .replace(['\u{201C}', '\u{201D}'], "\"")
+        .replace(['\u{2018}', '\u{2019}'], "'");
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in quotes_fixed.split('\n') {
+        let mut normalized = line
+            .replace(" -- ", " \u{2014} ")
+            .replace(" \u{2012} ", " \u{2014} ")
+            .replace(" \u{2013} ", " \u{2014} ")
+            .replace(" \u{2015} ", " \u{2014} ")
+            .replace(" \u{2212} ", " \u{2014} ")
+            .replace(" - ", " \u{2014} ");
+        let trimmed_end = normalized.trim_end_matches([' ', '\t', '\r']);
+        for suffix in [
+            " --",
+            " \u{2012}",
+            " \u{2013}",
+            " \u{2015}",
+            " \u{2212}",
+            " -",
+        ] {
+            if let Some(prefix) = trimmed_end.strip_suffix(suffix) {
+                normalized = format!("{prefix} \u{2014}");
+                break;
+            }
+        }
+        out_lines.push(normalized);
+    }
+    out_lines.join("\n")
+}
+
+fn extract_dungeon_leads_to(raw_line: &str) -> Vec<String> {
+    let Some(start) = raw_line.find("(Leads to:") else {
+        return Vec::new();
+    };
+    let after = &raw_line[start + "(Leads to:".len()..];
+    let Some(end) = after.find(')') else {
+        return Vec::new();
+    };
+    after[..end]
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn compile_face_v2_inner(
     face: FaceInput<'_>,
     vocab: &Vocabulary,
@@ -67,25 +207,49 @@ fn compile_face_v2_inner(
         type_line: face.type_line.to_string(),
         ..CompiledFaceV2::default()
     };
-    let is_spell = (face.type_line.contains("Instant") || face.type_line.contains("Sorcery"))
-        && !(face.type_line.contains("Creature")
-            || face.type_line.contains("Artifact")
-            || face.type_line.contains("Enchantment")
-            || face.type_line.contains("Land")
-            || face.type_line.contains("Planeswalker"));
+    let tl_lower = face.type_line.to_ascii_lowercase();
+    let is_spell =
+        (tl_lower.contains("instant") || tl_lower.contains("sorcery") || face.type_line == "Event")
+            && !(tl_lower.contains("creature")
+                || tl_lower.contains("artifact")
+                || tl_lower.contains("enchantment")
+                || tl_lower.contains("land")
+                || tl_lower.contains("planeswalker"));
     let is_saga = face.type_line.contains("Saga");
+    let is_dungeon = face.type_line.contains("Dungeon");
+    let is_host_card = face.type_line.contains("Host");
 
-    let normalized_quotes = face
-        .oracle_text
-        .replace(['\u{201C}', '\u{201D}'], "\"")
-        .replace(['\u{2018}', '\u{2019}'], "'");
-    let stripped_full = strip_reminder_multiline(&normalized_quotes);
+    let normalized_quotes = normalize_oracle_punctuation(face.oracle_text);
+    let dungeon_leads: std::collections::HashMap<String, Vec<String>> = if is_dungeon {
+        normalized_quotes
+            .split('\n')
+            .filter_map(|l| {
+                let (name, _) = l.split_once(" \u{2014} ")?;
+                let leads = extract_dungeon_leads_to(l);
+                if leads.is_empty() {
+                    None
+                } else {
+                    Some((name.trim().to_owned(), leads))
+                }
+            })
+            .collect()
+    } else {
+        std::collections::HashMap::new()
+    };
+    let stage_unwrapped = unwrap_stage_pt_parens(&normalized_quotes);
+    let stripped_full = strip_reminder_multiline(&stage_unwrapped);
+    let effective_face_name = face.name.strip_prefix("Event: ").unwrap_or(face.name);
     let lines: Vec<String> = stripped_full
         .split('\n')
         .map(strip_reminder)
         .filter(|l| !l.is_empty())
-        .map(|l| normalize_self_v2(&l, face.name, face.type_line, vocab))
+        .map(|l| normalize_self_v2(&l, effective_face_name, face.type_line, vocab))
         .collect();
+
+    let has_augment_line = lines.iter().any(|l| {
+        let low = l.to_ascii_lowercase();
+        low.starts_with("augment ") || low == "augment"
+    });
 
     let mut pending_spell_bind_x: Option<(ValueExpr, String)> = None;
     let mut i = 0;
@@ -94,8 +258,57 @@ fn compile_face_v2_inner(
         let is_boast_line = raw_line
             .split_once(" \u{2014} ")
             .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("boast"));
+        let is_exhaust_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("exhaust"));
+        let is_power_up_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("power-up"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
+
+        // 0a0. CR 309: Dungeon room line (`<Room Name> — <Effect body>.`)
+        if is_dungeon
+            && let Some((room_name, room_body)) = raw_line
+                .split_once(" \u{2014} ")
+                .or_else(|| raw_line.split_once("\u{2014}"))
+        {
+            let room_name = room_name.trim().to_string();
+            let room_body = room_body.trim();
+            if room_name.is_empty() {
+                out.errors.push(make_parse_error(
+                    0,
+                    ParseStage::Effect,
+                    "empty dungeon room name",
+                    raw_line,
+                ));
+            } else if room_body.is_empty() {
+                out.errors.push(make_parse_error(
+                    raw_line.len(),
+                    ParseStage::Effect,
+                    "empty dungeon room effect body",
+                    raw_line,
+                ));
+            } else {
+                let leads_to = dungeon_leads.get(&room_name).cloned().unwrap_or_default();
+                match parse_effect_body_str(room_body, vocab) {
+                    Ok(body) if !body.is_empty() => out.abilities.push(Ability::DungeonRoom {
+                        name: room_name,
+                        leads_to,
+                        body,
+                    }),
+                    Ok(_) => out.errors.push(make_parse_error(
+                        raw_line.len(),
+                        ParseStage::Effect,
+                        "empty dungeon room effect body",
+                        raw_line,
+                    )),
+                    Err(errs) => out.errors.extend(errs),
+                }
+            }
+            i += 1;
+            continue;
+        }
 
         // 0a. Sticker row (`{TK}{TK} - 1/5` or `{TK}{TK}{TK} - Whenever ~ attacks, ...`)
         if let Some((ticket_cost, rhs)) = split_repeated_symbol_row(line, "{TK}") {
@@ -174,17 +387,27 @@ fn compile_face_v2_inner(
         }
 
         // 0b1. Unbulleted em-dash die-roll table row (`1 - ...`, `1-9 - ...`, `1 or 2 - +2, ...`)
-        if let Some((min, max, rhs)) = split_em_dash_table_row(line)
-            && let Ok(effs) = parse_die_roll_table_row_effects(rhs, vocab)
-        {
-            out.abilities.push(Ability::TableRow {
-                min,
-                max: Some(max),
-                open_ended: false,
-                payload: TableRowPayload::Effects(effs),
-            });
-            i += 1;
-            continue;
+        if let Some((min, max, rhs)) = split_em_dash_table_row(line) {
+            if let Ok(effs) = parse_die_roll_table_row_effects(rhs, vocab) {
+                out.abilities.push(Ability::TableRow {
+                    min,
+                    max: Some(max),
+                    open_ended: false,
+                    payload: TableRowPayload::Effects(effs),
+                });
+                i += 1;
+                continue;
+            }
+            if let Ok(flt) = parse_die_roll_table_row_filter(rhs, vocab) {
+                out.abilities.push(Ability::TableRow {
+                    min,
+                    max: Some(max),
+                    open_ended: false,
+                    payload: TableRowPayload::Filter(Box::new(flt)),
+                });
+                i += 1;
+                continue;
+            }
         }
 
         // 0b2. Leveler band section (`LEVEL N-M` or `LEVEL N+` followed by band P/T, keywords, and abilities)
@@ -213,6 +436,59 @@ fn compile_face_v2_inner(
                 });
             } else {
                 out.errors.extend(compiled.errors);
+            }
+            continue;
+        }
+
+        // 0b3. Commander Bounty variant `Rewards` table (`Rewards` followed by `1 — ...` .. `4 — (Max) ...`)
+        if !is_spell && line.trim() == "Rewards" {
+            i += 1;
+            let mut levels = Vec::new();
+            let mut had_err = false;
+            while i < lines.len() {
+                let row = lines[i].trim();
+                let Some((num_part, rhs_raw)) = row.split_once(" \u{2014} ") else {
+                    break;
+                };
+                let Ok(level) = num_part.trim().parse::<u8>() else {
+                    break;
+                };
+                let rhs = rhs_raw.trim();
+                let (is_max, body_raw) = if let Some(rest) = rhs.strip_prefix("(Max)") {
+                    (true, rest.trim())
+                } else {
+                    (false, rhs)
+                };
+                let cleaned = body_raw.replace("*or*", "or").replace("*and*", "and");
+                match tokenize(&cleaned).and_then(|toks| {
+                    let mut ts = TokenStream::new(&cleaned, &toks, vocab, ParseStage::Effect);
+                    let effs = crate::v2::clause::parse_effect_sentence(&mut ts)?;
+                    let _ = ts.eat_period();
+                    ts.expect_eof()?;
+                    Ok(effs)
+                }) {
+                    Ok(effects) => levels.push(crate::v2::ir::BountyRewardLevel {
+                        level,
+                        is_max,
+                        effects,
+                    }),
+                    Err(e) => {
+                        out.errors.push(e);
+                        had_err = true;
+                    }
+                }
+                i += 1;
+            }
+            if !levels.is_empty() && !had_err {
+                out.statics
+                    .push(crate::v2::ir::StaticAbility::BountyRewardLevels(levels));
+            } else if levels.is_empty() && !had_err {
+                out.errors.push(ParseError {
+                    span: Span { start: 0, end: 7 },
+                    stage: ParseStage::Static,
+                    message: "expected reward level rows after `Rewards`".to_string(),
+                    text: line.to_string(),
+                });
             }
             continue;
         }
@@ -268,20 +544,91 @@ fn compile_face_v2_inner(
             continue;
         }
 
-        // 0d. Attraction Visit / Prize ability rows (`Visit - <effect>`, `Prize - <effect>`)
-        if let Some(visit_rhs) = line
-            .strip_prefix("Visit \u{2014} ")
-            .or_else(|| line.strip_prefix("Prize \u{2014} "))
-        {
+        // 0c2. Playtest Ransom declaration (`Ransom — <cost>`, e.g. `Squidnapper`).
+        if let Some(ransom_rhs) = raw_line.strip_prefix("Ransom \u{2014} ") {
+            let rhs = ransom_rhs.trim();
+            match tokenize(rhs) {
+                Ok(toks) => {
+                    let mut cts = TokenStream::new(rhs, &toks, vocab, ParseStage::Cost);
+                    let mut costs = Vec::new();
+                    let mut ok = true;
+                    while !cts.is_eof() {
+                        if let Ok(c) = crate::v2::cost::parse_cost_atom(&mut cts) {
+                            costs.push(c);
+                        } else {
+                            let lcp = cts.checkpoint();
+                            if let Some(n) = cts.next_number(false)
+                                && cts.eat_word("life")
+                            {
+                                costs.push(Cost::PayLife(crate::v2::ir::ValueExpr::Const(n)));
+                            } else {
+                                cts.restore(lcp);
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if cts.eat_comma() || cts.eat_word("and") {
+                            continue;
+                        }
+                        if !cts.is_eof() {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok && !costs.is_empty() {
+                        out.statics.push(StaticAbility::Ransom { cost: costs });
+                    } else {
+                        out.errors.push(make_parse_error(
+                            rhs.len(),
+                            ParseStage::Cost,
+                            "expected ransom cost",
+                            rhs,
+                        ));
+                    }
+                }
+                Err(e) => out.errors.push(e),
+            }
+            i += 1;
+            continue;
+        }
+
+        // 0d. Attraction Visit / Prize ability rows (`Visit - <effect>`, `Prize - <effect>`).
+        // CR 702.159b: `Prize — <effect>` is part of the Attraction's Visit ability; claiming
+        // the prize performs the Prize actions inline during resolution of the Visit ability.
+        if let Some(prize_rhs) = line.strip_prefix("Prize \u{2014} ") {
+            let rhs = prize_rhs.trim();
+            match parse_effect_body_str(rhs, vocab) {
+                Ok(prize_body) => {
+                    let mut inlined = false;
+                    for ability in out.abilities.iter_mut().rev() {
+                        if let Ability::Triggered { body, .. } = ability
+                            && inline_prize_into_effects(body, &prize_body)
+                        {
+                            inlined = true;
+                            break;
+                        }
+                    }
+                    if !inlined {
+                        out.errors.push(make_parse_error(
+                            line.len(),
+                            ParseStage::Effect,
+                            "Prize paragraph without a preceding claim-the-prize Visit ability",
+                            line,
+                        ));
+                    }
+                }
+                Err(errs) => out.errors.extend(errs),
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(visit_rhs) = line.strip_prefix("Visit \u{2014} ") {
             let rhs = visit_rhs.trim();
             let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
             let visit_trigger = TriggerSpec {
-                events: vec![TriggerEvent::StateTrigger {
-                    condition: Box::new(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::VisitedAttractionsThisTurn),
-                        op: CompareOp::Ge,
-                        rhs: Box::new(ValueExpr::Const(1)),
-                    }),
+                events: vec![TriggerEvent::VisitSubject {
+                    player: PlayerRef::You,
+                    subject: SubjectRef::SelfObject,
                 }],
                 intervening_if: None,
             };
@@ -313,6 +660,54 @@ fn compile_face_v2_inner(
                     body,
                 }),
                 Err(errs) => out.errors.extend(errs),
+            }
+            i += 1;
+            continue;
+        }
+
+        // 0e. Playtest checklist rows (`☐, ☐, ...`, `☐ artifact ☐ creature ...`, `☐ <Name> — <Event>.`)
+        if line.starts_with('\u{2610}') {
+            if let Some(stat) = parse_checklist_line(line, vocab) {
+                out.statics.push(stat);
+            } else {
+                out.errors.push(make_parse_error(
+                    line.len(),
+                    ParseStage::Static,
+                    "malformed checklist row",
+                    line,
+                ));
+            }
+            i += 1;
+            continue;
+        }
+
+        // 0f. Playtest progression-arrow rows (`<Label> [<N>] → <Face>`, `<Category> → <Options>`, `<N> point(s) [each] → <Options>`)
+        if line.contains(" \u{2192} ") {
+            if let Some(stat) = parse_arrow_row_line(line, face.name, face.type_line, vocab) {
+                out.statics.push(stat);
+            } else {
+                out.errors.push(make_parse_error(
+                    line.len(),
+                    ParseStage::Static,
+                    "malformed progression-arrow row",
+                    line,
+                ));
+            }
+            i += 1;
+            continue;
+        }
+
+        // 0g. Playtest numbered stage rows (`Stage <N> — (<P>/<T>) [<abilities>]`)
+        if raw_line.starts_with("Stage ") && raw_line.contains(" \u{2014} ") {
+            if let Some(stat) = parse_stage_face_line(line, face.name, face.type_line, vocab) {
+                out.statics.push(stat);
+            } else {
+                out.errors.push(make_parse_error(
+                    line.len(),
+                    ParseStage::Static,
+                    "malformed stage definition row",
+                    line,
+                ));
             }
             i += 1;
             continue;
@@ -385,7 +780,15 @@ fn compile_face_v2_inner(
                 let mut all_ok = true;
                 for seg in segments {
                     let mut seg_ts = TokenStream::new(line, seg, vocab, ParseStage::Static);
-                    if let Ok(st) = parse_static_ability(&mut seg_ts) {
+                    if let Ok(mut st) = parse_static_ability(&mut seg_ts) {
+                        if let Some(prev) = parsed.last()
+                            && let Some(prev_subj) =
+                                super::static_ability::primary_subject_of_static(prev)
+                        {
+                            super::static_ability::rewrite_plural_anaphora_in_static(
+                                &mut st, prev_subj,
+                            );
+                        }
                         parsed.push(st);
                     } else {
                         all_ok = false;
@@ -423,12 +826,233 @@ fn compile_face_v2_inner(
             continue;
         }
 
-        // 1b. Modal block (`Choose one -`, `An opponent chooses one -`, `Choose five. ...` followed by bullet lines)
+        // 1a2. Weighted-budget modal (`Pick Your Poison`: `Choose any number of modes that total exactly N...` followed by `[W] <effect>` or `W <effect>` rows)
+        if let Some(rest) = low_line.strip_prefix("choose any number of modes that total exactly ")
+            && let Some((total_str, tail)) = rest.split_once('.')
+            && let Ok(exact_total) = total_str.trim().parse::<u16>()
+            && lines
+                .get(i + 1)
+                .and_then(|l| split_weighted_modal_row(l))
+                .is_some()
+        {
+            let tail_trim = tail.trim();
+            let allow_repeat = tail_trim == "you may choose the same mode more than once.";
+            if tail_trim.is_empty() || allow_repeat {
+                let mut w_modes = Vec::new();
+                i += 1;
+                while i < lines.len()
+                    && let Some((weight, body_raw)) = split_weighted_modal_row(&lines[i])
+                {
+                    match parse_modal_mode_body(body_raw, vocab) {
+                        Ok(body) => w_modes.push(crate::v2::ir::WeightedModalMode { weight, body }),
+                        Err(errs) => out.errors.extend(errs),
+                    }
+                    i += 1;
+                }
+                if !w_modes.is_empty() {
+                    out.spell_effects.push(Effect::WeightedBudgetModal {
+                        exact_total,
+                        allow_repeat,
+                        modes: w_modes,
+                    });
+                }
+                continue;
+            }
+        }
+
+        // 1a3. Random card-name bullet list (`Jund 'Em Out`, `Who's That Praetor?`)
         let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
+        if is_spell && next_is_bullet {
+            let random_action = if low_line
+                == "choose one at random. create a copy of the chosen card. you may cast the copy without paying its mana cost."
+            {
+                Some(crate::v2::ir::RandomCardListAction::CastCopy {
+                    without_paying_mana_cost: true,
+                    optional: true,
+                })
+            } else if low_line
+                == "choose one at random. create a token that's a copy of the chosen card."
+            {
+                Some(crate::v2::ir::RandomCardListAction::CreateTokenCopy)
+            } else {
+                None
+            };
+            if let Some(action) = random_action {
+                let mut card_names = Vec::new();
+                i += 1;
+                while i < lines.len()
+                    && let Some(raw_bullet) = lines[i].strip_prefix(BULLET)
+                {
+                    let name = raw_bullet.trim();
+                    if !name.is_empty() {
+                        card_names.push(name.to_string());
+                    }
+                    i += 1;
+                }
+                if !card_names.is_empty() {
+                    out.spell_effects
+                        .push(Effect::ChooseRandomCardFromList { card_names, action });
+                }
+                continue;
+            }
+        }
+
+        // 1a4. Conspiracy Secret Mission (`Marchesa's Surprise Party`: bulleted conditions followed by `Reward — <effect>`)
+        if !is_spell && line.starts_with(BULLET) {
+            let mut look = i;
+            while look < lines.len() && lines[look].starts_with(BULLET) {
+                look += 1;
+            }
+            if look > i
+                && let Some(reward_raw) = lines
+                    .get(look)
+                    .and_then(|l| l.strip_prefix("Reward \u{2014} "))
+            {
+                let mut conditions = Vec::new();
+                let mut ok = true;
+                for bullet_line in &lines[i..look] {
+                    let cond_text = bullet_line
+                        .strip_prefix(BULLET)
+                        .unwrap_or(bullet_line)
+                        .trim()
+                        .trim_end_matches('.');
+                    match tokenize(cond_text) {
+                        Ok(toks) => {
+                            let mut cts =
+                                TokenStream::new(cond_text, &toks, vocab, ParseStage::Static);
+                            match crate::v2::condition::parse_condition(&mut cts) {
+                                Ok(cond) if cts.is_eof() => conditions.push(cond),
+                                Ok(_) => {
+                                    out.errors.push(make_parse_error(
+                                        cond_text.len(),
+                                        ParseStage::Static,
+                                        "unexpected trailing tokens in secret mission condition",
+                                        cond_text,
+                                    ));
+                                    ok = false;
+                                }
+                                Err(e) => {
+                                    out.errors.push(e);
+                                    ok = false;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            out.errors.push(e);
+                            ok = false;
+                        }
+                    }
+                }
+                match parse_effect_body_str(reward_raw.trim(), vocab) {
+                    Ok(reward) if ok && !conditions.is_empty() => {
+                        out.statics
+                            .push(StaticAbility::SecretMission { conditions, reward });
+                    }
+                    Ok(_) => {}
+                    Err(errs) => out.errors.extend(errs),
+                }
+                i = look + 1;
+                continue;
+            }
+        }
+
+        // 1a5. Multi-line Aura granting loyalty abilities (`Planeswalkerificate`: `... and gains the following abilities —\n+1: ...`)
+        if !is_spell
+            && let Some(prefix_raw) =
+                line.strip_suffix(" and gains the following abilities \u{2014}")
+            && lines.get(i + 1).is_some_and(|l| {
+                l.split_once(':')
+                    .is_some_and(|(lhs, _)| parse_loyalty_delta(lhs.trim()).is_some())
+            })
+        {
+            let mut granted_loyalty = Vec::new();
+            let mut next_i = i + 1;
+            while next_i < lines.len()
+                && let Some((lhs, rhs)) = lines[next_i].split_once(':')
+                && let Some(delta) = parse_loyalty_delta(lhs.trim())
+            {
+                let allow_x = matches!(delta, LoyaltyDelta::MinusX);
+                let body_res = if allow_x {
+                    parse_effect_body_str_allow_external_x(rhs.trim(), vocab)
+                } else {
+                    parse_effect_body_str(rhs.trim(), vocab)
+                };
+                match body_res {
+                    Ok(body) => granted_loyalty.push(Ability::Loyalty { delta, body }),
+                    Err(errs) => out.errors.extend(errs),
+                }
+                next_i += 1;
+            }
+            let mut primary_subject =
+                SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::EnchantedCreature);
+            for raw_sent in prefix_raw.split('.') {
+                let sent = raw_sent.trim();
+                if sent.is_empty() {
+                    continue;
+                }
+                if sent.eq_ignore_ascii_case("its toughness becomes its loyalty") {
+                    out.statics.push(StaticAbility::ToughnessBecomesLoyalty {
+                        subject: primary_subject.clone(),
+                    });
+                    continue;
+                }
+                match tokenize(sent) {
+                    Ok(toks) => {
+                        let mut st_ts = TokenStream::new(sent, &toks, vocab, ParseStage::Static);
+                        match parse_static_ability(&mut st_ts) {
+                            Ok(mut st) if st_ts.is_eof() => {
+                                if let Some(subj) =
+                                    super::static_ability::primary_subject_of_static(&st)
+                                {
+                                    if !matches!(
+                                        subj,
+                                        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)
+                                    ) {
+                                        primary_subject = subj.clone();
+                                    } else {
+                                        super::static_ability::rewrite_anaphora_subject_in_static(
+                                            &mut st,
+                                            &primary_subject,
+                                        );
+                                    }
+                                }
+                                out.statics.push(st);
+                            }
+                            Ok(_) => out.errors.push(make_parse_error(
+                                sent.len(),
+                                ParseStage::Static,
+                                "unexpected trailing tokens in planeswalker-granting static",
+                                sent,
+                            )),
+                            Err(e) => out.errors.push(e),
+                        }
+                    }
+                    Err(e) => out.errors.push(e),
+                }
+            }
+            if !granted_loyalty.is_empty() {
+                out.statics.push(StaticAbility::GrantLoyaltyAbilities {
+                    subject: primary_subject,
+                    abilities: granted_loyalty,
+                });
+            }
+            i = next_i;
+            continue;
+        }
+
+        // 1b. Modal block (`Choose one -`, `Choose one:`, `An opponent chooses one -`, `Choose five. ...` followed by bullet or unbulleted lines)
+        let explicit_modal_tail =
+            line.trim_end().ends_with(EM_DASH) || line.trim_end().ends_with(':');
         if let Some(hdr) = parse_modal_header(line, next_is_bullet, vocab) {
             i += 1;
             let start_i = i;
-            let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+            let modes = if next_is_bullet {
+                collect_modal_modes(&lines, &mut i, vocab, &mut out.errors)
+            } else if explicit_modal_tail {
+                collect_unbulleted_modal_modes(&lines, &mut i, vocab)
+            } else {
+                Vec::new()
+            };
             if modes.is_empty() {
                 if i == start_i {
                     out.errors.push(make_parse_error(
@@ -459,6 +1083,32 @@ fn compile_face_v2_inner(
                 try_compile_extended_modal_body(line, &lines, &mut i, vocab, &mut out.errors)
         {
             out.spell_effects.extend(body);
+            continue;
+        }
+
+        if !next_is_bullet
+            && low_line.starts_with("choose one \u{2014} ")
+            && let Some((_, rest)) = line.split_once(" \u{2014} ")
+            && let Some((prefix, last)) = rest.rsplit_once("; or ")
+        {
+            let mut modes = Vec::new();
+            for part in prefix.split("; ").chain(std::iter::once(last)) {
+                let cleaned = part.trim().trim_end_matches('.');
+                match parse_modal_mode_body(cleaned, vocab) {
+                    Ok(body) => modes.push(ModalMode { body }),
+                    Err(errs) => out.errors.extend(errs),
+                }
+            }
+            if !modes.is_empty() {
+                out.spell_effects.extend(build_modal_choice_branch(
+                    PlayerRef::You,
+                    ChoiceCount::Exact(1),
+                    false,
+                    false,
+                    modes,
+                ));
+            }
+            i += 1;
             continue;
         }
 
@@ -614,7 +1264,18 @@ fn compile_face_v2_inner(
         }
 
         // 5. Activated ability (`<cost>: <body>`, including inline modal and spell-zone activations)
-        if let Some((cost_str, body_str)) = split_cost_and_effect(line) {
+        if has_augment_line
+            && let Some(cost_only) = line.trim_end().strip_suffix(':')
+            && !cost_only.trim().is_empty()
+            && let Ok(cost) = parse_cost_str(cost_only.trim(), vocab)
+        {
+            out.abilities.push(Ability::AugmentActivatedHeader(cost));
+            i += 1;
+            continue;
+        }
+        if !line.starts_with(BULLET)
+            && let Some((cost_str, body_str)) = split_cost_and_effect(line)
+        {
             // Disjunctive multi-part activation costs like `{3}, {T} or {U}, {T}: ...` (e.g. Crystal Shard):
             // split into separate activated abilities when the left side has a comma and every branch parses cleanly.
             if let Some((lhs, rhs)) = cost_str.split_once(" or ")
@@ -633,6 +1294,12 @@ fn compile_face_v2_inner(
                         let mut restrictions = Vec::new();
                         if is_boast_line {
                             restrictions.push(ActivationRestriction::Boast);
+                        }
+                        if is_exhaust_line {
+                            restrictions.push(ActivationRestriction::Once);
+                        }
+                        if is_power_up_line {
+                            restrictions.push(ActivationRestriction::PowerUp);
                         }
                         body.retain(|eff| match eff {
                             Effect::Restriction(rs) => {
@@ -667,6 +1334,12 @@ fn compile_face_v2_inner(
                             let mut restrictions = Vec::new();
                             if is_boast_line {
                                 restrictions.push(ActivationRestriction::Boast);
+                            }
+                            if is_exhaust_line {
+                                restrictions.push(ActivationRestriction::Once);
+                            }
+                            if is_power_up_line {
+                                restrictions.push(ActivationRestriction::PowerUp);
                             }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
@@ -707,6 +1380,12 @@ fn compile_face_v2_inner(
                             if is_boast_line {
                                 restrictions.push(ActivationRestriction::Boast);
                             }
+                            if is_exhaust_line {
+                                restrictions.push(ActivationRestriction::Once);
+                            }
+                            if is_power_up_line {
+                                restrictions.push(ActivationRestriction::PowerUp);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -737,6 +1416,12 @@ fn compile_face_v2_inner(
                                 let mut restrictions = Vec::new();
                                 if is_boast_line {
                                     restrictions.push(ActivationRestriction::Boast);
+                                }
+                                if is_exhaust_line {
+                                    restrictions.push(ActivationRestriction::Once);
+                                }
+                                if is_power_up_line {
+                                    restrictions.push(ActivationRestriction::PowerUp);
                                 }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {
@@ -773,9 +1458,51 @@ fn compile_face_v2_inner(
                     continue;
                 }
             } else {
+                if is_host_card
+                    && line.trim_end().ends_with(',')
+                    && let Some(next_line) = lines.get(i + 1)
+                    && !next_line.starts_with(BULLET)
+                {
+                    let joined = format!("{} {}", line.trim_end(), next_line.trim_start());
+                    match parse_triggered_line(&joined, vocab) {
+                        Ok(ab) => {
+                            out.abilities.push(ab);
+                            i += 2;
+                            continue;
+                        }
+                        Err(errs) => {
+                            out.errors.extend(errs);
+                            i += 2;
+                            continue;
+                        }
+                    }
+                }
+                if has_augment_line
+                    && line.trim_end().ends_with(',')
+                    && let Ok(toks) = tokenize(line)
+                {
+                    let mut ts = TokenStream::new(line, &toks, vocab, ParseStage::Trigger);
+                    if let Ok(trigger) = parse_trigger_header(&mut ts)
+                        && ts.eat_comma()
+                        && ts.is_eof()
+                    {
+                        out.abilities.push(Ability::AugmentTriggerHeader(trigger));
+                        i += 1;
+                        continue;
+                    }
+                }
                 let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
-                if next_is_bullet
-                    && try_compile_triggered_modal(line, &lines, &mut i, vocab, &mut out)
+                let explicit_modal_tail =
+                    line.trim_end().ends_with(EM_DASH) || line.trim_end().ends_with(':');
+                if (next_is_bullet || explicit_modal_tail)
+                    && try_compile_triggered_modal(
+                        line,
+                        &lines,
+                        &mut i,
+                        next_is_bullet,
+                        vocab,
+                        &mut out,
+                    )
                 {
                     continue;
                 }
@@ -961,6 +1688,23 @@ fn compile_face_v2_inner(
             }
         }
 
+        // 7b. Gotcha static/graveyard ability (works on both permanents and instants/sorceries)
+        if low_line.starts_with("if ")
+            && let Ok(toks) = tokenize(line)
+        {
+            let mut ts = TokenStream::new(line, &toks, vocab, ParseStage::Static);
+            if let Some(st) = crate::v2::static_ability::parse_gotcha_static(&mut ts)
+                && {
+                    let _ = ts.eat_period();
+                    ts.is_eof()
+                }
+            {
+                out.statics.push(st);
+                i += 1;
+                continue;
+            }
+        }
+
         // 8. Spell effects on Instant/Sorcery
         if is_spell {
             if pending_spell_bind_x.is_none()
@@ -1024,6 +1768,31 @@ fn compile_face_v2_inner(
                     out.replacements.push(Replacement::AsEnters(body));
                 }
                 continue;
+            }
+        }
+
+        // 8b. Combined `As ~ enters and whenever <event>, <body>.` (`Boomstacker`)
+        if let Some(whenever_rest) = low_line
+            .strip_prefix("as ~ enters and whenever ")
+            .map(|r| &line[line.len() - r.len()..])
+        {
+            let trig_line = format!("Whenever {whenever_rest}");
+            if let Ok(toks) = tokenize(&trig_line) {
+                let mut tts = TokenStream::new(&trig_line, &toks, vocab, ParseStage::Trigger);
+                if let Ok(trig) = parse_trigger_header(&mut tts)
+                    && tts.eat_comma()
+                    && let Some(body_start) = tts.peek().map(|t| t.span.start)
+                    && let Ok(body) = parse_effect_body_str(&trig_line[body_start..], vocab)
+                    && !body.is_empty()
+                {
+                    out.replacements.push(Replacement::AsEnters(body.clone()));
+                    out.abilities.push(Ability::Triggered {
+                        trigger: trig,
+                        body,
+                    });
+                    i += 1;
+                    continue;
+                }
             }
         }
 
@@ -1120,7 +1889,15 @@ fn compile_face_v2_inner(
                                 return true;
                             }
                             let mut sts = TokenStream::new(line, sl, vocab, ParseStage::Static);
-                            if let Ok(st) = parse_static_ability(&mut sts) {
+                            if let Ok(mut st) = parse_static_ability(&mut sts) {
+                                if let Some(prev) = tail_statics.last().or(head_st.as_ref())
+                                    && let Some(prev_subj) =
+                                        super::static_ability::primary_subject_of_static(prev)
+                                {
+                                    super::static_ability::rewrite_plural_anaphora_in_static(
+                                        &mut st, prev_subj,
+                                    );
+                                }
                                 tail_statics.push(st);
                                 return true;
                             }
@@ -1566,6 +2343,7 @@ fn mark_static_keep_existing(st: &mut StaticAbility) {
 
 enum ExtraModalEffects {
     Raw(String),
+    LeadingRaw(String),
     Parsed(Vec<Effect>),
 }
 
@@ -1843,6 +2621,8 @@ fn parse_modal_header(
     let trimmed = line.trim();
     let head = if let Some(h) = trimmed.strip_suffix(EM_DASH) {
         h.trim()
+    } else if let Some(h) = trimmed.strip_suffix(':') {
+        h.trim()
     } else if allow_no_dash {
         trimmed.trim_end_matches('.').trim()
     } else {
@@ -1961,6 +2741,24 @@ fn parse_modal_header(
                 optional,
                 secret,
                 extra_effects: Some(ExtraModalEffects::Raw(second_sent.trim().to_string())),
+                bind_x: None,
+                conditional_alt: None,
+                conditional_upgrade: None,
+            });
+        }
+        // `Choose one. <leading effect>, then —` (`Common Black Removal`)
+        if let Some(prefix_len) = second_low.strip_suffix(", then").map(str::len)
+            && prefix_len > 0
+            && let Some((chooser, optional, secret, count)) = parse_simple_modal_core(&first_low)
+        {
+            return Some(ModalHeaderInfo {
+                chooser,
+                count,
+                optional,
+                secret,
+                extra_effects: Some(ExtraModalEffects::LeadingRaw(
+                    second_trimmed[..prefix_len].trim().to_string(),
+                )),
                 bind_x: None,
                 conditional_alt: None,
                 conditional_upgrade: None,
@@ -2343,6 +3141,7 @@ fn try_compile_triggered_modal(
     line: &str,
     lines: &[String],
     i: &mut usize,
+    next_is_bullet: bool,
     vocab: &Vocabulary,
     out: &mut CompiledFaceV2,
 ) -> bool {
@@ -2361,11 +3160,20 @@ fn try_compile_triggered_modal(
         .map_or("", |t| line.get(t.span.start..).unwrap_or(""))
         .trim();
 
-    if let Some(hdr) = parse_modal_header(rest, true, vocab) {
+    if let Some(hdr) = parse_modal_header(rest, next_is_bullet, vocab) {
+        let saved_i = *i;
         *i += 1;
         let start_i = *i;
-        let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
+        let modes = if next_is_bullet {
+            collect_modal_modes(lines, i, vocab, &mut out.errors)
+        } else {
+            collect_unbulleted_modal_modes(lines, i, vocab)
+        };
         if modes.is_empty() {
+            if !next_is_bullet {
+                *i = saved_i;
+                return false;
+            }
             if *i == start_i {
                 out.errors.push(make_parse_error(
                     line.len(),
@@ -2381,7 +3189,17 @@ fn try_compile_triggered_modal(
         return true;
     }
 
-    if let Some(body) = try_compile_extended_modal_body(rest, lines, i, vocab, &mut out.errors) {
+    if next_is_bullet {
+        if let Some(body) = try_compile_extended_modal_body(rest, lines, i, vocab, &mut out.errors)
+        {
+            if !body.is_empty() {
+                out.abilities.push(Ability::Triggered { trigger, body });
+            }
+            return true;
+        }
+    } else if let Some(body) =
+        try_compile_unbulleted_extended_modal_body(rest, lines, i, vocab, &mut out.errors)
+    {
         if !body.is_empty() {
             out.abilities.push(Ability::Triggered { trigger, body });
         }
@@ -2389,6 +3207,36 @@ fn try_compile_triggered_modal(
     }
 
     false
+}
+
+fn try_compile_unbulleted_extended_modal_body(
+    rest: &str,
+    lines: &[String],
+    i: &mut usize,
+    vocab: &Vocabulary,
+    errors: &mut Vec<ParseError>,
+) -> Option<Vec<Effect>> {
+    for (dot_idx, _) in rest.rmatch_indices(". ") {
+        let pre_str = rest[..dot_idx].trim();
+        let modal_str = rest[dot_idx + 2..].trim();
+        if pre_str.is_empty() {
+            continue;
+        }
+        if let Some(hdr) = parse_modal_header(modal_str, false, vocab)
+            && let Ok(mut body) = parse_effect_body_str(pre_str, vocab)
+        {
+            let saved_i = *i;
+            *i += 1;
+            let modes = collect_unbulleted_modal_modes(lines, i, vocab);
+            if modes.is_empty() {
+                *i = saved_i;
+                return None;
+            }
+            body.extend(build_modal_effects(hdr, modes, vocab, errors));
+            return Some(body);
+        }
+    }
+    None
 }
 
 fn make_parse_error(
@@ -2712,17 +3560,25 @@ fn build_modal_effects(
     vocab: &Vocabulary,
     errors: &mut Vec<ParseError>,
 ) -> Vec<Effect> {
-    let resolved_extra: Option<Vec<Effect>> = match hdr.extra_effects.take() {
-        Some(ExtraModalEffects::Parsed(effs)) => Some(effs),
-        Some(ExtraModalEffects::Raw(raw)) => match parse_effect_body_str(&raw, vocab) {
-            Ok(effs) => Some(effs),
-            Err(errs) => {
-                errors.extend(errs);
-                None
-            }
-        },
-        None => None,
-    };
+    let (leading_extra, resolved_extra): (Option<Vec<Effect>>, Option<Vec<Effect>>) =
+        match hdr.extra_effects.take() {
+            Some(ExtraModalEffects::Parsed(effs)) => (None, Some(effs)),
+            Some(ExtraModalEffects::Raw(raw)) => match parse_effect_body_str(&raw, vocab) {
+                Ok(effs) => (None, Some(effs)),
+                Err(errs) => {
+                    errors.extend(errs);
+                    (None, None)
+                }
+            },
+            Some(ExtraModalEffects::LeadingRaw(raw)) => match parse_effect_body_str(&raw, vocab) {
+                Ok(effs) => (Some(effs), None),
+                Err(errs) => {
+                    errors.extend(errs);
+                    (None, None)
+                }
+            },
+            None => (None, None),
+        };
     let trailing_extra =
         resolved_extra.filter(|extra| !try_distribute_extra_into_target_modes(&mut modes, extra));
     let mut body =
@@ -2768,6 +3624,10 @@ fn build_modal_effects(
         } else {
             build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.secret, modes)
         };
+    if let Some(mut lead) = leading_extra {
+        lead.extend(body);
+        body = lead;
+    }
     if let Some(extra) = trailing_extra {
         body.extend(extra);
     }
@@ -2811,9 +3671,67 @@ fn collect_modal_modes(
         let raw_mode = lines[*i].trim_start_matches(BULLET).trim();
         match parse_modal_mode_body(raw_mode, vocab) {
             Ok(body) => modes.push(ModalMode { body }),
-            Err(errs) => errors.extend(errs),
+            Err(errs) => {
+                if is_standalone_named_card_mode(raw_mode) {
+                    modes.push(ModalMode {
+                        body: vec![Effect::NamedCardSpellEffect {
+                            card_name: raw_mode.to_owned(),
+                        }],
+                    });
+                } else {
+                    errors.extend(errs);
+                }
+            }
         }
         *i += 1;
+    }
+    modes
+}
+
+/// Strict guard for playtest modal spells whose bullets are bare Title-Case Magic card names
+/// (e.g. `Growth Charm`: `Rampant Growth`, `Giant Growth`, `Regrowth`).
+fn is_standalone_named_card_mode(raw: &str) -> bool {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    if words.is_empty() || words.len() > 3 {
+        return false;
+    }
+    words.iter().all(|w| {
+        let mut chars = w.chars();
+        matches!(chars.next(), Some(c) if c.is_ascii_uppercase())
+            && chars.all(|c| c.is_ascii_lowercase() || matches!(c, '-' | '\''))
+    })
+}
+
+fn collect_unbulleted_modal_modes(
+    lines: &[String],
+    i: &mut usize,
+    vocab: &Vocabulary,
+) -> Vec<ModalMode> {
+    let start_i = *i;
+    let mut modes = Vec::new();
+    while *i < lines.len() {
+        let raw_mode = lines[*i].trim();
+        if raw_mode.is_empty()
+            || raw_mode.starts_with(BULLET)
+            || is_trigger_line(raw_mode)
+            || split_loyalty_line(raw_mode).is_some()
+            || split_saga_line(raw_mode).is_some()
+            || split_cost_and_effect(raw_mode).is_some()
+        {
+            break;
+        }
+        if let Ok(body) = parse_modal_mode_body(raw_mode, vocab)
+            && !body.is_empty()
+        {
+            modes.push(ModalMode { body });
+            *i += 1;
+        } else {
+            break;
+        }
+    }
+    if modes.len() < 2 {
+        *i = start_i;
+        return Vec::new();
     }
     modes
 }
@@ -3073,12 +3991,14 @@ fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Eff
             power: Some(ValueExpr::Const(spec.power)),
             toughness: Some(ValueExpr::Const(spec.toughness)),
             colors: spec.colors,
+            un_colors: Vec::new(),
             card_types: CardTypeMask::CREATURE,
             subtypes: spec.subtypes,
             keywords: spec.keywords,
             abilities: spec.abilities,
             chosen_color: false,
             chosen_creature_type: false,
+            name_choices: Vec::new(),
         },
         modifiers: EntryModifiers::default(),
     }])
@@ -3117,18 +4037,28 @@ fn strip_ability_word_prefix(line: &str) -> String {
         return line.to_string();
     }
     let low = p.to_ascii_lowercase();
-    // Preserve structural em-dash headers (modal, saga, case, attraction, villainous choice)
+    // Preserve structural em-dash headers (modal, saga, case, attraction, villainous choice, stages)
     if low.starts_with("choose ")
         || low.contains("villainous choice")
+        || low.starts_with("stage ")
         || matches!(
             low.as_str(),
-            "i" | "ii" | "iii" | "iv" | "v" | "vi" | "to solve" | "solved" | "visit" | "prize"
+            "i" | "ii"
+                | "iii"
+                | "iv"
+                | "v"
+                | "vi"
+                | "to solve"
+                | "solved"
+                | "visit"
+                | "prize"
+                | "ward"
         )
         || low.contains("i, ")
     {
         return line.to_string();
     }
-    // Only strip recognized CR 207.2c ability words (all words alphanumeric/hyphen/quote/bang/tilde, <= 7 words)
+    // Only strip recognized CR 207.2c ability words (all words alphanumeric/hyphen/quote/bang/tilde, <= 8 words)
     let p_clean = p.strip_prefix("... ").unwrap_or(p);
     let words: Vec<&str> = p_clean.split_whitespace().collect();
     let first_ch = words.first().and_then(|w| w.chars().next());
@@ -3140,7 +4070,7 @@ fn strip_ability_word_prefix(line: &str) -> String {
             .any(|w| !w.eq_ignore_ascii_case("or") && w.chars().any(char::is_alphabetic)),
         _ => false,
     };
-    if words.len() <= 7
+    if words.len() <= 8
         && first_ok
         && words.iter().all(|w| {
             w.chars().all(|c| {
@@ -3227,6 +4157,22 @@ fn try_parse_activate_loyalty_more_times(rhs: &str, vocab: &Vocabulary) -> Optio
         subject: subj,
         extra_times,
     }])
+}
+
+fn parse_die_roll_table_row_filter(
+    rhs: &str,
+    vocab: &Vocabulary,
+) -> Result<ObjectFilter, Vec<ParseError>> {
+    let toks = tokenize(rhs).map_err(|e| vec![e])?;
+    let mut ts = TokenStream::new(rhs, &toks, vocab, ParseStage::Effect);
+    let flt = crate::v2::filter::parse_object_filter(&mut ts).map_err(|e| vec![e])?;
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return Err(vec![
+            ts.err("unexpected trailing tokens in table row filter"),
+        ]);
+    }
+    Ok(flt)
 }
 
 /// Parse the RHS of an em-dash die-roll table row, supporting leading or trailing
@@ -3617,6 +4563,25 @@ fn parse_loyalty_delta(s: &str) -> Option<LoyaltyDelta> {
     norm.parse::<i16>().ok().map(LoyaltyDelta::Fixed)
 }
 
+fn split_weighted_modal_row(line: &str) -> Option<(u16, &str)> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix('[')
+        && let Some((num, body)) = rest.split_once(']')
+        && let Ok(w) = num.trim().parse::<u16>()
+        && !body.trim().is_empty()
+    {
+        return Some((w, body.trim()));
+    }
+    if let Some((num, body)) = trimmed.split_once(' ')
+        && num.chars().all(|c| c.is_ascii_digit())
+        && let Ok(w) = num.parse::<u16>()
+        && !body.trim().is_empty()
+    {
+        return Some((w, body.trim()));
+    }
+    None
+}
+
 fn parse_bare_base_pt(s: &str) -> Option<(i32, i32)> {
     let (p, t) = s.trim().split_once('/')?;
     Some((p.parse().ok()?, t.parse().ok()?))
@@ -3654,6 +4619,7 @@ fn is_trigger_line(line: &str) -> bool {
     low.starts_with("when ")
         || low.starts_with("whenever ")
         || low.starts_with("at the beginning of ")
+        || low.starts_with("at the start of ")
         || low.starts_with("at the end of ")
         || low.starts_with("at end of combat")
 }
@@ -3678,7 +4644,12 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     let toks = tokenize(line).map_err(|e| vec![e])?;
     let mut ts = TokenStream::new(line, &toks, vocab, ParseStage::Trigger);
     let trigger = parse_trigger_header(&mut ts).map_err(|e| vec![e])?;
-    if !ts.eat_comma() {
+    let ended_with_quoted_comma = ts
+        .pos
+        .checked_sub(1)
+        .and_then(|idx| toks.get(idx))
+        .is_some_and(|t| matches!(t.kind, TokenKind::Quoted(s) if s.ends_with(',')));
+    if !ts.eat_comma() && !ended_with_quoted_comma {
         return Err(vec![ts.err("expected `,` after trigger header")]);
     }
     let body_str = ts
@@ -3877,6 +4848,373 @@ fn is_subtype_preceded(before: &str, vocab: &Vocabulary) -> bool {
         || vocab.lookup_subtype(&low).is_some()
 }
 
+/// Parse a Playtest checklist row (`☐, ☐, ...`, `☐ artifact ☐ creature ...`, or `☐ <Name> — <Event>.`).
+fn parse_checklist_line(line: &str, vocab: &Vocabulary) -> Option<StaticAbility> {
+    let trimmed = line.trim();
+    // 1. Comma-separated unmarked nodes: `☐, ☐, ☐, ☐, ☐` (`Gold Mine`)
+    if trimmed.contains(',') {
+        let parts: Vec<&str> = trimmed.split(',').map(str::trim).collect();
+        if !parts.is_empty() && parts.iter().all(|p| *p == "\u{2610}") {
+            let count = u32::try_from(parts.len()).ok()?;
+            return Some(StaticAbility::ChecklistNodes { count });
+        }
+        return None;
+    }
+
+    // 2. Named objective: `☐ <Name> — <TriggerEvent>.` (`Map to Lorthos's Temple`)
+    if let Some((lhs, rhs)) = trimmed.split_once(" \u{2014} ") {
+        let name = lhs.strip_prefix('\u{2610}')?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let ev_text = rhs.trim().trim_end_matches('.').trim();
+        if ev_text.is_empty() {
+            return None;
+        }
+        let tokens = tokenize(ev_text).ok()?;
+        let mut ts = TokenStream::new(ev_text, &tokens, vocab, ParseStage::Trigger);
+        let events = crate::v2::trigger::parse_trigger_event_list(&mut ts).ok()?;
+        if !ts.is_eof() || events.len() != 1 {
+            return None;
+        }
+        return Some(StaticAbility::ChecklistObjective {
+            name: name.to_owned(),
+            condition: Box::new(events.into_iter().next()?),
+        });
+    }
+
+    // 3. Card-type checklist: `☐ artifact ☐ creature ☐ enchantment ☐ instant ☐ sorcery` (`Bucket List`)
+    let rest = trimmed.strip_prefix('\u{2610}')?;
+    let mut types = Vec::new();
+    for seg in rest.split('\u{2610}') {
+        let s = seg.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let ct = crate::vocab::lookup_card_type(&s.to_ascii_lowercase())?;
+        types.push(ct);
+    }
+    if types.len() >= 2 {
+        return Some(StaticAbility::ChecklistCardTypes { types });
+    }
+    None
+}
+
+fn split_semicolon_options(rhs: &str) -> Vec<&str> {
+    let clean = rhs.trim().trim_end_matches('.');
+    let raw: Vec<&str> = clean.split(';').map(str::trim).collect();
+    let len = raw.len();
+    raw.into_iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            if idx + 1 == len && len >= 2 {
+                item.strip_prefix("or ")
+                    .or_else(|| item.strip_prefix("Or "))
+                    .unwrap_or(item)
+                    .trim()
+            } else {
+                item
+            }
+        })
+        .collect()
+}
+
+fn parse_single_keyword_option(
+    text: &str,
+    vocab: &Vocabulary,
+) -> Option<crate::v2::ir::KeywordSpec> {
+    let tokens = tokenize(text).ok()?;
+    let mut ts = TokenStream::new(text, &tokens, vocab, ParseStage::Static);
+    let (kws, _) = parse_keyword_list(&mut ts).ok()?;
+    if ts.is_eof() && kws.len() == 1 {
+        kws.into_iter().next()
+    } else {
+        None
+    }
+}
+
+fn parse_single_pt_pair(text: &str) -> Option<(i32, i32)> {
+    let (p, t) = text.trim().split_once('/')?;
+    Some((p.trim().parse::<i32>().ok()?, t.trim().parse::<i32>().ok()?))
+}
+
+fn parse_single_pt_mod(
+    text: &str,
+    vocab: &Vocabulary,
+) -> Option<(crate::v2::ir::PtDelta, crate::v2::ir::PtDelta)> {
+    let tokens = tokenize(text).ok()?;
+    if tokens.len() == 1
+        && let TokenKind::PtMod(dp, dt) = tokens[0].kind
+    {
+        let _ = vocab;
+        Some((dp, dt))
+    } else {
+        None
+    }
+}
+
+/// Parse a Playtest progression-arrow row (`<Label> [<N>] → <Face>`, `<Category> → <Options>`,
+/// `<N> point(s) [each] → <Options>`).
+fn parse_arrow_row_line(
+    line: &str,
+    face_name: &str,
+    type_line: &str,
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let (lhs_raw, rhs_raw) = line.split_once(" \u{2192} ")?;
+    let lhs = lhs_raw.trim();
+    let rhs = rhs_raw.trim();
+    if lhs.is_empty() || rhs.is_empty() {
+        return None;
+    }
+
+    // 1. Legacy point-buy row: `<N> point(s) [each] → <opt1>; <opt2>; or <opt3>` (`Built Bear`)
+    let point_spec = lhs
+        .strip_suffix(" points each")
+        .map(|n| (n, true))
+        .or_else(|| lhs.strip_suffix(" point each").map(|n| (n, true)))
+        .or_else(|| lhs.strip_suffix(" points").map(|n| (n, false)))
+        .or_else(|| lhs.strip_suffix(" point").map(|n| (n, false)));
+    if let Some((num_str, per_option)) = point_spec
+        && let Ok(point_cost) = num_str.trim().parse::<u32>()
+        && point_cost > 0
+    {
+        let raw_opts = split_semicolon_options(rhs);
+        if raw_opts.is_empty() {
+            return None;
+        }
+        let mut options = Vec::with_capacity(raw_opts.len());
+        for opt_text in raw_opts {
+            if opt_text.is_empty() {
+                return None;
+            }
+            if let Some((dp, dt)) = parse_single_pt_mod(opt_text, vocab) {
+                options.push(crate::v2::ir::CategoryChoiceOption::PtMod(dp, dt));
+            } else if let Some((p, t)) = parse_single_pt_pair(opt_text) {
+                options.push(crate::v2::ir::CategoryChoiceOption::BasePt(p, t));
+            } else if let Some(kw) = parse_single_keyword_option(opt_text, vocab) {
+                options.push(crate::v2::ir::CategoryChoiceOption::Keyword(kw));
+            } else {
+                let compiled = compile_face_v2(
+                    FaceInput {
+                        name: face_name,
+                        type_line,
+                        oracle_text: opt_text,
+                    },
+                    vocab,
+                );
+                if compiled.is_ok()
+                    && (!compiled.abilities.is_empty()
+                        || !compiled.keywords.is_empty()
+                        || !compiled.statics.is_empty())
+                {
+                    options.push(crate::v2::ir::CategoryChoiceOption::Face(Box::new(
+                        compiled,
+                    )));
+                } else {
+                    return None;
+                }
+            }
+        }
+        return Some(StaticAbility::LegacyPointOptionRow {
+            point_cost,
+            per_option,
+            options,
+        });
+    }
+
+    // 2. Category choice rows (`Catch of the Day`): `Keyword → ...`, `Size → ...`, `Whenever ~ attacks → ...`
+    let lhs_low = lhs.to_ascii_lowercase();
+    if lhs_low == "keyword" {
+        let raw_opts = split_semicolon_options(rhs);
+        if raw_opts.len() < 2 {
+            return None;
+        }
+        let mut options = Vec::with_capacity(raw_opts.len());
+        for opt_text in raw_opts {
+            let kw = parse_single_keyword_option(opt_text, vocab)?;
+            options.push(crate::v2::ir::CategoryChoiceOption::Keyword(kw));
+        }
+        return Some(StaticAbility::CategoryChoiceRow {
+            category: crate::v2::ir::CategoryChoiceKind::Keyword,
+            options,
+        });
+    }
+    if lhs_low == "size" {
+        let raw_opts = split_semicolon_options(rhs);
+        if raw_opts.len() < 2 {
+            return None;
+        }
+        let mut options = Vec::with_capacity(raw_opts.len());
+        for opt_text in raw_opts {
+            let (p, t) = parse_single_pt_pair(opt_text)?;
+            options.push(crate::v2::ir::CategoryChoiceOption::BasePt(p, t));
+        }
+        return Some(StaticAbility::CategoryChoiceRow {
+            category: crate::v2::ir::CategoryChoiceKind::Size,
+            options,
+        });
+    }
+    if lhs_low == "whenever ~ attacks" || lhs_low == "whenever this creature attacks" {
+        let raw_opts = split_semicolon_options(rhs);
+        if raw_opts.len() < 2 {
+            return None;
+        }
+        let mut options = Vec::with_capacity(raw_opts.len());
+        for opt_text in raw_opts {
+            let effs = parse_effect_body_str(opt_text, vocab).ok()?;
+            if effs.is_empty() {
+                return None;
+            }
+            options.push(crate::v2::ir::CategoryChoiceOption::Effects(effs));
+        }
+        return Some(StaticAbility::CategoryChoiceRow {
+            category: crate::v2::ir::CategoryChoiceKind::OnAttack,
+            options,
+        });
+    }
+
+    // 3. Counter-threshold ability row: `<Label> [<N>] → <Face>` (`Vuzzle Spaceship`)
+    if let Some((label_part, num_part)) = lhs.rsplit_once(' ') {
+        let label = label_part.trim();
+        let num_clean = num_part
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        if !label.is_empty()
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '-')
+            && let Ok(threshold) = num_clean.parse::<u32>()
+            && threshold > 0
+        {
+            let compiled = compile_face_v2(
+                FaceInput {
+                    name: face_name,
+                    type_line,
+                    oracle_text: rhs,
+                },
+                vocab,
+            );
+            if compiled.is_ok()
+                && (!compiled.keywords.is_empty()
+                    || !compiled.abilities.is_empty()
+                    || !compiled.statics.is_empty())
+            {
+                return Some(StaticAbility::CounterThresholdAbility {
+                    label: label.to_owned(),
+                    threshold,
+                    face: Box::new(compiled),
+                });
+            }
+        }
+    }
+
+    None
+}
+
+/// Unwrap `Stage <N> — (<P>/<T>)` parenthesized base P/T before reminder-text stripping
+/// so numeric stage stats are preserved while true reminder text is still stripped.
+fn unwrap_stage_pt_parens(text: &str) -> String {
+    if !text.contains("Stage ") {
+        return text.to_owned();
+    }
+    text.split('\n')
+        .map(|raw_line| {
+            let trimmed = raw_line.trim();
+            if let Some((lhs, rhs)) = trimmed.split_once(" \u{2014} (")
+                && lhs
+                    .strip_prefix("Stage ")
+                    .is_some_and(|n| n.trim().parse::<u8>().is_ok())
+                && let Some((pt_str, tail)) = rhs.split_once(')')
+                && parse_single_pt_pair(pt_str).is_some()
+            {
+                if tail.trim().is_empty() {
+                    format!("{lhs} \u{2014} {}", pt_str.trim())
+                } else {
+                    format!("{lhs} \u{2014} {} {}", pt_str.trim(), tail.trim())
+                }
+            } else {
+                raw_line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Parse a Playtest stage definition row (`Stage <N> — (<P>/<T>) [<abilities>]`, e.g. `Loopy Lobster`).
+fn parse_stage_face_line(
+    line: &str,
+    face_name: &str,
+    type_line: &str,
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let (lhs, rhs) = line.split_once(" \u{2014} ")?;
+    let stage = lhs
+        .trim()
+        .strip_prefix("Stage ")?
+        .trim()
+        .parse::<u8>()
+        .ok()?;
+    if stage == 0 {
+        return None;
+    }
+    let rhs_trimmed = rhs.trim();
+    let (pt_str, tail_raw) = if let Some(after_open) = rhs_trimmed.strip_prefix('(') {
+        after_open.split_once(')')?
+    } else if let Some((pt, tail)) = rhs_trimmed.split_once(' ') {
+        (pt, tail)
+    } else {
+        (rhs_trimmed, "")
+    };
+    let (power, toughness) = parse_single_pt_pair(pt_str)?;
+    let tail = tail_raw.trim();
+    let face = if tail.is_empty() {
+        CompiledFaceV2::default()
+    } else {
+        let direct = compile_face_v2(
+            FaceInput {
+                name: face_name,
+                type_line,
+                oracle_text: tail,
+            },
+            vocab,
+        );
+        let face_non_empty = |f: &CompiledFaceV2| {
+            !f.keywords.is_empty()
+                || !f.abilities.is_empty()
+                || !f.statics.is_empty()
+                || !f.replacements.is_empty()
+        };
+        if direct.is_ok() && face_non_empty(&direct) {
+            direct
+        } else if tail.contains(". ") {
+            let split_lines = tail.replace(". ", "\n");
+            let multi = compile_face_v2(
+                FaceInput {
+                    name: face_name,
+                    type_line,
+                    oracle_text: &split_lines,
+                },
+                vocab,
+            );
+            if multi.is_ok() && face_non_empty(&multi) {
+                multi
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    };
+    Some(StaticAbility::StageFace {
+        stage,
+        power,
+        toughness,
+        face: Box::new(face),
+    })
+}
+
 #[cfg(test)]
 mod cleave_ir_tests {
     use super::*;
@@ -3977,5 +5315,74 @@ mod cleave_ir_tests {
                 "{name} cleaved effects must differ from normal effects"
             );
         }
+    }
+
+    #[test]
+    fn normalizes_spaced_hyphens_and_en_dashes_identically_to_em_dashes() {
+        let vocab = Vocabulary::from_creature_members(&["Elf".to_string(), "Ooze".to_string()]);
+
+        let case_hyphen = compile_face_v2(
+            FaceInput {
+                name: "Case of the Keyboard Hyphen",
+                type_line: "Enchantment \u{2014} Case",
+                oracle_text: "To solve - You control three or more creatures.\nSolved -- Creatures you control have vigilance.",
+            },
+            &vocab,
+        );
+        let case_en_dash = compile_face_v2(
+            FaceInput {
+                name: "Case of the Keyboard Hyphen",
+                type_line: "Enchantment \u{2014} Case",
+                oracle_text: "To solve \u{2013} You control three or more creatures.\nSolved \u{2013} Creatures you control have vigilance.",
+            },
+            &vocab,
+        );
+        let case_em_dash = compile_face_v2(
+            FaceInput {
+                name: "Case of the Keyboard Hyphen",
+                type_line: "Enchantment \u{2014} Case",
+                oracle_text: "To solve \u{2014} You control three or more creatures.\nSolved \u{2014} Creatures you control have vigilance.",
+            },
+            &vocab,
+        );
+
+        assert!(
+            case_hyphen.is_ok(),
+            "hyphen case failed: {:?}",
+            case_hyphen.errors
+        );
+        assert_eq!(case_hyphen.abilities, case_em_dash.abilities);
+        assert_eq!(case_en_dash.abilities, case_em_dash.abilities);
+
+        let saga_hyphen = compile_face_v2(
+            FaceInput {
+                name: "History of Hyphens",
+                type_line: "Enchantment \u{2014} Saga",
+                oracle_text: "I - Draw a card.\nII \u{2013} Gain 2 life.",
+            },
+            &vocab,
+        );
+        let saga_em = compile_face_v2(
+            FaceInput {
+                name: "History of Hyphens",
+                type_line: "Enchantment \u{2014} Saga",
+                oracle_text: "I \u{2014} Draw a card.\nII \u{2014} Gain 2 life.",
+            },
+            &vocab,
+        );
+        assert!(
+            saga_hyphen.is_ok(),
+            "hyphen saga failed: {:?}",
+            saga_hyphen.errors
+        );
+        assert_eq!(saga_hyphen.abilities, saga_em.abilities);
+
+        // Preserve non-separator hyphens (-1/-1, hyphenated subtypes, etc.).
+        assert_eq!(
+            normalize_oracle_punctuation(
+                "Target non-Elf creature gets -1/-1 until end of turn.\nChoose one -"
+            ),
+            "Target non-Elf creature gets -1/-1 until end of turn.\nChoose one \u{2014}"
+        );
     }
 }

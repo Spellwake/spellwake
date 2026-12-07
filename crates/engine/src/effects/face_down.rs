@@ -2,6 +2,110 @@
 use super::*;
 use crate::face_down::{FaceDownKind, FaceUpAbility};
 impl EffectWindow {
+    /// If `object` is a face-down permanent on the battlefield with a pending
+    /// [`crate::face_down::TurnFaceUpBeforeEvents`] replacement matching `event`, turn it face up
+    /// immediately before the event occurs (e.g. Illusionary Mask) and emit
+    /// [`RulesOccurrence::TurnedFaceUpByEffect`].
+    pub(crate) fn turn_face_up_if_pending_before_event(
+        &mut self,
+        object: ObjectId,
+        event: crate::face_down::TurnFaceUpBeforeEventKind,
+        cause: crate::occurrence::EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<bool, EffectError> {
+        let Some(&flags) = self.characteristics.turn_face_up_before_events.get(&object) else {
+            return Ok(false);
+        };
+        if !flags.matches(event) {
+            return Ok(false);
+        }
+        let Some(card) = self.window.cards().get(object).cloned() else {
+            self.characteristics
+                .turn_face_up_before_events
+                .remove(&object);
+            return Ok(false);
+        };
+        if card.zone() != ObjectZone::Battlefield || card.face_down().is_none() {
+            self.characteristics
+                .turn_face_up_before_events
+                .remove(&object);
+            return Ok(false);
+        }
+        let underlying = self
+            .printed_face(&card)
+            .ok_or(EffectError::InconsistentProgram)?;
+        if underlying.has_type(CardType::Instant) || underlying.has_type(CardType::Sorcery) {
+            return Ok(false);
+        }
+        let before = self.rules_snapshot(None)?;
+        self.characteristics
+            .turn_face_up_before_events
+            .remove(&object);
+        self.window.set_orientation(object, None)?;
+        self.emit_from(cause, &before, None, append, |old, new, _| {
+            Ok(vec![
+                crate::occurrence::RulesOccurrence::TurnedFaceUpByEffect {
+                    before: Box::new(
+                        old.appearance(object)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    ),
+                    after: Box::new(
+                        new.appearance(object)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    ),
+                },
+            ])
+        })?;
+        Ok(true)
+    }
+
+    /// CR 702.106a: Place a Conspiracy card with Hidden Agenda face down in the command zone
+    /// and record its secretly chosen card name. While face down, its abilities do not function
+    /// and the secret name is withheld from `named_cards` until turned face up (CR 702.106b).
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not in the command zone or lacks a hidden-agenda ability.
+    pub fn configure_hidden_agenda(
+        &mut self,
+        object: ObjectId,
+        chosen_name: impl Into<String>,
+    ) -> Result<(), EffectError> {
+        let card = self
+            .window
+            .cards()
+            .get(object)
+            .ok_or(EffectError::UnknownObject)?;
+        if card.zone() != ObjectZone::Command {
+            return Err(EffectError::NotAbilitySource);
+        }
+        let has_hidden_agenda = card
+            .card_id()
+            .and_then(|cid| self.programs.get(&cid))
+            .is_some_and(|prog| {
+                prog.continuous
+                    .iter()
+                    .chain(&prog.additional_battlefield_abilities)
+                    .any(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::CommandZoneActive {
+                                agenda,
+                                ..
+                            } if agenda.hidden
+                        )
+                    })
+            });
+        if !has_hidden_agenda {
+            return Err(EffectError::UnknownActivatedAbility);
+        }
+        self.window
+            .set_orientation(object, Some(FaceDownKind::HiddenAgenda))?;
+        self.characteristics
+            .hidden_agenda_names
+            .insert(object, chosen_name.into());
+        Ok(())
+    }
+
     /// Privileged view of the prospective face-up characteristics, including layers and copied text.
     /// Public callers must authorize looking at the underlying card separately.
     ///
@@ -87,6 +191,91 @@ impl EffectWindow {
         self.window.validate_action_actor(actor)?;
         let evaluated = self.evaluated_characteristics()?;
         let current = evaluated.get(object).ok_or(EffectError::UnknownObject)?;
+        // CR 702.106b / CR 116.2i: Turning a face-down Conspiracy with Hidden Agenda in the
+        // command zone face up is a special action with {0} cost that does not use the stack
+        // and reveals its secretly chosen card name.
+        if current.zone == ObjectZone::Command
+            && self
+                .window
+                .cards()
+                .get(object)
+                .and_then(GameObject::face_down)
+                == Some(FaceDownKind::HiddenAgenda)
+        {
+            if current.owner != actor {
+                return Err(EffectError::NotAbilitySource);
+            }
+            if ability != 0 || !selected_objects.is_empty() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let prospective = self
+                .face_up_preview(object)?
+                .ok_or(EffectError::NotAbilitySource)?;
+            let has_hidden_agenda = prospective
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&prospective.printed_text.additional_battlefield_abilities)
+                .any(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::CommandZoneActive {
+                            agenda,
+                            ..
+                        } if agenda.hidden
+                    )
+                });
+            if !has_hidden_agenda {
+                return Err(EffectError::UnknownActivatedAbility);
+            }
+            let zero = ManaCost::free();
+            let (spend, restricted_spend) = self.prepare_special_action_mana_payment(
+                &zero,
+                payment,
+                actor,
+                crate::mana::ManaSpecialAction::TurnFaceUp,
+            )?;
+            use crate::occurrence::{EventCause, RulesOccurrence};
+            let cause = EventCause::TurnFaceUp {
+                actor,
+                source: object,
+                payment: ManaPayment {
+                    from_lots: payment.map_or_else(Default::default, |p| p.from_lots.clone()),
+                    spend: spend.clone(),
+                },
+            };
+            let mut next = self.clone();
+            let mut append = RulesJournal::default();
+            let before = next.rules_snapshot(turn)?;
+            next.window = next.window.record_turn_face_up(actor, object)?;
+            if let Some(secret_name) = next.characteristics.hidden_agenda_names.remove(&object) {
+                next.characteristics.named_cards.insert(object, secret_name);
+            }
+            next.spend_mana_lots(
+                actor,
+                &spend,
+                &restricted_spend,
+                payment.map(|allocation| &allocation.from_lots),
+            )?;
+            next.debit_restricted_mana(actor, &restricted_spend)?;
+            next.debit_mana(actor, &spend);
+            next.revision = revision;
+            next.emit_from(cause, &before, turn, &mut append, |old, new, _| {
+                let prior = old
+                    .appearance(object)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let after = new
+                    .appearance(object)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                Ok(vec![RulesOccurrence::TurnedFaceUp {
+                    before: Box::new(prior),
+                    after: Box::new(after),
+                    ability,
+                    chosen_x: None,
+                }])
+            })?;
+            return Ok(RulesTransition::new(next, (), append));
+        }
         if current.zone != ObjectZone::Battlefield || current.controller != Some(actor) {
             return Err(EffectError::NotAbilitySource);
         }
@@ -381,6 +570,9 @@ impl EffectWindow {
             }
         }
         next.revision = revision;
+        next.characteristics
+            .turn_face_up_before_events
+            .remove(&object);
         next.emit_from(cause, &before, turn, &mut append, |old, new, _| {
             let prior = old
                 .appearance(object)
@@ -610,6 +802,8 @@ impl EffectWindow {
                     filter,
                     count,
                     exclude_source: _,
+                    for_beam_me_up,
+                    for_granted_beam_me_up,
                 } => {
                     let Some(nz) = count else {
                         return Err(EffectError::InvalidCastResource);
@@ -622,6 +816,9 @@ impl EffectWindow {
                             || !evaluated.get(id).is_some_and(|view| {
                                 view.zone == ObjectZone::Battlefield
                                     && view.controller == Some(actor)
+                                    && !(*for_beam_me_up && view.cant_be_beamed_up)
+                                    && !(*for_granted_beam_me_up
+                                        && view.cant_be_beamed_up_for_granted)
                                     && self.matches_object_filter(
                                         *filter,
                                         view,

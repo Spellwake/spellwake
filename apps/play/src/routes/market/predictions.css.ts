@@ -247,29 +247,30 @@ export const createDateTrigger = style({
   alignItems: "center",
   gap: "9px",
   width: "100%",
-  height: "46px",
+  height: "44px",
   padding: "0 14px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  color: "#f6f2e8",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.color.fieldEdge}`,
+  backgroundColor: t.color.field,
+  color: t.ink.primary,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   textAlign: "left",
   cursor: "pointer",
   transition: "border-color 140ms ease, background-color 140ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
-      borderColor: "rgba(255, 255, 255, 0.24)",
-      backgroundColor: "rgba(255, 255, 255, 0.06)",
+      borderColor: t.chrome.selectedBorder,
+      backgroundColor: t.glass.elevated,
     },
     '&[aria-expanded="true"]': {
-      borderColor: "rgba(239, 233, 216, 0.45)",
-      backgroundColor: "rgba(255, 255, 255, 0.06)",
+      borderColor: t.chrome.selectedBorder,
+      backgroundColor: t.glass.elevated,
     },
     '&[data-invalid="true"]': {
       borderColor: danger,
+      boxShadow: "0 0 0 1px rgba(233, 138, 122, 0.42)",
     },
     "&:disabled": {
       opacity: 0.45,
@@ -282,7 +283,7 @@ globalStyle(`${createDateTrigger} svg`, {
   width: "16px",
   height: "16px",
   flexShrink: 0,
-  color: "rgba(246, 242, 232, 0.54)",
+  color: t.ink.muted,
 });
 
 export const createDateValue = style({
@@ -292,18 +293,25 @@ export const createDateValue = style({
   fontVariantNumeric: "tabular-nums",
   selectors: {
     '&[data-empty="true"]': {
-      color: "rgba(246, 242, 232, 0.44)",
+      color: t.ink.quiet,
       fontWeight: 400,
     },
   },
 });
 
 export const createCalendar = style({
+  position: "fixed",
+  inset: "auto",
+  margin: 0,
+  zIndex: 400,
+  boxSizing: "border-box",
   padding: "12px",
-  borderRadius: "12px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(12, 14, 20, 0.96)",
-  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.56)",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.elevated,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.modal,
 });
 
 export const createCalendarHead = style({
@@ -394,42 +402,16 @@ export const createMetaNote = style({
 /* -------------------------------------------------------------------------- */
 
 export const toolbarSelectWrap = style({
-  width: "auto",
-  minWidth: "186px",
-});
-globalStyle(`${toolbarSelectWrap} button`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
-  fontFamily: t.font.face,
-  fontSize: "15.5px",
-  paddingInline: "18px",
-  whiteSpace: "nowrap",
+  width: t.size.toolbarSelectSm,
+  flexShrink: 0,
 });
 globalStyle(`${toolbarSelectWrap} [role="option"]`, {
   whiteSpace: "nowrap",
 });
 
 export const toolbarSortWrap = style({
-  width: "auto",
-  minWidth: "204px",
-});
-globalStyle(`${toolbarSortWrap} button`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
-  fontFamily: t.font.face,
-  fontSize: "15.5px",
-  paddingInline: "18px",
-  whiteSpace: "nowrap",
+  width: t.size.toolbarSelectMd,
+  flexShrink: 0,
 });
 globalStyle(`${toolbarSortWrap} [role="option"]`, {
   whiteSpace: "nowrap",
@@ -456,22 +438,21 @@ export const splitTile = style({
   padding: "12px",
   gap: "11px",
   borderRadius: "16px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  backgroundColor: "rgba(12, 13, 18, 0.74)",
-  backdropFilter: "blur(18px) saturate(130%)",
-  WebkitBackdropFilter: "blur(18px) saturate(130%)",
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
   textAlign: "left",
   color: "#f2ede2",
   cursor: "pointer",
   fontFamily: t.font.face,
   transition:
-    "border-color 140ms ease, background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease",
+    "border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
   selectors: {
     "&:hover:not([aria-pressed='true'])": {
       borderColor: "rgba(255, 255, 255, 0.22)",
       backgroundColor: "rgba(18, 19, 26, 0.84)",
-      transform: "translateY(-2px)",
     },
     "&:focus-visible": focus,
     '&[aria-pressed="true"]': {
@@ -544,8 +525,29 @@ export const tileOddsLabels = style({
   color: "#e6efe9",
 });
 
+export const tileOddsYesLabel = style({
+  selectors: {
+    '&[data-picked="true"]': {
+      fontWeight: 700,
+      color: "#9ae2b8",
+    },
+    '&[data-dimmed="true"]': {
+      color: "rgba(230, 239, 233, 0.48)",
+    },
+  },
+});
+
 export const tileOddsNoLabel = style({
   color: "rgba(236, 206, 204, 0.78)",
+  selectors: {
+    '&[data-picked="true"]': {
+      fontWeight: 700,
+      color: "#f2a5a0",
+    },
+    '&[data-dimmed="true"]': {
+      color: "rgba(236, 206, 204, 0.44)",
+    },
+  },
 });
 
 export const tileAccentBar = style({
@@ -563,7 +565,16 @@ export const tileAccentYes = style({
   borderRadius: "999px 0 0 999px",
   background:
     "linear-gradient(90deg, rgba(64, 136, 96, 0.78), rgba(92, 176, 128, 0.92))",
-  transition: "width 200ms ease",
+  transition: "width 200ms ease, opacity 160ms ease",
+  selectors: {
+    '&[data-picked="true"]': {
+      background:
+        "linear-gradient(90deg, rgba(78, 174, 122, 0.94), rgba(124, 218, 164, 1))",
+    },
+    '&[data-dimmed="true"]': {
+      opacity: 0.38,
+    },
+  },
 });
 
 export const tileAccentNo = style({
@@ -571,7 +582,16 @@ export const tileAccentNo = style({
   borderRadius: "0 999px 999px 0",
   background:
     "linear-gradient(90deg, rgba(168, 76, 78, 0.86), rgba(138, 58, 62, 0.72))",
-  transition: "width 200ms ease",
+  transition: "width 200ms ease, opacity 160ms ease",
+  selectors: {
+    '&[data-picked="true"]': {
+      background:
+        "linear-gradient(90deg, rgba(220, 102, 104, 1), rgba(188, 78, 82, 0.94))",
+    },
+    '&[data-dimmed="true"]': {
+      opacity: 0.38,
+    },
+  },
 });
 
 export const tileResolvedLine = style({
@@ -589,38 +609,6 @@ export const tileResolvedLine = style({
 });
 
 const cutHorizontal = HAIRLINE_CUT_X;
-
-export const splitTileFoot = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  paddingTop: "8px",
-  fontSize: "12.5px",
-  color: "rgba(246, 242, 232, 0.68)",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: cutHorizontal,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const splitTileBetHint = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  color: "#efe9d8",
-});
 
 /* -------------------------------------------------------------------------- */
 /* Right Inspector (Concept 2 — Mirrors Market Listings 1-to-1)               */
@@ -703,6 +691,15 @@ export const sideSegment = style({
   },
 });
 
+export const sideCost = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: t.color.gold,
+});
+
 export const payoutReceipt = style({
   position: "relative",
   display: "flex",
@@ -740,12 +737,12 @@ export const payoutLabel = style({
 export const payoutTotal = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.3em",
-  fontSize: "20px",
+  gap: "0.32em",
+  fontSize: "19px",
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
-  color: "#fbf7ed",
+  color: t.color.gold,
 });
 
 export const payoutProfitVal = style({
@@ -771,7 +768,6 @@ export const payoutCoin = style({
   display: "block",
   objectFit: "contain",
   flexShrink: 0,
-  transform: "translateY(-0.04em)",
 });
 
 export const inspectorHint = style({
@@ -787,20 +783,91 @@ export const inspectorHint = style({
   },
 });
 
+export const betSideBanner = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  height: "44px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  overflow: "hidden",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  backgroundColor: "rgba(10, 12, 18, 0.62)",
+  selectors: {
+    '&[data-side="yes"]::after': {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "2px",
+      backgroundColor: "rgba(78, 166, 118, 0.92)",
+      boxShadow: "0 -2px 10px rgba(78, 166, 118, 0.45)",
+    },
+    '&[data-side="no"]::after': {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "2px",
+      backgroundColor: "rgba(178, 76, 78, 0.92)",
+      boxShadow: "0 -2px 10px rgba(178, 76, 78, 0.45)",
+    },
+  },
+});
+
+export const betSideLabel = style({
+  fontSize: "14px",
+  fontWeight: 500,
+  color: "rgba(246, 242, 232, 0.62)",
+});
+
+export const betSideValue = style({
+  fontSize: "17px",
+  fontWeight: 700,
+  letterSpacing: "0.01em",
+  color: "#fbf7ed",
+  selectors: {
+    '&[data-side="yes"]': {
+      color: "#9ae2b8",
+    },
+    '&[data-side="no"]': {
+      color: "#f2a5a0",
+    },
+  },
+});
+
+export const payoutAmountVal = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.32em",
+  fontSize: "16px",
+  fontWeight: 600,
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: shellTokens.ink,
+});
+
 export const inspectorSummaryRow = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "13.5px",
-  color: "rgba(246, 242, 232, 0.72)",
+  fontSize: "14.5px",
+  lineHeight: 1.25,
+  color: "rgba(246, 242, 232, 0.70)",
 });
 
 export const inspectorSummaryVal = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "5px",
+  gap: "0.32em",
+  fontSize: "15px",
   fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
   color: shellTokens.ink,
 });

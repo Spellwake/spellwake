@@ -36,8 +36,8 @@ export const controlTokens = createGlobalTheme(":root", {
     hover: "rgba(255, 255, 255, 0.10)",
     focus: "rgba(239, 233, 216, 0.72)",
     headerEdge: "rgba(255, 255, 255, 0.12)",
-    headerFill: "rgba(18, 22, 31, 0.84)",
-    headerField: "rgba(10, 12, 18, 0.76)",
+    headerFill: "rgba(14, 15, 20, 0.84)",
+    headerField: "rgba(12, 13, 18, 0.76)",
     primaryFill: "#efe9d8",
   },
   font: {
@@ -55,6 +55,9 @@ export const controlTokens = createGlobalTheme(":root", {
     radius: "10px",
     icon: "20px",
     row: "44px",
+    toolbarSelectSm: "180px",
+    toolbarSelectMd: "216px",
+    toolbarSelectLg: "256px",
   },
   space: { xs: "6px", sm: "10px", md: "16px", lg: "22px", xl: "28px" },
   preference: {
@@ -96,7 +99,72 @@ export const controlTokens = createGlobalTheme(":root", {
     offset: "2px",
     glow: "0 0 0 1px rgba(239, 233, 216, 0.28)",
   },
-  effect: { backdrop: "blur(18px) saturate(140%)" },
+  effect: { backdrop: "blur(18px)" },
+  glass: {
+    panel: "rgba(12, 13, 18, 0.78)",
+    control: "rgba(14, 15, 20, 0.74)",
+    elevated: "rgba(16, 17, 23, 0.92)",
+    recessed: "rgba(8, 9, 13, 0.42)",
+    border: "rgba(255, 255, 255, 0.11)",
+    divider: "rgba(255, 255, 255, 0.07)",
+    blurPanel: "blur(20px)",
+    blurControl: "blur(14px)",
+  },
+  type: {
+    xs: "12.5px",
+    sm: "14.5px",
+    md: "16.5px",
+    lg: "18px",
+    xl: "22px",
+    display: "26px",
+    hero: "32px",
+  },
+  ink: {
+    primary: "#f6f2e8",
+    secondary: "#d6cfc2",
+    muted: "#a8a296",
+    quiet: "#7d786e",
+    inverse: "#111113",
+    gold: "#e2c489",
+    goldBright: "#f2deb0",
+    ivory: "#efe9d8",
+    ivoryHover: "#f7f2e6",
+  },
+  status: {
+    successInk: "#9bcba7",
+    successFill: "rgba(116, 179, 130, 0.16)",
+    successBorder: "rgba(116, 179, 130, 0.32)",
+    liveInk: "#6ee7b7",
+    liveFill: "rgba(110, 231, 183, 0.12)",
+    liveBorder: "rgba(110, 231, 183, 0.34)",
+    dangerInk: "#e2a29e",
+    dangerFill: "rgba(196, 102, 98, 0.16)",
+    dangerBorder: "rgba(196, 102, 98, 0.32)",
+    warningInk: "#f2c97d",
+    warningFill: "rgba(242, 201, 125, 0.14)",
+    warningBorder: "rgba(242, 201, 125, 0.34)",
+    infoInk: "#a8d4ff",
+    infoFill: "rgba(110, 178, 245, 0.12)",
+    infoBorder: "rgba(144, 200, 255, 0.36)",
+  },
+  chrome: {
+    hover: "rgba(255, 255, 255, 0.045)",
+    selected: "rgba(255, 255, 255, 0.09)",
+    selectedBorder: "rgba(239, 233, 216, 0.45)",
+    scrollbar: "#6f695c",
+  },
+  radius: {
+    sm: "6px",
+    md: "10px",
+    lg: "14px",
+    xl: "18px",
+    pill: "999px",
+  },
+  shadow: {
+    card: "0 14px 36px rgba(0, 0, 0, 0.42)",
+    panel: "0 20px 48px rgba(0, 0, 0, 0.46)",
+    modal: "0 28px 72px rgba(0, 0, 0, 0.70)",
+  },
 });
 
 /**
@@ -142,11 +210,35 @@ const base = style({
   boxShadow: `${topBevel}, 0 6px 18px rgba(0, 0, 0, 0.28)`,
 });
 
+/**
+ * Standardized pointer-tracking blue radial sheen for primary and secondary
+ * pill buttons across Spellwake. Zero vertical lift on hover.
+ */
+export const buttonSpotlight = style({
+  position: "relative",
+  isolation: "isolate",
+  overflow: "hidden",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      pointerEvents: "none",
+      opacity: 0,
+      background:
+        /* token-allow: pointer-tracked ice-blue radial button hover spotlight */
+        "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(125, 211, 252, 0.24), transparent 72%)",
+      transition: `opacity ${feedbackTransition}`,
+    },
+    "&:enabled:hover::before": { opacity: 1 },
+  },
+});
+
 export const button = style([
   base,
+  buttonSpotlight,
   {
-    position: "relative",
-    isolation: "isolate",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -161,28 +253,13 @@ export const button = style([
       [standardMotion]: {
         transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
         selectors: {
-          "&:enabled:hover:not([aria-haspopup='menu'])": {
-            transform: "translateY(-1.5px)",
-          },
           "&:enabled:active:not([aria-haspopup='menu'])": {
-            transform: "scale(.975) translateY(0)",
+            transform: "scale(.98)",
           },
         },
       },
     },
     selectors: {
-      "&::before": {
-        content: '""',
-        position: "absolute",
-        inset: 0,
-        borderRadius: "inherit",
-        pointerEvents: "none",
-        opacity: 0,
-        background:
-          "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(125, 211, 252, 0.24), transparent 72%)",
-        transition: `opacity ${feedbackTransition}`,
-      },
-      "&:enabled:hover::before": { opacity: 1 },
       "&:enabled:hover": {
         background: t.color.hover,
         borderColor: "rgba(186, 230, 253, 0.34)",
@@ -443,6 +520,29 @@ export const trigger = style([
         borderColor: t.color.goldEdge,
         background: t.color.hover,
       },
+      '&[data-variant="toolbar"]': {
+        height: "48px",
+        minHeight: "48px",
+        paddingBlock: 0,
+        paddingInline: "18px",
+        borderRadius: t.radius.pill,
+        backgroundColor: t.glass.control,
+        backdropFilter: t.glass.blurControl,
+        WebkitBackdropFilter: t.glass.blurControl,
+        borderColor: t.glass.border,
+        fontFamily: t.font.face,
+        fontSize: t.type.md,
+        lineHeight: 1,
+        boxShadow: "none",
+      },
+      '&[data-variant="toolbar"]:hover': {
+        backgroundColor: t.glass.elevated,
+        borderColor: "rgba(255, 255, 255, 0.22)",
+      },
+      '&[data-variant="toolbar"][data-state="open"]': {
+        backgroundColor: t.glass.elevated,
+        borderColor: t.color.goldEdge,
+      },
       '&[data-size="compact"]': {
         height: t.size.compactAction,
         paddingInline: "14px",
@@ -632,4 +732,48 @@ export const dividerLineVertical = style({
   alignSelf: "stretch",
   flexShrink: 0,
   background: dividerTokens.cutY,
+});
+
+export const selectSearchRow = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "6px 10px 8px",
+  marginBottom: "4px",
+  color: t.ink.muted,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const selectSearchInput = style({
+  width: "100%",
+  minWidth: 0,
+  border: 0,
+  outline: "none",
+  background: "transparent",
+  color: t.ink.primary,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  selectors: {
+    "&::placeholder": {
+      color: t.ink.quiet,
+    },
+  },
+});
+
+export const selectEmpty = style({
+  padding: "12px 14px",
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  textAlign: "center",
 });

@@ -139,9 +139,20 @@ impl EffectWindow {
                 let id = granting_object
                     .or(source)
                     .ok_or(EffectError::InvalidCastResource)?;
-                if self.window.cards().get(id).and_then(GameObject::tapped) != Some(false) {
+                if self.window.cards().get(id).and_then(GameObject::tapped) != Some(false)
+                    || self
+                        .evaluated_characteristics()?
+                        .get(id)
+                        .is_some_and(|view| view.cant_become_tapped_except_attacking)
+                {
                     return Err(EffectError::InvalidCastResource);
                 }
+                self.turn_face_up_if_pending_before_event(
+                    id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                    cause.clone(),
+                    append,
+                )?;
                 let before = self.rules_snapshot(turn)?;
                 let (window, changes) = self.window.tap_for_effect(entry, &[id])?;
                 self.window = window;
@@ -230,7 +241,7 @@ impl EffectWindow {
                     }
                 }
                 let before = self.rules_snapshot(turn)?;
-                let occs: Vec<RulesOccurrence> = rolls
+                let mut occs: Vec<RulesOccurrence> = rolls
                     .iter()
                     .map(|&result| RulesOccurrence::DieRolled {
                         player: actor,
@@ -238,6 +249,12 @@ impl EffectWindow {
                         result,
                     })
                     .collect();
+                if !rolls.is_empty() {
+                    occs.push(RulesOccurrence::KeywordActionPerformed {
+                        player: actor,
+                        action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                    });
+                }
                 self.emit_from(cause.clone(), &before, turn, append, |_, _, _| Ok(occs))?;
                 let total = rolls.iter().copied().fold(0u16, u16::saturating_add);
                 let final_result = RulesInteger::from(i64::from(total));
@@ -268,6 +285,11 @@ impl EffectWindow {
                     &[(id, crate::object_identity::ObjectDestination::Graveyard)],
                 )?;
                 self.window = window;
+                if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
+                    for movement in &movements {
+                        payload.sacrificed_cost_objects.push(movement.after.id());
+                    }
+                }
                 self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                     movements
                         .iter()
@@ -308,6 +330,13 @@ impl EffectWindow {
                     &[(id, crate::object_identity::ObjectDestination::Exile)],
                 )?;
                 self.window = window;
+                if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
+                    for movement in &movements {
+                        if movement.after.zone() == ObjectZone::Exile {
+                            payload.exiled_cost_objects.push(movement.after.id());
+                        }
+                    }
+                }
                 self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                     movements
                         .iter()
@@ -725,6 +754,12 @@ impl EffectWindow {
                         &moves,
                     )?;
                     self.window = window;
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for movement in &movements {
+                            payload.sacrificed_cost_objects.push(movement.after.id());
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                         movements
                             .iter()
@@ -755,6 +790,7 @@ impl EffectWindow {
                         || !evaluated.get(id).is_some_and(|view| {
                             view.zone == ObjectZone::Battlefield
                                 && view.controller == Some(actor)
+                                && !view.cant_become_tapped_except_attacking
                                 && self.matches_object_filter(
                                     *filter, view, actor, source, &excluded, &evaluated,
                                 )
@@ -786,6 +822,14 @@ impl EffectWindow {
                     }
                 }
                 if !ids.is_empty() {
+                    for &id in &ids {
+                        self.turn_face_up_if_pending_before_event(
+                            id,
+                            crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                            cause.clone(),
+                            append,
+                        )?;
+                    }
                     let before = self.rules_snapshot(turn)?;
                     let (window, changes) =
                         if self.window.resolving().is_some_and(|r| r.id() == entry) {
@@ -834,6 +878,8 @@ impl EffectWindow {
                 filter,
                 count,
                 exclude_source,
+                for_beam_me_up,
+                for_granted_beam_me_up,
             } => {
                 let needed = resolve_count(*count)?;
                 let ids = take_n(cursor, needed)?;
@@ -843,7 +889,10 @@ impl EffectWindow {
                     if (*exclude_source && Some(id) == source)
                         || !evaluated.get(id).is_some_and(|view| {
                             view.zone == ObjectZone::Battlefield
+                                && !view.cant_leave_battlefield
                                 && view.controller == Some(actor)
+                                && !(*for_beam_me_up && view.cant_be_beamed_up)
+                                && !(*for_granted_beam_me_up && view.cant_be_beamed_up_for_granted)
                                 && self.matches_object_filter(
                                     *filter, view, actor, source, &excluded, &evaluated,
                                 )
@@ -955,7 +1004,7 @@ impl EffectWindow {
                     )?;
                     self.window = window;
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
-                        movements
+                        let mut occs: Vec<RulesOccurrence> = movements
                             .iter()
                             .map(|m| {
                                 zone_occurrence_at(
@@ -966,7 +1015,14 @@ impl EffectWindow {
                                     ctrls,
                                 )
                             })
-                            .collect()
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if *random && !movements.is_empty() {
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                                player: actor,
+                                action: crate::program::PlayerTriggerAction::DiscardedAtRandom,
+                            });
+                        }
+                        Ok(occs)
                     })?;
                 }
             }
@@ -1192,9 +1248,7 @@ impl EffectWindow {
                         &moves,
                     )?;
                     self.window = window;
-                    if *zone == CostExileZone::BattlefieldOrGraveyard
-                        && let Some(StackPayload::Instructions(payload)) =
-                            self.payloads.get_mut(&entry)
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
                     {
                         for movement in &movements {
                             if movement.after.zone() == ObjectZone::Exile {
@@ -1386,6 +1440,12 @@ impl EffectWindow {
                         &[(first, crate::object_identity::ObjectDestination::Graveyard)],
                     )?;
                     self.window = window;
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for movement in &movements {
+                            payload.sacrificed_cost_objects.push(movement.after.id());
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                         movements
                             .iter()
@@ -1439,6 +1499,7 @@ impl EffectWindow {
                         && evaluated.get(id).is_some_and(|v| {
                             v.zone == ObjectZone::Battlefield
                                 && v.controller == Some(actor)
+                                && !v.cant_become_tapped_except_attacking
                                 && (v.has_type(CardType::Artifact) || v.is_creature())
                         })
                     {
@@ -1449,6 +1510,14 @@ impl EffectWindow {
                     }
                 }
                 if !tapped_helpers.is_empty() {
+                    for &id in &tapped_helpers {
+                        self.turn_face_up_if_pending_before_event(
+                            id,
+                            crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                            cause.clone(),
+                            append,
+                        )?;
+                    }
                     let before = self.rules_snapshot(turn)?;
                     let (window, changes) =
                         if self.window.resolving().is_some_and(|r| r.id() == entry) {
@@ -1930,6 +1999,12 @@ impl EffectWindow {
                     let before = self.rules_snapshot(turn)?;
                     let (window, movements) = self.window.record_linked_return_moves(&moves)?;
                     self.window = window;
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for movement in &movements {
+                            payload.sacrificed_cost_objects.push(movement.after.id());
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                         movements
                             .iter()

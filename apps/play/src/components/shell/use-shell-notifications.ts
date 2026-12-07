@@ -328,7 +328,7 @@ export function useShellNotifications(
     const packCounts: Record<string, string> = {};
     const cardCounts: Record<string, string> = {};
     for (const item of items) {
-      if (item.asset.kind === "pack") {
+      if (item.asset.kind === "pack" || item.asset.kind === "sealed_product") {
         packCounts[item.assetId] = item.owned;
       } else if (item.asset.kind === "card") {
         cardCounts[item.assetId] = item.owned;

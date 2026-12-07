@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens (no hard-coded chrome).
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";

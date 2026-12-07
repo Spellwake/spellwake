@@ -141,7 +141,15 @@ impl std::fmt::Display for CubeValidationError {
 
 impl std::error::Error for CubeValidationError {}
 
-/// Exact Edmonds-Karp max-flow on a small bipartite graph (signature buckets -> required tags).
+/// Exact Edmonds-Karp max-flow on a small bipartite graph (signature buckets -> required tags)
+/// using a sparse adjacency list so memory scales as O(V + E) rather than O(V^2).
+#[derive(Clone, Copy)]
+struct FlowEdge {
+    to: usize,
+    rev: usize,
+    cap: usize,
+}
+
 fn max_bipartite_flow(
     bucket_caps: &[usize],
     tag_demands: &[usize],
@@ -152,31 +160,53 @@ fn max_bipartite_flow(
     let source = 0;
     let sink = 1 + b_len + t_len;
     let n = sink + 1;
-    let mut cap = vec![vec![0usize; n]; n];
+    let mut adj: Vec<Vec<FlowEdge>> = vec![Vec::new(); n];
+
+    let add_edge = |adj: &mut Vec<Vec<FlowEdge>>, u: usize, v: usize, cap: usize| {
+        let rev_u = adj[v].len();
+        let rev_v = adj[u].len();
+        adj[u].push(FlowEdge {
+            to: v,
+            rev: rev_u,
+            cap,
+        });
+        adj[v].push(FlowEdge {
+            to: u,
+            rev: rev_v,
+            cap: 0,
+        });
+    };
 
     for (i, &c) in bucket_caps.iter().enumerate() {
-        cap[source][1 + i] = c;
+        if c > 0 {
+            add_edge(&mut adj, source, 1 + i, c);
+        }
     }
     for (j, &d) in tag_demands.iter().enumerate() {
-        cap[1 + b_len + j][sink] = d;
+        if d > 0 {
+            add_edge(&mut adj, 1 + b_len + j, sink, d);
+        }
     }
     for &(bi, tj) in edges {
-        cap[1 + bi][1 + b_len + tj] = bucket_caps[bi];
+        let cap = bucket_caps[bi];
+        if cap > 0 {
+            add_edge(&mut adj, 1 + bi, 1 + b_len + tj, cap);
+        }
     }
 
     let mut total_flow = 0usize;
     loop {
-        let mut parent: Vec<Option<usize>> = vec![None; n];
+        let mut parent: Vec<Option<(usize, usize)>> = vec![None; n];
         let mut queue = VecDeque::new();
         queue.push_back(source);
         while let Some(u) = queue.pop_front() {
-            for (v, &c) in cap[u].iter().enumerate() {
-                if v != source && parent[v].is_none() && c > 0 {
-                    parent[v] = Some(u);
-                    if v == sink {
+            for (ei, edge) in adj[u].iter().enumerate() {
+                if edge.to != source && parent[edge.to].is_none() && edge.cap > 0 {
+                    parent[edge.to] = Some((u, ei));
+                    if edge.to == sink {
                         break;
                     }
-                    queue.push_back(v);
+                    queue.push_back(edge.to);
                 }
             }
             if parent[sink].is_some() {
@@ -188,19 +218,62 @@ fn max_bipartite_flow(
         }
         let mut push = usize::MAX;
         let mut v = sink;
-        while let Some(u) = parent[v] {
-            push = push.min(cap[u][v]);
+        while let Some((u, ei)) = parent[v] {
+            push = push.min(adj[u][ei].cap);
             v = u;
         }
         let mut v = sink;
-        while let Some(u) = parent[v] {
-            cap[u][v] -= push;
-            cap[v][u] += push;
+        while let Some((u, ei)) = parent[v] {
+            let rev = adj[u][ei].rev;
+            adj[u][ei].cap -= push;
+            adj[v][rev].cap += push;
             v = u;
         }
         total_flow += push;
     }
     total_flow
+}
+
+/// Hard safety bounds for Cube export/validation to prevent amplification DoS.
+pub const MAX_CUBE_ENTRIES: usize = 2_000;
+pub const MAX_EXPORT_ENTRY_NAME_BYTES: usize = 256;
+pub const MAX_EXPORT_ENTRY_QUANTITY: u16 = 100;
+pub const MAX_EXPORT_TOTAL_LINES: usize = 2_500;
+pub const MAX_EXPORT_OUTPUT_BYTES: usize = 512 * 1024;
+const MAX_SIGNATURE_BUCKETS: usize = 256;
+
+/// Validate Cube export entries against memory-amplification bounds before expanding.
+///
+/// # Errors
+/// Returns a static error reason if entry count, name length, quantity, total lines,
+/// or expanded byte size exceeds bounds.
+pub fn validate_export_entries(entries: &[CubeCardEntry]) -> Result<(), &'static str> {
+    if entries.len() > MAX_CUBE_ENTRIES {
+        return Err("too_many_entries");
+    }
+    let mut total_lines: usize = 0;
+    let mut total_bytes: usize = 0;
+    for entry in entries {
+        let name = entry.name.trim();
+        if name.len() > MAX_EXPORT_ENTRY_NAME_BYTES {
+            return Err("entry_name_too_long");
+        }
+        if entry.quantity > MAX_EXPORT_ENTRY_QUANTITY {
+            return Err("entry_quantity_too_large");
+        }
+        let qty = usize::from(entry.quantity);
+        total_lines = total_lines.saturating_add(qty);
+        if total_lines > MAX_EXPORT_TOTAL_LINES {
+            return Err("too_many_cards");
+        }
+        // Account for each line plus newline separator.
+        let line_bytes = name.len().saturating_add(1).saturating_mul(qty);
+        total_bytes = total_bytes.saturating_add(line_bytes);
+        if total_bytes > MAX_EXPORT_OUTPUT_BYTES {
+            return Err("export_too_large");
+        }
+    }
+    Ok(())
 }
 
 /// Validate that a Cube revision can cleanly deal packs for `seat_count` players
@@ -242,9 +315,14 @@ pub fn validate_cube_for_event(
             "min_deck_size must be 30..=100 and starting_life must be 10..=60",
         ));
     }
-    if seat_count < 2 {
+    if !(2..=64).contains(&seat_count) {
         return Err(CubeValidationError::InvalidPackGeometry(
-            "seat_count must be at least 2",
+            "seat_count must be between 2 and 64",
+        ));
+    }
+    if entries.len() > MAX_CUBE_ENTRIES {
+        return Err(CubeValidationError::InvalidPackGeometry(
+            "cube exceeds maximum allowed entry count",
         ));
     }
 
@@ -340,6 +418,11 @@ pub fn validate_cube_for_event(
             tag_demands.push(req);
         }
 
+        if signature_buckets.len() > MAX_SIGNATURE_BUCKETS {
+            return Err(CubeValidationError::InvalidPackGeometry(
+                "too many distinct tag combinations for tagged_slots collation",
+            ));
+        }
         // Exact bipartite max-flow check prevents double-counting multi-tagged cards.
         let mut bucket_caps = Vec::with_capacity(signature_buckets.len());
         let mut edges = Vec::new();

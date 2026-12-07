@@ -34,10 +34,10 @@ export const toolbar = style({
   position: "relative",
   zIndex: 2,
   flexShrink: 0,
-  minHeight: "54px",
+  minHeight: "48px",
   display: "grid",
   gridTemplateColumns:
-    "minmax(0, 420fr) minmax(max-content, 290fr) minmax(max-content, 200fr) minmax(max-content, 220fr)",
+    `minmax(0, 1fr) ${t.size.toolbarSelectSm} max-content max-content`,
   alignItems: "center",
   gap: "18px",
   "@container": {
@@ -60,10 +60,10 @@ globalStyle(`${search} > div > div`, {
   height: "48px",
   minHeight: "48px",
   borderRadius: "12px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
   boxShadow: "none",
 });
 globalStyle(`${search} input`, {
@@ -74,22 +74,17 @@ globalStyle(`${search} input`, {
   fontSize: "16px",
   boxShadow: "none",
 });
-export const format = style({ minWidth: 0 });
-globalStyle(`${format} > button`, {
+export const format = style({
+  minWidth: 0,
+  display: "flex",
+  alignItems: "center",
+});
+globalStyle(`${toolbar} button`, { whiteSpace: "nowrap" });
+globalStyle(`${toolbar} > button`, {
   width: "100%",
   height: "48px",
   minHeight: "48px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  boxShadow: "none",
 });
-globalStyle(`${toolbar} button`, { whiteSpace: "nowrap" });
-globalStyle(`${toolbar} > button`, { width: "100%" });
 export const formatWide = style({
   "@container": { [TOOLBAR_THREE_ROWS]: { gridColumn: "1 / -1" } },
 });
@@ -98,6 +93,7 @@ export const scroll = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
+  scrollbarGutter: "stable",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
@@ -162,6 +158,68 @@ export const deck = style({
   width: "100%",
   maxWidth: "410px",
   margin: "0 auto",
+});
+export const boxWrap = style({
+  position: "relative",
+});
+export const issueButton = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "9px",
+  height: "42px",
+  padding: "0 10px 0 18px",
+  borderRadius: "999px",
+  background: "linear-gradient(180deg, rgba(84, 28, 25, 0.92), rgba(56, 18, 17, 0.95))",
+  border: "1px solid rgba(255, 157, 143, 0.48)",
+  boxShadow: "0 6px 18px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 200, 192, 0.14)",
+  color: "#ffd9d2",
+  fontFamily: t.font.face,
+  fontSize: "17.5px",
+  fontWeight: 500,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "background 160ms ease, border-color 160ms ease, color 160ms ease",
+  selectors: {
+    "&:hover": {
+      background: "linear-gradient(180deg, rgba(102, 34, 30, 0.96), rgba(68, 22, 20, 0.98))",
+      borderColor: "rgba(255, 175, 163, 0.7)",
+      color: "#fff0ed",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const issueBadgeCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "22px",
+  height: "22px",
+  padding: "0 6px",
+  borderRadius: "999px",
+  background: "rgba(0, 0, 0, 0.42)",
+  boxShadow: "inset 0 1px 2px rgba(0, 0, 0, 0.65)",
+  color: "#ffe6e1",
+  fontSize: "13px",
+  fontWeight: 700,
+  lineHeight: 1,
+  fontVariantNumeric: "tabular-nums",
+});
+export const issueTooltipList = style({
+  margin: 0,
+  paddingLeft: "17px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  textAlign: "left",
+});
+export const issueTooltipItem = style({
+  listStyleType: "disc",
 });
 export const open = style({
   appearance: "none",
@@ -277,8 +335,8 @@ globalStyle(`${play} > button`, {
     "(pointer: coarse)": { minHeight: "44PX", minWidth: "44PX" },
   },
 });
-// Phones drop the label for room and keep a round target.
-globalStyle(`:root[data-device="phone"] ${play} > button`, {
+// Phones drop the label for room and keep a round target (except Issues, which keeps its count).
+globalStyle(`:root[data-device="phone"] ${play} > button:not(${issueButton})`, {
   height: "max(62px, 44PX)",
   width: "max(62px, 44PX)",
   padding: 0,
@@ -286,7 +344,7 @@ globalStyle(`:root[data-device="phone"] ${play} > button`, {
   gap: 0,
   borderRadius: "50%",
 });
-globalStyle(`:root[data-device="phone"] ${play} > button svg`, {
+globalStyle(`:root[data-device="phone"] ${play} > button:not(${issueButton}) svg`, {
   width: "22px",
   height: "22px",
 });

@@ -1831,6 +1831,7 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
         keep_own_pt: false,
         no_mana_cost: false,
         conditional_exceptions: vec![],
+        copy_counters_from_copied: false,
     })));
     let clone = validated(clone, &vocab);
 

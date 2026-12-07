@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage/dialog primitives and Sonner toast (remove FeedbackMessages and hard-coded chrome).
 import { useEffect, useState, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, Link2, Pencil, UsersRound } from "@spellwake/ui/icons";
@@ -5,8 +6,8 @@ import {
   ActionButton,
   Dialog,
   EmptyState,
-  FeedbackMessages,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { DeckBox } from "@spellwake/deck-box";
 import {
   canStart,
@@ -128,6 +129,7 @@ export function LobbyPage({
       : []),
     ...notice.items,
   ];
+  useToastFeedback(messages);
 
   return (
     // The whole lobby scrolls as one region on screens too short to hold it.
@@ -322,14 +324,6 @@ export function LobbyPage({
         </div>
       </div>
 
-      {/* Toasts float in the gap above the actions, never over them. */}
-      <div className={s.notice}>
-        <FeedbackMessages
-          label="Lobby messages"
-          presentation="toast"
-          items={messages}
-        />
-      </div>
       <div className={s.footer}>
         {isCommitting ? (
           <p className={s.starting} role="status">

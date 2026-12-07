@@ -11,7 +11,6 @@ import { motion } from "motion/react";
 import { Plus } from "@spellwake/ui/icons";
 import {
   ActionButton,
-  CoinAmount,
   Dialog,
   EmptyState,
   QuantityStepper,
@@ -30,6 +29,7 @@ import { CardFace } from "../cards/CardFace";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import {
   BET_BLOCK_COPY,
+  betStatus,
   entryOf,
   longDay,
   matchPredictions,
@@ -52,13 +52,13 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as m from "./market.css";
 import * as s from "./predictions.css";
 
-const SCOPES = ["open", "resolved", "bets", "created", "all"] as const;
+const SCOPES = ["open", "awaiting", "resolved", "bets", "all"] as const;
 type Scope = (typeof SCOPES)[number];
 const SCOPE_LABELS: Record<Scope, string> = {
-  open: "All open",
+  open: "Open",
+  awaiting: "Awaiting result",
   resolved: "Resolved",
   bets: "My bets",
-  created: "Created by me",
   all: "All predictions",
 };
 
@@ -317,17 +317,6 @@ function PredictionInspector({
                 )}
               </button>
 
-              {shortOfCoins && (
-                <p className={m.buyAlert} role="alert">
-                  Not enough available coins.
-                </p>
-              )}
-              {!shortOfCoins && source.commandFailure && (
-                <p className={m.buyAlert} role="alert">
-                  {source.commandFailure}
-                </p>
-              )}
-
               <div className={s.payoutReceipt}>
                 <div className={s.payoutRow}>
                   <span className={s.payoutLabel}>
@@ -354,40 +343,59 @@ function PredictionInspector({
         <div className={m.bidAskCard}>
           <div className={m.bidAskHead}>
             <span className={m.bidAskLabel}>
-              {prediction.mine.kind === "bet" ? "Your prediction" : "Status"}
+              {prediction.mine.kind === "bet" ? "Your bet" : "Status"}
             </span>
-            <span className={m.bidAskSub}>{questionStatus(prediction)}</span>
+            <span className={m.bidAskSub}>
+              {prediction.mine.kind === "bet"
+                ? phase === "betting"
+                  ? prediction.currentUsd
+                    ? `Now ${usd(prediction.currentUsd)} · Ends ${shortDay(prediction.deadline)}`
+                    : `Ends ${shortDay(prediction.deadline)}`
+                  : betStatus(prediction, prediction.mine)
+                : questionStatus(prediction)}
+            </span>
           </div>
 
           {prediction.mine.kind === "bet" && (
             <>
-              <div className={s.inspectorSummaryRow}>
-                <span>Side</span>
-                <span className={s.inspectorSummaryVal}>
+              <div
+                className={s.betSideBanner}
+                data-side={prediction.mine.side}
+              >
+                <span className={s.betSideLabel}>Side</span>
+                <span
+                  className={s.betSideValue}
+                  data-side={prediction.mine.side}
+                >
                   {SIDE_NAME[prediction.mine.side]}
                 </span>
               </div>
-              <div className={s.inspectorSummaryRow}>
-                <span>Wagered</span>
-                <span className={s.inspectorSummaryVal}>
-                  <CoinAmount amount={prediction.mine.cost} iconSrc={COIN} />
-                </span>
-              </div>
-              {phase !== "awaiting" && (
-                <div className={s.inspectorSummaryRow}>
-                  <span>{phase === "betting" ? "If you win" : "Returned"}</span>
-                  <span className={s.inspectorSummaryVal}>
-                    <CoinAmount
-                      amount={
-                        phase === "betting" || !prediction.outcome
-                          ? prediction.mine.win
-                          : returnedOf(prediction.mine, prediction.outcome)
-                      }
-                      iconSrc={COIN}
-                    />
+
+              <div className={s.payoutReceipt}>
+                <div className={s.payoutRow}>
+                  <span className={s.payoutLabel}>Wagered</span>
+                  <span className={s.payoutAmountVal}>
+                    <span>{prediction.mine.cost.toLocaleString()}</span>
+                    <img className={s.payoutCoin} src={COIN} alt="coins" />
                   </span>
                 </div>
-              )}
+                {phase !== "awaiting" && (
+                  <div className={s.payoutRow}>
+                    <span className={s.payoutLabel}>
+                      {phase === "betting" ? "If you win" : "Returned"}
+                    </span>
+                    <span className={s.payoutTotal}>
+                      <span>
+                        {(phase === "betting" || !prediction.outcome
+                          ? prediction.mine.win
+                          : returnedOf(prediction.mine, prediction.outcome)
+                        ).toLocaleString()}
+                      </span>
+                      <img className={s.payoutCoin} src={COIN} alt="coins" />
+                    </span>
+                  </div>
+                )}
+              </div>
             </>
           )}
 
@@ -453,14 +461,19 @@ export function PredictionsPage({
   useScrollTopOnChange(scrollRef, `${scope}|${sort}|${query}`);
 
   const isExploreBacked =
-    scope === "open" || scope === "resolved" || scope === "all";
+    scope === "open" ||
+    scope === "awaiting" ||
+    scope === "resolved" ||
+    scope === "all";
 
   const baseItems = useMemo(() => {
     if (!ready) return [];
     if (scope === "bets") return ready.mine.bets.items;
-    if (scope === "created") return ready.mine.created.items;
     if (scope === "open") {
-      return ready.explore.items.filter((item) => phaseOf(item) !== "resolved");
+      return ready.explore.items.filter((item) => phaseOf(item) === "betting");
+    }
+    if (scope === "awaiting") {
+      return ready.explore.items.filter((item) => phaseOf(item) === "awaiting");
     }
     if (scope === "resolved") {
       return ready.explore.items.filter((item) => phaseOf(item) === "resolved");
@@ -528,8 +541,19 @@ export function PredictionsPage({
           ? [
               {
                 id: "read",
+                tone: "error" as const,
                 text: ready.failure,
                 onDismiss: ready.dismissFailure,
+              },
+            ]
+          : []),
+        ...(ready.commandFailure
+          ? [
+              {
+                id: "command",
+                tone: "error" as const,
+                text: ready.commandFailure,
+                onDismiss: ready.dismissCommandFailure,
               },
             ]
           : []),
@@ -556,8 +580,7 @@ export function PredictionsPage({
       ((isExploreBacked &&
         ready.explore.state === "loading" &&
         shown.length === 0) ||
-        (scope === "bets" && ready.mine.bets.state === "loading") ||
-        (scope === "created" && ready.mine.created.state === "loading")));
+        (scope === "bets" && ready.mine.bets.state === "loading")));
 
   const showDesktopInspector =
     !isCompact && ready !== null && selected !== null;
@@ -595,6 +618,7 @@ export function PredictionsPage({
           <div className={s.toolbarSelectWrap}>
             <SelectMenu
               label="Filter predictions"
+              variant="toolbar"
               value={scope}
               options={SCOPES.map((value) => ({
                 value,
@@ -699,6 +723,7 @@ export function PredictionsPage({
                             finish={prediction.card.finish}
                             promoTypes={prediction.card.promoTypes}
                             hideFinishTag
+                            loading={index < 12 ? "eager" : "lazy"}
                           />
                         </span>
                       </span>
@@ -727,20 +752,74 @@ export function PredictionsPage({
                         yesChance !== null && noChance !== null ? (
                           <span className={s.tileOddsFooter}>
                             <span className={s.tileOddsLabels}>
-                              <span>{`Yes ${yesChance}%`}</span>
-                              <span className={s.tileOddsNoLabel}>
+                              <span
+                                className={s.tileOddsYesLabel}
+                                data-picked={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "yes"
+                                    ? "true"
+                                    : undefined
+                                }
+                                data-dimmed={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "no"
+                                    ? "true"
+                                    : undefined
+                                }
+                              >
+                                {`Yes ${yesChance}%`}
+                              </span>
+                              <span
+                                className={s.tileOddsNoLabel}
+                                data-picked={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "no"
+                                    ? "true"
+                                    : undefined
+                                }
+                                data-dimmed={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "yes"
+                                    ? "true"
+                                    : undefined
+                                }
+                              >
                                 {`No ${noChance}%`}
                               </span>
                             </span>
                             <span className={s.tileAccentBar} aria-hidden="true">
                               <span
                                 className={s.tileAccentYes}
+                                data-picked={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "yes"
+                                    ? "true"
+                                    : undefined
+                                }
+                                data-dimmed={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "no"
+                                    ? "true"
+                                    : undefined
+                                }
                                 style={{
                                   width: `${yesChance}%`,
                                 }}
                               />
                               <span
                                 className={s.tileAccentNo}
+                                data-picked={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "no"
+                                    ? "true"
+                                    : undefined
+                                }
+                                data-dimmed={
+                                  prediction.mine.kind === "bet" &&
+                                  prediction.mine.side === "yes"
+                                    ? "true"
+                                    : undefined
+                                }
                                 style={{
                                   width: `${noChance}%`,
                                 }}
@@ -767,20 +846,6 @@ export function PredictionsPage({
                       ) : (
                         <span className={s.tileResolvedLine}>
                           Awaiting result
-                        </span>
-                      )}
-
-                      {prediction.mine.kind === "bet" && (
-                        <span className={s.splitTileFoot}>
-                          <span>
-                            {`Your bet: ${SIDE_NAME[prediction.mine.side]}`}
-                          </span>
-                          <span className={s.splitTileBetHint}>
-                            <CoinAmount
-                              amount={prediction.mine.cost}
-                              iconSrc={COIN}
-                            />
-                          </span>
                         </span>
                       )}
                     </motion.button>
@@ -815,6 +880,7 @@ export function PredictionsPage({
                 />
               ) : scope === "bets" ? (
                 <EmptyState
+                  illustration="predictions"
                   title="No bets yet"
                   action={
                     <ActionButton
@@ -825,8 +891,22 @@ export function PredictionsPage({
                     </ActionButton>
                   }
                 />
+              ) : scope === "awaiting" ? (
+                <EmptyState
+                  illustration="predictions"
+                  title="No predictions awaiting result"
+                  action={
+                    <ActionButton
+                      treatment="compact-form"
+                      onClick={() => void setParams({ scope: null })}
+                    >
+                      View open predictions
+                    </ActionButton>
+                  }
+                />
               ) : scope === "resolved" ? (
                 <EmptyState
+                  illustration="predictions"
                   title="No resolved predictions yet"
                   action={
                     <ActionButton
@@ -839,11 +919,8 @@ export function PredictionsPage({
                 />
               ) : (
                 <EmptyState
-                  title={
-                    scope === "created"
-                      ? "No predictions created"
-                      : "No predictions yet"
-                  }
+                  illustration="predictions"
+                  title="No predictions yet"
                   action={
                     <ActionButton
                       treatment="compact-form"

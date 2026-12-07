@@ -96,7 +96,9 @@ impl Record {
             && s.match_state != MatchPhase::Admitting
             && d.live
             && !(d.completed && d.operational_prefix)
-            && (!d.completed || matches!(s.game_state, GamePhase::Completed | GamePhase::NoContest))
+            && (!d.completed
+                || (matches!(s.game_state, GamePhase::Completed | GamePhase::NoContest)
+                    && matches!(s.match_state, MatchPhase::Completed | MatchPhase::NoContest)))
             && (!d.operational_prefix
                 || s.game_state == GamePhase::NoContest && d.replay_manifest_id.is_some())
             && (d.replay_manifest_id.is_none() || d.completed || d.operational_prefix)

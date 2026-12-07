@@ -86,6 +86,7 @@ impl Fixture {
         static NO_ENTRY_CHOICES: BTreeMap<ObjectId, CreatureTypeId> = BTreeMap::new();
         CharacteristicWorld {
             active_player: SeatId(0),
+            active_planes: &[],
             step: None,
             participants: &[],
             life: None,
@@ -167,6 +168,7 @@ fn permanent(
 ) -> Program {
     Program {
         cannot_be_copied: false,
+        cast_while_searching_library: false,
         any_number_in_deck: false,
         conditional_flash: None,
         zone_replacement_extras: BTreeMap::new(),
@@ -174,6 +176,7 @@ fn permanent(
         entry_counter_abilities: vec![],
         conditional_cost: None,
         plot: None,
+        has_offspring: false,
         adventure: None,
         prepare_spell: None,
         enters_prepared: false,
@@ -188,6 +191,7 @@ fn permanent(
         cipher: false,
         entry_choice_labels: Vec::new(),
         entry_choice_filter: None,
+        entry_tap_riders: Vec::new(),
         enters_tapped_independent: false,
         attraction_lights: 0,
         compleated: false,
@@ -243,6 +247,7 @@ fn permanent(
         printed_loyalty: None,
         loyalty_is_x: false,
         sticker_sheet: None,
+        dungeon: None,
         zone_replacements: vec![],
         card_types: types.iter().copied().collect(),
         creature_subtypes: subtypes.iter().copied().collect(),
@@ -251,6 +256,7 @@ fn permanent(
         artifact_subtypes: std::collections::BTreeSet::new(),
         enchantment_subtypes: std::collections::BTreeSet::new(),
         planeswalker_subtypes: Default::default(),
+        planar_subtypes: Default::default(),
         names: spellwake_contracts::names::ObjectNames::nameless(),
         supertypes: BTreeSet::new(),
         color_indicator: None,
@@ -271,6 +277,7 @@ fn permanent(
         continuous,
         additional_battlefield_abilities: vec![],
         static_conditions: Default::default(),
+        continues_until_eot_if_leaves: Default::default(),
     }
 }
 fn ability(

@@ -167,6 +167,7 @@ fn first_position(number: u64) -> TurnPosition {
         step: Step::Untap,
         cleanup_iteration: 0,
         additional_damage: false,
+        last_strike_damage: false,
     }
 }
 #[derive(Serialize)]

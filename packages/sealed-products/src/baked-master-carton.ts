@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fetchImageCors } from "./fetch-image-cors";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SealedProductSkin } from "./product-spec";
 
@@ -68,36 +69,6 @@ function mixRgb(
   ];
 }
 
-async function fetchImageCors(
-  url: string | null | undefined,
-): Promise<ImageBitmap | HTMLImageElement | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { mode: "cors", credentials: "omit" });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (typeof createImageBitmap === "function") {
-      try {
-        return await createImageBitmap(blob);
-      } catch {
-        // Fallback for SVG blobs.
-      }
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      return await new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = objectUrl;
-      });
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    return null;
-  }
-}
 
 function renderTintedSymbol(
   symbolImg: ImageBitmap | HTMLImageElement | null,
@@ -524,7 +495,15 @@ function paintInnerDisplayFace(
   ctx.fillStyle = "rgb(252, 248, 240)";
   ctx.fillText(displayName, cx, titleY);
 
-  const subTxt = "PLAY BOOSTER DISPLAY  ·  36 PACKS";
+  const packCount = skin.packCount ?? 36;
+  const badgeLabel = (skin.retailBadgeOverride || "BOOSTER DISPLAY")
+    .trim()
+    .toUpperCase();
+  const subTxt = (
+    skin.contentsLineOverride ?? `${badgeLabel}  ·  ${packCount} PACKS`
+  )
+    .trim()
+    .toUpperCase();
   const subPx = isFrontStrip ? 18 : 22;
   ctx.font = `700 ${subPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   const pillW = Math.min(width * 0.84, ctx.measureText(subTxt).width + 38);

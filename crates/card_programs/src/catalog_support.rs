@@ -14,7 +14,10 @@ use spellwake_content::{
         diff_refresh_states,
     },
 };
-use spellwake_contracts::creature_types::{CreatureTypeVocabulary, CreatureVocabularyId};
+use spellwake_contracts::{
+    creature_types::{CreatureTypeVocabulary, CreatureVocabularyId},
+    digital_tabletop_errata,
+};
 use spellwake_oracle_compiler::{
     CardInput, FaceInput, Vocabulary as OracleVocabulary, v2::compile_card_v2,
 };
@@ -123,15 +126,26 @@ pub struct CatalogSupportReport {
 
 #[inline(never)]
 fn eval_stage1_ast(card: &InventoryCard, vocab: &OracleVocabulary) -> bool {
-    let faces: Vec<FaceInput<'_>> = card
-        .faces
-        .iter()
-        .map(|face| FaceInput {
-            name: &face.name,
-            type_line: face.type_line.as_deref().unwrap_or(""),
-            oracle_text: face.oracle_text.as_deref().unwrap_or(""),
-        })
-        .collect();
+    let errata = card
+        .oracle_id
+        .as_deref()
+        .and_then(digital_tabletop_errata::lookup_by_oracle_id);
+    let faces: Vec<FaceInput<'_>> = if let Some(override_card) = errata {
+        vec![FaceInput {
+            name: &card.name,
+            type_line: override_card.type_line,
+            oracle_text: override_card.oracle_text,
+        }]
+    } else {
+        card.faces
+            .iter()
+            .map(|face| FaceInput {
+                name: &face.name,
+                type_line: face.type_line.as_deref().unwrap_or(""),
+                oracle_text: face.oracle_text.as_deref().unwrap_or(""),
+            })
+            .collect()
+    };
     let input = CardInput {
         oracle_id: card.oracle_id.as_deref().unwrap_or(""),
         name: &card.name,

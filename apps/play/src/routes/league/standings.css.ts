@@ -8,12 +8,12 @@ const compactPortrait =
   ':root[data-shell="compact"][data-orientation="portrait"] &';
 const phone = ':root[data-device="phone"] &';
 
-const glassSurface = "rgba(12, 13, 18, 0.78)";
-const glassEdge = "rgba(255, 255, 255, 0.11)";
-const rowDivider = "rgba(255, 255, 255, 0.07)";
-const champagne = "#e7cf9f";
-const muted = "#a8a296";
-const brightInk = "#f6f2e9";
+const glassSurface = t.glass.panel;
+const glassEdge = t.glass.border;
+const rowDivider = t.glass.divider;
+const champagne = t.ink.gold;
+const muted = t.ink.muted;
+const brightInk = t.ink.primary;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -73,12 +73,12 @@ export const formatRail = style({
   display: "flex",
   flexDirection: "column",
   minHeight: 0,
-  borderRadius: "18px",
+  borderRadius: t.radius.xl,
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassSurface,
-  backdropFilter: "blur(22px)",
-  WebkitBackdropFilter: "blur(22px)",
-  boxShadow: "0 20px 48px rgba(0, 0, 0, 0.42)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.panel,
   overflow: "hidden",
   selectors: {
     [compact]: { display: "none" },
@@ -92,7 +92,7 @@ export const railHeader = style({
 
 export const railTitle = style({
   margin: 0,
-  font: `500 26px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
   color: brightInk,
   letterSpacing: "-0.01em",
 });
@@ -115,7 +115,7 @@ export const railGroupLabel = style({
   alignItems: "center",
   gap: "10px",
   padding: "14px 4px 6px",
-  font: `600 11px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: t.color.muted,
@@ -149,10 +149,10 @@ export const formatButton = style({
   gap: "12px",
   padding: "13px 16px",
   border: "1px solid transparent",
-  borderRadius: "10px",
+  borderRadius: t.radius.md,
   backgroundColor: "transparent",
-  color: "#c8c2b6",
-  font: `500 16px/1.25 ${t.font.face}`,
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1.25 ${t.font.face}`,
   textAlign: "left",
   cursor: "pointer",
   transition:
@@ -182,7 +182,7 @@ export const formatName = style({
 
 export const formatMeta = style({
   flexShrink: 0,
-  font: `500 15px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: muted,
   transition: "color 180ms ease",
@@ -217,12 +217,12 @@ export const boardCard = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  borderRadius: "18px",
+  borderRadius: t.radius.xl,
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassSurface,
-  backdropFilter: "blur(22px)",
-  WebkitBackdropFilter: "blur(22px)",
-  boxShadow: "0 20px 48px rgba(0, 0, 0, 0.42)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.panel,
   overflow: "hidden",
 });
 
@@ -236,20 +236,20 @@ export const boardHeader = style({
 
 export const boardTitle = style({
   margin: 0,
-  font: `500 26px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
   color: brightInk,
   letterSpacing: "-0.01em",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   selectors: {
-    [phone]: { fontSize: "22px" },
+    [phone]: { fontSize: t.type.xl },
   },
 });
 
 export const boardScope = style({
   flexShrink: 0,
-  font: `500 16px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.md}/1.2 ${t.font.face}`,
   color: muted,
 });
 
@@ -266,7 +266,7 @@ export const tableHead = style({
   gap: "14px",
   padding: "13px 28px",
   borderBottom: `1px solid ${rowDivider}`,
-  font: `600 12.5px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: muted,
@@ -275,7 +275,7 @@ export const tableHead = style({
       gridTemplateColumns: compactCols,
       gap: "8px",
       padding: "12px 16px",
-      fontSize: "11.5px",
+      fontSize: t.type.xs,
     },
   },
 });
@@ -283,6 +283,8 @@ export const tableHead = style({
 export const tableBody = style({
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
@@ -298,7 +300,7 @@ export const row = style({
   minHeight: "72px",
   padding: "10px 28px",
   borderBottom: `1px solid ${rowDivider}`,
-  font: `500 16px/1.3 ${t.font.face}`,
+  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
   color: brightInk,
   transition: "background-color 120ms ease",
   selectors: {
@@ -314,7 +316,7 @@ export const row = style({
       gap: "8px",
       minHeight: "62px",
       padding: "10px 16px",
-      fontSize: "14.5px",
+      fontSize: t.type.sm,
     },
   },
 });
@@ -334,13 +336,13 @@ export const pinnedRow = style([
 
 export const place = style({
   fontVariantNumeric: "tabular-nums",
-  fontSize: "17px",
+  fontSize: t.type.md,
   fontWeight: 600,
   color: muted,
   selectors: {
-    '&[data-medal="1"]': { color: "#f3c86a", fontWeight: 700 },
-    '&[data-medal="2"]': { color: "#d5dce6", fontWeight: 700 },
-    '&[data-medal="3"]': { color: "#d79c6d", fontWeight: 700 },
+    '&[data-medal="1"]': { color: "#f3c86a", fontWeight: 700 }, /* token-allow: podium gold medal */
+    '&[data-medal="2"]': { color: "#d5dce6", fontWeight: 700 }, /* token-allow: podium silver medal */
+    '&[data-medal="3"]': { color: "#d79c6d", fontWeight: 700 }, /* token-allow: podium bronze medal */
     '&[data-you="true"]': { color: champagne, fontWeight: 700 },
   },
 });
@@ -354,7 +356,7 @@ export const playerButton = style({
   maxWidth: "100%",
   padding: "2px 6px 2px 0",
   border: 0,
-  borderRadius: "10px",
+  borderRadius: t.radius.md,
   background: "none",
   color: "inherit",
   font: "inherit",
@@ -380,9 +382,9 @@ export const rankCell = style({
 });
 
 export const rankLabel = style({
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 500,
-  color: "#ded8cb",
+  color: t.ink.secondary,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -396,7 +398,7 @@ export const numCol = style({
 export const ratingCol = style([
   numCol,
   {
-    fontSize: "17px",
+    fontSize: t.type.md,
     fontWeight: 600,
     color: brightInk,
   },
@@ -406,19 +408,20 @@ export const recordCol = style([
   numCol,
   {
     color: muted,
-    fontSize: "15px",
+    fontSize: t.type.sm,
   },
 ]);
 
 export const quietState = style({
   flex: 1,
-  minHeight: "260px",
+  minHeight: "100%",
+  boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   padding: "24px",
   textAlign: "center",
-  font: `400 16px/1.5 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.5 ${t.font.face}`,
   color: muted,
   selectors: {
     "&::before": {
@@ -440,7 +443,7 @@ const pulse = keyframes({
 export const skeletonBar = style({
   display: "inline-block",
   height: "14px",
-  borderRadius: "7px",
+  borderRadius: t.radius.sm,
   backgroundColor: "rgba(255, 255, 255, 0.12)",
   "@media": {
     [standardMotion]: { animation: `${pulse} 1.4s ease-in-out infinite` },
@@ -449,5 +452,5 @@ export const skeletonBar = style({
 
 export const skeletonAvatar = style([
   skeletonBar,
-  { width: "44px", height: "44px", borderRadius: "999px", flexShrink: 0 },
+  { width: "44px", height: "44px", borderRadius: t.radius.pill, flexShrink: 0 },
 ]);

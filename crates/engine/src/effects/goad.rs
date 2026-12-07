@@ -305,6 +305,13 @@ impl EffectWindow {
                     .permanent_counter_count(tg.object, *kind)
                     > 0.into()
             }
+            crate::characteristics::ResolvedDuration::WhilePlayerHasCounter { player, counter } => {
+                player.is_some_and(|seat| {
+                    self.characteristics
+                        .player_counter_count(seat, counter)
+                        .is_positive()
+                })
+            }
             crate::characteristics::ResolvedDuration::WhileTargetEnchanted => self
                 .characteristics
                 .attachments
@@ -677,6 +684,21 @@ impl EffectWindow {
                                         .get(&defending_player)
                                         .is_some_and(|set| set.contains(&attacker)))
                         }
+                        crate::characteristics::BlockingRestriction::CannotAttackUnlessDefenderActiveOwnLastTurn {
+                            nontoken_only,
+                        } => {
+                            if *nontoken_only {
+                                !self
+                                    .characteristics
+                                    .cast_spell_or_nontoken_permanent_own_last_turn
+                                    .contains(&defending_player)
+                            } else {
+                                !self
+                                    .characteristics
+                                    .cast_spell_or_permanent_own_last_turn
+                                    .contains(&defending_player)
+                            }
+                        }
                         crate::characteristics::BlockingRestriction::CannotAttackUnlessDefenderControls(
                             filter,
                         ) => !current.objects.values().any(|perm| {
@@ -800,23 +822,32 @@ impl EffectWindow {
                     }
                     _ => false,
                 };
-                let blocked_by_temp_rule = matches!(
-                    target,
-                    TargetRef::Player(player)
-                        if current.get(attacker).and_then(|p| p.controller).is_some_and(|ctrl| {
-                            self.temporary_rules.iter().any(|active| {
-                                active.controller == ctrl
+                let blocked_by_temp_rule = current
+                    .get(attacker)
+                    .and_then(|p| p.controller)
+                    .is_some_and(|ctrl| {
+                        self.temporary_rules.iter().any(|active| {
+                            (matches!(
+                                active.rule,
+                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                    kind: crate::program::TempPlayerRestrictionKind::CantAttack,
+                                    ..
+                                }
+                            ) && active.resolved_players.contains(&ctrl))
+                                || (active.controller == ctrl
                                     && matches!(
-                                        active.rule,
-                                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                                            kind: crate::program::TempPlayerRestrictionKind::CantBeAttackedByController,
-                                            ..
-                                        }
-                                    )
-                                    && active.resolved_players.contains(&player)
-                            })
+                                        target,
+                                        TargetRef::Player(player)
+                                            if matches!(
+                                                active.rule,
+                                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                                    kind: crate::program::TempPlayerRestrictionKind::CantBeAttackedByController,
+                                                    ..
+                                                }
+                                            ) && active.resolved_players.contains(&player)
+                                    ))
                         })
-                );
+                    });
                 let blocked_by_defender_target = current.get(attacker).is_some_and(|view| {
                     view.has_keyword(KeywordAbility::Defender)
                         && !view.blocking_restrictions.contains(

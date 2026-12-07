@@ -31,8 +31,29 @@ export function questText(objective: QuestObjective): string {
   if (colorPair) {
     return `Cast ${count} ${colorPair[1]} or ${colorPair[2]} spells`;
   }
+  if (named.includes("play-nonbasic-land") || named.includes("play_nonbasic_land")) {
+    return `Play ${count} nonbasic lands`;
+  }
   if (named.includes("play-land") || named.includes("play_land")) {
     return `Play ${count} lands`;
+  }
+  if (named.includes("cast-instant-or-sorcery") || named.includes("cast_instant_or_sorcery")) {
+    return `Cast ${count} instant or sorcery spells`;
+  }
+  if (
+    named.includes("cast-artifact-or-enchantment") ||
+    named.includes("cast_artifact_or_enchantment")
+  ) {
+    return `Cast ${count} artifact or enchantment spells`;
+  }
+  if (named.includes("cast-opponent-turn") || named.includes("cast_opponent_turn")) {
+    return `Cast ${count} spells on an opponent's turn`;
+  }
+  if (named.includes("cast-mv-5") || named.includes("cast_mv_5") || named.includes("cast-big-spell")) {
+    return `Cast ${count} spells with mana value 5 or greater`;
+  }
+  if (named.includes("cast-multicolor") || named.includes("cast_multicolor")) {
+    return `Cast ${count} multicolor spells`;
   }
   if (named.includes("cast-creature") || named.includes("cast_creature")) {
     return `Cast ${count} creature spells`;
@@ -40,11 +61,26 @@ export function questText(objective: QuestObjective): string {
   if (named.includes("cast-spell") || named.includes("cast_spell")) {
     return `Cast ${count} spells`;
   }
+  if (named.includes("draw-card") || named.includes("draw_card")) {
+    return `Draw ${count} cards`;
+  }
+  if (named.includes("create-token") || named.includes("create_token")) {
+    return `Create ${count} tokens`;
+  }
+  if (named.includes("gain-life") || named.includes("gain_life")) {
+    return `Gain ${count} life`;
+  }
+  if (named.includes("combat-damage") || named.includes("combat_damage")) {
+    return `Deal ${count} combat damage to opponents`;
+  }
+  if (named.includes("counter-or-destroy") || named.includes("counter_or_destroy")) {
+    return `Counter spells or destroy ${count} nonland permanents`;
+  }
   if (named.includes("attack-creature") || named.includes("attack_creature")) {
     return `Attack with ${count} creatures`;
   }
   if (named.includes("destroy-creature") || named.includes("destroy_creature")) {
-    return `Destroy ${count} creatures`;
+    return `Destroy or exile ${count} opponents' creatures`;
   }
   if (named.includes("win-match") || named.includes("win_match")) {
     return `Win ${count} matches`;

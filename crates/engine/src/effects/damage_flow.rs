@@ -19,7 +19,7 @@ pub(super) enum DamageProgressStep {
     Pending(DamagePending),
     NextBatch,
     ResolutionContinued,
-    CombatComplete { additional_step_required: bool },
+    CombatComplete { completion: WorkCompleted },
     ManaComplete,
     ManaChoice(ManaColorChoice),
 }
@@ -81,6 +81,11 @@ pub(super) enum DamageFollowup {
         creator: StackEntryId,
         amount: RulesInteger,
         reflection: Box<crate::damage::DamageReflection>,
+    },
+    CreateTokens {
+        controller: SeatId,
+        count: usize,
+        program: Box<Program>,
     },
 }
 
@@ -788,10 +793,13 @@ impl EffectWindow {
                     || self.combat.is_none()
                     || position.step != crate::turn::Step::CombatDamage
                     || (position.additional_damage
-                        && self
-                            .combat
-                            .as_ref()
-                            .is_none_or(|combat| combat.first_strike_participants().is_empty()))
+                        && self.combat.as_ref().is_none_or(|combat| {
+                            if position.last_strike_damage {
+                                combat.last_strike_participants().is_empty()
+                            } else {
+                                combat.first_strike_participants().is_empty()
+                            }
+                        }))
                 {
                     return Err(EffectError::WrongPhase);
                 }
@@ -805,10 +813,11 @@ impl EffectWindow {
         instruction: usize,
         pairs: &[(ObjectId, ObjectId)],
         append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
+    ) -> Result<Vec<ObjectId>, EffectError> {
         let before = self.rules_snapshot(None)?;
         let current = &before.view().evaluated;
         let mut occurrences = Vec::new();
+        let mut fought = Vec::new();
         for &(first, second) in pairs {
             let both_creatures = [first, second].into_iter().all(|id| {
                 current
@@ -816,6 +825,12 @@ impl EffectWindow {
                     .is_some_and(|view| view.zone == ObjectZone::Battlefield && view.is_creature())
             });
             if both_creatures {
+                if !fought.contains(&first) {
+                    fought.push(first);
+                }
+                if !fought.contains(&second) {
+                    fought.push(second);
+                }
                 occurrences.push(RulesOccurrence::PermanentFought {
                     object: first,
                     opponent: second,
@@ -837,7 +852,7 @@ impl EffectWindow {
                 |_, _, _| Ok(occurrences),
             )?;
         }
-        Ok(())
+        Ok(fought)
     }
 
     pub(super) fn fight_damage_inputs(
@@ -1002,6 +1017,34 @@ impl EffectWindow {
                 if kind != DamageKind::Combat || self.pending_work.is_some() {
                     return Err(EffectError::WrongPhase);
                 }
+            }
+        }
+        // CR 708 / Illusionary Mask: Turn face-down permanents with TurnFaceUpBeforeEvents
+        // face up BEFORE damage replacement/prevention and source-trait evaluation so face-up
+        // protection, prevention, lifelink, deathtouch, infect, and wither apply to this damage.
+        let mut pre_turn_up_append = RulesJournal::default();
+        for input in &inputs {
+            if !input.amount.is_positive() {
+                continue;
+            }
+            if let crate::damage::DamageSourceId::Object(src_id) = input.source.id() {
+                self.turn_face_up_if_pending_before_event(
+                    src_id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::AssignOrDealDamage,
+                    EventCause::MechanismUnit,
+                    &mut pre_turn_up_append,
+                )?;
+            }
+            if let DamageRecipient::Creature(tgt_id)
+            | DamageRecipient::Planeswalker(tgt_id)
+            | DamageRecipient::Battle(tgt_id) = input.target
+            {
+                self.turn_face_up_if_pending_before_event(
+                    tgt_id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::BeDealtDamage,
+                    EventCause::MechanismUnit,
+                    &mut pre_turn_up_append,
+                )?;
             }
         }
         let evaluated = self.evaluated_characteristics()?;
@@ -1913,6 +1956,30 @@ impl EffectWindow {
             }
             _ => false,
         };
+        for fact in &applied {
+            if !fact.amount.is_positive() {
+                continue;
+            }
+            if let crate::damage::DamageSourceId::Object(src_id) = fact.source.id() {
+                self.turn_face_up_if_pending_before_event(
+                    src_id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::AssignOrDealDamage,
+                    EventCause::DamageDealt { batch: id },
+                    append,
+                )?;
+            }
+            if let DamageRecipient::Creature(tgt_id)
+            | DamageRecipient::Planeswalker(tgt_id)
+            | DamageRecipient::Battle(tgt_id) = fact.target
+            {
+                self.turn_face_up_if_pending_before_event(
+                    tgt_id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::BeDealtDamage,
+                    EventCause::DamageDealt { batch: id },
+                    append,
+                )?;
+            }
+        }
         let before = self.rules_snapshot(None)?;
         let previous = before.view();
         if attacks_if_damaged {
@@ -1946,26 +2013,76 @@ impl EffectWindow {
         let mut loyalty_losses = BTreeMap::<ObjectId, RulesInteger>::new();
         let mut deathtouch = BTreeSet::new();
         let mut gains = BTreeMap::new();
+        let mut squirrellink_tokens = BTreeMap::<SeatId, RulesInteger>::new();
         let mut minus_counters = BTreeMap::<ObjectId, RulesInteger>::new();
         let mut poison = BTreeMap::<SeatId, Vec<crate::occurrence::PoisonContribution>>::new();
         let mut converted = BTreeSet::new();
         let mut toxic_hits = BTreeSet::new();
+        let knight_subtype = self.creature_vocabulary.resolve_label("Knight");
         // Prepare and validate every result before the first physical write.
         for fact in &applied {
             self.damage_recipient_controller_at(&previous.evaluated, fact.target)?;
             let keywords = self.damage_source_keywords(&previous.evaluated, &fact.source);
-            if self
-                .window
-                .participants()
-                .contains(&fact.source.controller())
-                && keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Lifelink))
-            {
+            let source_controller = fact.source.controller();
+            let controller_active = self.window.participants().contains(&source_controller);
+            let has_lifelink =
+                keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Lifelink));
+            let is_knight_source = knight_subtype.is_some_and(|knight| {
+                if let Some(reflection) = self.current_damage_reflection(&fact.source) {
+                    reflection.creature_types.contains(&knight)
+                } else {
+                    match fact.source.id() {
+                        crate::damage::DamageSourceId::Object(object) => previous
+                            .evaluated
+                            .get(object)
+                            .map(|source| &source.current_creature_subtypes)
+                            .or_else(|| {
+                                self.departed_damage_sources
+                                    .get(&object)
+                                    .map(|source| &source.creature_subtypes)
+                            })
+                            .is_some_and(|subtypes| subtypes.contains(&knight)),
+                        crate::damage::DamageSourceId::SpellCopy(entry) => self
+                            .stack_copiable_creature_subtypes(entry)
+                            .is_some_and(|subtypes| subtypes.contains(&knight)),
+                        crate::damage::DamageSourceId::Emblem(_) => false,
+                    }
+                }
+            });
+            let has_knightlifelink = !has_lifelink
+                && is_knight_source
+                && previous.evaluated.objects.values().any(|perm| {
+                    perm.zone == ObjectZone::Battlefield
+                        && perm.controller == Some(source_controller)
+                        && perm.has_keyword(KeywordAbility::Knightlifelink)
+                });
+            if controller_active && (has_lifelink || has_knightlifelink) {
                 gains
-                    .entry((fact.source.id(), fact.source.controller()))
+                    .entry((fact.source.id(), source_controller))
                     .or_insert_with(Vec::new)
                     .push(fact);
             }
+            if controller_active
+                && fact.amount.is_positive()
+                && keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Squirrellink))
+            {
+                let entry = squirrellink_tokens
+                    .entry(source_controller)
+                    .or_insert_with(|| 0.into());
+                *entry = entry.plus(&fact.amount);
+            }
             let infect = keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Infect));
+            let global_wither = previous.evaluated.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield && perm.has_battlefield_rule(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::DamageAsThoughWither,
+                            ..
+                        }
+                    )
+                })
+            });
             match fact.target {
                 DamageRecipient::Creature(id)
                 | DamageRecipient::Planeswalker(id)
@@ -1994,6 +2111,7 @@ impl EffectWindow {
                         deathtouch.insert(id);
                     }
                     let amounts = if infect
+                        || global_wither
                         || keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Wither))
                     {
                         converted.insert(fact.attempt);
@@ -2324,15 +2442,68 @@ impl EffectWindow {
             }
         }
         losses.retain(|_, loss| loss.is_positive());
-        let life_changes = self
-            .life
-            .apply_damage_changes(&losses, id, &gains)
-            .map_err(|error| match error {
-                LifeError::UnknownPlayer => EffectError::IllegalTarget,
-                LifeError::InvalidLoss | LifeError::InvalidAdjustment => {
-                    EffectError::Damage(DamageError::InvalidAmount)
+        let mut max_life_caps = BTreeMap::new();
+        for &(_, player) in gains.keys() {
+            if let Some(cap) = self.player_maximum_life_total(&before.view().evaluated, player)? {
+                max_life_caps.insert(player, cap);
+            }
+        }
+        let life_changes = if max_life_caps.is_empty() {
+            self.life.apply_damage_changes(&losses, id, &gains)
+        } else {
+            let mut running = BTreeMap::<SeatId, RulesInteger>::new();
+            let mut components = Vec::new();
+            for (&(source, player), members) in &gains {
+                let raw = members
+                    .iter()
+                    .fold(RulesInteger::from(0), |sum, m| sum.plus(&m.amount));
+                let effective = if let Some(cap) = max_life_caps.get(&player) {
+                    let cur = running.entry(player).or_insert_with(|| {
+                        let initial = self.life.get(player).cloned().unwrap_or_else(|| 0.into());
+                        let loss = losses.get(&player).cloned().unwrap_or_else(|| 0.into());
+                        initial.minus(&loss)
+                    });
+                    if *cur >= *cap {
+                        RulesInteger::from(0)
+                    } else {
+                        let room = cap.minus(cur);
+                        let gained = if raw > room { room } else { raw };
+                        *cur = cur.plus(&gained);
+                        gained
+                    }
+                } else {
+                    raw
+                };
+                if effective.is_positive() {
+                    let origin = crate::life::LifelinkOrigin {
+                        batch: id,
+                        source,
+                        attempts: members.iter().map(|m| m.attempt).collect(),
+                    };
+                    components.push((
+                        player,
+                        crate::life::LifeChangeKind::Gain,
+                        Some(origin),
+                        effective,
+                    ));
                 }
-            })?;
+            }
+            for (&player, amount) in &losses {
+                components.push((
+                    player,
+                    crate::life::LifeChangeKind::Loss,
+                    None,
+                    amount.clone(),
+                ));
+            }
+            self.life.apply_life_components(components)
+        }
+        .map_err(|error| match error {
+            LifeError::UnknownPlayer => EffectError::IllegalTarget,
+            LifeError::InvalidLoss | LifeError::InvalidAdjustment => {
+                EffectError::Damage(DamageError::InvalidAmount)
+            }
+        })?;
         let mut defense_results = Vec::new();
         for (object, amount) in defense_losses {
             let before = self.counters_of_kind(object, CounterKind::Defense);
@@ -2420,49 +2591,62 @@ impl EffectWindow {
             self.damage.insert(object, previous.plus(amount));
         }
         let mut poison_results = Vec::new();
-        for (player, mut contributions) in poison {
+        for (player, contributions) in poison {
             if !self.player_counter_prevented(
                 &before.view().evaluated,
                 player,
                 CounterKind::Poison,
             )? {
-                let raw_total = contributions
-                    .iter()
-                    .fold(RulesInteger::from(0), |acc, c| acc.plus(&c.amount));
-                if let Some(effective_total) = self.apply_put_counters_event_replacement(
-                    &before.view().evaluated,
-                    None,
-                    player,
-                    CounterKind::Poison,
-                    &raw_total,
-                    EventCause::DamageResults { batch: id },
-                    append,
-                )? {
-                    if effective_total < raw_total {
-                        let mut remaining = effective_total;
-                        let mut trimmed = Vec::new();
-                        for mut c in contributions {
-                            if !remaining.is_positive() {
-                                break;
-                            }
-                            if c.amount <= remaining {
-                                remaining = remaining.minus(&c.amount);
-                                trimmed.push(c);
-                            } else {
-                                c.amount = remaining;
-                                remaining = 0.into();
-                                trimmed.push(c);
-                            }
-                        }
-                        contributions = trimmed;
-                    } else if effective_total > raw_total
-                        && let Some(first) = contributions.first_mut()
+                let mut by_actor: BTreeMap<SeatId, Vec<crate::occurrence::PoisonContribution>> =
+                    BTreeMap::new();
+                for c in contributions {
+                    by_actor.entry(c.controller).or_default().push(c);
+                }
+                let mut final_contributions = Vec::new();
+                for (actor, mut actor_contribs) in by_actor {
+                    let raw_total = actor_contribs
+                        .iter()
+                        .fold(RulesInteger::from(0), |acc, c| acc.plus(&c.amount));
+                    if let Some(effective_total) = self
+                        .apply_put_counters_event_replacement_with_actor(
+                            &before.view().evaluated,
+                            None,
+                            player,
+                            Some(actor),
+                            CounterKind::Poison,
+                            &raw_total,
+                            false,
+                            EventCause::DamageResults { batch: id },
+                            append,
+                        )?
                     {
-                        first.amount = first.amount.plus(&effective_total.minus(&raw_total));
+                        if effective_total < raw_total {
+                            let mut remaining = effective_total;
+                            let mut trimmed = Vec::new();
+                            for mut c in actor_contribs {
+                                if !remaining.is_positive() {
+                                    break;
+                                }
+                                if c.amount <= remaining {
+                                    remaining = remaining.minus(&c.amount);
+                                    trimmed.push(c);
+                                } else {
+                                    c.amount = remaining;
+                                    remaining = 0.into();
+                                    trimmed.push(c);
+                                }
+                            }
+                            actor_contribs = trimmed;
+                        } else if effective_total > raw_total
+                            && let Some(first) = actor_contribs.first_mut()
+                        {
+                            first.amount = first.amount.plus(&effective_total.minus(&raw_total));
+                        }
+                        final_contributions.extend(actor_contribs);
                     }
-                    if !contributions.is_empty() {
-                        poison_results.push(self.apply_poison(player, contributions));
-                    }
+                }
+                if !final_contributions.is_empty() {
+                    poison_results.push(self.apply_poison(player, final_contributions));
                 }
             }
         }
@@ -2601,9 +2785,45 @@ impl EffectWindow {
         let any_dealt = total_dealt.is_positive();
         journal.applied.extend(applied);
         journal.completions.extend(completions);
+        let squirrel_token_program = if !squirrellink_tokens.is_empty() {
+            let squirrel = self
+                .creature_vocabulary
+                .resolve_label("Squirrel")
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut program =
+                Program::creature(None, 1.into(), 1.into(), [squirrel].into_iter().collect());
+            program.effect_defined_colors =
+                Some(BTreeSet::from([crate::characteristics::Color::Green]));
+            let def = crate::token::TokenDefinition::new(
+                program,
+                crate::token::TokenName::Default {
+                    ordered_subtypes: vec![crate::token::TokenSubtype::Creature(squirrel)],
+                },
+                &self.creature_vocabulary,
+            )
+            .map_err(|_| EffectError::InconsistentProgram)?;
+            Some(
+                def.materialize(&self.creature_vocabulary)
+                    .map_err(|_| EffectError::InconsistentProgram)?,
+            )
+        } else {
+            None
+        };
         let Some(PendingWork::Damage(work)) = &mut self.pending_work else {
             return Err(EffectError::WrongDamageFrame);
         };
+        if let Some(squirrel_prog) = squirrel_token_program {
+            for (controller, amount) in squirrellink_tokens {
+                let count = amount.to_usize().unwrap_or(0);
+                if count > 0 {
+                    work.followups.push_back(DamageFollowup::CreateTokens {
+                        controller,
+                        count,
+                        program: Box::new(squirrel_prog.clone()),
+                    });
+                }
+            }
+        }
         if any_dealt && let DamageParent::Resolution(cursor) = &mut work.parent {
             cursor.results.dealt_damage_this_resolution = true;
             cursor.results.damage_dealt_this_resolution = cursor
@@ -2719,6 +2939,125 @@ impl EffectWindow {
                 break;
             };
             let (player, amount, mill) = match followup {
+                DamageFollowup::CreateTokens {
+                    controller,
+                    count,
+                    program,
+                } => {
+                    if count > 0 && self.window.participants().contains(&controller) {
+                        let before = self.rules_snapshot(None)?;
+                        let mut inputs = Vec::new();
+                        match self.apply_token_creation_replacements(
+                            &before.view().evaluated,
+                            controller,
+                            count,
+                            &program,
+                        )? {
+                            super::event_replacement::TokenCreationReplacementOutcome::ReplacedByBody(
+                                Some(body_rep),
+                            ) => {
+                                self.execute_inline_replacement_body(
+                                    &body_rep,
+                                    cause.clone(),
+                                    append,
+                                )?;
+                            }
+                            super::event_replacement::TokenCreationReplacementOutcome::ReplacedByBody(
+                                None,
+                            ) => {}
+                            super::event_replacement::TokenCreationReplacementOutcome::OptionalReplace(
+                                opt,
+                            ) => {
+                                for (tok_prog, tok_count) in opt.current_tokens {
+                                    let adjusted = self.adjusted_token_count(
+                                        &before.view().evaluated,
+                                        controller,
+                                        tok_count,
+                                        Some(&tok_prog),
+                                    )?;
+                                    for _ in 0..adjusted {
+                                        inputs.push((controller, tok_prog.clone()));
+                                    }
+                                    if adjusted > 0 {
+                                        for (bonus_prog, bonus_count) in self
+                                            .bonus_tokens_for_creation(
+                                                &before.view().evaluated,
+                                                controller,
+                                                adjusted,
+                                            )?
+                                        {
+                                            for _ in 0..bonus_count {
+                                                inputs.push((controller, bonus_prog.clone()));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            super::event_replacement::TokenCreationReplacementOutcome::Tokens(
+                                groups,
+                            ) => {
+                                for (tok_prog, tok_count) in groups {
+                                    let adjusted = self.adjusted_token_count(
+                                        &before.view().evaluated,
+                                        controller,
+                                        tok_count,
+                                        Some(&tok_prog),
+                                    )?;
+                                    for _ in 0..adjusted {
+                                        inputs.push((controller, tok_prog.clone()));
+                                    }
+                                    if adjusted > 0 {
+                                        for (bonus_prog, bonus_count) in self
+                                            .bonus_tokens_for_creation(
+                                                &before.view().evaluated,
+                                                controller,
+                                                adjusted,
+                                            )?
+                                        {
+                                            for _ in 0..bonus_count {
+                                                inputs.push((controller, bonus_prog.clone()));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !inputs.is_empty() {
+                            let (window, objects) = self.window.record_event_token_creations(
+                                self.window.revision(),
+                                inputs,
+                                &self.creature_vocabulary,
+                            )?;
+                            self.window = window;
+                            let ids: Vec<ObjectId> = objects.iter().map(GameObject::id).collect();
+                            self.characteristics.register_battlefield_entries(&ids)?;
+                            for &id in &ids {
+                                self.apply_entry_counters(
+                                    &before,
+                                    id,
+                                    PowerToughnessCounters::default(),
+                                    0,
+                                )?;
+                            }
+                            self.emit_from(cause, &before, None, append, |_, current, _| {
+                                objects
+                                    .iter()
+                                    .map(|object| {
+                                        Ok(RulesOccurrence::TokenCreated {
+                                            creator: object.owner(),
+                                            after: Box::new(
+                                                current
+                                                    .appearance(object.id())
+                                                    .ok_or(EffectError::InconsistentProgram)?,
+                                            ),
+                                        })
+                                    })
+                                    .collect()
+                            })?;
+                        }
+                    }
+                    continue;
+                }
                 DamageFollowup::RemovePlusOneCounter { object, count } => {
                     let previous = self.characteristics.counters(object);
                     if previous.plus_one.is_positive() && count.is_positive() {
@@ -3177,7 +3516,7 @@ impl EffectWindow {
                     return Err(EffectError::WrongDamageFrame);
                 };
                 Ok(DamageProgressStep::CombatComplete {
-                    additional_step_required: self.additional_damage_required(position),
+                    completion: self.combat_damage_completion(position),
                 })
             }
             DamageParent::Mana(parent) => {

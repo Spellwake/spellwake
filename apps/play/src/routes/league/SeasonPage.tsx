@@ -31,7 +31,7 @@ import {
   type TierSpec,
 } from "../../league/league-sources";
 import { useShellLayout } from "../../lib/display-scale";
-import { COIN } from "../market/ListingDialogs";
+import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import * as m from "../market/market.css";
 import { GAP_COPY, LeagueNotice } from "./LeagueParts";
 import * as s from "./season.css";
@@ -166,7 +166,7 @@ function computeRemaining(targetMs: number): {
   return { days, hours, minutes, seconds };
 }
 
-function SeasonCountdown({ endAt }: { endAt: string }): ReactElement {
+export function SeasonCountdown({ endAt }: { endAt: string }): ReactElement {
   const targetMs = useMemo(() => {
     const parsed = Date.parse(endAt);
     return Number.isFinite(parsed)
@@ -278,21 +278,6 @@ function FormatCard({
       }}
     >
       <span className={s.formatCardStage} data-tier={tone}>
-        <span className={s.stageOverlayRow}>
-          <span className={s.stageBadgeGroup}>
-            {isPeakFormat && (
-              <span className={s.formatBadge} data-tone="peak">
-                Peak
-              </span>
-            )}
-          </span>
-          {unplayed ? (
-            <span className={s.formatBadge}>Unranked</span>
-          ) : (
-            <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
-          )}
-        </span>
-
         <span className={s.formatSealWrap}>
           <Portrait
             portrait={portrait}

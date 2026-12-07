@@ -39,6 +39,14 @@ export type BuilderCard = {
   legality: Readonly<Record<string, string>> | null;
   /** Set code and collector number of this printing, or null when the source does not say. */
   printing: { set: string; number: string } | null;
+  /** Optional finish (e.g. "nonfoil", "foil", "etched") when known from catalogue metadata. */
+  finish?: string | null;
+  /** Optional Scryfall/MTGJSON promoTypes when known from catalogue metadata. */
+  promoTypes?: readonly string[] | null;
+  /** Optional card rarity ("common", "uncommon", "rare", "mythic") when known. */
+  rarity?: string | null;
+  /** Optional canonical color identity (includes basic land types & DFC back faces). */
+  colorIdentity?: readonly string[] | null;
 };
 export type FormatLegality = "legal" | "not-legal" | "unknown";
 

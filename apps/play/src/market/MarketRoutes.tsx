@@ -289,7 +289,6 @@ function DemoPredictionsRoute(): ReactElement {
       },
       mine: {
         bets: { items: [], state: "ready" },
-        created: { items: [], state: "ready" },
       },
       failure: null,
       dismissFailure: () => {},

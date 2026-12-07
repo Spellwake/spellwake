@@ -218,7 +218,7 @@ impl ObjectCharacteristics {
                 }))
             }
             ManaAbilityRef::Inherited(key) => self.inherited_mana.get(&key).map(Cow::Borrowed),
-            ManaAbilityRef::PayLifeRule(_) => None,
+            ManaAbilityRef::PayLifeRule(_) | ManaAbilityRef::Emblem(_, _) => None,
             _ => None,
         }
     }

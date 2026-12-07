@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { Checkbox, MultiSelect, SelectMenu, TextField } from "@spellwake/ui";
+import { Checkbox, MultiSelect, TextField } from "@spellwake/ui";
 import {
   CARD_COLORS,
   CARD_TYPES,
@@ -19,34 +19,16 @@ import {
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
+import {
+  ALL_FORMATS_LABEL,
+  FormatSelector,
+} from "../../components/FormatSelector";
 import { SetBadge } from "../../components/SetBadge";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
+import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import * as s from "./cards.css";
 
-const ALL_FORMATS = "All formats";
-/**
- * Authoritative Spellwake paper-true constructed format catalog
- * (docs/formats-and-limited-plan.md). Explicitly excludes Arena-only digital
- * formats (Alchemy, Historic, Timeless, Brawl).
- */
-const SPELLWAKE_FORMATS = [
-  "Commander",
-  "Standard",
-  "Pioneer",
-  "Modern",
-  "Legacy",
-  "Vintage",
-  "Pauper",
-  "Premodern",
-  "Pre-FIRE Modern",
-  "Canadian Highlander",
-  "PreDH",
-  "Pauper Commander",
-  "Duel Commander",
-  "Old School 93/94",
-  "Oathbreaker",
-] as const;
 const toggle = <T,>(list: readonly T[], value: T): T[] =>
   list.includes(value)
     ? list.filter((item) => item !== value)
@@ -175,36 +157,30 @@ export function CardFilters({
     [allSets, needle],
   );
 
+  const formatChoices = useMemo(() => {
+    if (!facets.formats) return null;
+    const names = Array.from(
+      new Set([...CONSTRUCTED_FORMAT_NAMES, ...facets.formats]),
+    );
+    return names.map((name) => ({ id: name, name }));
+  }, [facets.formats]);
+
   return (
     <>
-      {facets.formats && (
+      {formatChoices && (
         <section className={s.facet} aria-labelledby={`${id}-format`}>
           <h3 className={s.facetLabel} id={`${id}-format`}>
             Format
           </h3>
           <div>
-            <SelectMenu
-              label="Format"
-              value={query.format ?? ALL_FORMATS}
-              options={[
-                ALL_FORMATS,
-                ...Array.from(
-                  new Set([
-                    ...SPELLWAKE_FORMATS,
-                    ...facets.formats.filter(
-                      (f) =>
-                        !/^(alchemy|historic|timeless|brawl|standardbrawl)$/i.test(
-                          f,
-                        ),
-                    ),
-                  ]),
-                ),
-              ].map((value) => ({
-                value,
-                label: value,
-              }))}
+            <FormatSelector
+              formats={formatChoices}
+              scope="constructed"
+              valueMode="name"
+              includeAll
+              value={query.format ?? ALL_FORMATS_LABEL}
               onValueChange={(value) =>
-                onChange({ format: value === ALL_FORMATS ? null : value })
+                onChange({ format: value === ALL_FORMATS_LABEL ? null : value })
               }
             />
           </div>
@@ -241,12 +217,11 @@ export function CardFilters({
                     }
                   />
                   {set.iconUrl ? (
-                    <img
-                      src={set.iconUrl}
-                      alt=""
-                      width={16}
-                      height={16}
-                      style={{ objectFit: "contain", opacity: 0.85 }}
+                    <SetBadge
+                      setCode={set.code}
+                      setName={set.name}
+                      iconUrl={set.iconUrl}
+                      size="md"
                     />
                   ) : (
                     set.code &&

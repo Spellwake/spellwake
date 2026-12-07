@@ -72,11 +72,14 @@ type TumbleAnim = {
  * - Unified 3D Leather Deck Box (`models/deck-box-leather.glb` + PBR leather maps)
  * - Tactile 3D Polyhedral d20 + Milled d2 Coin with live physics-style roll/flip animations
  */
+export type TabletopDieSides = 4 | 6 | 8 | 10 | 12 | 20;
+
 export class TabletopPropsRig {
   readonly group = new THREE.Group();
   private readonly deckBoxAnchor = new THREE.Group();
   private readonly diceAnchor = new THREE.Group();
   private readonly d20Mesh = new THREE.Group();
+  private readonly dieMeshes = new Map<TabletopDieSides, THREE.Group>();
   private readonly coinGroup = new THREE.Group();
   private diceAssembly: BuiltDice3DAssembly | null = null;
   private activeDiceSpecId = "";
@@ -153,18 +156,34 @@ export class TabletopPropsRig {
     this.activeDiceSpecId = spec.id;
 
     this.d20Mesh.clear();
+    this.dieMeshes.clear();
     this.coinGroup.clear();
     this.diceAssembly?.dispose();
 
     const assembly = buildDice3DAssembly(spec, {
-      includeD6: false,
+      includeD6: true,
       includeCoin: true,
+      includePolyhedralSet: true,
       d20Radius: 0.56,
+      d6HalfSize: 0.34,
       coinRadius: 0.46,
       includeLights: false,
     });
     this.diceAssembly = assembly;
-    this.d20Mesh.add(assembly.d20);
+    const entries: ReadonlyArray<readonly [TabletopDieSides, THREE.Group | undefined]> = [
+      [4, assembly.d4],
+      [6, assembly.d6],
+      [8, assembly.d8],
+      [10, assembly.d10],
+      [12, assembly.d12],
+      [20, assembly.d20],
+    ];
+    for (const [sides, mesh] of entries) {
+      if (!mesh) continue;
+      mesh.visible = sides === 20;
+      this.dieMeshes.set(sides, mesh);
+      this.d20Mesh.add(mesh);
+    }
     if (assembly.coin) {
       this.coinGroup.add(assembly.coin);
     }
@@ -319,12 +338,15 @@ export class TabletopPropsRig {
     return this.activeDiceSpecId;
   }
 
-  /** Trigger a grounded 3D d20 roll animation on the tabletop. Returns the rolled value (1..20). */
-  rollD20(seedValue?: number): number {
+  /** Trigger a grounded 3D polyhedral die roll (d4, d6, d8, d10, d12, or d20) on the tabletop. */
+  rollDie(sides: TabletopDieSides = 20, seedValue?: number): number {
     const result =
       seedValue !== undefined
-        ? Math.min(20, Math.max(1, Math.round(seedValue)))
-        : 1 + Math.floor(Math.random() * 20);
+        ? Math.min(sides, Math.max(1, Math.round(seedValue)))
+        : 1 + Math.floor(Math.random() * sides);
+    for (const [dieSides, mesh] of this.dieMeshes.entries()) {
+      mesh.visible = dieSides === sides;
+    }
     this.group.visible = true;
     this.diceAnchor.visible = true;
     this.d20Mesh.visible = true;
@@ -352,6 +374,11 @@ export class TabletopPropsRig {
     };
     this.onUpdate?.();
     return result;
+  }
+
+  /** Trigger a grounded 3D d20 roll animation on the tabletop. Returns the rolled value (1..20). */
+  rollD20(seedValue?: number): number {
+    return this.rollDie(20, seedValue);
   }
 
   /** Trigger a grounded 3D d2 coin flip animation on the tabletop. Returns "heads" or "tails". */

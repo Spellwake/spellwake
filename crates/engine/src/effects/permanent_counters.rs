@@ -424,13 +424,33 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let _ = self.place_divided_counters_recorded(kind, selected, cause, append)?;
+        Ok(())
+    }
+
+    pub(super) fn place_divided_counters_recorded(
+        &mut self,
+        kind: CounterKind,
+        selected: Vec<(ObjectId, RulesInteger)>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Vec<(ObjectId, RulesInteger)>, EffectError> {
         let selected: Vec<(ObjectId, RulesInteger)> = selected
             .into_iter()
             .filter(|(_, amount)| amount.is_positive())
             .collect();
         if selected.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        let cause_source = match cause {
+            EventCause::Instruction { entry: eid, .. } => self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == eid)
+                .and_then(|e| self.entry_source_object(Some(e))),
+            _ => None,
+        };
         let before = self.rules_snapshot(None)?;
         if matches!(kind, CounterKind::PlusOne | CounterKind::MinusOne) {
             let selected = selected
@@ -457,8 +477,35 @@ impl EffectWindow {
                 .collect();
             for (object, added) in &selected {
                 self.characteristics.place_counters(*object, added)?;
+                if let Some(src) = cause_source {
+                    if added.plus_one.is_positive() {
+                        self.characteristics.record_counter_put_by_source(
+                            src,
+                            CounterKind::PlusOne,
+                            *object,
+                        );
+                    }
+                    if added.minus_one.is_positive() {
+                        self.characteristics.record_counter_put_by_source(
+                            src,
+                            CounterKind::MinusOne,
+                            *object,
+                        );
+                    }
+                }
             }
-            return self.emit_from(cause, &before, None, append, |old, new, _| {
+            let recorded: Vec<(ObjectId, RulesInteger)> = selected
+                .iter()
+                .filter_map(|(object, added)| {
+                    let amt = if kind == CounterKind::PlusOne {
+                        &added.plus_one
+                    } else {
+                        &added.minus_one
+                    };
+                    amt.is_positive().then(|| (*object, amt.clone()))
+                })
+                .collect();
+            self.emit_from(cause, &before, None, append, |old, new, _| {
                 selected
                     .into_iter()
                     .map(|(object, added)| {
@@ -478,9 +525,11 @@ impl EffectWindow {
                         })
                     })
                     .collect()
-            });
+            })?;
+            return Ok(recorded);
         }
         let mut occurrences = Vec::with_capacity(selected.len());
+        let mut recorded = Vec::with_capacity(selected.len());
         for (object, amount) in selected {
             let old = self.counters_of_kind(object, kind);
             let multiplied =
@@ -505,11 +554,16 @@ impl EffectWindow {
             if !added.is_positive() {
                 continue;
             }
+            recorded.push((object, added.clone()));
             let after = old.plus(&added);
             self.characteristics
                 .named_permanent_counters_mut(kind)
                 .ok_or(EffectError::InconsistentProgram)?
                 .insert(object, after.clone());
+            if let Some(src) = cause_source {
+                self.characteristics
+                    .record_counter_put_by_source(src, kind, object);
+            }
             if kind.keyword_counter_ability().is_some()
                 && let EventCause::Instruction { entry: eid, .. } = cause
             {
@@ -531,6 +585,7 @@ impl EffectWindow {
                 }
             });
         }
-        self.emit_from(cause, &before, None, append, |_, _, _| Ok(occurrences))
+        self.emit_from(cause, &before, None, append, |_, _, _| Ok(occurrences))?;
+        Ok(recorded)
     }
 }

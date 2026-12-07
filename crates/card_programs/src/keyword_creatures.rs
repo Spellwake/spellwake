@@ -611,7 +611,24 @@ fn compile_card_for_profile(
     };
 
     specialized
-        .map_or_else(|| compile(compiler_input, vocabulary, profile), Ok)
+        .map_or_else(
+            || {
+                compile_legacy(compiler_input, vocabulary, profile).or_else(|reason| {
+                    if profile == Profile::Current {
+                        crate::v2_lowering::compile_v2_with_inventory(
+                            compiler_input,
+                            Some(inventory),
+                            vocabulary,
+                            loyalty_source_verified,
+                        )
+                        .map_err(|err| err.reason_code())
+                    } else {
+                        Err(reason)
+                    }
+                })
+            },
+            Ok,
+        )
         .map(|mut program| {
             if let Some((_, symbols)) = hybrid_face {
                 program.hybrid_symbols = symbols;

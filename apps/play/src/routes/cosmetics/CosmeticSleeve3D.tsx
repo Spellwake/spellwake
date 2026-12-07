@@ -22,6 +22,8 @@ export function CosmeticSleeve3D({
   autoRotate,
   height = 460,
   transparent = false,
+  showPedestal = true,
+  hoverTilt = false,
 }: {
   spec: CosmeticSleeve3DSpec;
   cardFaceUrl: string;
@@ -31,6 +33,8 @@ export function CosmeticSleeve3D({
   autoRotate: boolean;
   height?: number;
   transparent?: boolean;
+  showPedestal?: boolean;
+  hoverTilt?: boolean;
 }): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<CosmeticSleeve3DHandle | null>(null);
@@ -47,13 +51,23 @@ export function CosmeticSleeve3D({
       cameraPreset,
       autoRotate,
       height,
+      showPedestal,
+      hoverTilt,
     });
     handleRef.current = handle;
     return () => {
       handle.dispose();
       handleRef.current = null;
     };
-  }, [spec, cardFaceUrl, cardBackStyle, magicBackUrl, height]);
+  }, [
+    spec,
+    cardFaceUrl,
+    cardBackStyle,
+    magicBackUrl,
+    height,
+    showPedestal,
+    hoverTilt,
+  ]);
 
   useEffect(() => {
     handleRef.current?.setCameraPreset(cameraPreset);
@@ -68,8 +82,8 @@ export function CosmeticSleeve3D({
       ref={containerRef}
       style={{
         width: "100%",
-        height,
-        borderRadius: 12,
+        height: "100%",
+        ...(transparent ? {} : { maxHeight: height, borderRadius: 12 }),
         overflow: "hidden",
         background: transparent
           ? "transparent"

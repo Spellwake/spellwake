@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
+  openWindowsOverlap,
 } from "./event-calendar";
 
 describe("event-calendar", () => {
@@ -22,12 +23,19 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 4 weeks * 23 weekly slots (92) + 4*3 prerelease (12) + 3 phantom preview = 107
-    expect(events.length).toBe(107);
+    // 4 weeks * 38 weekly slots (152) + 12 prerelease - 3 overlapping weekend slots + 3 phantom preview = 164
+    expect(events.length).toBe(164);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(107);
+    expect(uniqueKeys.size).toBe(164);
 
-    // Weekdays (e.g. Wednesday Premodern) run 3 evenly spaced 8h flights: 01:00, 09:00, 17:00 UTC.
+    // Non-overlapping 30-minute open-window invariant holds across every scheduled pair.
+    for (let i = 1; i < events.length; i++) {
+      const prev = Date.parse(events[i - 1]!.startsAtIso);
+      const curr = Date.parse(events[i]!.startsAtIso);
+      expect(openWindowsOverlap(prev, curr)).toBe(false);
+    }
+
+    // Weekdays (e.g. Wednesday Premodern) run 5 global flights: 01:00, 03:00, 06:00, 09:00, 17:00 UTC.
     const wedPremodern = events.filter(
       (e) =>
         e.weekday === "wednesday" &&
@@ -35,7 +43,7 @@ describe("event-calendar", () => {
         e.startsAtIso.startsWith("2026-12-02"),
     );
     expect(wedPremodern.map((e) => new Date(e.startsAtIso).getUTCHours())).toEqual([
-      1, 9, 17,
+      1, 3, 6, 9, 17,
     ]);
 
     const majors = new Set(
@@ -80,5 +88,11 @@ describe("event-calendar", () => {
       (e) => e.kind === "phantom_preview_constructed",
     );
     expect(phantom).toHaveLength(3);
+
+    // Event titles should never start with a redundant day-of-week prefix.
+    const weekdayPrefix = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i;
+    for (const ev of events) {
+      expect(weekdayPrefix.test(ev.title)).toBe(false);
+    }
   });
 });

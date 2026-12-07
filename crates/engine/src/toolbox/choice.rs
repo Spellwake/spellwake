@@ -37,9 +37,13 @@ pub enum ChoiceCategory {
     Dilemma,
     Vote,
     PileSplit,
+    Guess,
     Search,
     Tribute,
     Clash,
+    /// Permanent choice that establishes the ability source's persistent `entry_chosen_permanent`
+    /// for linked abilities (CR 607.2a, e.g. Zenos yae Galvus).
+    SourceChosenPermanent,
     Custom(u16),
 }
 
@@ -136,7 +140,39 @@ pub enum PromptDomain {
         paid_destination: usize,
         declined_destination: usize,
     },
+    /// Choose one counter kind currently present on any object matching `query`, binding
+    /// `ExecValue::CounterKind(kind)` into `bind_to` (or leaving it unbound if none exist).
+    CounterKindOn { query: ObjectQuery },
+    /// Choose one player or planeswalker currently being attacked by a creature controlled by
+    /// a player in `attacker_controller`, binding `ExecValue::Players([seat])` or
+    /// `ExecValue::Objects([pw_id])` into `bind_to`.
+    AttackedDefenders {
+        attacker_controller: Box<PlayerSelector>,
+    },
+    /// Choose an English alphabet letter (`A`..=`Z`, or consonants only with `Y` included when
+    /// `consonants_only` is true), binding its 1-based alphabet index (`1..=26`) as `ExecValue::Int`.
+    Letter { consonants_only: bool },
+    /// Choose any printed permanent counter kind (`CounterKind::PERMANENT`), binding
+    /// `ExecValue::CounterKind(kind)` into `bind_to`.
+    PrintedCounterKind,
 }
+
+/// English alphabet consonant labels (`Y` counts as a consonant per Unfinity rules).
+pub const CONSONANT_LABELS: [&str; 21] = [
+    "B", "C", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "S", "T", "V", "W", "X",
+    "Y", "Z",
+];
+
+/// 1-based English alphabet indices corresponding to [`CONSONANT_LABELS`].
+pub const CONSONANT_ALPHABET_INDICES: [u8; 21] = [
+    2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26,
+];
+
+/// All 26 English alphabet letter labels (`A`..=`Z`).
+pub const ALL_LETTER_LABELS: [&str; 26] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
+    "T", "U", "V", "W", "X", "Y", "Z",
+];
 
 impl PromptDomain {
     /// Choose one of the five MTG colors.
@@ -275,11 +311,17 @@ impl PromptDomain {
                         .is_some_and(|(_, count)| count.uses_target())
             }
             Self::SnowManaPayment { amount, .. } => amount.uses_target(),
+            Self::CounterKindOn { query } => query.uses_target(),
+            Self::AttackedDefenders {
+                attacker_controller,
+            } => attacker_controller.uses_target(),
             Self::Options { .. }
             | Self::Color { .. }
             | Self::CardType { .. }
             | Self::Subtype { .. }
-            | Self::CardName { .. } => false,
+            | Self::CardName { .. }
+            | Self::Letter { .. }
+            | Self::PrintedCounterKind => false,
         }
     }
 
@@ -375,7 +417,19 @@ impl PromptDomain {
                     return Err(DefinitionError::EmptyCreatureTypeDomain);
                 }
             }
-            Self::Color { .. } | Self::CardType { .. } | Self::CardName { .. } => {}
+            Self::Color { .. }
+            | Self::CardType { .. }
+            | Self::CardName { .. }
+            | Self::Letter { .. }
+            | Self::PrintedCounterKind => {}
+            Self::CounterKindOn { query } => {
+                query.validate_vocabulary(vocabulary)?;
+            }
+            Self::AttackedDefenders {
+                attacker_controller,
+            } => {
+                attacker_controller.validate_vocabulary(vocabulary)?;
+            }
         }
         Ok(())
     }

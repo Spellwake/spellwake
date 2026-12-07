@@ -31,6 +31,8 @@ pub enum PlayerSelector {
     OwnersOf(Box<ObjectQuery>),
     /// Controllers of every object returned by the nested [`ObjectQuery`].
     ControllersOf(Box<ObjectQuery>),
+    /// Players who exiled each object returned by the nested [`ObjectQuery`].
+    ExilersOf(Box<ObjectQuery>),
     /// Every active opponent of the resolving controller other than `UniqueRelatedPlayer`
     /// (e.g. "each other opponent" on combat-damage-to-opponent triggers like Hydra Omnivore).
     EachOtherOpponent,
@@ -89,6 +91,11 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         exclude: BindingId,
     },
+    /// Active players on the resolving controller's team (CR 102.3 / CR 805.2).
+    /// When `include_self` is `false`, selects each teammate other than the controller
+    /// (empty in non-team games). When `include_self` is `true`, selects each player on
+    /// the controller's team including the controller (just `[controller]` in non-team games).
+    TeamMembers { include_self: bool },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -98,6 +105,8 @@ pub enum PlayerDesignation {
     Monarch,
     /// The player has the initiative (CR 725).
     Initiative,
+    /// The designated PvE Challenge Deck opponent seat.
+    ChallengeDeck,
 }
 
 /// Player metric compared by [`PlayerSelector::StatExtremum`].
@@ -134,7 +143,7 @@ impl PlayerSelector {
                     | ResolvingPlayer::ExiledTargetController
             ),
             Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
-            Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
+            Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => q.uses_target(),
             Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
             Self::StatExtremum { base, stat, .. } => {
                 base.uses_target()
@@ -146,7 +155,7 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. }
             | Self::WithDesignation { base, .. } => base.uses_target(),
-            Self::AttackedByController | Self::VotersFor(_) => false,
+            Self::AttackedByController | Self::VotersFor(_) | Self::TeamMembers { .. } => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
             Self::SeatingNeighbor { base, .. } => base.uses_target(),
             Self::LastDamageSourceController {
@@ -180,7 +189,9 @@ impl PlayerSelector {
             | Self::Bound(_)
             | Self::Fixed(_)
             | Self::EachOtherOpponent => Ok(()),
-            Self::OwnersOf(q) | Self::ControllersOf(q) => q.validate_vocabulary(vocabulary),
+            Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => {
+                q.validate_vocabulary(vocabulary)
+            }
             Self::Filtered { base, condition } => {
                 base.validate_vocabulary(vocabulary)?;
                 condition.validate_vocabulary(vocabulary)
@@ -195,7 +206,7 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. }
             | Self::WithDesignation { base, .. } => base.validate_vocabulary(vocabulary),
-            Self::AttackedByController => Ok(()),
+            Self::AttackedByController | Self::TeamMembers { .. } => Ok(()),
             Self::Union(sels) => {
                 for sel in sels {
                     sel.validate_vocabulary(vocabulary)?;
@@ -357,6 +368,80 @@ impl QuerySlice {
     }
 }
 
+/// Name-extremum metric evaluated by [`ObjectQuery::NameExtremum`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NameExtremumKind {
+    /// Lexicographically earliest English name (ASCII case-insensitive; nameless objects ignored).
+    FirstAlphabetically,
+    /// Longest English name by character count (including spaces/punctuation; nameless objects ignored).
+    LongestName,
+}
+
+/// Filter `source_ids` to objects whose English name matches the `metric` extremum over `among_ids`.
+#[must_use]
+pub fn filter_ids_by_name_extremum<'a, F>(
+    source_ids: Vec<ObjectId>,
+    among_ids: &[ObjectId],
+    metric: NameExtremumKind,
+    get_names: F,
+) -> Vec<ObjectId>
+where
+    F: Fn(ObjectId) -> Option<std::borrow::Cow<'a, spellwake_contracts::names::ObjectNames>>,
+{
+    match metric {
+        NameExtremumKind::FirstAlphabetically => {
+            let mut min_name: Option<String> = None;
+            for &id in among_ids {
+                let Some(names) = get_names(id) else {
+                    continue;
+                };
+                for name in names.iter() {
+                    let lower = name.as_str().to_ascii_lowercase();
+                    if min_name.as_ref().is_none_or(|cur| lower < *cur) {
+                        min_name = Some(lower);
+                    }
+                }
+            }
+            let Some(best) = min_name else {
+                return Vec::new();
+            };
+            source_ids
+                .into_iter()
+                .filter(|&id| {
+                    get_names(id).is_some_and(|names| {
+                        names.iter().any(|n| n.as_str().eq_ignore_ascii_case(&best))
+                    })
+                })
+                .collect()
+        }
+        NameExtremumKind::LongestName => {
+            let mut max_len: Option<usize> = None;
+            for &id in among_ids {
+                let Some(names) = get_names(id) else {
+                    continue;
+                };
+                for name in names.iter() {
+                    let len = name.as_str().chars().count();
+                    if max_len.is_none_or(|cur| len > cur) {
+                        max_len = Some(len);
+                    }
+                }
+            }
+            let Some(best) = max_len else {
+                return Vec::new();
+            };
+            source_ids
+                .into_iter()
+                .filter(|&id| {
+                    get_names(id).is_some_and(|names| {
+                        names.iter().any(|n| n.as_str().chars().count() == best)
+                    })
+                })
+                .collect()
+        }
+    }
+}
+
 /// Universal composable object selector resolving to an ordered, deduplicated list of `ObjectId`s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObjectQuery {
@@ -402,12 +487,24 @@ pub enum ObjectQuery {
     AttachedHost,
     /// Objects moved by the preceding instruction in this resolution.
     LastMoved,
+    /// Creatures that legally fought during the preceding fight instruction in this resolution (CR 701.12a).
+    LastFought,
+    /// Post-move incarnations of permanents sacrificed to pay this ability's sacrifice cost.
+    SacrificedCost,
     /// Cards destroyed by the preceding destroy instruction in this resolution.
     DestroyedThisWay,
     /// Tokens created earlier during this resolution.
     CreatedTokens,
     /// Top/revealed card remembered during this resolution.
     Revealed,
+    /// Card(s) revealed during this resolution by the selected player(s).
+    RevealedByPlayer(Box<PlayerSelector>),
+    /// Distinct source objects that dealt damage this turn matching `source_filter`
+    /// and optionally controlled by a player in `controller`.
+    TurnDamageSources {
+        source_filter: Box<ObjectFilter>,
+        controller: Option<Box<PlayerSelector>>,
+    },
     /// Remembered/linked target pair element (`0` = first, `1` = second).
     LinkedTarget { index: u8 },
     /// Cards currently in exile linked to the resolving source (optionally scoped by group).
@@ -421,12 +518,30 @@ pub enum ObjectQuery {
         zone: Option<QueryZone>,
         filter: Option<Box<ObjectFilter>>,
     },
+    /// Objects stored under a [`crate::toolbox::StateTrackKeySpec`] (`StateTrackValue::Objects`),
+    /// optionally indexed to a single 0-based element (`index: Some(i)`).
+    StateTrackObjects {
+        key: Box<crate::toolbox::StateTrackKeySpec>,
+        index: Option<usize>,
+    },
     /// Ordered set union of sub-queries.
     Union(Vec<ObjectQuery>),
     /// Objects in `left` that are not in `right`.
     Difference(Box<ObjectQuery>, Box<ObjectQuery>),
     /// Objects present in both `left` and `right`.
     Intersect(Box<ObjectQuery>, Box<ObjectQuery>),
+    /// Keep only objects in `source` whose English name matches the `metric` extremum computed over
+    /// `among` (or over `source` itself when `among` is `None`).
+    NameExtremum {
+        source: Box<ObjectQuery>,
+        among: Option<Box<ObjectQuery>>,
+        metric: NameExtremumKind,
+    },
+    /// Permanents controlled by `player` immediately before they lost the game (CR 800.4a LKI).
+    PermanentsControlledAtLoss {
+        player: Box<PlayerSelector>,
+        filter: Box<ObjectFilter>,
+    },
 }
 
 impl ObjectQuery {
@@ -505,10 +620,22 @@ impl ObjectQuery {
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved
+            | Self::LastFought
+            | Self::SacrificedCost
             | Self::DestroyedThisWay
             | Self::CreatedTokens
             | Self::Revealed
             | Self::LinkedExile { .. } => false,
+            Self::RevealedByPlayer(sel) => sel.uses_target(),
+            Self::TurnDamageSources {
+                source_filter,
+                controller,
+            } => {
+                filter_uses_target(source_filter)
+                    || controller
+                        .as_deref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
             Self::BoundFiltered { filter, .. } => filter_uses_target(filter),
             Self::Filtered { source, filter } => source.uses_target() || filter_uses_target(filter),
             Self::Take { source, count } => source.uses_target() || count.uses_target(),
@@ -529,8 +656,19 @@ impl ObjectQuery {
                 zone.as_ref().is_some_and(QueryZone::uses_target)
                     || filter.as_deref().is_some_and(filter_uses_target)
             }
+            Self::StateTrackObjects { key, .. } => match &key.scope {
+                crate::toolbox::StateTrackScope::Global => false,
+                crate::toolbox::StateTrackScope::Player(sel) => sel.uses_target(),
+                crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
+            },
             Self::Union(qs) => qs.iter().any(Self::uses_target),
             Self::Difference(a, b) | Self::Intersect(a, b) => a.uses_target() || b.uses_target(),
+            Self::NameExtremum { source, among, .. } => {
+                source.uses_target() || among.as_deref().is_some_and(Self::uses_target)
+            }
+            Self::PermanentsControlledAtLoss { player, filter } => {
+                player.uses_target() || filter_uses_target(filter)
+            }
         }
     }
 
@@ -590,6 +728,9 @@ impl ObjectQuery {
             Self::Intersect(a, b) | Self::Difference(a, b) => {
                 a.is_world_evaluable() && b.is_world_evaluable()
             }
+            Self::NameExtremum { source, among, .. } => {
+                source.is_world_evaluable() && among.as_deref().is_none_or(Self::is_world_evaluable)
+            }
             _ => false,
         }
     }
@@ -609,11 +750,26 @@ impl ObjectQuery {
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved
+            | Self::LastFought
+            | Self::SacrificedCost
             | Self::DestroyedThisWay
             | Self::CreatedTokens
             | Self::Revealed
             | Self::LinkedTarget { .. }
             | Self::LinkedExile { .. } => Ok(()),
+            Self::RevealedByPlayer(sel) => sel.validate_vocabulary(vocabulary),
+            Self::TurnDamageSources {
+                source_filter,
+                controller,
+            } => {
+                source_filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(sel) = controller {
+                    sel.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
             Self::BoundFiltered { filter, .. } => filter
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
@@ -653,6 +809,11 @@ impl ObjectQuery {
                 }
                 Ok(())
             }
+            Self::StateTrackObjects { key, .. } => match &key.scope {
+                crate::toolbox::StateTrackScope::Global => Ok(()),
+                crate::toolbox::StateTrackScope::Player(sel) => sel.validate_vocabulary(vocabulary),
+                crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
+            },
             Self::Union(qs) => {
                 for q in qs {
                     q.validate_vocabulary(vocabulary)?;
@@ -662,6 +823,19 @@ impl ObjectQuery {
             Self::Difference(a, b) | Self::Intersect(a, b) => {
                 a.validate_vocabulary(vocabulary)?;
                 b.validate_vocabulary(vocabulary)
+            }
+            Self::NameExtremum { source, among, .. } => {
+                source.validate_vocabulary(vocabulary)?;
+                if let Some(a) = among {
+                    a.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::PermanentsControlledAtLoss { player, filter } => {
+                player.validate_vocabulary(vocabulary)?;
+                filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
             }
         }
     }

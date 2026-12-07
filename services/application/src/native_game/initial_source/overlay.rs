@@ -88,6 +88,7 @@ impl NativeProgramOverlay {
                 layout: snap.layout.clone(),
                 rarity: snap.rarity.clone(),
                 faces: snap.faces_rules.clone(),
+                set_plugin: None,
             };
             let compiled = compile_custom_card(&compile_input, vocabulary);
             if compiled.report.rules_sha256 != snap.rules_sha256 || !compiled.report.stage2_playable
@@ -342,6 +343,13 @@ fn general_token_description(
             CardType::Planeswalker => "Planeswalker".to_owned(),
             CardType::Sorcery => "Sorcery".to_owned(),
             CardType::Stickers => "Stickers".to_owned(),
+            CardType::Emblem => "Emblem".to_owned(),
+            CardType::Plane => "Plane".to_owned(),
+            CardType::Phenomenon => "Phenomenon".to_owned(),
+            CardType::Scheme => "Scheme".to_owned(),
+            CardType::Conspiracy => "Conspiracy".to_owned(),
+            CardType::Dungeon => "Dungeon".to_owned(),
+            CardType::HelperCard => "Card".to_owned(),
         });
     }
 

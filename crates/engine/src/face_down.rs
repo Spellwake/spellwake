@@ -12,6 +12,44 @@ pub enum FaceDownKind {
     Manifest,
     Cloak,
     Forest,
+    /// CR 702.106a: A Conspiracy card starting the game face down in the command zone.
+    HiddenAgenda,
+    /// CR 708.2: A 2/2 colorless face-down creature cast by an effect (e.g. Illusionary Mask)
+    /// without an intrinsic manifest/cloak mana-cost turn-face-up special action.
+    FaceDownCreature,
+}
+
+/// Replacement flags that automatically turn a face-down permanent face up
+/// immediately before the specified events occur (e.g. Illusionary Mask).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TurnFaceUpBeforeEvents {
+    pub on_damage: bool,
+    pub on_dealt_damage: bool,
+    pub on_tapped: bool,
+}
+
+/// Event kind checked against [`TurnFaceUpBeforeEvents`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnFaceUpBeforeEventKind {
+    AssignOrDealDamage,
+    BeDealtDamage,
+    BecomeTapped,
+}
+
+impl TurnFaceUpBeforeEvents {
+    #[must_use]
+    pub const fn matches(self, kind: TurnFaceUpBeforeEventKind) -> bool {
+        match kind {
+            TurnFaceUpBeforeEventKind::AssignOrDealDamage => self.on_damage,
+            TurnFaceUpBeforeEventKind::BeDealtDamage => self.on_dealt_damage,
+            TurnFaceUpBeforeEventKind::BecomeTapped => self.on_tapped,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        !self.on_damage && !self.on_dealt_damage && !self.on_tapped
+    }
 }
 /// A printed special-action permission, evaluated in the prospective face-up state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,10 +137,16 @@ impl FaceDownKind {
         });
         static FOREST: LazyLock<Program> =
             LazyLock::new(|| Program::land([crate::land::LandType::Forest].into(), vec![]));
+        static HIDDEN_AGENDA: LazyLock<Program> = LazyLock::new(|| {
+            let mut p = Program::land(BTreeSet::new(), vec![]);
+            p.card_types.clear();
+            p
+        });
         match self {
             Self::Forest => &FOREST,
-            Self::Morph | Self::Manifest => &MORPH,
+            Self::Morph | Self::Manifest | Self::FaceDownCreature => &MORPH,
             Self::Disguise | Self::Cloak => &DISGUISE,
+            Self::HiddenAgenda => &HIDDEN_AGENDA,
         }
     }
 }

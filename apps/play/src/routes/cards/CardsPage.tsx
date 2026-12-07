@@ -24,10 +24,11 @@ import {
   ActionButton,
   Dialog,
   EmptyState,
-  FeedbackMessages,
   FilterChip,
+  NotificationDot,
   TextField,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   InspectorStage,
   stageStyles,
@@ -51,6 +52,7 @@ import {
   type Rarity,
   type SortKey,
 } from "../../collection/card-sources";
+import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useArrival } from "../../lib/arrival";
 import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
@@ -136,6 +138,16 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     [ready, deferredQueryKey],
   );
   const sets = useMemo(() => ownedSets(ready?.cards ?? []), [ready]);
+  const cardInventoryEntries = useMemo(
+    () => (ready?.cards ?? []).map((card) => ({ id: card.id, count: card.copies })),
+    [ready?.cards],
+  );
+  const { newIds: newCardIds, dismissItem: dismissNewCard } =
+    useNewCollectionItems(
+      "cards",
+      cardInventoryEntries,
+      !!ready && !ready.isUnread && !ready.isAppending,
+    );
 
   // The chosen card stays chosen while it matches; otherwise the first result is.
   const chosen =
@@ -282,6 +294,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
         ]
       : []),
   ];
+  useToastFeedback(messages);
 
   const filters =
     ready && facets ? (
@@ -379,13 +392,22 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                       ? {}
                       : { "aria-pressed": card.id === chosen?.card.id })}
                     aria-label={`${card.name}, ${copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+                    onPointerEnter={() => dismissNewCard(card.id)}
                     onClick={() => {
+                      dismissNewCard(card.id);
                       void setParams({ card: card.id, printing: null });
                       if (isCompact) setIsInspecting(true);
                     }}
                     {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
                   >
                     <span className={s.tileFace}>
+                      {newCardIds.has(card.id) && (
+                        <NotificationDot
+                          placement="corner"
+                          size="lg"
+                          className={s.newCardDot}
+                        />
+                      )}
                       <CardFace
                         url={shown.faceUrl}
                         name={card.name}
@@ -394,9 +416,10 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                         serialNumber={shown.serialNumber}
                         borderColor={shown.borderColor}
                         squareCorners={shown.squareCorners}
+                        loading={index < 12 ? "eager" : "lazy"}
                       />
                       <span className={s.count} aria-hidden="true">
-                        ×{card.copies}
+                        {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
                       </span>
                     </span>
                     <span className={s.caption} aria-hidden="true">
@@ -496,12 +519,6 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           />
         </Dialog>
       )}
-
-      <FeedbackMessages
-        label="Cards messages"
-        presentation="toast"
-        items={messages}
-      />
     </section>
   );
 }

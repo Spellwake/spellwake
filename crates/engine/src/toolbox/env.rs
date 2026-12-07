@@ -48,6 +48,10 @@ impl BindingId {
     pub const DISTINCT_DIE_RESULTS: Self = Self(u16::MAX - 9);
     /// Reserved slot populated after a search move with the count of cards moved from a hand (CR 701.19).
     pub const LAST_SEARCH_MOVED_FROM_HAND: Self = Self(u16::MAX - 10);
+    /// Reserved slot populated when `AdvanceCrankAndCrank` prompts for which Contraptions to crank.
+    pub const CRANK_TARGETS: Self = Self(u16::MAX - 11);
+    /// Reserved slot populated when Contraption assembly or reassembly prompts for a sprocket choice.
+    pub const CONTRAPTION_SPROCKET_CHOICE: Self = Self(u16::MAX - 12);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).
@@ -84,6 +88,8 @@ pub enum ExecValue {
     Int(RulesInteger),
     Bool(bool),
     Colors(ColorMask),
+    /// Union `color` into the existing `Colors(ColorMask)` stored at the target binding.
+    UnionBoundColor(crate::characteristics::Color),
     CardTypes(BTreeSet<CardType>),
     Subtypes(BTreeSet<CreatureTypeId>),
     CounterKind(CounterKind),
@@ -115,6 +121,12 @@ impl ExecEnv {
     /// Bind `value` into `id`, overwriting any previous binding in that slot.
     pub fn bind(&mut self, id: BindingId, value: ExecValue) {
         self.slots.insert(id, value);
+    }
+
+    /// Remove any value and snapshot binding stored at `id`.
+    pub fn unbind(&mut self, id: BindingId) {
+        self.slots.remove(&id);
+        self.snapshots.remove(&id);
     }
 
     /// Bind pre-move LKI snapshots into the companion ledger for `id` without overwriting `slots`.

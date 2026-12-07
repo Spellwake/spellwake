@@ -151,7 +151,9 @@ fn bank_intent(
 ) -> Result<ClockIntentRow, NativeCheckpointError> {
     let (paused, eligibility) = match bank.policy {
         "bo1-bank-inactive-v1" if bank.remaining.is_zero() && bank.paused => (true, None),
-        "bo3-overall-bank-v1" if !bank.remaining.is_zero() => {
+        "bo1-anti-rope-v1" | "bo3-overall-bank-v1" | "bo3-overall-bank-v2"
+            if !bank.remaining.is_zero() =>
+        {
             let reason = match actor {
                 Waiting::Decision(owner) if owner == bank.seat => Some("native_decision"),
                 Waiting::Priority(owner) if owner == bank.seat => Some("native_priority"),

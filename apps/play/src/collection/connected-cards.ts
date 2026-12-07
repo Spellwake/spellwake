@@ -1,16 +1,20 @@
 import { scryfallImage } from "../data/scryfall-images";
 import { useMemo } from "react";
-import { useQueries } from "@tanstack/react-query";
-import type {
-  CardMetadata,
-  CatalogueLabels,
+import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  UNLIMITED_BASIC_LAND_PRINTINGS,
+  isUnlimitedBasicLandPrinting,
+  type CardMetadata,
+  type CatalogueLabels,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import {
   formatDisplayNameFromSlug,
   parseCardCharacteristics,
+  parseManaCostSymbols,
 } from "../data/card-metadata-adapter";
+import { CONSTRUCTED_FORMAT_NAMES, isConstructedFormat } from "../data/formats";
 import {
   formatPrintingTreatment,
   parseBorderColor,
@@ -139,23 +143,155 @@ function usePageCardMetadata(pages: readonly (readonly string[])[]) {
   });
 }
 
+const UNLIMITED_BASIC_CACHE_KEY = "spellwake.unlimited-basic-printing-ids.v1";
+const UNLIMITED_BASIC_CACHE_SIGNATURE = UNLIMITED_BASIC_LAND_PRINTINGS.map(
+  (entry) => `${entry.setCode}:${entry.collectorNumber}:${entry.finish}`,
+).join(",");
+
+function readCachedUnlimitedBasicIds(): string[] | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.localStorage.getItem(UNLIMITED_BASIC_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as {
+      signature?: unknown;
+      ids?: unknown;
+    };
+    if (
+      parsed.signature !== UNLIMITED_BASIC_CACHE_SIGNATURE ||
+      !Array.isArray(parsed.ids) ||
+      parsed.ids.length !== UNLIMITED_BASIC_LAND_PRINTINGS.length ||
+      !parsed.ids.every((id): id is string => typeof id === "string" && id.length > 0)
+    ) {
+      return undefined;
+    }
+    return parsed.ids;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedUnlimitedBasicIds(ids: readonly string[]): void {
+  if (
+    typeof window === "undefined" ||
+    ids.length !== UNLIMITED_BASIC_LAND_PRINTINGS.length
+  ) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      UNLIMITED_BASIC_CACHE_KEY,
+      JSON.stringify({
+        signature: UNLIMITED_BASIC_CACHE_SIGNATURE,
+        ids,
+      }),
+    );
+  } catch {
+    // Storage quota or privacy mode; non-fatal.
+  }
+}
+
+/** Resolves the 6 canonical unlimited basic land printing IDs once per session. */
+function useUnlimitedBasicLandPrintingIds(enabled: boolean): {
+  ids: readonly string[];
+  isPending: boolean;
+} {
+  const { state, services } = useAccount();
+  const owner =
+    state.status === "ready" && state.session.state !== "needs_registration"
+      ? state.session
+      : null;
+  const isEnabled = enabled && Boolean(owner && services);
+  const cachedIds = useMemo(() => readCachedUnlimitedBasicIds(), []);
+  const query = useQuery({
+    queryKey: [
+      "collection-unlimited-basic-printings",
+      owner?.accountId,
+      owner?.sessionId,
+      UNLIMITED_BASIC_CACHE_SIGNATURE,
+    ],
+    enabled: isEnabled,
+    initialData: cachedIds,
+    staleTime: Infinity,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<string[]> => {
+      if (!owner || !services) return [];
+      const bearer = await ownerBearer(services, owner);
+      const ids = await Promise.all(
+        UNLIMITED_BASIC_LAND_PRINTINGS.map(async (entry) => {
+          const cardsRes = await services.api.cards(
+            bearer,
+            entry.name,
+            true,
+            null,
+            signal,
+          );
+          if (cardsRes.status !== "success") return null;
+          const def = cardsRes.data.items.find(
+            (c) => c.name.toLowerCase() === entry.name.toLowerCase(),
+          );
+          if (!def) return null;
+          let after: string | null = null;
+          for (let page = 0; page < 40; page++) {
+            const printingsRes = await services.api.printings(
+              bearer,
+              def.id,
+              after,
+              signal,
+            );
+            if (printingsRes.status !== "success") return null;
+            const match = printingsRes.data.items.find((p) =>
+              isUnlimitedBasicLandPrinting({
+                setCode: p.set.code,
+                collectorNumber: p.collectorNumber,
+                finish: p.finish,
+              }),
+            );
+            if (match) return match.id;
+            if (!printingsRes.data.nextCursor) return null;
+            after = printingsRes.data.nextCursor;
+          }
+          return null;
+        }),
+      );
+      const resolved = ids.filter((id): id is string => id !== null);
+      writeCachedUnlimitedBasicIds(resolved);
+      return resolved;
+    },
+  });
+  return {
+    ids: query.data ?? [],
+    isPending: isEnabled && query.isPending && !query.isError,
+  };
+}
+
 /**
  * The account's owned cards, combining catalogue printing labels with rich
  * metadata (type, rules, mana value, colors, and format legality) whenever the
  * metadata endpoint returns them.
  */
-export function useConnectedCards(): CardsSource {
+export function useConnectedCards(enabled = true): CardsSource {
   const gap = useInventoryGap();
-  const inventory = useWholeInventory();
-  const printingPages = useMemo(
-    () =>
-      inventory.pages.map((items) =>
-        items.flatMap((item) =>
-          item.asset.kind === "card" ? [item.asset.printingId] : [],
-        ),
-      ),
-    [inventory.pages],
-  );
+  const inventory = useWholeInventory(enabled);
+  const unlimitedBasics = useUnlimitedBasicLandPrintingIds(enabled);
+  const unlimitedBasicIds = unlimitedBasics.ids;
+  const unlimitedBasicPending = unlimitedBasics.isPending;
+  const printingPages = useMemo(() => {
+    if (!enabled) return [];
+    const seen = new Set<string>();
+    const pages = inventory.pages.map((items) =>
+      items.flatMap((item) => {
+        if (item.asset.kind !== "card") return [];
+        seen.add(item.asset.printingId);
+        return [item.asset.printingId];
+      }),
+    );
+    const missingBasics = unlimitedBasicIds.filter((id) => !seen.has(id));
+    if (missingBasics.length > 0) {
+      pages.push(missingBasics);
+    }
+    return pages;
+  }, [enabled, inventory.pages, unlimitedBasicIds]);
   const labels = usePageLabels(printingPages);
   const metadataList = usePageCardMetadata(printingPages);
   const labelsFailed = labels.isError;
@@ -183,10 +319,16 @@ export function useConnectedCards(): CardsSource {
     for (const page of labelData) {
       for (const card of page?.cards ?? []) cardMeta.set(card.id, card);
       for (const printing of page?.printings ?? []) {
-        const copies = owned.get(printing.id);
-        if (!copies) continue;
-        const list = printingsByCard.get(printing.definitionId) ?? [];
         const setCode = printing.set.code?.toUpperCase() ?? null;
+        const isUnlimitedBasic = isUnlimitedBasicLandPrinting({
+          setCode,
+          collectorNumber: printing.collectorNumber,
+          finish: printing.finish,
+        });
+        const copies = owned.get(printing.id) ?? 0;
+        if (!copies && !isUnlimitedBasic) continue;
+        const list = printingsByCard.get(printing.definitionId) ?? [];
+        if (list.some((existing) => existing.id === printing.id)) continue;
         const squareCorners =
           Boolean(printing.squareCorners) ||
           setCode === "CED" ||
@@ -246,6 +388,7 @@ export function useConnectedCards(): CardsSource {
           ...(printing.isUniversesBeyond != null
             ? { isUniversesBeyond: printing.isUniversesBeyond }
             : {}),
+          ...(isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
         });
         printingsByCard.set(printing.definitionId, list);
       }
@@ -259,6 +402,7 @@ export function useConnectedCards(): CardsSource {
       if (!catMeta) return [];
       const ordered = orderPrintings(printings);
       const anyUb = ordered.some((p) => p.isUniversesBeyond === true);
+      const anyUnlimitedBasic = ordered.some((p) => p.isUnlimitedBasic === true);
       const richMeta = metaByDef.get(id);
       const parsed = richMeta ? parseCardCharacteristics(richMeta) : null;
       const type = catMeta.typeLine ?? parsed?.typeLine ?? null;
@@ -291,10 +435,12 @@ export function useConnectedCards(): CardsSource {
           colors,
           identity: catMeta.colorIdentity ?? parsed?.colorIdentity ?? null,
           legality,
+          ...(parsed?.manaCost ? { cost: parseManaCostSymbols(parsed.manaCost) } : {}),
           ...(catMeta.isGameChanger != null
             ? { isGameChanger: catMeta.isGameChanger }
             : {}),
           ...(anyUb ? { isUniversesBeyond: true } : {}),
+          ...(anyUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
         },
       ];
     });
@@ -332,15 +478,32 @@ export function useConnectedCards(): CardsSource {
     };
   }, [cards]);
 
+  const availableFormats = useMemo(() => {
+    const merged = new Set<string>(CONSTRUCTED_FORMAT_NAMES);
+    for (const fmt of formats ?? []) {
+      if (isConstructedFormat(fmt)) merged.add(fmt);
+    }
+    for (const fmt of facets.formats ?? []) {
+      const display = formatDisplayNameFromSlug(fmt);
+      if (isConstructedFormat(display)) merged.add(display);
+    }
+    return [...merged].sort((a, b) => a.localeCompare(b));
+  }, [formats, facets.formats]);
+
   if (gap) return { status: gap };
-  if (inventory.isPending || (cards.length === 0 && labelsPending))
+  if (
+    inventory.isPending ||
+    inventory.isAppending ||
+    unlimitedBasicPending ||
+    labelsPending
+  )
     return { status: "loading" };
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {
     status: "ready",
     cards,
     facets: {
-      formats: formats ?? facets.formats,
+      formats: availableFormats,
       color: hasRichColors || facets.color,
       type: hasRichTypes || facets.type,
       rarity: true,

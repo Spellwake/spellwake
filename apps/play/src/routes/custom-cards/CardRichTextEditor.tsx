@@ -427,6 +427,13 @@ const ManaSymbolNode = Node.create({
   },
 });
 
+export interface CardRichTextQuickInsert {
+  id: string;
+  label: string;
+  title: string;
+  apply: (currentValue: string) => string;
+}
+
 export function CardRichTextEditor({
   id,
   ariaLabel,
@@ -435,6 +442,8 @@ export function CardRichTextEditor({
   defaultItalic = false,
   compact = false,
   toolbarRightExtra,
+  quickInserts,
+  onInsertTemplate,
   onChange,
   onFocus,
 }: {
@@ -445,12 +454,16 @@ export function CardRichTextEditor({
   defaultItalic?: boolean;
   compact?: boolean;
   toolbarRightExtra?: ReactNode;
+  quickInserts?: readonly CardRichTextQuickInsert[];
+  onInsertTemplate?: () => void;
   onChange: (nextValue: string) => void;
   onFocus?: () => void;
 }): ReactElement {
   const lastEmittedRef = useRef<string>(value);
+  const placeholderRef = useRef<string>(placeholder);
   const onChangeRef = useRef(onChange);
   const onFocusRef = useRef(onFocus);
+  placeholderRef.current = placeholder;
   onChangeRef.current = onChange;
   onFocusRef.current = onFocus;
 
@@ -468,7 +481,7 @@ export function CardRichTextEditor({
       }),
       ManaSymbolNode,
       Placeholder.configure({
-        placeholder,
+        placeholder: () => placeholderRef.current,
       }),
     ],
     content: initialContent,
@@ -503,6 +516,12 @@ export function CardRichTextEditor({
     editor.commands.setContent(markupToTipTapDoc(value), { emitUpdate: false });
   }, [editor, value]);
 
+  // Refresh TipTap placeholder decoration when layout or active face changes.
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr);
+  }, [editor, placeholder]);
+
   const insertSymbol = (token: string) => {
     if (!editor) return;
     editor
@@ -511,6 +530,19 @@ export function CardRichTextEditor({
       .insertContent({ type: "manaSymbol", attrs: { token } })
       .run();
   };
+
+  const applyQuickInsert = (item: CardRichTextQuickInsert) => {
+    if (!editor) return;
+    const next = item.apply(lastEmittedRef.current);
+    lastEmittedRef.current = next;
+    editor.commands.setContent(markupToTipTapDoc(next), { emitUpdate: false });
+    editor.commands.focus("end");
+    onChangeRef.current(next);
+  };
+
+  const hasQuickActions = Boolean(
+    (quickInserts && quickInserts.length > 0) || onInsertTemplate,
+  );
 
   return (
     <div className={s.richEditorShell}>
@@ -608,6 +640,44 @@ export function CardRichTextEditor({
               </button>
             )}
           />
+          {hasQuickActions && (
+            <>
+              <span className={s.richToolbarSep} aria-hidden="true" />
+              {quickInserts?.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={s.richSymbolTrigger}
+                  title={item.title}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyQuickInsert(item);
+                  }}
+                >
+                  {!/^[+\-\u22120-9]/.test(item.label) && (
+                    <Plus
+                      style={{ width: "12px", height: "12px", flexShrink: 0, opacity: 0.78 }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+              {onInsertTemplate && (
+                <button
+                  type="button"
+                  className={s.richSymbolTrigger}
+                  title="Fill with a starter example for this layout"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onInsertTemplate();
+                  }}
+                >
+                  <span>Template</span>
+                </button>
+              )}
+            </>
+          )}
         </div>
         <div className={s.richToolbarGroup}>
           {toolbarRightExtra && (

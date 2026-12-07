@@ -70,6 +70,36 @@ pub(crate) fn lower_token_creation(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if modifiers.combined_into_one || modifiers.as_shields {
+        return Err(LoweringError::Unsupported("v2:entry-modifiers-exotic"));
+    }
+    if matches!(controller, v2::PlayerRef::Targeted { .. }) && !ctx.in_loop_player {
+        let selector = atoms::lower_player_ref(controller, acc, ctx)?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let mut sub_acc = BodyAcc::new();
+        let res = lower_token_creation(
+            v2::PlayerRef::ThatPlayer,
+            count,
+            spec,
+            modifiers,
+            &mut sub_acc,
+            ctx,
+        );
+        ctx.in_loop_player = prev_loop;
+        res?;
+        if sub_acc.target_set {
+            return Err(LoweringError::Unsupported(
+                "v2:token-targeted-player-nested-target",
+            ));
+        }
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(selector),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, sub_acc.instructions)),
+        });
+        return Ok(());
+    }
     if controller == v2::PlayerRef::EachPlayer
         && !ctx.in_loop_player
         && ctx.per_player_life_paid_track.is_some()
@@ -109,28 +139,38 @@ pub(crate) fn lower_token_creation(
             power,
             toughness,
             colors,
+            un_colors,
             card_types,
             subtypes,
             keywords,
             abilities,
             chosen_color,
             chosen_creature_type,
-        } => lower_custom_token_creation(
-            controller,
-            count,
-            power.as_ref(),
-            toughness.as_ref(),
-            *colors,
-            *card_types,
-            subtypes,
-            keywords,
-            abilities,
-            *chosen_color,
-            *chosen_creature_type,
-            modifiers,
-            acc,
-            ctx,
-        ),
+            name_choices,
+        } => {
+            if !un_colors.is_empty() {
+                return Err(LoweringError::Unsupported("v2:token:un-color"));
+            }
+            if !name_choices.is_empty() {
+                return Err(LoweringError::Unsupported("v2:token:name-choices"));
+            }
+            lower_custom_token_creation(
+                controller,
+                count,
+                power.as_ref(),
+                toughness.as_ref(),
+                *colors,
+                *card_types,
+                subtypes,
+                keywords,
+                abilities,
+                *chosen_color,
+                *chosen_creature_type,
+                modifiers,
+                acc,
+                ctx,
+            )
+        }
     }
 }
 
@@ -311,13 +351,21 @@ pub(crate) fn lower_static_token_def(
             power,
             toughness,
             colors,
+            un_colors,
             card_types,
             subtypes,
             keywords,
             abilities,
             chosen_color,
             chosen_creature_type,
+            name_choices,
         } => {
+            if !un_colors.is_empty() {
+                return Err(LoweringError::Unsupported("v2:token:un-color"));
+            }
+            if !name_choices.is_empty() {
+                return Err(LoweringError::Unsupported("v2:token:name-choices"));
+            }
             let mut dummy_acc = BodyAcc::new();
             let (definition, base_size, is_aura) = build_custom_token_definition(
                 power.as_ref(),
@@ -635,6 +683,14 @@ pub(crate) fn lower_copy_exceptions(
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:copy-exception-enters-with-additional-counters-of-other-power",
                 ));
+            }
+            v2::CopyException::CopyCountersFromCopied => {
+                return Err(LoweringError::Unsupported(
+                    "v2:copy-exception-copy-counters-from-copied",
+                ));
+            }
+            v2::CopyException::SetColorToLoopColor => {
+                return Err(LoweringError::Unsupported("v2:copy-exception-loop-color"));
             }
         }
     }
@@ -1106,14 +1162,17 @@ fn lower_attached_aura_token(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let is_aura = definition
+    let aura_restriction = definition
         .program()
         .permanent()
         .and_then(|perm| perm.attachment)
-        .is_some_and(|att| matches!(att, AttachmentKind::Aura(_)));
-    if !is_aura {
+        .and_then(|att| match att {
+            AttachmentKind::Aura(restriction) => Some(restriction),
+            _ => None,
+        });
+    let Some(aura_restriction) = aura_restriction else {
         return Err(LoweringError::Unsupported("v2:token-non-aura-attached"));
-    }
+    };
     if modifiers.tapped || modifiers.attacking || modifiers.with_counter.is_some() {
         return Err(LoweringError::Unsupported(
             "v2:token-attached-unsupported-modifiers",
@@ -1128,6 +1187,19 @@ fn lower_attached_aura_token(
         return Err(LoweringError::Unsupported(
             "v2:token-attached-count-not-one",
         ));
+    }
+    if atoms::is_player_subject(host_subj) {
+        if aura_restriction != spellwake_engine::attachment::EnchantRestriction::Player {
+            return Err(LoweringError::Unsupported("v2:token-non-aura-attached"));
+        }
+        let player_host = atoms::lower_subject_to_player_selector(host_subj, acc, ctx)?;
+        acc.push(Instruction::MutateObject(Box::new(
+            MutateObjectSpec::create_aura_token_attached_to_player(
+                player_host,
+                Box::new(definition),
+            ),
+        )));
+        return Ok(());
     }
     let up_to_one = matches!(
         host_subj,
@@ -1195,6 +1267,42 @@ fn emit_with_token_recipients(
             );
             acc.push(Instruction::ForEachPlayerQuery {
                 selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer)),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(inner),
+            });
+            Ok(())
+        }
+        v2::PlayerRef::EachTeammate | v2::PlayerRef::EachPlayerOnYourTeam => {
+            let inner = ExecutableBody::new(
+                BodyTarget::None,
+                vec![build_instruction(TokenRecipients::Player(
+                    ResolvingPlayer::LoopPlayer,
+                ))],
+            );
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::TeamMembers {
+                    include_self: matches!(controller, v2::PlayerRef::EachPlayerOnYourTeam),
+                }),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(inner),
+            });
+            Ok(())
+        }
+        v2::PlayerRef::ItsControllersOpponents | v2::PlayerRef::ThatPlayersOpponents => {
+            let base_ref = if controller == v2::PlayerRef::ItsControllersOpponents {
+                v2::PlayerRef::ItsController
+            } else {
+                v2::PlayerRef::ThatPlayer
+            };
+            let base = atoms::lower_resolving_player(base_ref, acc, ctx)?;
+            let inner = ExecutableBody::new(
+                BodyTarget::None,
+                vec![build_instruction(TokenRecipients::Player(
+                    ResolvingPlayer::LoopPlayer,
+                ))],
+            );
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::OpponentsOf(base))),
                 bind_player: BindingId::LOOP_PLAYER,
                 body: Box::new(inner),
             });
@@ -1284,6 +1392,8 @@ fn lower_stack_copy_controller(
         | v2::PlayerRef::EachOpponent
         | v2::PlayerRef::EachOtherPlayer
         | v2::PlayerRef::EachOtherOpponent
+        | v2::PlayerRef::EachTeammate
+        | v2::PlayerRef::EachPlayerOnYourTeam
             if ctx.in_loop_player =>
         {
             Ok(Some(PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)))
@@ -1944,6 +2054,14 @@ fn apply_copy_exceptions_to_token_copy(
                     "v2:stage4c:token-copy-enters-with-additional-counters-of-other-power",
                 ));
             }
+            v2::CopyException::CopyCountersFromCopied => {
+                return Err(LoweringError::Unsupported(
+                    "v2:token-copy-counters-from-copied",
+                ));
+            }
+            v2::CopyException::SetColorToLoopColor => {
+                return Err(LoweringError::Unsupported("v2:copy-exception-loop-color"));
+            }
         }
     }
     Ok(())
@@ -1965,18 +2083,26 @@ pub(crate) fn try_fuse_token_dynamic_pt(
                 power: None,
                 toughness: None,
                 colors,
+                un_colors,
                 card_types,
                 subtypes,
                 keywords,
                 abilities,
                 chosen_color,
                 chosen_creature_type,
+                name_choices,
             },
         modifiers,
     } = &effects[i]
     else {
         return Ok(None);
     };
+    if !un_colors.is_empty() {
+        return Err(LoweringError::Unsupported("v2:token:un-color"));
+    }
+    if !name_choices.is_empty() {
+        return Err(LoweringError::Unsupported("v2:token:name-choices"));
+    }
     let Some(v2::Effect::MutateObject {
         subject:
             v2::SubjectRef::Anaphora(
@@ -2001,12 +2127,14 @@ pub(crate) fn try_fuse_token_dynamic_pt(
         power: Some(power.clone()),
         toughness: Some(toughness.clone()),
         colors: *colors,
+        un_colors: un_colors.clone(),
         card_types: *card_types,
         subtypes: subtypes.clone(),
         keywords: keywords.clone(),
         abilities: abilities.clone(),
         chosen_color: *chosen_color,
         chosen_creature_type: *chosen_creature_type,
+        name_choices: name_choices.clone(),
     };
     lower_token_creation(*controller, count, &fused_spec, modifiers, acc, ctx)?;
     Ok(Some(i + 2))
@@ -2640,6 +2768,250 @@ fn build_predefined_token_program(
             let name = EnglishCardName::new("Spellgorger Weird".to_string())
                 .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
             Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::GiantBadger => {
+            let badger = vocab
+                .resolve_label("Badger")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-badger"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![
+                    v2::ManaSymbol::Generic(1),
+                    v2::ManaSymbol::Green,
+                    v2::ManaSymbol::Green,
+                ],
+            })?;
+            let mut p = Program::creature(Some(cost), 2.into(), 2.into(), BTreeSet::from([badger]));
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Green]));
+            p.triggered.push(TriggeredAbility {
+                id: TriggeredAbilityId(1),
+                condition: TriggerSpec::new(TriggerEvent::BlocksOrBlocked {
+                    subject: EngineObjectFilter::self_object(),
+                    kind: spellwake_engine::program::BlockTriggerKind::Blocks,
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            ObjectQuery::Source,
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
+                                power: 2.into(),
+                                toughness: 2.into(),
+                            })]),
+                            ResolvedDuration::UntilEndOfTurn,
+                        ),
+                    ))],
+                ),
+            });
+            let name = EnglishCardName::new("Giant Badger".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::BlackLotus => {
+            let mut p = Program::artifact(Some(ManaCost::free()), Vec::new());
+            p.effect_defined_colors = Some(BTreeSet::new());
+            p.mana.push(ManaAbility {
+                id: ManaAbilityId(1),
+                output: ManaOutput::ChooseColor {
+                    amount: 3.into(),
+                    colors: ManaOutput::all_colors(),
+                }
+                .with_modifier(ManaOutputModifier::Sacrifice(
+                    ManaSacrificeCost::Source { tap: true },
+                )),
+            });
+            let name = EnglishCardName::new("Black Lotus".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::FerozsBan => {
+            let mut p = Program::artifact(Some(ManaCost::generic(6.into())), Vec::new());
+            p.effect_defined_colors = Some(BTreeSet::new());
+            p.additional_battlefield_abilities
+                .push(StaticContinuousAbility::CostModifier {
+                    id: StaticAbilityId(1),
+                    modifier: spellwake_engine::characteristics::SpellCostModifier::Increase {
+                        controller: ControllerSelector::Any,
+                        matching: spellwake_engine::program::SpellFilter::creature(),
+                        amount: spellwake_engine::characteristics::SpellDiscount::Fixed(
+                            std::num::NonZeroU8::new(2).expect("2 is non-zero"),
+                        ),
+                    },
+                });
+            let name = EnglishCardName::new("Feroz's Ban".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::ScrybSprites => {
+            let faerie = vocab
+                .resolve_label("Faerie")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-faerie"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![v2::ManaSymbol::Green],
+            })?;
+            let mut p = Program::creature(Some(cost), 1.into(), 1.into(), BTreeSet::from([faerie]));
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Green]));
+            p.printed_keywords.insert(KeywordAbility::Flying);
+            let name = EnglishCardName::new("Scryb Sprites".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::BaneslayerAngel => {
+            let angel = vocab
+                .resolve_label("Angel")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-angel"))?;
+            let demon = vocab
+                .resolve_label("Demon")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-demon"))?;
+            let dragon = vocab
+                .resolve_label("Dragon")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-dragon"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![
+                    v2::ManaSymbol::Generic(3),
+                    v2::ManaSymbol::White,
+                    v2::ManaSymbol::White,
+                ],
+            })?;
+            let mut p = Program::creature(Some(cost), 5.into(), 5.into(), BTreeSet::from([angel]));
+            p.effect_defined_colors = Some(BTreeSet::from([Color::White]));
+            p.printed_keywords.insert(KeywordAbility::Flying);
+            p.printed_keywords.insert(KeywordAbility::FirstStrike);
+            p.printed_keywords.insert(KeywordAbility::Lifelink);
+            p.printed_keywords
+                .insert(KeywordAbility::ProtectionFromSubtype(
+                    spellwake_engine::characteristics::SubtypeProtection {
+                        subtype: demon,
+                        creatures_only: false,
+                        exclude_subtype: false,
+                    },
+                ));
+            p.printed_keywords
+                .insert(KeywordAbility::ProtectionFromSubtype(
+                    spellwake_engine::characteristics::SubtypeProtection {
+                        subtype: dragon,
+                        creatures_only: false,
+                        exclude_subtype: false,
+                    },
+                ));
+            let name = EnglishCardName::new("Baneslayer Angel".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::AkromaAngelOfWrath => {
+            let angel = vocab
+                .resolve_label("Angel")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-angel"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![
+                    v2::ManaSymbol::Generic(5),
+                    v2::ManaSymbol::White,
+                    v2::ManaSymbol::White,
+                    v2::ManaSymbol::White,
+                ],
+            })?;
+            let mut p = Program::creature(Some(cost), 6.into(), 6.into(), BTreeSet::from([angel]));
+            p.supertypes
+                .insert(spellwake_engine::program::Supertype::Legendary);
+            p.effect_defined_colors = Some(BTreeSet::from([Color::White]));
+            p.printed_keywords.insert(KeywordAbility::Flying);
+            p.printed_keywords.insert(KeywordAbility::FirstStrike);
+            p.printed_keywords.insert(KeywordAbility::Vigilance);
+            p.printed_keywords.insert(KeywordAbility::Trample);
+            p.printed_keywords.insert(KeywordAbility::Haste);
+            p.printed_keywords
+                .insert(KeywordAbility::ProtectionFromBlack);
+            p.printed_keywords.insert(KeywordAbility::ProtectionFromRed);
+            let name = EnglishCardName::new("Akroma, Angel of Wrath".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::LordOfThePit => {
+            let demon = vocab
+                .resolve_label("Demon")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-demon"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![
+                    v2::ManaSymbol::Generic(4),
+                    v2::ManaSymbol::Black,
+                    v2::ManaSymbol::Black,
+                    v2::ManaSymbol::Black,
+                ],
+            })?;
+            let mut p = Program::creature(Some(cost), 7.into(), 7.into(), BTreeSet::from([demon]));
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Black]));
+            p.printed_keywords.insert(KeywordAbility::Flying);
+            p.printed_keywords.insert(KeywordAbility::Trample);
+            let other_creature_query = ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(
+                    EngineObjectFilter::creature()
+                        .controlled()
+                        .other_than_trigger_source(),
+                ),
+                slice: QuerySlice::All,
+            };
+            let mut sac_op = ZoneOpSpec::sacrifice(
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                EngineValueExpr::literal(1),
+                spellwake_engine::program::PermanentTypeFilter {
+                    any_types: BTreeSet::from([CardType::Creature]),
+                    required_types: BTreeSet::new(),
+                    forbidden_types: BTreeSet::new(),
+                    object_filter: None,
+                },
+            );
+            sac_op.source = other_creature_query;
+            sac_op.bind_succeeded = Some(BindingId(1));
+            p.triggered.push(TriggeredAbility {
+                id: TriggeredAbilityId(1),
+                condition: TriggerSpec::new(TriggerEvent::StepBegan {
+                    step: spellwake_engine::turn::Step::Upkeep,
+                    player: spellwake_engine::program::TriggerPlayerScope::Relation(
+                        spellwake_engine::program::PlayerRelation::Controller,
+                    ),
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        Instruction::ZoneOp(Box::new(sac_op)),
+                        Instruction::BranchCondition {
+                            condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Not(
+                                Box::new(spellwake_engine::toolbox::ConditionExpr::BoundBool(
+                                    BindingId(1),
+                                )),
+                            )),
+                            destination: 3,
+                        },
+                        Instruction::DealDamage(Box::new(
+                            spellwake_engine::toolbox::DealDamageSpec::new(
+                                spellwake_engine::toolbox::DamageSourceQuery::Objects(
+                                    ObjectQuery::Source,
+                                ),
+                                spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                    PlayerSelector::Group(AffectedPlayers::One(
+                                        ResolvingPlayer::Controller,
+                                    )),
+                                ),
+                                spellwake_engine::program::DamageAmountSpec::Expr(
+                                    EngineValueExpr::literal(7),
+                                ),
+                            ),
+                        )),
+                    ],
+                ),
+            });
+            let name = EnglishCardName::new("Lord of the Pit".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::DeepDishPizza
+        | v2::PredefinedToken::Wastes
+        | v2::PredefinedToken::ManaConfluence
+        | v2::PredefinedToken::QuestingRole
+        | v2::PredefinedToken::LorthosTheTidemaker => {
+            Err(LoweringError::Unsupported("v2:wave6:token:deep-dish-pizza"))
         }
     }
 }

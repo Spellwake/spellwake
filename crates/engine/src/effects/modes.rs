@@ -420,7 +420,15 @@ impl EffectWindow {
             };
             (0, capped)
         } else {
-            (usize::from(spec.minimum), usize::from(spec.maximum))
+            let mut max_modes = usize::from(spec.maximum);
+            if let Some((cond, cond_max)) = &spec.conditional_maximum {
+                let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                if cond.comparison.evaluate(&lhs, &rhs) {
+                    max_modes = max_modes.max(usize::from(*cond_max));
+                }
+            }
+            (usize::from(spec.minimum), max_modes)
         };
         let random_choices_owned: Vec<CastMode>;
         let effective_choices: &[CastMode] = if spec.random && !available_indices.is_empty() {
@@ -520,7 +528,19 @@ impl EffectWindow {
                         |clause, target| legal(choice.mode, clause, target),
                     )?;
                 instructions.extend(expanded_ops);
-                modes.extend(expanded_segments);
+                if expanded_segments.is_empty() {
+                    modes.push(SelectedMode {
+                        printed: choice.mode,
+                        reported: true,
+                        clause: None,
+                        extra_targets: Vec::new(),
+                        start: base_offset,
+                        end: instructions.len(),
+                        target: None,
+                    });
+                } else {
+                    modes.extend(expanded_segments);
+                }
                 targets.extend(expanded_targets);
                 continue;
             }
@@ -844,8 +864,14 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
     ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
+        let mut bound_body = body.clone();
+        for op in &mut bound_body.instructions {
+            if let Instruction::FixedTargetClause(clause) = op {
+                clause.target = clause.target.clone().with_ability_source(source.object);
+            }
+        }
         let (instructions, segments, targets) = self.expand_fixed_clauses_rebased(
-            body,
+            &bound_body,
             choices,
             0,
             0,
@@ -941,6 +967,43 @@ impl EffectWindow {
             .iter()
             .filter(|mode| mode.reported)
             .map(|mode| mode.printed)
+    }
+
+    /// If `entry` selected one or more true modes (CR 700.2), record a `ChoiceCategory::Modal`
+    /// entry in `choice_history` and return the corresponding `RulesOccurrence::ChoiceMade` so
+    /// dilemma / modal-choice triggers and per-turn counters observe it.
+    pub(super) fn record_modal_choice_if_any(
+        &mut self,
+        entry: StackEntryId,
+        chooser: SeatId,
+        source: Option<ObjectId>,
+    ) -> Option<crate::occurrence::RulesOccurrence> {
+        let option_indices: Vec<u8> = self.chosen_spell_modes(entry).collect();
+        if option_indices.is_empty() {
+            return None;
+        }
+        let chosen_count = option_indices.len();
+        let count = self
+            .characteristics
+            .modal_choices_this_turn
+            .entry(chooser)
+            .or_insert(0);
+        *count = count.saturating_add(1);
+        self.choice_history.push(crate::toolbox::ChoiceRecord {
+            turn: self.current_turn_number,
+            chooser,
+            source,
+            category: crate::toolbox::ChoiceCategory::Modal,
+            option_indices: option_indices.clone(),
+            chosen_count,
+        });
+        Some(crate::occurrence::RulesOccurrence::ChoiceMade {
+            chooser,
+            source,
+            category: crate::toolbox::ChoiceCategory::Modal,
+            option_indices,
+            chosen_count,
+        })
     }
 
     pub(super) fn mode_target_contract(

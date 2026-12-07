@@ -30,6 +30,7 @@ mod admission_receipt_routes;
 mod ante_routes;
 mod automation_routes;
 mod ballot_routes;
+mod bug_report_routes;
 mod catalogue_routes;
 mod chat_notification_routes;
 mod command_routes;
@@ -366,6 +367,8 @@ impl ApiConfig {
 
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 256;
 const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 512;
+const DEFAULT_MAX_STREAMS_PER_ACCOUNT: usize = 8;
+const MAX_RATE_LIMIT_BUCKETS: usize = 16_384;
 const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(50);
 
 fn configured_limit(name: &str, default: usize) -> usize {
@@ -376,13 +379,39 @@ fn configured_limit(name: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-type RateLimitBuckets = Arc<Mutex<HashMap<(String, bool), (f64, Instant)>>>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProxyTrustMode {
+    Fly,
+    Xff,
+    Direct,
+}
+
+impl ProxyTrustMode {
+    fn from_env() -> Self {
+        match std::env::var("SPELLWAKE_TRUST_PROXY")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("fly") => Self::Fly,
+            Some("xff") | Some("render") => Self::Xff,
+            Some("direct") | Some("none") => Self::Direct,
+            _ if std::env::var_os("FLY_APP_NAME").is_some() => Self::Fly,
+            _ => Self::Direct,
+        }
+    }
+}
+
+type RateLimitBuckets = Arc<Mutex<lru::LruCache<(String, bool), (f64, Instant)>>>;
 
 #[derive(Clone)]
 struct RateLimiter {
     buckets: RateLimitBuckets,
     general_per_min: f64,
     unauth_per_min: f64,
+    proxy_trust: ProxyTrustMode,
 }
 
 impl RateLimiter {
@@ -395,10 +424,13 @@ impl RateLimiter {
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(20);
+        let capacity = std::num::NonZeroUsize::new(MAX_RATE_LIMIT_BUCKETS)
+            .expect("MAX_RATE_LIMIT_BUCKETS is non-zero");
         Self {
-            buckets: Arc::new(Mutex::new(HashMap::new())),
+            buckets: Arc::new(Mutex::new(lru::LruCache::new(capacity))),
             general_per_min: f64::from(general),
             unauth_per_min: f64::from(unauth),
+            proxy_trust: ProxyTrustMode::from_env(),
         }
     }
 
@@ -416,13 +448,8 @@ impl RateLimiter {
         let Ok(mut guard) = self.buckets.lock() else {
             return true;
         };
-        if guard.len() > 8192 {
-            guard
-                .retain(|_, (_, ts)| now.saturating_duration_since(*ts) < Duration::from_secs(120));
-        }
-        let entry = guard
-            .entry((client_key.to_owned(), unauthenticated_sensitive))
-            .or_insert((capacity, now));
+        let key = (client_key.to_owned(), unauthenticated_sensitive);
+        let entry = guard.get_or_insert_mut(key, || (capacity, now));
         let elapsed = now.saturating_duration_since(entry.1).as_secs_f64();
         entry.0 = (entry.0 + elapsed * refill_per_sec).min(capacity);
         entry.1 = now;
@@ -435,30 +462,123 @@ impl RateLimiter {
     }
 }
 
-fn client_ip_key(request: &Request) -> Option<String> {
-    if let Some(ip) = request
+fn header_ip(request: &Request, name: &str) -> Option<String> {
+    request
         .headers()
-        .get("fly-client-ip")
+        .get(name)
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| s.parse::<IpAddr>().is_ok())
-    {
-        return Some(ip.to_owned());
-    }
-    if let Some(ip) = request
+        .map(str::to_owned)
+}
+
+fn rightmost_xff_ip(request: &Request) -> Option<String> {
+    request
         .headers()
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
+        .and_then(|s| s.rsplit(',').next())
         .map(str::trim)
         .filter(|s| s.parse::<IpAddr>().is_ok())
-    {
-        return Some(ip.to_owned());
-    }
-    request
+        .map(str::to_owned)
+}
+
+fn client_ip_key(request: &Request, mode: ProxyTrustMode) -> Option<String> {
+    let connect_ip = request
         .extensions()
         .get::<axum::extract::ConnectInfo<SocketAddr>>()
-        .map(|info| info.0.ip().to_string())
+        .map(|info| info.0.ip().to_string());
+    match mode {
+        ProxyTrustMode::Fly => header_ip(request, "fly-client-ip")
+            .or_else(|| rightmost_xff_ip(request))
+            .or(connect_ip),
+        ProxyTrustMode::Xff => rightmost_xff_ip(request).or(connect_ip),
+        // On direct/unconfigured TCP connections, prefer peer socket address so clients
+        // cannot spoof headers. Only fall back to proxy headers when ConnectInfo is absent
+        // (e.g., in-process router tests).
+        ProxyTrustMode::Direct => connect_ip
+            .or_else(|| header_ip(request, "fly-client-ip"))
+            .or_else(|| rightmost_xff_ip(request)),
+    }
+}
+
+#[derive(Clone)]
+struct AccountStreamTracker {
+    counts: Arc<Mutex<HashMap<Uuid, usize>>>,
+    max_per_account: usize,
+}
+
+impl AccountStreamTracker {
+    fn new(max_per_account: usize) -> Self {
+        Self {
+            counts: Arc::new(Mutex::new(HashMap::new())),
+            max_per_account,
+        }
+    }
+
+    fn try_acquire(&self, owner: Uuid) -> Option<AccountStreamGuard> {
+        let mut guard = self.counts.lock().ok()?;
+        let count = guard.entry(owner).or_insert(0);
+        if *count >= self.max_per_account {
+            return None;
+        }
+        *count += 1;
+        Some(AccountStreamGuard {
+            counts: Arc::clone(&self.counts),
+            owner,
+        })
+    }
+}
+
+pub(super) struct AccountStreamGuard {
+    counts: Arc<Mutex<HashMap<Uuid, usize>>>,
+    owner: Uuid,
+}
+
+impl Drop for AccountStreamGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.counts.lock()
+            && let Some(count) = guard.get_mut(&self.owner)
+        {
+            if *count <= 1 {
+                guard.remove(&self.owner);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TableChatLimiter {
+    buckets:
+        Arc<Mutex<lru::LruCache<(Uuid, Uuid), crate::anti_rope_clock::TableBroadcastRateLimiter>>>,
+    started: Instant,
+}
+
+impl TableChatLimiter {
+    fn new() -> Self {
+        let capacity = std::num::NonZeroUsize::new(MAX_RATE_LIMIT_BUCKETS)
+            .expect("MAX_RATE_LIMIT_BUCKETS is non-zero");
+        Self {
+            buckets: Arc::new(Mutex::new(lru::LruCache::new(capacity))),
+            started: Instant::now(),
+        }
+    }
+
+    fn allow(&self, match_id: Uuid, account_id: Uuid) -> bool {
+        let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let Ok(mut guard) = self.buckets.lock() else {
+            return true;
+        };
+        let limiter = guard.get_or_insert_mut((match_id, account_id), || {
+            crate::anti_rope_clock::TableBroadcastRateLimiter::new(
+                crate::anti_rope_clock::TableBroadcastKind::ChatMessage,
+                now_ms,
+            )
+        });
+        limiter.allow(now_ms)
+    }
 }
 
 #[derive(Clone)]
@@ -466,6 +586,8 @@ struct ApiState {
     config: Arc<ApiConfig>,
     permits: Arc<Semaphore>,
     stream_permits: Arc<Semaphore>,
+    account_streams: AccountStreamTracker,
+    chat_limiter: TableChatLimiter,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
@@ -479,6 +601,11 @@ impl ApiState {
                 "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
                 DEFAULT_MAX_CONCURRENT_STREAMS,
             ))),
+            account_streams: AccountStreamTracker::new(configured_limit(
+                "SPELLWAKE_API_MAX_STREAMS_PER_ACCOUNT",
+                DEFAULT_MAX_STREAMS_PER_ACCOUNT,
+            )),
+            chat_limiter: TableChatLimiter::new(),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
@@ -958,6 +1085,10 @@ fn router_with_state(state: ApiState) -> Router {
             get(custom_card_routes::owner_art),
         )
         .route(
+            "/v1/custom-cards/revisions/{revision}/baked/{face}",
+            get(custom_card_routes::owner_baked_face).put(custom_card_routes::put_owner_baked_face),
+        )
+        .route(
             "/v1/rooms/{room}/lent-decks/{deck}/face-art/{revision}",
             get(custom_card_routes::lent_deck_face_art),
         )
@@ -998,6 +1129,7 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/cubes/{cube}/revisions",
             post(cube_routes::save_revision),
         )
+        .route("/v1/cubes/{cube}/duplicate", post(cube_routes::duplicate))
         // Unified Event & Lobby System
         .route(
             "/v1/events",
@@ -1060,6 +1192,11 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/predictions/markets/{market}/bet",
             post(ui_surface_routes::prediction_bet),
         )
+        .route(
+            "/v1/bug-reports",
+            post(bug_report_routes::create_bug_report)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
         .route("/v1/rooms/{room}/game", get(ui_surface_routes::room_game))
         .route(
             "/v1/rooms/{room}/detail",
@@ -1101,6 +1238,14 @@ fn router_with_state(state: ApiState) -> Router {
             get(feature_routes::sealed_product_catalog),
         )
         .route("/v1/supply/shop", get(feature_routes::set_supply_shop))
+        .route(
+            "/v1/supply/shop/quote",
+            get(feature_routes::sealed_product_quote),
+        )
+        .route(
+            "/v1/supply/shop/buy",
+            post(feature_routes::buy_sealed_product),
+        )
         .route(
             "/v1/decks/revisions/{revision}/bracket",
             get(feature_routes::deck_bracket_badge),
@@ -1154,8 +1299,16 @@ fn router_with_state(state: ApiState) -> Router {
             post(feature_routes::fill_buy_order),
         )
         .route(
+            "/v1/league/milestones",
+            get(feature_routes::read_league_milestones),
+        )
+        .route(
             "/v1/league/milestones/start",
             post(feature_routes::start_milestone_questline),
+        )
+        .route(
+            "/v1/league/milestones/{milestone}/abandon",
+            post(feature_routes::abandon_milestone_questline),
         )
         .route("/v1/webhooks/stripe", post(stripe_webhook))
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
@@ -1177,7 +1330,7 @@ fn router_with_state(state: ApiState) -> Router {
                     let path = request.uri().path().to_owned();
                     let is_private = path != "/health";
                     let started = Instant::now();
-                    if is_private && let Some(ip) = client_ip_key(&request) {
+                    if is_private && let Some(ip) = client_ip_key(&request, limiter.proxy_trust) {
                         let sensitive_unauth = path == "/v1/account/deletion/observe";
                         if !limiter.allow(&ip, sensitive_unauth) {
                             tracing::warn!(
@@ -1186,14 +1339,16 @@ fn router_with_state(state: ApiState) -> Router {
                                 http.status = 429_u16,
                                 "request rate limited"
                             );
-                            return command_routes::private(fail(
+                            let mut limited = command_routes::private(fail(
                                 StatusCode::TOO_MANY_REQUESTS,
                                 "rate",
                                 "limited",
                             ));
+                            apply_security_headers(limited.headers_mut());
+                            return limited;
                         }
                     }
-                    let response = next.run(request).await;
+                    let mut response = next.run(request).await;
                     let status = response.status().as_u16();
                     let latency_ms = started.elapsed().as_millis() as u64;
                     if status >= 500 {
@@ -1213,6 +1368,7 @@ fn router_with_state(state: ApiState) -> Router {
                             "request completed"
                         );
                     }
+                    apply_security_headers(response.headers_mut());
                     if is_private
                         && !(status == 200 && custom_card_routes::is_immutable_art_path(&path))
                     {
@@ -1225,6 +1381,21 @@ fn router_with_state(state: ApiState) -> Router {
         }))
         .layer(cors)
         .with_state(state)
+}
+
+fn apply_security_headers(headers: &mut HeaderMap) {
+    headers
+        .entry(header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert_with(|| HeaderValue::from_static("nosniff"));
+    headers
+        .entry(header::X_FRAME_OPTIONS)
+        .or_insert_with(|| HeaderValue::from_static("DENY"));
+    headers
+        .entry(header::REFERRER_POLICY)
+        .or_insert_with(|| HeaderValue::from_static("no-referrer"));
+    headers
+        .entry(header::STRICT_TRANSPORT_SECURITY)
+        .or_insert_with(|| HeaderValue::from_static("max-age=31536000; includeSubDomains"));
 }
 
 #[derive(Deserialize)]

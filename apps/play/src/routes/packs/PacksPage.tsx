@@ -17,6 +17,7 @@ import {
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BrowseTile,
@@ -38,13 +39,16 @@ import { useNewCollectionItems } from "../../collection/use-new-collection-items
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
+import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+} from "@spellwake/sealed-products";
 import { SealedProductStill } from "./SealedProductStill";
 import { useSetShowcaseArt } from "./pack-assets";
 import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
 const ALL_SETS = "All sets";
-const LOADING_TILES = 4;
 const GAP_COPY = {
   "signed-out": { title: "Sign in to see your packs" },
   unregistered: { title: "Finish creating your account" },
@@ -257,6 +261,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           <div className={s.filterSelect}>
             <SelectMenu
               label="Set"
+              variant="toolbar"
               value={chosenSet ?? ALL_SETS}
               options={[ALL_SETS, ...sets].map((value) => ({
                 value,
@@ -292,21 +297,9 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         }
       >
         {source.status === "loading" ? (
-          <div
-            className={stageStyles.scroll}
-            role="status"
-            aria-label="Loading packs"
-          >
-            <ul className={stageStyles.grid} aria-hidden="true">
-              {Array.from({ length: LOADING_TILES }, (_, index) => (
-                <li key={index} className={s.tile}>
-                  <span className={s.wrapperSlot}>
-                    <span className={s.blank} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <StageEmpty>
+            <EmblemLoader label="Loading packs" />
+          </StageEmpty>
         ) : visible.length > 0 ? (
           <div
             ref={scrollRef}
@@ -316,7 +309,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             tabIndex={-1}
           >
             <ul className={stageStyles.grid}>
-              {visible.map((pack) => {
+              {visible.map((pack, index) => {
                 const isSelected = selected?.id === pack.id;
                 return (
                   <li key={pack.id} className={s.tile}>
@@ -345,16 +338,29 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                           />
                         ) : undefined
                       }
-                      art={
-                        <SealedProductStill
-                          setCode={pack.setCode ?? "MTG"}
-                          setName={pack.setName}
-                          title={pack.product}
-                          productLine="play_booster"
-                          modelKind="booster_pack"
-                          artUrl={pack.keyArtUrl ?? null}
-                        />
-                      }
+                      art={(() => {
+                        const productLine =
+                          pack.productLine ??
+                          classifyMtgjsonProductLine(
+                            undefined,
+                            undefined,
+                            pack.product,
+                          );
+                        const modelKind =
+                          pack.modelKind ?? productLineToModelKind(productLine);
+                        return (
+                          <SealedProductStill
+                            setCode={pack.setCode ?? "MTG"}
+                            setName={pack.setName}
+                            title={pack.product}
+                            productLine={productLine}
+                            modelKind={modelKind}
+                            artUrl={pack.keyArtUrl ?? null}
+                            packCount={pack.packCount ?? null}
+                            eager={index < 12}
+                          />
+                        );
+                      })()}
                     >
                       <span className={s.tileFooterRow}>
                         <span className={stageStyles.tileBody}>
@@ -419,14 +425,28 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             selectionKey={selected.id}
           >
             <div className={stageStyles.inspectorBody}>
-              <SealedPreviewStage
-                setCode={selected.setCode ?? "MTG"}
-                setName={selected.setName}
-                title={selected.product}
-                productLine="play_booster"
-                modelKind="booster_pack"
-                artUrl={selected.keyArtUrl ?? null}
-              />
+              {(() => {
+                const productLine =
+                  selected.productLine ??
+                  classifyMtgjsonProductLine(
+                    undefined,
+                    undefined,
+                    selected.product,
+                  );
+                const modelKind =
+                  selected.modelKind ?? productLineToModelKind(productLine);
+                return (
+                  <SealedPreviewStage
+                    setCode={selected.setCode ?? "MTG"}
+                    setName={selected.setName}
+                    title={selected.product}
+                    productLine={productLine}
+                    modelKind={modelKind}
+                    artUrl={selected.keyArtUrl ?? null}
+                    packCount={selected.packCount ?? null}
+                  />
+                );
+              })()}
               <header className={stageStyles.inspectorHeader}>
                 <p className={stageStyles.inspectorEyebrow}>
                   <SetBadge

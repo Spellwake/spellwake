@@ -25,6 +25,7 @@ mod subject_rules_ext;
 use cond_ext::{parse_static_condition, parse_static_scale_expr, parse_static_value_expr};
 use cost_modifiers::{parse_cost_modifier, parse_next_spell_modifier};
 use global_rules::parse_global_static_ability;
+pub(crate) use global_rules::parse_gotcha_static;
 use player_rules::parse_player_static_ability;
 
 pub(super) fn and_cond(prev: Option<ConditionExpr>, extra: ConditionExpr) -> ConditionExpr {
@@ -64,7 +65,7 @@ pub(super) fn bound_player_for_inner_cond(player: PlayerRef) -> PlayerRef {
     }
 }
 
-fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
+pub(crate) fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
     match st {
         StaticAbility::ContinuousModifyPT { subject, .. }
         | StaticAbility::GrantKeywords { subject, .. }
@@ -111,7 +112,66 @@ fn rewrite_anaphora_subject_ref(subj: &mut SubjectRef, target: &SubjectRef) {
     }
 }
 
-fn rewrite_anaphora_subject_in_static(st: &mut StaticAbility, target: &SubjectRef) {
+/// Resolve plural pronoun `"they"` in a follow-up static sentence (e.g. Radiant Destiny:
+/// "Creatures you control of the chosen type get +1/+1. As long as you have the city's
+/// blessing, they also have vigilance.") when the preceding static sentence in the same
+/// paragraph has a plural object subject and the follow-up sentence parsed `"they"` as
+/// `SubjectRef::Player(PlayerRef::ThatPlayer)` or `SubjectRef::Anaphora(AnaphoraRef::Them)`.
+pub(crate) fn rewrite_plural_anaphora_in_static(st: &mut StaticAbility, target: &SubjectRef) {
+    if !matches!(
+        target,
+        SubjectRef::All(_) | SubjectRef::Each(_) | SubjectRef::Group(_)
+    ) {
+        return;
+    }
+    match st {
+        StaticAbility::GrantKeywords {
+            subject, keywords, ..
+        } => {
+            let any_non_player_kw = keywords.iter().any(|k| {
+                !matches!(
+                    k.kind,
+                    crate::v2::ir::KeywordKind::Hexproof
+                        | crate::v2::ir::KeywordKind::Shroud
+                        | crate::v2::ir::KeywordKind::Protection
+                )
+            });
+            if matches!(
+                subject,
+                SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::Them)
+            ) || (any_non_player_kw
+                && matches!(subject, SubjectRef::Player(PlayerRef::ThatPlayer)))
+            {
+                *subject = target.clone();
+            }
+        }
+        StaticAbility::ContinuousModifyPT { subject, .. }
+        | StaticAbility::GrantAbility { subject, .. }
+        | StaticAbility::SetSubtypes { subject, .. }
+        | StaticAbility::SetCardTypes { subject, .. }
+        | StaticAbility::RemoveAllAbilities { subject, .. }
+        | StaticAbility::SetBasePT { subject, .. } => {
+            if matches!(
+                subject,
+                SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::Them)
+                    | SubjectRef::Player(PlayerRef::ThatPlayer)
+            ) {
+                *subject = target.clone();
+            }
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            rewrite_plural_anaphora_in_static(inner, target);
+        }
+        StaticAbility::Compound(items) => {
+            for item in items {
+                rewrite_plural_anaphora_in_static(item, target);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn rewrite_anaphora_subject_in_static(st: &mut StaticAbility, target: &SubjectRef) {
     match st {
         StaticAbility::ContinuousModifyPT { subject, .. }
         | StaticAbility::GrantKeywords { subject, .. }
@@ -906,6 +966,13 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
     if during_each_players_turn {
         bind_active_player_anaphora(&mut st);
     }
+    if let StaticAbility::Compound(ref mut parts) = st {
+        for idx in 1..parts.len() {
+            if let Some(prev_subj) = primary_subject_of_static(&parts[idx - 1]).cloned() {
+                rewrite_plural_anaphora_in_static(&mut parts[idx], &prev_subj);
+            }
+        }
+    }
     Ok(st)
 }
 
@@ -928,6 +995,11 @@ fn parse_static_ability_inner(
                 return Err(ts.err("expected `,` after `As long as <condition>`"));
             }
             Some(c)
+        } else if ts.eat_phrase(&["while", "attacking"]) && ts.eat_comma() {
+            Some(ConditionExpr::SubjectState {
+                subject: Box::new(SubjectRef::SelfObject),
+                state: crate::v2::ir::ObjectStateKind::Attacking,
+            })
         } else if ts.eat_any_phrase(&[
             &["during", "your", "turn"],
             &["during", "each", "of", "your", "turns"],
@@ -942,6 +1014,11 @@ fn parse_static_ability_inner(
             Some(ConditionExpr::EventCheck(EventCheckKind::DuringStep(
                 TurnStepAst::BeginningOfCombat,
             )))
+        } else if ts.eat_phrase(&["during", "your", "main", "phase"]) && ts.eat_comma() {
+            Some(ConditionExpr::And(
+                Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn)),
+                Box::new(ConditionExpr::Flag(ConditionFlag::IsMainPhase)),
+            ))
         } else if ts.eat_phrase(&["during", "your", "end", "step"]) && ts.eat_comma() {
             Some(ConditionExpr::And(
                 Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn)),
@@ -976,6 +1053,93 @@ fn parse_static_ability_inner(
             Some(c) => condition = Some(and_cond(condition, c)),
             None => break,
         }
+    }
+
+    // CR 309: `You can't enter this dungeon unless you "venture into (~|Undercity)."` (`Undercity`)
+    {
+        let dcp = ts.checkpoint();
+        if let Some(ab) = try_parse_wave4_static_ability(ts, condition.clone()) {
+            return Ok(ab);
+        }
+        ts.restore(dcp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "can't", "enter", "this", "dungeon", "unless", "you"])
+            && let Some(crate::v2::lexer::TokenKind::Quoted(q)) = ts.peek().map(|t| &t.kind)
+        {
+            let q_low = q.trim().trim_end_matches('.').to_ascii_lowercase();
+            if q_low == "venture into ~" || q_low == "venture into undercity" {
+                ts.next_tok();
+                let _ = ts.eat_period();
+                if ts.is_eof() {
+                    return Ok(player_rules::wrap_optional_cond(
+                        StaticAbility::EnterDungeonOnlyVia(
+                            crate::v2::ir::PlayerActionKind::VentureIntoUndercity,
+                        ),
+                        condition,
+                    ));
+                }
+            }
+        }
+        ts.restore(dcp);
+    }
+
+    // CR 116.2: `Any time <player> could cast a sorcery, <effects>` (`Talon Gates`)
+    {
+        let scp = ts.checkpoint();
+        if ts.eat_phrase(&["any", "time"])
+            && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["could", "cast", "a", "sorcery"])
+            && ts.eat_comma()
+            && let Some(first_tok) = ts.peek()
+        {
+            let rest_start = first_tok.span.start;
+            let rest_end = ts.tokens.last().map_or(rest_start, |t| t.span.end);
+            let rest_str = ts.source.get(rest_start..rest_end).unwrap_or("").trim();
+            if !rest_str.is_empty()
+                && let Ok(body) = crate::v2::clause::parse_effect_body_str(rest_str, ts.vocab)
+                && !body.is_empty()
+            {
+                let eof_ts = TokenStream::new(rest_str, &[], ts.vocab, crate::ParseStage::Effect);
+                ts.commit_substream_eof(ts.tokens.len(), &eof_ts);
+                return Ok(player_rules::wrap_optional_cond(
+                    StaticAbility::SorcerySpeedSpecialAction { player, body },
+                    condition,
+                ));
+            }
+        }
+        ts.restore(scp);
+    }
+
+    // Leading `For every <N> <filter>, <static>` (`Meatsqueak, Hoard Lord`)
+    {
+        let fcp = ts.checkpoint();
+        if ts.eat_phrase(&["for", "every"])
+            && let Some(n) = ts.next_number(false)
+            && n > 0
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_comma()
+            && let Ok(mut inner) = try_parse(ts, |s| parse_static_core(s, condition.clone()))
+        {
+            let _ = ts.eat_period();
+            if ts.is_eof()
+                && let StaticAbility::ContinuousModifyPT {
+                    scale: ref mut sc, ..
+                } = inner
+                && sc.is_none()
+            {
+                let scale_expr = ValueExpr::Div {
+                    expr: Box::new(ValueExpr::Count(Box::new(flt))),
+                    denom: n,
+                    rounding: crate::ast::Rounding::Down,
+                };
+                *sc = Some(Box::new(scale_expr));
+                return Ok(inner);
+            }
+        }
+        ts.restore(fcp);
     }
 
     // Strip trailing `as long as <condition>` if present!
@@ -1100,8 +1264,17 @@ fn parse_static_ability_inner(
     if let Some(st) = try_trailing_phrase_cond(
         ts,
         end_trim,
+        &["during", "your", "combat", "phase"],
+        ConditionExpr::Flag(ConditionFlag::IsYourCombatPhase),
+        &condition,
+    ) {
+        return Ok(st);
+    }
+    if let Some(st) = try_trailing_phrase_cond(
+        ts,
+        end_trim,
         &["during", "combat"],
-        ConditionExpr::EventCheck(EventCheckKind::DuringStep(TurnStepAst::BeginningOfCombat)),
+        ConditionExpr::Flag(ConditionFlag::IsCombatPhase),
         &condition,
     ) {
         return Ok(st);
@@ -1876,6 +2049,7 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
             !parts.is_empty() && parts.iter().all(ability_preserves_condition)
         }
         StaticAbility::SkipStep { .. }
+        | StaticAbility::OnlyPlayersCan { .. }
         | StaticAbility::SetSubtypes { .. }
         | StaticAbility::SetCardTypes { .. }
         | StaticAbility::RemoveAllAbilities { .. }
@@ -1959,9 +2133,564 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::HasAbilitiesOfStickers { .. }
         | StaticAbility::LandsOfFirstChosenTypeAreSecond
         | StaticAbility::AssignCombatDamageFlexible { .. }
-        | StaticAbility::CopyKeywordExceptions(_) => false,
+        | StaticAbility::CopyKeywordExceptions(_)
+        | StaticAbility::CommanderDeckRule(_)
+        | StaticAbility::AsSetInMotion(_)
+        | StaticAbility::PlanarDieBlankIsChaos
+        | StaticAbility::SorcerySpeedSpecialAction { .. }
+        | StaticAbility::EnterDungeonOnlyVia(_)
+        | StaticAbility::MaxSpeed(_)
+        | StaticAbility::AdditionalCardPlayStatic { .. }
+        | StaticAbility::OnDayNightTransition { .. }
+        | StaticAbility::PermanentsEnterNightbound
+        | StaticAbility::DayNightShiftRule { .. }
+        | StaticAbility::StateBasedActionsDontApply { .. }
+        | StaticAbility::ModifyMinimumDeckSize { .. }
+        | StaticAbility::BeforeOpeningHandChoice { .. }
+        | StaticAbility::StartingDeckRestriction { .. }
+        | StaticAbility::AdditionalOpeningHand { .. }
+        | StaticAbility::TapToRerollDie { .. }
+        | StaticAbility::ModifyDieRollResult { .. }
+        | StaticAbility::TopOfLibraryIsFoodToken { .. }
+        | StaticAbility::AllGraveyardsAreAlsoYours
+        | StaticAbility::MaximumLifeTotal { .. }
+        | StaticAbility::BountyVariantRule(_)
+        | StaticAbility::BountyRewardLevels(_)
+        | StaticAbility::PartyIsAlwaysFull { .. }
+        | StaticAbility::CanPlayOnlyFirstCardOfProgram(_)
+        | StaticAbility::AnimateLibrary { .. }
+        | StaticAbility::MayActivateAbilitiesFromZone { .. }
+        | StaticAbility::CombatDamageUsesTheStack
+        | StaticAbility::StackIsFifo
+        | StaticAbility::SequentialPhases
+        | StaticAbility::ObjectsAreTokens(_)
+        | StaticAbility::TargetsChosenRandomly(_)
+        | StaticAbility::PregameStartInZone { .. }
+        | StaticAbility::CountsAsMultipleObjects { .. }
+        | StaticAbility::TokensBecomeCards { .. }
+        | StaticAbility::CanBlock(_)
+        | StaticAbility::CantAffectWithActions { .. }
+        | StaticAbility::TapToModifyDieRoll { .. }
+        | StaticAbility::DoubleDoublingEffects
+        | StaticAbility::ObjectsAreMonoAndContinuous(_)
+        | StaticAbility::MakeAllChoicesFor { .. }
+        | StaticAbility::OpponentsMustTargetSubtypeIfAble { .. }
+        | StaticAbility::OpeningHandRevealAction { .. }
+        | StaticAbility::MulliganRevealAction { .. }
+        | StaticAbility::SelfNameCantBeChosen
+        | StaticAbility::SubtypeCountsAsSubtype { .. }
+        | StaticAbility::UntilEndOfTurnEffectsDontEnd
+        | StaticAbility::YouChooseAllTargets
+        | StaticAbility::ChooseAnyNumberOfModes { .. }
+        | StaticAbility::PlayCardsAsWrittenIgnoreErrata
+        | StaticAbility::CanAttackDuringOpponentsTurns { .. }
+        | StaticAbility::CountersAreAlsoPredefinedTokens { .. }
+        | StaticAbility::GrantBonusPerOutsideCard { .. }
+        | StaticAbility::CastPermissionOnlyLifeLossMana
+        | StaticAbility::HasAllCardNames { .. }
+        | StaticAbility::MayChooseSelfWhileSearchingLibrary { .. }
+        | StaticAbility::LoseChosenKeywordOrAbilityWordAllZones { .. }
+        | StaticAbility::MayPlayCardsAsOtherCardsWithSameManaCost { .. }
+        | StaticAbility::SwapCoinFlipWithD20
+        | StaticAbility::SwapD20WithCoinFlip
+        | StaticAbility::EntersAsCopyOfXDifferentCreatures { .. }
+        | StaticAbility::LoyaltyEqualsCount { .. }
+        | StaticAbility::GrantAdventureToCards { .. }
+        | StaticAbility::Ransom { .. }
+        | StaticAbility::ToughnessBecomesLoyalty { .. }
+        | StaticAbility::GrantLoyaltyAbilities { .. }
+        | StaticAbility::SecretMission { .. }
+        | StaticAbility::MayCastDuringOpponentsCombat { .. }
+        | StaticAbility::AdditionalCombatAfterOpponentsFirstCombat { .. }
+        | StaticAbility::ReverseTurnPhases
+        | StaticAbility::ReverseTurnOrder
+        | StaticAbility::AsEntersChooseConsonantExcluding { .. }
+        | StaticAbility::AsEntersChooseNamedMagicCharacter
+        | StaticAbility::AsEntersChooseNumberAndAdjacent
+        | StaticAbility::ChangeAllChosenNumberInstancesInText
+        | StaticAbility::UninstallDieResultToReplaceRoll
+        | StaticAbility::EntersWithSwitchState { .. }
+        | StaticAbility::PlayWithLibrariesTopRevealed { .. }
+        | StaticAbility::ShareAttachmentsWith { .. }
+        | StaticAbility::ShareCountersAndStickersWith { .. }
+        | StaticAbility::EnchantedGraveyardIsCreature
+        | StaticAbility::EntersWithCounterOnTrack { .. }
+        | StaticAbility::ChecklistNodes { .. }
+        | StaticAbility::ChecklistCardTypes { .. }
+        | StaticAbility::ChecklistObjective { .. }
+        | StaticAbility::CounterThresholdAbility { .. }
+        | StaticAbility::EntersChooseFromCategories
+        | StaticAbility::CategoryChoiceRow { .. }
+        | StaticAbility::LegacyPointOptionRow { .. }
+        | StaticAbility::StageFace { .. }
+        | StaticAbility::EntersSecretlyNoteWord { .. }
+        | StaticAbility::EntersSecretChoiceMatch { .. }
+        | StaticAbility::MayChooseNotToUntapWithEffect { .. }
+        | StaticAbility::MayEnterStuckTo { .. }
+        | StaticAbility::ConsumesAndConfusesEnchantedCreature
+        | StaticAbility::Gotcha { .. }
+        | StaticAbility::MustSpeakInVoice { .. }
+        | StaticAbility::BeforeGameChooseKeywordOrAbilityWord
+        | StaticAbility::ActivateAugmentAsInstant => false,
+        StaticAbility::PlayerCantSacrifice { condition, .. }
+        | StaticAbility::HideOrSneakFromHand { condition, .. } => condition.is_some(),
         StaticAbility::DeckAlsoAllowsLands { inner } => ability_preserves_condition(inner),
+        StaticAbility::ColorOfPlayerEyes { .. }
+        | StaticAbility::EntersWithUpToPhysicalCounters { .. }
+        | StaticAbility::EntersWithBodyParts { .. }
+        | StaticAbility::AsEntersChooseBodyPart { .. }
+        | StaticAbility::FirstTimeSayChosenWordChallenge { .. }
+        | StaticAbility::BeforeCastSpellSayWordOrCounter { .. }
+        | StaticAbility::WhileSearchingLibraryAction { .. }
+        | StaticAbility::DeckConstructionChoiceHeader { .. }
+        | StaticAbility::DeckConstructionChoiceRow { .. } => false,
     }
+}
+
+fn parse_shuffle_unkept_hands_into_library(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["shuffle", "all", "but", "one", "of", "your", "hands"])
+        && ts.eat_word("into")
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_zone_ref),
+            Ok(crate::v2::ir::ZoneRef {
+                zone: crate::v2::ir::ZoneKind::Library,
+                owner: crate::v2::ir::ZoneOwner::You,
+            })
+        )
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+/// Wave 4 orthogonal static abilities: CR 730 Day/Night rules, CR 407 Ante deck rule,
+/// CR 704 SBA override, and official Conspiracy pregame/deck rules.
+fn try_parse_wave4_static_ability(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+
+    // 1. CR 730.2: `As it becomes (day|night), <effects>`
+    if ts.eat_phrase(&["as", "it", "becomes"]) {
+        let becomes_night = if ts.eat_word("day") {
+            Some(false)
+        } else if ts.eat_word("night") {
+            Some(true)
+        } else {
+            None
+        };
+        if let Some(becomes_night) = becomes_night
+            && ts.eat_comma()
+            && let Some(first_tok) = ts.peek()
+        {
+            let rest_start = first_tok.span.start;
+            let rest_end = ts.tokens.last().map_or(rest_start, |t| t.span.end);
+            let rest_str = ts.source.get(rest_start..rest_end).unwrap_or("").trim();
+            if !rest_str.is_empty()
+                && let Ok(body) = crate::v2::clause::parse_effect_body_str(rest_str, ts.vocab)
+                && !body.is_empty()
+            {
+                let eof_ts = TokenStream::new(rest_str, &[], ts.vocab, crate::ParseStage::Effect);
+                ts.commit_substream_eof(ts.tokens.len(), &eof_ts);
+                return Some(player_rules::wrap_optional_cond(
+                    StaticAbility::OnDayNightTransition {
+                        becomes_night,
+                        body,
+                    },
+                    condition,
+                ));
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // 2. CR 730.2b: `Permanents enter [the battlefield] nightbound.`
+    if ts.eat_any_phrase(&[
+        &["permanents", "enter", "the", "battlefield", "nightbound"],
+        &["permanents", "enter", "nightbound"],
+    ]) {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::PermanentsEnterNightbound,
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 3. CR 730.2a: `If a player casts (no spells | at least <N> spells) during their own turn, it becomes (day|night) next turn.`
+    if ts.eat_phrase(&["if", "a", "player", "casts"]) {
+        let (min_spells, max_spells) = if ts.eat_phrase(&["no", "spells"]) {
+            (None, Some(0u8))
+        } else if ts.eat_phrase(&["at", "least"])
+            && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.eat_any_word(&["spell", "spells"])
+        {
+            (Some(n), None)
+        } else {
+            (None, None)
+        };
+        if (min_spells.is_some() || max_spells.is_some())
+            && ts.eat_phrase(&["during", "their", "own", "turn"])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["it", "becomes"])
+        {
+            let becomes_night = if ts.eat_word("night") {
+                Some(true)
+            } else if ts.eat_word("day") {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(becomes_night) = becomes_night
+                && ts.eat_phrase(&["next", "turn"])
+            {
+                let _ = ts.eat_period();
+                if ts.is_eof() {
+                    return Some(player_rules::wrap_optional_cond(
+                        StaticAbility::DayNightShiftRule {
+                            min_spells,
+                            max_spells,
+                            becomes_night,
+                        },
+                        condition,
+                    ));
+                }
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // 4. CR 407.1: `Remove ~ from your deck before playing if you're not playing for ante.`
+    if is_remove_unless_ante_clause(ts) {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::GlobalFlag(StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte),
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 5. CR 704 override (`Rules Lawyer`): `State-based actions don't apply to <player> [or <flt>].`
+    if ts.eat_phrase(&["state-based", "actions", "don't", "apply", "to"])
+        && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+    {
+        let filter = if ts.eat_word("or") {
+            try_parse(ts, crate::v2::filter::parse_object_filter)
+                .ok()
+                .map(Box::new)
+        } else {
+            None
+        };
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::StateBasedActionsDontApply { player, filter },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 6. Conspiracy (`Power Play`): `You are the starting player. [If multiple players would be the starting player, one of those players is chosen at random.]`
+    if ts.eat_phrase(&["you", "are", "the", "starting", "player"]) {
+        let _ = ts.eat_period();
+        if !ts.is_eof() {
+            let tiebreak_ok = ts.eat_phrase(&[
+                "if", "multiple", "players", "would", "be", "the", "starting", "player",
+            ]) && ts.eat_comma()
+                && ts.eat_phrase(&[
+                    "one", "of", "those", "players", "is", "chosen", "at", "random",
+                ]);
+            if !tiebreak_ok {
+                ts.restore(cp);
+                return None;
+            }
+            let _ = ts.eat_period();
+        }
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::GlobalFlag(StaticFlagKind::YouAreStartingPlayer),
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 7. Conspiracy (`Advantageous Proclamation`): `Your minimum deck size is reduced by <N>.`
+    if ts.eat_phrase(&["your", "minimum", "deck", "size", "is", "reduced", "by"])
+        && let Some(n) = ts.next_number(false)
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::ModifyMinimumDeckSize {
+                    player: PlayerRef::You,
+                    delta: -n,
+                },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 8. Conspiracy (`Emissary's Ploy`): `Before drawing your opening hand, choose <n1>, <n2>, or <n3>.`
+    if ts.eat_phrase(&["before", "drawing", "your", "opening", "hand"])
+        && ts.eat_comma()
+        && ts.eat_word("choose")
+    {
+        let mut choices = Vec::new();
+        while let Some(n) = ts.next_number(false).and_then(|v| u32::try_from(v).ok()) {
+            choices.push(n);
+            let _ = ts.eat_comma();
+            let _ = ts.eat_word("or");
+        }
+        let _ = ts.eat_period();
+        if choices.len() >= 2 && ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::BeforeOpeningHandChoice { choices },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 9. Conspiracy (`Sovereign's Realm`): `Your starting deck can't have <flt> [and your starting hand size is <N>].`
+    if ts.eat_phrase(&["your", "starting", "deck", "can't", "have"])
+        && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
+    {
+        let starting_hand_size = if ts.eat_word("and")
+            && ts.eat_phrase(&["your", "starting", "hand", "size", "is"])
+            && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+        {
+            Some(n)
+        } else {
+            None
+        };
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::StartingDeckRestriction {
+                    forbidden_cards: Some(Box::new(flt)),
+                    starting_hand_size,
+                },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 10. Conspiracy (`Backup Plan`): `Draw an additional hand of <N> cards as the game begins. [Before taking mulligans, shuffle all but one of your hands into your library.]`
+    if ts.eat_phrase(&["draw", "an", "additional", "hand", "of"])
+        && let Some(cards) = ts.next_number(false).and_then(|v| u32::try_from(v).ok())
+        && ts.eat_phrase(&["cards", "as", "the", "game", "begins"])
+    {
+        let _ = ts.eat_period();
+        let shuffle_unkept_before_mulligans = if ts.eat_phrase(&["before", "taking", "mulligans"]) {
+            if ts.eat_comma() && parse_shuffle_unkept_hands_into_library(ts) {
+                true
+            } else {
+                ts.restore(cp);
+                return None;
+            }
+        } else {
+            false
+        };
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::AdditionalOpeningHand {
+                    cards,
+                    shuffle_unkept_before_mulligans,
+                },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 11. Unstable (`Wall of Fortune`): `You may tap an untapped <flt> to have any player reroll a die that player rolled.`
+    if ts.eat_phrase(&["you", "may", "tap"])
+        && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
+        && ts.eat_phrase(&["to", "have"])
+        && let Ok(target_player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_phrase(&["reroll", "a", "die", "that", "player", "rolled"])
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::TapToRerollDie {
+                    filter: Box::new(flt),
+                    target_player,
+                },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 12. Unstable (`Squirrel-Powered Scheme`): `Increase the result of each die you roll by <N>.`
+    if ts.eat_phrase(&["increase", "the", "result", "of", "each", "die"])
+        && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_any_word(&["roll", "rolls"])
+        && ts.eat_word("by")
+        && let Some(delta) = ts.next_number(false)
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::ModifyDieRollResult { player, delta },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 13. `The top card of your library is a Food token. [It's still a card.]` (`All-You-Can-Eat Buffet`)
+    if ts.eat_phrase(&["the", "top", "card", "of"])
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_zone_ref),
+            Ok(crate::v2::ir::ZoneRef {
+                zone: crate::v2::ir::ZoneKind::Library,
+                owner: crate::v2::ir::ZoneOwner::You,
+            })
+        )
+        && ts.eat_phrase(&["is", "a", "food", "token"])
+    {
+        let _ = ts.eat_period();
+        let still_card = ts.eat_phrase(&["it's", "still", "a", "card"])
+            || ts.eat_phrase(&["it", "is", "still", "a", "card"]);
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::TopOfLibraryIsFoodToken {
+                    player: PlayerRef::You,
+                    still_card,
+                },
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 14a. Unstable (`Graveyard Busybody`): `All graveyards are also your graveyards.`
+    if ts.eat_phrase(&["all", "graveyards", "are", "also", "your", "graveyards"]) {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::AllGraveyardsAreAlsoYours,
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 14b. Un-set (`Pinkie Pie`): `Your party consists of [each] <filter>, and your party is always full.`
+    if ts.eat_phrase(&["your", "party", "consists", "of"]) {
+        let _ = ts.eat_word("each");
+        if let Ok(filter) = try_parse(ts, parse_object_filter)
+            && !filter.is_empty()
+            && ts.eat_comma()
+            && ts.eat_phrase(&["and", "your", "party", "is", "always", "full"])
+        {
+            let _ = ts.eat_period();
+            if ts.is_eof() {
+                return Some(player_rules::wrap_optional_cond(
+                    StaticAbility::PartyIsAlwaysFull {
+                        filter: Box::new(filter),
+                    },
+                    condition,
+                ));
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // 15. Commander Bounty variant (`Wanted!`): deck setup and turn-based bounty offering/escalation rules
+    if let Some(rule) = try_parse_bounty_variant_rule(ts) {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::BountyVariantRule(rule),
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 14. Unstable (`Ninja`): `You may activate ~'s augment ability any time you could cast an instant.`
+    if ts.eat_phrase(&["you", "may", "activate"])
+        && ts.eat_tilde()
+        && ts.eat_word("'s")
+        && matches!(
+            try_parse(ts, crate::v2::keywords::parse_keyword_kind),
+            Ok(crate::v2::ir::KeywordKind::Augment)
+        )
+        && ts.eat_word("ability")
+        && ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(player_rules::wrap_optional_cond(
+                StaticAbility::ActivateAugmentAsInstant,
+                condition,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 15. Unstable (`Do-It-Yourself Seraph`): `~ has the text box of each card exiled with ~ in addition to its own.`
+    if ts.eat_tilde()
+        && ts.eat_phrase(&["has", "the", "text", "box", "of"])
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_subject_ref),
+            Ok(SubjectRef::Each(flt))
+                if *flt == ObjectFilter {
+                    any_card: true,
+                    flags: crate::v2::ir::FilterFlags::EXILED_WITH_SELF,
+                    ..Default::default()
+                }
+        )
+        && ts.eat_phrase(&["in", "addition", "to", "its", "own"])
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(StaticAbility::SubjectRule {
+                subject: SubjectRef::SelfObject,
+                rule: SubjectStaticRule::HasTextBoxOfExiledWithSelf,
+                condition,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    None
+}
+
+/// Parse the CR 407.1 ante deck-removal pregame clause:
+/// `Remove ~ from your deck before playing if you're not playing for ante`.
+pub(crate) fn is_remove_unless_ante_clause(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_word("remove")
+        && ts.eat_tilde()
+        && ts.eat_phrase(&["from", "your", "deck", "before", "playing"])
+        && ts.eat_word("if")
+        && parse_not_playing_for_ante_guard(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_not_playing_for_ante_guard(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["you're", "not", "playing", "for", "ante"])
 }
 
 fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind> {
@@ -2103,62 +2832,68 @@ fn parse_reduces_only_color_mana_sentence(ts: &mut TokenStream<'_>) -> Option<St
 
 pub(crate) fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let cp = ts.checkpoint();
-    if ts.eat_any_word(&["the", "its"])
-        && let Some(kw_word) = ts.next_word()
-        && let Some(keyword) = lookup_cost_formula_keyword(&kw_word.to_ascii_lowercase())
-        && ts.eat_phrase(&["cost", "is"])
-    {
-        let _ = ts.eat_phrase(&["equal", "to"]);
-        let owner_ok =
-            ts.eat_word("its") || (ts.eat_any_word(&["the", "that"]) && ts.eat_word("card's"));
-        if owner_ok && ts.eat_word("mana") && ts.eat_word("cost") {
-            if ts.eat_phrase(&["reduced", "by"])
-                && let Some(delta) = ts.eat_mana_cost()
-            {
-                return Some(StaticAbility::Compound(vec![
-                    StaticAbility::KeywordCostFormula {
-                        keyword,
-                        extra_cost: None,
-                    },
-                    StaticAbility::CostModifier {
-                        subject: ObjectFilter {
-                            any_spell: true,
-                            required_keywords: vec![keyword],
-                            ..Default::default()
+    if ts.eat_any_word(&["the", "its"]) {
+        let keyword = if ts.eat_phrase(&["beam", "me", "up"]) {
+            Some(crate::v2::ir::KeywordKind::BeamMeUp)
+        } else {
+            ts.next_word()
+                .and_then(|kw_word| lookup_cost_formula_keyword(&kw_word.to_ascii_lowercase()))
+        };
+        if let Some(keyword) = keyword
+            && ts.eat_phrase(&["cost", "is"])
+        {
+            let _ = ts.eat_phrase(&["equal", "to"]);
+            let owner_ok = ts.eat_word("its")
+                || (ts.eat_any_word(&["the", "that"]) && ts.eat_any_word(&["card's", "spell's"]));
+            if owner_ok && ts.eat_word("mana") && ts.eat_word("cost") {
+                if ts.eat_phrase(&["reduced", "by"])
+                    && let Some(delta) = ts.eat_mana_cost()
+                {
+                    return Some(StaticAbility::Compound(vec![
+                        StaticAbility::KeywordCostFormula {
+                            keyword,
+                            extra_cost: None,
                         },
-                        self_spell: false,
-                        delta,
-                        less: true,
-                        scale: None,
-                        min_mana: None,
-                        condition: None,
-                    },
-                ]));
-            }
-            if ts.peek_word().is_some_and(|w| {
-                matches!(
-                    w.to_ascii_lowercase().as_str(),
-                    "reduced" | "minus" | "less"
-                )
-            }) {
-                ts.restore(cp);
-                return None;
-            }
-            let extra_cost = if ts.eat_word("plus") {
-                match try_parse(ts, parse_cost_list) {
-                    Ok(costs) if !costs.is_empty() => Some(costs),
-                    _ => {
-                        ts.restore(cp);
-                        return None;
-                    }
+                        StaticAbility::CostModifier {
+                            subject: ObjectFilter {
+                                any_spell: true,
+                                required_keywords: vec![keyword],
+                                ..Default::default()
+                            },
+                            self_spell: false,
+                            delta,
+                            less: true,
+                            scale: None,
+                            min_mana: None,
+                            condition: None,
+                        },
+                    ]));
                 }
-            } else {
-                None
-            };
-            return Some(StaticAbility::KeywordCostFormula {
-                keyword,
-                extra_cost,
-            });
+                if ts.peek_word().is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "reduced" | "minus" | "less"
+                    )
+                }) {
+                    ts.restore(cp);
+                    return None;
+                }
+                let extra_cost = if ts.eat_word("plus") {
+                    match try_parse(ts, parse_cost_list) {
+                        Ok(costs) if !costs.is_empty() => Some(costs),
+                        _ => {
+                            ts.restore(cp);
+                            return None;
+                        }
+                    }
+                } else {
+                    None
+                };
+                return Some(StaticAbility::KeywordCostFormula {
+                    keyword,
+                    extra_cost,
+                });
+            }
         }
     }
     ts.restore(cp);
@@ -2526,11 +3261,22 @@ fn parse_static_core_inner(
     if ts.eat_phrase(&["players", "have", "no", "maximum", "hand", "size"])
         || ts.eat_phrase(&["each", "player", "has", "no", "maximum", "hand", "size"])
     {
-        return Ok(StaticAbility::PlayerRestriction {
+        let first = StaticAbility::PlayerRestriction {
             player: PlayerRef::EachPlayer,
             restriction: PlayerRestrictionKind::NoMaxHandSize,
-            condition,
-        });
+            condition: condition.clone(),
+        };
+        if parse_dont_lose_for_empty_library_tail(ts) {
+            return Ok(StaticAbility::Compound(vec![
+                first,
+                StaticAbility::PlayerRestriction {
+                    player: PlayerRef::EachPlayer,
+                    restriction: PlayerRestrictionKind::CantLoseForEmptyLibrary,
+                    condition,
+                },
+            ]));
+        }
+        return Ok(first);
     }
     // `No more than <N> creature(s) can attack [you/~] each combat` / `can block each combat`
     {
@@ -2799,7 +3545,7 @@ fn parse_static_core_inner(
             if ts.eat_word("cast") || ts.eat_word("play") {
                 let f1_start = ts.pos;
                 if let Ok(mut filter) = try_parse(ts, parse_object_filter)
-                    && filter.zones.len() <= 1
+                    && filter.zones.len() <= 2
                 {
                     let f1_end = ts.pos;
                     let mut zones =
@@ -3238,6 +3984,16 @@ fn parse_static_core_inner(
                         });
                     }
                     return Ok(wrap_compound(bans));
+                }
+                if !pay_life
+                    && let Some(flt) = sac_filter
+                    && (ts.is_eof() || ts.eat_period())
+                {
+                    return Ok(StaticAbility::PlayerCantSacrifice {
+                        player,
+                        filter: Box::new(flt),
+                        condition,
+                    });
                 }
                 ts.restore(pl_cp);
             }
@@ -3832,6 +4588,12 @@ fn parse_static_core_inner(
                 ]);
                 return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AllColors));
             }
+            if ts.eat_phrase(&["is", "the", "color", "of", "your", "eyes"]) {
+                return Ok(StaticAbility::ColorOfPlayerEyes {
+                    subject: Box::new(SubjectRef::SelfObject),
+                    player: PlayerRef::You,
+                });
+            }
             if ts.eat_phrase(&["enters", "prepared"]) {
                 return Ok(StaticAbility::GlobalFlag(StaticFlagKind::EntersPrepared));
             }
@@ -3865,22 +4627,45 @@ fn parse_static_core_inner(
                 });
             }
             if ts.eat_phrase(&["power", "is", "equal", "to"]) {
-                let val = parse_static_value_expr(ts)?;
-                let toughness = if ts.eat_phrase(&["and", "its", "toughness", "is", "equal", "to"])
-                {
-                    if ts.eat_phrase(&["that", "number", "plus"])
-                        && let Some(n) = ts.next_number(false)
-                    {
-                        Some(ValueExpr::Add(
-                            Box::new(val.clone()),
-                            Box::new(ValueExpr::Const(n)),
-                        ))
+                let mut val = parse_static_value_expr(ts)?;
+                let mut toughness =
+                    if ts.eat_phrase(&["and", "its", "toughness", "is", "equal", "to"]) {
+                        if ts.eat_phrase(&["that", "number", "plus"])
+                            && let Some(n) = ts.next_number(false)
+                        {
+                            Some(ValueExpr::Add(
+                                Box::new(val.clone()),
+                                Box::new(ValueExpr::Const(n)),
+                            ))
+                        } else {
+                            Some(parse_static_value_expr(ts)?)
+                        }
                     } else {
-                        Some(parse_static_value_expr(ts)?)
+                        None
+                    };
+                // `. Round to the nearest ½.` (`Avatar of Me`)
+                let rcp = ts.checkpoint();
+                if ts.eat_period()
+                    && ts.eat_phrase(&["round", "to", "the", "nearest"])
+                    && ts.next_half_number() == Some(1)
+                {
+                    if let ValueExpr::PlayerHeightInFeet {
+                        round_to_nearest_half,
+                        ..
+                    } = &mut val
+                    {
+                        *round_to_nearest_half = true;
+                    }
+                    if let Some(ValueExpr::PlayerAmericanShoeSize {
+                        round_to_nearest_half,
+                        ..
+                    }) = &mut toughness
+                    {
+                        *round_to_nearest_half = true;
                     }
                 } else {
-                    None
-                };
+                    ts.restore(rcp);
+                }
                 return Ok(StaticAbility::DynamicBasePT {
                     subject: None,
                     power: Some(val),
@@ -4296,4 +5081,152 @@ fn find_self_cast_from_zone(parts: &[StaticAbility]) -> Option<crate::v2::ir::Zo
         }
     }
     None
+}
+
+fn try_parse_bounty_variant_rule(
+    ts: &mut TokenStream<'_>,
+) -> Option<crate::v2::ir::BountyRuleKind> {
+    use crate::v2::ir::BountyRuleKind;
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["before", "the", "game"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["shuffle", "at", "least"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(min_unique) = u8::try_from(n)
+        && ts.eat_phrase(&[
+            "unique",
+            "bounty",
+            "cards",
+            "into",
+            "a",
+            "face-down",
+            "pile",
+        ])
+    {
+        return Some(BountyRuleKind::PregameDeckSetup { min_unique });
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["as", "the", "starting", "player's"])
+        && let Some(turn_num) = ts
+            .next_word()
+            .and_then(|w| match w.to_ascii_lowercase().as_str() {
+                "first" => Some(1u8),
+                "second" => Some(2u8),
+                "third" => Some(3u8),
+                "fourth" => Some(4u8),
+                _ => None,
+            })
+        && ts.eat_phrase(&["turn", "begins"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["reveal", "the", "top", "bounty", "card"])
+    {
+        return Some(BountyRuleKind::RevealOnStartingPlayersNthTurn(turn_num));
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["claim", "the", "revealed", "bounty"])
+        && parse_during_your_turn_collect_reward(ts)
+    {
+        return Some(BountyRuleKind::ClaimDuringYourTurn);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["as", "each", "turn", "begins"])
+        && ts.eat_comma()
+        && parse_bounty_offer_and_restock_body(ts)
+    {
+        return Some(BountyRuleKind::OfferNextOrRestockEachTurn);
+    }
+    ts.restore(cp);
+    if ts.eat_word("if") && parse_bounty_unclaimed_escalation_body(ts) {
+        return Some(BountyRuleKind::EscalateIfUnclaimedLastTurn);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_during_your_turn_collect_reward(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["during", "your", "turn", "and"])
+        && ts.eat_phrase(&["collect", "your", "reward"])
+    {
+        if matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(crate::v2::lexer::TokenKind::Bang)
+        ) {
+            ts.next_tok();
+        }
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_bounty_offer_and_restock_body(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if parse_bounty_offer_clause(ts) && ts.eat_period() && parse_bounty_restock_clause(ts) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_bounty_offer_clause(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    let cond = ts.eat_phrase(&["if", "no", "bounty", "is", "being", "offered"]);
+    if !cond || !ts.eat_comma() {
+        ts.restore(cp);
+        return false;
+    }
+    if ts.eat_phrase(&["reveal", "the", "next", "one"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_bounty_restock_clause(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    let cond = ts.eat_phrase(&["if", "the", "pile", "is", "empty"]);
+    if !cond || !ts.eat_comma() {
+        ts.restore(cp);
+        return false;
+    }
+    if ts.eat_phrase(&["shuffle", "all", "claimed", "bounties", "and", "restock"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_bounty_unclaimed_escalation_body(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    let cond = ts.eat_phrase(&["the", "bounty", "went", "unclaimed", "last", "turn"]);
+    if !cond || !ts.eat_comma() {
+        ts.restore(cp);
+        return false;
+    }
+    if ts.eat_phrase(&["increase", "its", "reward", "to", "the", "next", "level"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_dont_lose_for_empty_library_tail(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["and", "don't", "lose", "the", "game"])
+        && parse_drawing_from_empty_library(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_drawing_from_empty_library(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["for", "drawing", "from", "an", "empty", "library"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
 }

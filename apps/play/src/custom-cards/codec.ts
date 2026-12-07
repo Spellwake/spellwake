@@ -1,8 +1,7 @@
 /**
- * Lossless PNG `iTXt` (`spellwake-card-v1`) and `.swcard.json` export/import codec
- * for Spellwake Custom Card Studio.
+ * Lossless PNG `iTXt` (`spellwake-card-v1`) export/import codec for Spellwake
+ * Custom Card Studio.
  *
- * Strictly PNG + `.swcard.json` only (zero PDF dependencies).
  * Security invariants:
  * - Pre-parse cap of 512 KiB on extracted `iTXt` payload bytes.
  * - Strictly uncompressed UTF-8 (`compression_flag === 0`) to prevent zip/zlib bombs.
@@ -65,24 +64,18 @@ function writeU32BE(target: Uint8Array, offset: number, value: number): void {
   target[offset + 3] = value & 0xff;
 }
 
-/** Serialize a validated portable custom card as canonical formatted `.swcard.json`. */
-export function encodeSwcardJson(card: CustomCardFileV1): string {
-  const validated = customCardFileV1Schema.parse(card);
-  return JSON.stringify(validated, null, 2);
-}
-
-/** Parse and strictly validate a `.swcard.json` payload. */
-export function decodeSwcardJson(
+/** Parse and strictly validate embedded card metadata extracted from a PNG iTXt chunk. */
+function parseEmbeddedCardMetadata(
   raw: string,
 ): { ok: true; card: CustomCardFileV1 } | { ok: false; error: string } {
   if (raw.length > MAX_PNG_ITXT_PAYLOAD_BYTES) {
-    return { ok: false, error: "Custom card JSON exceeds the 512 KiB size limit." };
+    return { ok: false, error: "Embedded card metadata exceeds the 512 KiB size limit." };
   }
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(raw);
   } catch {
-    return { ok: false, error: "File is not valid JSON." };
+    return { ok: false, error: "Embedded card metadata is not valid JSON." };
   }
   const checked = customCardFileV1Schema.safeParse(parsedJson);
   if (!checked.success) {
@@ -90,8 +83,8 @@ export function decodeSwcardJson(
     return {
       ok: false,
       error: issue
-        ? `Invalid .swcard.json (${issue.path.join(".") || "root"}: ${issue.message})`
-        : "Invalid .swcard.json schema.",
+        ? `Invalid embedded card metadata (${issue.path.join(".") || "root"}: ${issue.message})`
+        : "Invalid embedded card metadata schema.",
     };
   }
   return { ok: true, card: checked.data };
@@ -265,7 +258,7 @@ export function extractMetadataFromPng(pngBytes: Uint8Array): PngMetadataExtract
           } catch {
             return { kind: "invalid", error: "Embedded card metadata is not valid UTF-8." };
           }
-          const decoded = decodeSwcardJson(jsonText);
+          const decoded = parseEmbeddedCardMetadata(jsonText);
           if (!decoded.ok) {
             return { kind: "invalid", error: decoded.error };
           }

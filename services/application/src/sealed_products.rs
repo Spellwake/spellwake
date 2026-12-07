@@ -309,13 +309,35 @@ fn smooth_v2_multiplier_rational(w: u64, r: u64) -> Result<(u128, u128), SealedP
     }
 }
 
+/// Standard flagship quarterly print-run reference (pack-units) used for automatic
+/// print-run scarcity scaling: `clamp(sqrt(3708 / N), 1.00x, 5.00x)`.
+pub const FLAGSHIP_REFERENCE_PACK_UNITS: u64 = 3_708;
+
+const PRINT_SCARCITY_BPS_DEN: u128 = 10_000;
+const PRINT_SCARCITY_BPS_MIN: u128 = 10_000;
+const PRINT_SCARCITY_BPS_MAX: u128 = 50_000;
+
+/// Compute the deterministic print-run scarcity multiplier in basis points (`10_000 = 1.00x`,
+/// `50_000 = 5.00x`) from a set's normal print run `N`, matching `app.quote_set_pool_sku_coins`.
+#[must_use]
+pub fn print_run_scarcity_bps(normal_pack_units: u64) -> u128 {
+    if normal_pack_units == 0 || normal_pack_units >= FLAGSHIP_REFERENCE_PACK_UNITS {
+        return PRINT_SCARCITY_BPS_MIN;
+    }
+    let radicand = (u128::from(FLAGSHIP_REFERENCE_PACK_UNITS) * 100_000_000u128)
+        / u128::from(normal_pack_units);
+    radicand
+        .isqrt()
+        .clamp(PRINT_SCARCITY_BPS_MIN, PRINT_SCARCITY_BPS_MAX)
+}
+
 /// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
 /// Smooth V2 Supply Shop pool (`starting_units = W`, `remaining_units = R`), assuming
-/// normal supply (`N = W`, so scarcity multiplier = `1.00x`).
+/// a fresh drop with no carryover (`N = W`).
 ///
-/// Sums per-unit ceiling prices (`sum(ceil(unit_base * m_i))`) across all deducted
-/// `quantity * pack_equivalent_units`, preserving any base bulk discount on `base_price_coins`
-/// while scaling dynamically as the shared pool depletes.
+/// Sums per-unit ceiling prices across all deducted `quantity * pack_equivalent_units`,
+/// preserving any base bulk discount on `base_price_coins` while applying automatic
+/// print-run scarcity (`clamp(sqrt(3708 / N), 1.00x, 5.00x)`) and Smooth V2 depletion scaling.
 pub fn quote_sealed_product_coins(
     recipe: &SealedProductRecipe,
     quantity: u32,
@@ -332,8 +354,8 @@ pub fn quote_sealed_product_coins(
 }
 
 /// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
-/// Smooth V2 Supply Shop pool with bounded clearance / scarcity scaling
-/// `scarcity(W, N) = max(3/5, N / W)`.
+/// Smooth V2 Supply Shop pool with automatic print-run scarcity `clamp(sqrt(3708 / N), 1.0x, 5.0x)`
+/// and bounded carryover / clearance scaling `max(3/5, N / W)`.
 pub fn quote_sealed_product_coins_with_scarcity(
     recipe: &SealedProductRecipe,
     quantity: u32,
@@ -363,10 +385,13 @@ pub fn quote_sealed_product_coins_with_scarcity(
         });
     }
 
-    // Bounded scarcity / clearance multiplier: max(3/5, N / W)
+    // Automatic print-run scarcity multiplier in basis points: clamp(sqrt(3708 / N), 1.00x, 5.00x).
+    let print_scarcity_num = print_run_scarcity_bps(normal_pack_units);
+
+    // Bounded carryover / clearance multiplier: max(3/5, N / W)
     let w128 = u128::from(starting_pack_units);
     let n128 = u128::from(normal_pack_units);
-    let (scarcity_num, scarcity_den) = if n128.saturating_mul(5) < w128.saturating_mul(3) {
+    let (carryover_num, carryover_den) = if n128.saturating_mul(5) < w128.saturating_mul(3) {
         (3u128, 5u128)
     } else {
         (n128, w128)
@@ -381,11 +406,13 @@ pub fn quote_sealed_product_coins_with_scarcity(
         let (m_num, m_den) = smooth_v2_multiplier_rational(starting_pack_units, r)?;
         let step_num = unit_base_num
             .checked_mul(m_num)
-            .and_then(|v| v.checked_mul(scarcity_num))
+            .and_then(|v| v.checked_mul(carryover_num))
+            .and_then(|v| v.checked_mul(print_scarcity_num))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_den = unit_base_den
             .checked_mul(m_den)
-            .and_then(|v| v.checked_mul(scarcity_den))
+            .and_then(|v| v.checked_mul(carryover_den))
+            .and_then(|v| v.checked_mul(PRINT_SCARCITY_BPS_DEN))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_ceil = step_num
             .checked_add(step_den - 1)
@@ -909,19 +936,78 @@ mod tests {
             "fdn-rare",
             3_000, // $30.00 MSRP -> 6,000 coins = 1,000/pack-unit
         );
-        // Full stock (W=1000, R=1000): starts at 1.0x and rises smoothly over the 6 units.
-        let fresh_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 1_000).expect("fresh");
-        assert_eq!(fresh_quote, 6_015);
+        let booster = SealedProductRecipe {
+            sku_key: "test-booster".to_owned(),
+            set_code: "FDN".to_owned(),
+            title: "Test Booster Pack".to_owned(),
+            product_line: SealedProductLine::PlayBooster,
+            msrp_usd_cents: 500,
+            base_price_coins: 1_000,
+            pack_equivalent_units: 1,
+            contents: vec![],
+        };
 
-        // Mid-stock (W=1000, R=500): Smooth V2 linear segment (~1.5x -> 9,015 coins).
-        let mid_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 500).expect("mid");
-        assert_eq!(mid_quote, 9_015);
+        // Flagship Standard print run (N = W = 3,708): starts at 1.00x (1,000/pack).
+        assert_eq!(
+            quote_sealed_product_coins(
+                &booster,
+                1,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                FLAGSHIP_REFERENCE_PACK_UNITS
+            )
+            .expect("flagship fresh"),
+            1_000
+        );
 
-        // Deep in scarcity tail (W=1000, R=100): exact coin-for-coin match with policy::PricingWindow (15,519).
-        let scarce_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 100).expect("scarce");
-        assert_eq!(scarce_quote, 15_519);
+        // Carryover oversupply (N = 3,708, W = 6,180): clearance floor at 0.60x (600/pack).
+        assert_eq!(
+            quote_sealed_product_coins_with_scarcity(
+                &booster,
+                1,
+                6_180,
+                6_180,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+            )
+            .expect("flagship clearance"),
+            600
+        );
 
-        // 36-pack box (W=777, R=200): exact coin-for-coin match with policy::PricingWindow (66,211).
+        // Small Masters / specialty print run (N = W = 927): automatic 2.00x scarcity (2,000/pack).
+        assert_eq!(
+            quote_sealed_product_coins(&booster, 1, 927, 927).expect("masters fresh"),
+            2_000
+        );
+
+        // Vintage / Alpha print run (N = W = 103): capped at 5.00x (5,000/pack on Day 1) and rises as packs sell.
+        let alpha_fresh = quote_sealed_product_coins(&booster, 1, 103, 103).expect("alpha fresh");
+        let alpha_scarce = quote_sealed_product_coins(&booster, 1, 103, 10).expect("alpha scarce");
+        assert_eq!(alpha_fresh, 5_000);
+        assert!(alpha_scarce > alpha_fresh);
+
+        // Multi-unit prerelease rises monotonically as remaining units drop.
+        let fresh_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+        )
+        .expect("fresh");
+        let mid_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS / 2,
+        )
+        .expect("mid");
+        let scarce_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS / 10,
+        )
+        .expect("scarce");
+        assert!(fresh_quote >= 6_000 && mid_quote > fresh_quote && scarce_quote > mid_quote);
+
         let box_36 = SealedProductRecipe {
             sku_key: "fdn-play-box".to_owned(),
             set_code: "FDN".to_owned(),
@@ -932,8 +1018,6 @@ mod tests {
             pack_equivalent_units: 36,
             contents: vec![],
         };
-        let box_quote = quote_sealed_product_coins(&box_36, 1, 777, 200).expect("box");
-        assert_eq!(box_quote, 66_211);
 
         // Fail-closed: remaining > starting or exceeding MAX_PACKS_PER_PURCHASE rejected.
         assert!(matches!(

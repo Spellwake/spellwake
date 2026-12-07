@@ -226,6 +226,117 @@ pub(super) async fn set_supply_shop(
         .await
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SealedProductQuoteQuery {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pool_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    sealed_product_id: Uuid,
+    quantity: i32,
+}
+
+pub(super) async fn sealed_product_quote(
+    State(state): State<ApiState>,
+    query: Result<Query<SealedProductQuoteQuery>, axum::extract::rejection::QueryRejection>,
+    request: Request,
+) -> Response {
+    let Query(query) = match query {
+        Ok(q) => q,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
+    };
+    if query.pool_id.is_nil()
+        || query.sealed_product_id.is_nil()
+        || query.quantity <= 0
+        || query.quantity > 1000
+    {
+        return fail(StatusCode::BAD_REQUEST, "query", "invalid");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_rpc_value(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "read_sealed_product_quote",
+                        &json!({
+                            "p_pool_id": query.pool_id,
+                            "p_sealed_product_id": query.sealed_product_id,
+                            "p_quantity": query.quantity,
+                        }),
+                    )
+                }),
+                &["pool", "product"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct BuySealedProductBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    request_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pool_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    sealed_product_id: Uuid,
+    quantity: i32,
+    max_total_coins: String,
+}
+
+pub(super) async fn buy_sealed_product(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    let (token, body) = match parse_json_body::<BuySealedProductBody>(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if body.request_id.is_nil()
+        || body.pool_id.is_nil()
+        || body.sealed_product_id.is_nil()
+        || body.quantity <= 0
+        || body.quantity > 1000
+        || body.max_total_coins.is_empty()
+        || body.max_total_coins.len() > 78
+        || !body.max_total_coins.bytes().all(|b| b.is_ascii_digit())
+    {
+        return fail(StatusCode::BAD_REQUEST, "body", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            let actor = match resolve_actor(config, &token) {
+                Ok(a) => a,
+                Err(resp) => return resp,
+            };
+            let actor_id = match actor.account() {
+                Some(id) if actor.state() == crate::actor::ActorState::Active => id,
+                _ => return fail(StatusCode::CONFLICT, "account", "unavailable"),
+            };
+            call_service_rpc(
+                config,
+                "buy_sealed_product",
+                &json!({
+                    "p_actor": actor_id,
+                    "p_pool_id": body.pool_id,
+                    "p_sealed_product_id": body.sealed_product_id,
+                    "p_quantity": body.quantity,
+                    "p_max_total_coins": body.max_total_coins,
+                    "p_request": body.request_id,
+                }),
+                &["pool", "product"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
 // ---------------------------------------------------------------------------
 // 2. Commander Deck Bracket Badge
 // ---------------------------------------------------------------------------
@@ -905,12 +1016,60 @@ pub(super) async fn fill_buy_order(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StartMilestoneBody {
-    milestone_id: String,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    offer_id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     request_id: Uuid,
 }
 
-/// `POST /v1/league/milestones/start`: debit the canonical milestone buy-in from the caller's coin wallet.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AbandonMilestoneBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    request_id: Uuid,
+}
+
+/// `GET /v1/league/milestones`: sync active milestones, drain pending Collection Play
+/// activity, ensure today's 3 daily offers, and return the caller's milestone state.
+pub(super) async fn read_league_milestones(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(value) => value,
+        Err(error) => return actor_error(error),
+    };
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "sync_and_read_my_milestones", &json!({}))
+            });
+            match result {
+                Ok(ApiResponse::Success { data }) => {
+                    (StatusCode::OK, Json(ApiResponse::Success { data })).into_response()
+                }
+                Ok(ApiResponse::Fail { data }) => {
+                    if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") {
+                        return fail(StatusCode::UNAUTHORIZED, "session", "unauthorized");
+                    }
+                    (
+                        StatusCode::CONFLICT,
+                        Json(ApiResponse::<Value>::Fail { data }),
+                    )
+                        .into_response()
+                }
+                Ok(ApiResponse::Error { .. }) => unavailable(),
+                Err(error) => actor_error(error),
+            }
+        })
+        .await
+}
+
+/// `POST /v1/league/milestones/start`: start one of today's server-rolled daily
+/// offers, debiting its canonical buy-in atomically from the caller's coin wallet.
 pub(super) async fn start_milestone_questline(
     State(state): State<ApiState>,
     request: Request,
@@ -919,8 +1078,7 @@ pub(super) async fn start_milestone_questline(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let milestone_id = input.milestone_id.trim().to_string();
-    if input.request_id.is_nil() || milestone_id.is_empty() || milestone_id.len() > 64 {
+    if input.offer_id.is_nil() || input.request_id.is_nil() {
         return fail(StatusCode::BAD_REQUEST, "milestone", "invalid");
     }
     state
@@ -937,7 +1095,48 @@ pub(super) async fn start_milestone_questline(
                 "start_milestone_questline",
                 &json!({
                     "p_actor": account_id,
-                    "p_milestone_id": milestone_id,
+                    "p_offer_id": input.offer_id,
+                    "p_request": input.request_id,
+                }),
+                &["milestone", "offer"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `POST /v1/league/milestones/{milestone}/abandon`: abandon an active milestone
+/// track while preserving any already-earned step payouts.
+pub(super) async fn abandon_milestone_questline(
+    State(state): State<ApiState>,
+    Path(milestone_id): Path<String>,
+    request: Request,
+) -> Response {
+    let Ok(milestone_uuid) = Uuid::parse_str(milestone_id.trim()) else {
+        return fail(StatusCode::BAD_REQUEST, "milestone", "invalid");
+    };
+    let (token, input) = match parse_json_body::<AbandonMilestoneBody>(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.request_id.is_nil() {
+        return fail(StatusCode::BAD_REQUEST, "milestone", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            let actor = match resolve_actor(config, &token) {
+                Ok(a) => a,
+                Err(resp) => return resp,
+            };
+            let Some(account_id) = actor.account() else {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+            call_service_rpc(
+                config,
+                "abandon_milestone_questline",
+                &json!({
+                    "p_actor": account_id,
+                    "p_milestone_id": milestone_uuid,
                     "p_request": input.request_id,
                 }),
                 &["milestone"],

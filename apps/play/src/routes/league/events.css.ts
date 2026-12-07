@@ -8,12 +8,12 @@ const NARROW = "events (inline-size < 36rem)";
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
 
-const champagne = "#e2c489";
-const ink = "#f4efe4";
-const muted = "#b3ab9c";
-const edge = "rgba(255, 255, 255, 0.10)";
-const rule = "rgba(255, 255, 255, 0.08)";
-const liveGreen = "#6ee7b7";
+const champagne = t.ink.gold;
+const ink = t.ink.primary;
+const muted = t.ink.muted;
+const edge = t.glass.border;
+const rule = t.glass.divider;
+const liveGreen = t.status.liveInk;
 
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -55,10 +55,9 @@ export const banner = style({
   padding: "16px 24px",
   border: `1px solid ${edge}`,
   borderRadius: "16px",
-  background:
-    "linear-gradient(100deg, rgba(22, 24, 32, 0.90) 0%, rgba(16, 19, 27, 0.84) 52%, rgba(13, 16, 23, 0.88) 100%)",
-  backdropFilter: "blur(18px) saturate(135%)",
-  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow:
     "inset 0 1px 0 rgba(226, 196, 137, 0.22), 0 16px 40px rgba(0, 0, 0, 0.44)",
   selectors: {
@@ -147,7 +146,7 @@ export const bannerIconBadge = style({
   borderRadius: "999px",
   border: "1px solid rgba(226, 196, 137, 0.34)",
   background:
-    "radial-gradient(circle at 50% 45%, rgba(226, 196, 137, 0.16) 0%, rgba(16, 19, 27, 0.90) 72%)",
+    "radial-gradient(circle at 50% 45%, rgba(226, 196, 137, 0.16) 0%, rgba(12, 13, 18, 0.90) 72%)",
   boxShadow:
     "0 0 24px rgba(226, 196, 137, 0.28), inset 0 1px 0 rgba(255, 244, 218, 0.20)",
   color: champagne,
@@ -159,7 +158,7 @@ export const bannerIconBadge = style({
         "&:hover": {
           borderColor: "rgba(232, 192, 114, 0.82)",
           background:
-            "radial-gradient(circle at 50% 45%, rgba(232, 192, 114, 0.30) 0%, rgba(20, 22, 30, 0.92) 74%)",
+            "radial-gradient(circle at 50% 45%, rgba(232, 192, 114, 0.30) 0%, rgba(18, 19, 25, 0.92) 74%)",
           boxShadow: `0 0 12px 1px ${shellTokens.glow}aa, 0 0 32px rgba(232, 192, 114, 0.52), inset 0 1px 0 rgba(255, 244, 218, 0.36)`,
         },
       },
@@ -189,13 +188,6 @@ export const bannerCopy = style({
   gap: "4px",
 });
 
-export const bannerTitleRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexWrap: "wrap",
-});
-
 export const bannerTitle = style({
   margin: 0,
   font: `500 24px/1.18 ${shellTokens.serif}`,
@@ -222,75 +214,6 @@ export const bannerRight = style({
   flexShrink: 0,
 });
 
-export const livePill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  padding: "3px 10px",
-  borderRadius: "999px",
-  fontSize: "11px",
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: liveGreen,
-  backgroundColor: "rgba(110, 231, 183, 0.12)",
-  border: "1px solid rgba(110, 231, 183, 0.34)",
-  selectors: {
-    "&::before": {
-      content: '""',
-      width: "6px",
-      height: "6px",
-      borderRadius: "50%",
-      backgroundColor: liveGreen,
-      boxShadow: "0 0 8px rgba(110, 231, 183, 0.7)",
-    },
-  },
-});
-
-export const upcomingPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  padding: "3px 10px",
-  borderRadius: "999px",
-  fontSize: "11px",
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: champagne,
-  backgroundColor: "rgba(226, 196, 137, 0.12)",
-  border: "1px solid rgba(226, 196, 137, 0.28)",
-});
-
-export const fullPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  padding: "3px 10px",
-  borderRadius: "999px",
-  fontSize: "11px",
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: "#f2c97d",
-  backgroundColor: "rgba(242, 201, 125, 0.14)",
-  border: "1px solid rgba(242, 201, 125, 0.34)",
-});
-
-export const endedPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "3px 10px",
-  borderRadius: "999px",
-  fontSize: "11px",
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: muted,
-  backgroundColor: "rgba(255, 255, 255, 0.06)",
-  border: `1px solid ${edge}`,
-});
-
 export const countdownPill = style({
   display: "inline-flex",
   alignItems: "center",
@@ -299,9 +222,9 @@ export const countdownPill = style({
   padding: "0 18px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(14, 15, 20, 0.78)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   fontFamily: t.font.face,
   fontVariantNumeric: "tabular-nums",
 });
@@ -311,6 +234,7 @@ export const countdownLabel = style({
   fontWeight: 600,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
+  whiteSpace: "nowrap",
   color: muted,
 });
 
@@ -366,7 +290,9 @@ export const navIconBtn = style({
   height: "36px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(18, 21, 29, 0.78)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: ink,
   display: "flex",
   alignItems: "center",
@@ -377,7 +303,7 @@ export const navIconBtn = style({
   selectors: {
     "&:hover:not(:disabled)": {
       borderColor: "rgba(226, 196, 137, 0.42)",
-      backgroundColor: "rgba(26, 30, 40, 0.94)",
+      backgroundColor: t.glass.elevated,
     },
     "&:disabled": {
       opacity: 0.35,
@@ -393,7 +319,9 @@ export const todayBtn = style({
   padding: "0 16px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(18, 21, 29, 0.78)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: ink,
   font: `500 14px/1 ${t.font.face}`,
   cursor: "pointer",
@@ -401,7 +329,7 @@ export const todayBtn = style({
   selectors: {
     "&:hover:not(:disabled)": {
       borderColor: "rgba(226, 196, 137, 0.42)",
-      backgroundColor: "rgba(26, 30, 40, 0.94)",
+      backgroundColor: t.glass.elevated,
     },
     "&:disabled": {
       opacity: 0.35,
@@ -411,11 +339,21 @@ export const todayBtn = style({
   },
 });
 
+export const weekRangeSlot = style({
+  position: "relative",
+  minWidth: "172px",
+  height: "28px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  overflow: "hidden",
+});
+
 export const weekRangeLabel = style({
   margin: 0,
-  minWidth: "172px",
   textAlign: "center",
-  font: `500 20px/1.2 ${shellTokens.serif}`,
+  whiteSpace: "nowrap",
+  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
   fontVariantNumeric: "tabular-nums",
   color: ink,
   letterSpacing: "-0.01em",
@@ -448,18 +386,33 @@ export const tzLabel = style({
 /* --------------------------------------------------------------------------
  * Full-Width 7-Day Weekly Calendar Grid
  * -------------------------------------------------------------------------- */
+export const calendarShell = style({
+  position: "relative",
+  flex: 1,
+  minHeight: "420px",
+  display: "flex",
+  flexDirection: "column",
+  borderRadius: t.radius.xl,
+  border: `1px solid ${edge}`,
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.panel,
+  overflow: "hidden",
+  "@container": {
+    [COMPACT_CAL]: {
+      minHeight: "auto",
+    },
+  },
+});
+
 export const calendarGrid = style({
   flex: 1,
+  width: "100%",
   minHeight: "420px",
   display: "grid",
   gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
-  borderRadius: "16px",
-  border: `1px solid ${edge}`,
-  backgroundColor: "rgba(14, 17, 24, 0.76)",
-  backdropFilter: "blur(18px)",
-  WebkitBackdropFilter: "blur(18px)",
-  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.38)",
-  overflow: "hidden",
+  willChange: "transform, opacity",
   "@container": {
     [COMPACT_CAL]: {
       gridTemplateColumns: "minmax(0, 1fr)",
@@ -560,15 +513,16 @@ export const dayEmpty = style({
 export const eventCell = style({
   appearance: "none",
   width: "100%",
+  height: "108px",
   textAlign: "left",
   display: "flex",
   flexDirection: "column",
   gap: "6px",
   padding: "13px 13px 12px",
   borderRadius: "12px",
-  border: `1px solid rgba(255, 255, 255, 0.12)`,
+  border: `1px solid ${edge}`,
   background:
-    "linear-gradient(180deg, rgba(31, 36, 49, 0.86) 0%, rgba(22, 26, 36, 0.90) 100%)",
+    "linear-gradient(180deg, rgba(26, 28, 35, 0.84) 0%, rgba(18, 19, 25, 0.88) 100%)",
   boxShadow:
     "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 8px 20px rgba(0, 0, 0, 0.28)",
   color: ink,
@@ -580,7 +534,7 @@ export const eventCell = style({
     "&:hover": {
       borderColor: "rgba(226, 196, 137, 0.48)",
       background:
-        "linear-gradient(180deg, rgba(40, 46, 62, 0.94) 0%, rgba(28, 33, 46, 0.96) 100%)",
+        "linear-gradient(180deg, rgba(34, 36, 45, 0.92) 0%, rgba(24, 26, 33, 0.95) 100%)",
       boxShadow:
         "inset 0 1px 0 rgba(226, 196, 137, 0.16), 0 12px 26px rgba(0, 0, 0, 0.36)",
       transform: "translateY(-1px)",
@@ -662,6 +616,7 @@ export const eventTitle = style({
 });
 
 export const eventMeta = style({
+  marginTop: "auto",
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
@@ -688,36 +643,20 @@ export const modalShowcase = style({
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: "14px",
   width: "100%",
   height: "100%",
-  padding: "12px",
+  padding: 0,
 });
 
-export const modalCrest = style({
-  width: "124px",
-  height: "124px",
-  borderRadius: "999px",
-  border: "1px solid rgba(226, 196, 137, 0.34)",
-  background:
-    "radial-gradient(circle at 50% 42%, rgba(226, 196, 137, 0.18) 0%, rgba(16, 19, 27, 0.88) 74%)",
-  boxShadow:
-    "0 18px 42px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 244, 218, 0.22)",
-  display: "grid",
-  placeItems: "center",
-  color: champagne,
-});
-
-export const modalSetSymbol = style({
-  width: "60px",
-  height: "60px",
-  backgroundColor: champagne,
-  maskRepeat: "no-repeat",
-  maskPosition: "center",
-  maskSize: "contain",
-  WebkitMaskRepeat: "no-repeat",
-  WebkitMaskPosition: "center",
-  WebkitMaskSize: "contain",
+export const modalCardFrame = style({
+  position: "relative",
+  height: "100%",
+  maxHeight: "312px",
+  maxWidth: "100%",
+  aspectRatio: "5 / 7",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
 });
 
 export const modalPane = style({
@@ -732,6 +671,7 @@ export const modalHead = style({
   display: "flex",
   flexDirection: "column",
   gap: "4px",
+  paddingRight: "34px",
 });
 
 export const modalTitle = style({
@@ -754,8 +694,8 @@ export const packControlCard = style({
   gap: "12px",
   padding: "12px 14px",
   borderRadius: "14px",
-  backgroundColor: "rgba(14, 17, 24, 0.62)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${rule}`,
 });
 
 export const packControlCopy = style({
@@ -776,59 +716,11 @@ export const packControlHint = style({
   color: muted,
 });
 
-export const pillStepper = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  padding: "3px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(25, 29, 39, 0.92)",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  flexShrink: 0,
-});
-
-export const pillStepBtn = style({
-  appearance: "none",
-  padding: 0,
-  width: "28px",
-  height: "28px",
-  borderRadius: "999px",
-  border: 0,
-  backgroundColor: "rgba(255, 255, 255, 0.07)",
-  color: ink,
-  fontSize: "16px",
-  lineHeight: 1,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-  transition: "background-color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      backgroundColor: "rgba(226, 196, 137, 0.24)",
-    },
-    "&:disabled": {
-      opacity: 0.3,
-      cursor: "default",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
-export const pillStepVal = style({
-  minWidth: "42px",
-  textAlign: "center",
-  fontVariantNumeric: "tabular-nums",
-  fontSize: "13px",
-  fontWeight: 600,
-  color: ink,
-});
-
 export const summaryCard = style({
   padding: "14px 16px",
   borderRadius: "14px",
-  backgroundColor: "rgba(14, 17, 24, 0.56)",
-  border: "1px solid rgba(255, 255, 255, 0.07)",
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${rule}`,
   display: "flex",
   flexDirection: "column",
   gap: "10px",
@@ -896,7 +788,7 @@ export const rosterRow = style({
   gap: "10px",
   padding: "7px 10px",
   borderRadius: "8px",
-  backgroundColor: "rgba(14, 17, 24, 0.65)",
+  backgroundColor: t.glass.recessed,
   border: `1px solid ${rule}`,
   fontSize: "12px",
   color: ink,
@@ -912,6 +804,14 @@ export const modalFooter = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
+  gap: "10px",
+});
+
+export const modalFooterRow = style({
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
   gap: "10px",
 });
 
@@ -937,23 +837,6 @@ export const modalPrimaryBtn = style({
     "&:disabled": {
       opacity: 0.45,
       cursor: "default",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
-export const modalCancelLink = style({
-  appearance: "none",
-  border: 0,
-  background: "transparent",
-  color: muted,
-  font: `500 13px/1 ${t.font.face}`,
-  padding: "6px 12px",
-  cursor: "pointer",
-  transition: "color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      color: ink,
     },
     "&:focus-visible": focus,
   },

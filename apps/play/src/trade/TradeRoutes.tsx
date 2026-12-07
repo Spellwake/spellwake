@@ -1,10 +1,12 @@
 import { useCallback, type ReactElement } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useConnectedMessaging } from "../messaging/connected-messaging";
 import { TradePage } from "../routes/trade/TradePage";
 import { useConnectedTrade } from "./connected-trade";
 
 /** Where Back and Done go when the room was opened directly, not from another surface. */
 const FALLBACK = "/collection/decks";
+
 /** The surface that opened the room, such as a Messages thread over Decks. */
 function useOrigin(): string {
   const location = useLocation();
@@ -22,9 +24,12 @@ function AccountTrade({ partnerId }: { partnerId: string }): ReactElement {
   const navigate = useNavigate();
   const origin = useOrigin();
   const leave = useCallback(() => void navigate(origin), [navigate, origin]);
+  const trade = useConnectedTrade(partnerId);
+  const messaging = useConnectedMessaging(partnerId);
   return (
     <TradePage
-      source={useConnectedTrade(partnerId)}
+      source={trade}
+      messaging={messaging}
       onBack={leave}
       onFinish={leave}
     />

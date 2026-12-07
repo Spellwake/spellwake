@@ -14,7 +14,6 @@ import {
   OwnedItemPicker,
   type OwnedPickerItem,
 } from "../inventory/OwnedItemPicker";
-import { PanelTabs } from "../navigation/PanelTabs";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./itemPicker.css";
@@ -191,15 +190,35 @@ export function TradeItemPicker({
             <X aria-hidden size={designPixels(22)} />
           </ActionButton>
         </header>
-        <PanelTabs
-          label="Item type"
-          tabs={tabs}
-          value={tab}
-          onValueChange={(kind) => {
-            if (kind === "card" || kind === "pack" || kind === "coin")
-              setTab(kind);
-          }}
-        />
+        <div role="tablist" aria-label="Item type" style={{ display: "flex", gap: "12px", borderBottom: "1px solid rgba(255,255,255,0.1)", marginBottom: "12px" }}>
+          {tabs.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.value}
+              onClick={() => {
+                if (item.value === "card" || item.value === "pack" || item.value === "coin")
+                  setTab(item.value);
+              }}
+              style={{
+                appearance: "none",
+                border: 0,
+                background: "transparent",
+                padding: "8px 4px",
+                color: tab === item.value ? "#fff3d2" : "rgba(255,255,255,0.58)",
+                borderBottom: tab === item.value ? "2px solid #e7cf9f" : "2px solid transparent",
+                cursor: "pointer",
+                font: "inherit",
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel">
+          {tabs.find((item) => item.value === tab)?.content}
+        </div>
       </motion.div>
     </dialog>
   );

@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
-import { normalizeManaSymbolToken } from "../../../../packages/ui/src/cards/mana-symbols";
+import { normalizeManaSymbolToken } from "@spellwake/card-renderer";
 
 export function splitSymbolsToJson(
   text: string,
@@ -215,4 +215,15 @@ export function manaCostToTipTapDoc(value: string): JSONContent {
         : { type: "paragraph" },
     ],
   };
+}
+
+/**
+ * Normalizes spaced separator dashes (` - `, ` -- `, ` – `, etc. or line-ending ` -`)
+ * into Magic's canonical em-dash (`—`), while preserving `-1/-1`, `-2:`, `LEVEL 3-7`,
+ * and hyphenated words like `non-Elf`.
+ */
+export function normalizeOracleDashes(text: string): string {
+  return text
+    .replace(/([ \t]+)(?:--|[\u2012\u2013\u2015\u2212-])([ \t]+)/g, " \u2014 ")
+    .replace(/([ \t]+)(?:--|[\u2012\u2013\u2015\u2212-])$/gm, " \u2014");
 }

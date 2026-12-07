@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryState, parseAsString } from "nuqs";
+import { parseAsString, useQueryStates } from "nuqs";
 import {
   cardArtProfileSchema,
   identifierSchema,
@@ -27,7 +27,10 @@ import { useDeckFormats } from "../data/deck-commands";
 import { useConfirmedDeletion } from "../data/deletion";
 import { scryfallImage } from "../data/scryfall-images";
 import { useSocialStatus } from "../data/social";
+import { useSocialSlotCommand } from "../data/social-commands";
+import type { SocialIntent } from "../data/social-journal";
 import { failed, succeeded } from "../decks/deck-sources";
+import { seasonOf } from "../league/league-sources";
 import type {
   AccountSettingsSource,
   BadgeChoice,
@@ -400,13 +403,16 @@ export function useConnectedPublicProfile(
   services: ApplicationServices,
 ): PublicProfileSource {
   const isValidId = identifierSchema.safeParse(playerId).success;
-  const [, setMessages] = useQueryState("messages", parseAsString);
-  const [, setPlayer] = useQueryState("player", parseAsString);
+  const [, setOverlayParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
   const formatsQuery = useDeckFormats();
   const socialStatus = useSocialStatus(
     isValidId && playerId !== owner.accountId ? playerId : null,
     isValidId && playerId !== owner.accountId,
   );
+  const runSocialSlot = useSocialSlotCommand();
   const summary = useQuery({
     queryKey: ["player-public-summary", owner.accountId, playerId],
     enabled: isValidId,
@@ -460,9 +466,17 @@ export function useConnectedPublicProfile(
     activePatreonTier,
     highestRank,
   });
-  const canMessage =
-    playerId !== owner.accountId &&
-    socialStatus.data?.person?.canContact === true;
+  const socialPerson =
+    playerId !== owner.accountId ? (socialStatus.data?.person ?? null) : null;
+  const canMessage = socialPerson?.canContact === true;
+  const socialRelationship: "friend" | "incoming" | "outgoing" | "none" =
+    socialPerson?.relationship === "friend"
+      ? "friend"
+      : socialPerson?.relationship === "incoming_request"
+        ? "incoming"
+        : socialPerson?.relationship === "outgoing_request"
+          ? "outgoing"
+          : "none";
 
   return {
     status: "ready",
@@ -470,14 +484,61 @@ export function useConnectedPublicProfile(
     portrait: portrait ?? (artProfile ? { artUrl: "", crop: CENTRED } : null),
     badge,
     sealId,
-    season: null,
+    season: seasonOf(new Date()).label,
     ranks,
     isStale: summary.isError,
     message: canMessage
       ? async () => {
-          await setPlayer(null);
-          await setMessages(playerId);
+          await setOverlayParams({ player: null, messages: playerId });
           return succeeded(undefined);
+        }
+      : null,
+    social: socialPerson
+      ? {
+          relationship: socialRelationship,
+          isBlocked: socialPerson.isBlocked,
+          act: async (action) => {
+            const requestId = crypto.randomUUID();
+            const isBlock = action === "block" || action === "unblock";
+            const intent: SocialIntent = isBlock
+              ? {
+                  kind: "social",
+                  input: {
+                    kind: "block",
+                    command: {
+                      requestId,
+                      otherAccountId: playerId,
+                      blocked: action === "block",
+                    },
+                  },
+                }
+              : {
+                  kind: "social",
+                  input: {
+                    kind: "friendship",
+                    command: {
+                      requestId,
+                      otherAccountId: playerId,
+                      action:
+                        action === "add"
+                          ? "request"
+                          : action === "accept"
+                            ? "accept"
+                            : "remove",
+                    },
+                  },
+                };
+            const result = await runSocialSlot(
+              { kind: isBlock ? "block" : "friendship", targetId: playerId },
+              intent,
+            );
+            if (!result || result.state === "unresolved") {
+              return failed("Couldn’t confirm that change.");
+            }
+            return result.state === "accepted"
+              ? succeeded(undefined)
+              : failed("Couldn’t complete that action.");
+          },
         }
       : null,
   };

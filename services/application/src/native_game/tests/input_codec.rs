@@ -63,6 +63,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::ActivateUntargetedAbility { .. } => "activate-untargeted-ability",
         GameCommand::Ninjutsu { .. } => "ninjutsu",
         GameCommand::Transmute { .. } => "transmute",
+        GameCommand::DiscardSpecialAction { .. } => "discard-special-action",
         GameCommand::Cycle { .. } => "cycle",
         GameCommand::ActivateGranted { .. } => "activate-granted",
         GameCommand::ActivateEmblem { .. } => "activate-emblem",

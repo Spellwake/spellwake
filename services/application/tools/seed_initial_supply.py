@@ -224,7 +224,12 @@ def classify_mtgjson_product(
     msrp_cents = int(round(500 * pack_mult))
 
     if cat == "booster_pack" or ("booster" in name_l and "box" not in name_l and "display" not in name_l and "bundle" not in name_l and "prerelease" not in name_l):
-        if sub == "collector" or "collector" in name_l:
+        if "sample pack" in name_l:
+            product_line = "collector_booster"
+            model_kind = "booster_pack"
+            pack_equiv = 1
+            msrp_cents = 500
+        elif sub == "collector" or "collector" in name_l:
             product_line = "collector_booster"
             model_kind = "booster_pack"
             pack_equiv = 5
@@ -276,6 +281,23 @@ def classify_mtgjson_product(
             pack_count = 12
             pack_equiv = 60
             msrp_cents = 27000  # 12 * $25 * 0.90 -> 54,000 coins
+        elif "jumpstart" in name_l:
+            pack_count = 18 if set_code.upper() in ("DMU", "BRO", "ONE", "MOM", "LTR") else 24
+            pack_equiv = pack_count
+            msrp_cents = int(round(pack_count * 500 * 0.90))  # 16,200 or 21,600 coins
+        elif "set booster box" in name_l:
+            if set_code.upper() == "CLB":
+                pack_count = 18
+                pack_equiv = 18
+                msrp_cents = 16200  # 32,400 coins
+            elif set_code.upper() in ("CMM", "MH2", "DMR"):
+                pack_count = 24
+                pack_equiv = 24
+                msrp_cents = 21600  # 43,200 coins
+            else:
+                pack_count = 30
+                pack_equiv = 30
+                msrp_cents = int(round(30 * 500 * pack_mult * 0.90))
         elif is_masters:
             pack_count = 24
             pack_equiv = 24
@@ -343,22 +365,49 @@ def classify_mtgjson_product(
         card_count = card_count or 5
         pack_equiv = 8
         msrp_cents = 4000
+    elif any(k in name_l for k in ("beginner box", "game night", "planechase", "archenemy")):
+        is_container = False
+        product_line = "multiplayer_box"
+        model_kind = "multiplayer_board_box"
+        pack_count = None
+        card_count = card_count or (200 if "beginner box" in name_l else 180)
+        pack_equiv = 9
+        msrp_cents = 4500
     elif cat == "box_set" or "box" in name_l or "collection" in name_l or "vault" in name_l or "anthology" in name_l:
-        is_container = True
+        is_container = False
         product_line = "box_set"
         model_kind = "collector_vault_box"
         pack_count = None
+        card_count = card_count or 135
         pack_equiv = 9
         msrp_cents = 4500
     elif "tournament" in name_l:
         product_line = "tournament_pack"
         model_kind = "vintage_deck_box"
-        pack_count = None
+        pack_count = 1
         card_count = card_count or 75
         pack_equiv = 4
         msrp_cents = 2000
     else:
         return None
+
+    # Scale "Set of N" multi-item containers so price, pack_equiv, and pack_count reflect N items.
+    set_of_m = re.search(r"\bset of (\d+)\b", name_l)
+    if set_of_m and product_line in (
+        "commander_deck",
+        "precon_deck",
+        "prerelease_pack",
+        "theme_booster",
+        "box_set",
+        "duel_deck",
+        "starter_kit",
+        "secret_lair",
+    ):
+        n_items = max(2, min(12, int(set_of_m.group(1))))
+        is_container = True
+        pack_count = 6 * n_items if product_line == "prerelease_pack" else n_items
+        pack_equiv *= n_items
+        msrp_cents *= n_items
 
     base_price_coins = max(1000, int(round((msrp_cents * 1000) / 500)))
     return {
@@ -696,7 +745,10 @@ def main() -> None:
         is_current_standard = (
             s.released_at >= STANDARD_CUTOFF and s.set_type in ("expansion", "core")
         )
-        if is_current_standard or s.code in TIER1_PILLARS:
+        is_current_supplemental = (
+            s.released_at >= date(2025, 1, 1) and s.set_type == "draft_innovation"
+        )
+        if is_current_standard or is_current_supplemental or s.code in TIER1_PILLARS:
             tier1.append(s)
         elif s.released_at >= MODERN_CUTOFF:
             tier2.append(s)
@@ -752,9 +804,15 @@ def main() -> None:
         q = t3_alloc[s.code]
         all_set_entries.append((s, q, q, relative_ratio_bps(s)))
     for s in commander_sets:
-        all_set_entries.append((s, per_cmd_pool, per_cmd_pool, 6500))
+        # In-print 2024+ companion Commander sets (and M3C) use the canonical 65% supplemental
+        # baseline (2,409 pack-units) instead of the historical out-of-print Tier 4 pool (~191).
+        cmd_pool = 2409 if (s.released_at >= STANDARD_CUTOFF or s.code == "m3c") else per_cmd_pool
+        all_set_entries.append((s, cmd_pool, cmd_pool, 6500))
     for s in specialty_sets:
-        all_set_entries.append((s, per_spec_pool, per_spec_pool, 5000))
+        # Current-era 2025+ retail box sets (e.g. SLZ) use the 50% baseline (1,854 pack-units)
+        # so they are not capped at the 5.0x Alpha vintage scarcity multiplier.
+        spec_pool = 1854 if s.released_at >= date(2025, 1, 1) else per_spec_pool
+        all_set_entries.append((s, spec_pool, spec_pool, 5000))
 
     for s, pool_qty, unlocked_qty, ratio_bps in all_set_entries:
         mtg_set = mtgjson_by_code.get(s.code)
@@ -877,12 +935,32 @@ def main() -> None:
         )
         pool_count += 1
 
-    # Retire any old v1 pools superseded by v2 so each set has 1 active pool
+    # Retire any old v1 pools superseded by v2 so each set has 1 active pool,
+    # and remove/deactivate legacy generic synthetic SKUs duplicated by MTGJSON rows.
     sql_chunks.append(
         """
         UPDATE app.set_supply_pool
         SET state = 'retired', updated_at = clock_timestamp()
         WHERE release_ref LIKE 'launch-baseline-v1:%' AND state = 'active';
+
+        UPDATE app.sealed_product sp
+        SET active = false
+        WHERE sp.active
+          AND sp.sku_key ~ ('^' || lower(sp.set_code) || '-(booster-box|bundle|commander-deck)$')
+          AND EXISTS (
+            SELECT 1 FROM app.sealed_product real_sp
+            WHERE upper(real_sp.set_code) = upper(sp.set_code)
+              AND real_sp.product_line = sp.product_line
+              AND real_sp.id <> sp.id
+              AND real_sp.active
+              AND real_sp.sku_key !~ ('^' || lower(sp.set_code) || '-(booster-box|bundle|commander-deck)$')
+          );
+
+        DELETE FROM app.sealed_product sp
+        WHERE NOT sp.active
+          AND sp.sku_key ~ ('^' || lower(sp.set_code) || '-(booster-box|bundle|commander-deck)$')
+          AND NOT EXISTS (SELECT 1 FROM app.asset_definition d WHERE d.sealed_product_id = sp.id)
+          AND NOT EXISTS (SELECT 1 FROM app.booster_product bp WHERE bp.sealed_product_id = sp.id);
         """
     )
     sql_chunks.append("COMMIT;")

@@ -209,6 +209,7 @@ pub(super) fn compile(
                         id: StaticAbilityId(1),
                         modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                             any_player: false,
+                            opponents_only: false,
                             matching: spellwake_engine::program::SpellFilter::colorless(),
                             amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(2)?),
                         },

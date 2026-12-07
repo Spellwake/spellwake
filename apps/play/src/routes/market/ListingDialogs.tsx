@@ -25,8 +25,12 @@ import {
   type ListingItem,
   type Operation,
 } from "../../market/listing-sources";
-import type { SealedProductLine } from "@spellwake/sealed-products";
+import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+} from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { useSetShowcaseArt } from "../packs/pack-assets";
@@ -56,24 +60,21 @@ export const formatQuantity = (kind: "card" | "pack", qty: number): string =>
     ? `${qty} ${qty === 1 ? "pack" : "packs"}`
     : `${qty} ${qty === 1 ? "copy" : "copies"}`;
 
-function inferBoosterProductLine(productName: string): SealedProductLine {
-  const lower = productName.toLowerCase();
-  if (lower.includes("collector")) return "collector_booster";
-  if (lower.includes("draft")) return "draft_booster";
-  if (lower.includes("set booster")) return "set_booster";
-  if (lower.includes("jumpstart")) return "jumpstart_booster";
-  if (lower.includes("promo")) return "promo_pack";
-  return "play_booster";
-}
-
 function PackListingArt({
   item,
   interactiveFoil,
+  eager = false,
 }: {
   item: Extract<ListingItem, { kind: "pack" }>;
   interactiveFoil: boolean;
+  eager?: boolean;
 }): ReactElement {
-  const productLine = inferBoosterProductLine(item.product);
+  const productLine = classifyMtgjsonProductLine(
+    undefined,
+    undefined,
+    item.product,
+  );
+  const modelKind = productLineToModelKind(productLine);
   if (interactiveFoil) {
     return (
       <span className={s.packArt}>
@@ -82,7 +83,7 @@ function PackListingArt({
           setName={item.setName}
           title={item.product}
           productLine={productLine}
-          modelKind="booster_pack"
+          modelKind={modelKind}
           artUrl={item.keyArtUrl ?? null}
           framed={false}
         />
@@ -96,8 +97,9 @@ function PackListingArt({
       setName={item.setName}
       title={item.product}
       productLine={productLine}
-      modelKind="booster_pack"
+      modelKind={modelKind}
       artUrl={item.keyArtUrl ?? null}
+      eager={eager}
     />
   );
 }
@@ -107,10 +109,12 @@ export function ListingArt({
   item,
   interactiveFoil = false,
   hideFinishTag = false,
+  eager = false,
 }: {
   item: ListingItem;
   interactiveFoil?: boolean;
   hideFinishTag?: boolean;
+  eager?: boolean;
 }): ReactElement {
   return item.kind === "card" ? (
     <CardFace
@@ -120,9 +124,10 @@ export function ListingArt({
       promoTypes={item.promoTypes ?? null}
       interactiveFoil={interactiveFoil}
       hideFinishTag={hideFinishTag}
+      loading={eager ? "eager" : "lazy"}
     />
   ) : (
-    <PackListingArt item={item} interactiveFoil={interactiveFoil} />
+    <PackListingArt item={item} interactiveFoil={interactiveFoil} eager={eager} />
   );
 }
 
@@ -239,12 +244,18 @@ function StageLine({
       : stage?.kind === "rejected"
         ? stage.message
         : blocked;
-  if (!text) return null;
-  return (
-    <p className={s.modalError} role="status">
-      {text}
-    </p>
+  useToastFeedback(
+    text
+      ? [
+          {
+            id: `listing-stage-${operation?.kind ?? "blocked"}`,
+            tone: "error",
+            text,
+          },
+        ]
+      : [],
   );
+  return null;
 }
 
 /**

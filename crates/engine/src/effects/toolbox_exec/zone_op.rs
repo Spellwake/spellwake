@@ -474,7 +474,9 @@ impl EffectWindow {
             let pre_eval = self.evaluated_characteristics()?;
             let mut filtered = Vec::with_capacity(candidates.len());
             for id in candidates {
-                if pre_eval.sacrifice_prohibited(id) {
+                if pre_eval.sacrifice_prohibited(id)
+                    || self.triggered_ability_prohibits_zone_action(&pre_eval, id, false)
+                {
                     continue;
                 }
                 if let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
@@ -487,10 +489,27 @@ impl EffectWindow {
             candidates = filtered;
         }
 
+        let required_exact_min = if spec.require_exact_min
+            && let ZoneSelection::Prompt { min, .. } = &spec.selection
+        {
+            let req = self
+                .resolve_value_expr_with_source(
+                    controller,
+                    min,
+                    self.resolution_cursor(),
+                    source_id,
+                )?
+                .to_usize()
+                .unwrap_or(0);
+            (req > 0).then_some(req)
+        } else {
+            None
+        };
+
         let resumed_from_replacement = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_zone_op_selected.take());
-        let (selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) =
+        let (mut selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) =
             if let Some(saved) = resumed_from_replacement {
                 saved
             } else {
@@ -580,11 +599,14 @@ impl EffectWindow {
                                 ctx.append,
                             )?;
                             ids
-                        } else if (matches!(spec.destination, ZoneDest::Exile { .. })
-                            && spec.bind_succeeded.is_some()
+                        } else if (spec.require_exact_min
                             && raw_min > 0
-                            && raw_min == raw_max
-                            && candidates.len() < raw_min)
+                            && (candidates.len() < raw_min || clamped_max < raw_min))
+                            || (matches!(spec.destination, ZoneDest::Exile { .. })
+                                && spec.bind_succeeded.is_some()
+                                && raw_min > 0
+                                && raw_min == raw_max
+                                && candidates.len() < raw_min)
                             || (candidates.is_empty() && clamped_min == 0)
                         {
                             Vec::new()
@@ -671,6 +693,23 @@ impl EffectWindow {
             _ => None,
         };
 
+        if !matches!(
+            spec.destination,
+            ZoneDest::None
+                | ZoneDest::RevealOnly
+                | ZoneDest::LookOnly { .. }
+                | ZoneDest::Battlefield { .. }
+        ) {
+            selected.retain(|&id| {
+                !(self
+                    .window
+                    .cards()
+                    .get(id)
+                    .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                    && evaluated.get(id).is_some_and(|o| o.cant_leave_battlefield))
+            });
+        }
+
         match &spec.destination {
             ZoneDest::None => {
                 moved_pre_ids = selected.clone();
@@ -708,6 +747,19 @@ impl EffectWindow {
                         }
                     } else if let Some(cur) = self.resolution_cursor_mut() {
                         cur.results.revealed_top_card = Some(first);
+                    }
+                }
+                if !selected.is_empty() {
+                    let mut by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
+                    for &id in &selected {
+                        if let Some(card) = self.window.cards().get(id) {
+                            by_owner.entry(card.owner()).or_default().push(id);
+                        }
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        for (owner, ids) in by_owner {
+                            cur.results.revealed_by_player.insert(owner, ids);
+                        }
                     }
                 }
                 let library_cards: Vec<GameObject> = selected
@@ -779,6 +831,15 @@ impl EffectWindow {
             }
             ZoneDest::Graveyard { semantics } => {
                 let mut to_move = Vec::new();
+                let mut regenerated_occurrences: Vec<RulesOccurrence> = Vec::new();
+                let regen_before = matches!(
+                    semantics,
+                    GraveyardSemantics::Destroy {
+                        allow_regenerate: true
+                    }
+                )
+                .then(|| self.rules_snapshot(None))
+                .transpose()?;
                 for &id in &selected {
                     if self.window.cards().get(id).is_none() {
                         continue;
@@ -809,8 +870,39 @@ impl EffectWindow {
                             if shields.is_empty() {
                                 self.regeneration_shields.remove(&id);
                             }
-                            self.damage.remove(&id);
-                            let _ = self.window.enter_tapped(id);
+                            let removed_damage =
+                                self.damage.remove(&id).unwrap_or_else(|| 0.into());
+                            self.deathtouch_damage.remove(&id);
+                            let in_combat = self.combat.as_ref().is_some_and(|combat| {
+                                combat.attacker(id).is_some() || combat.blocker(id).is_some()
+                            });
+                            if in_combat && let Some(combat) = &mut self.combat {
+                                combat.reconcile(|combatant, _| combatant.object() != id);
+                            }
+                            if let Some(before_obj) = self
+                                .window
+                                .cards()
+                                .get(id)
+                                .filter(|o| o.zone() == ObjectZone::Battlefield)
+                                .cloned()
+                                && before_obj.tapped() == Some(false)
+                            {
+                                let after_obj = self.window.enter_tapped(id)?;
+                                regenerated_occurrences.push(RulesOccurrence::StatusChange {
+                                    change: crate::object_identity::ObjectStatusChange {
+                                        before: before_obj,
+                                        after: after_obj,
+                                    },
+                                    reason: crate::occurrence::StatusReason::Regeneration,
+                                });
+                            }
+                            regenerated_occurrences.push(RulesOccurrence::PermanentRegenerated {
+                                object: id,
+                                entry: first.0,
+                                instruction: first.1,
+                                removed_damage,
+                                removed_from_combat: in_combat,
+                            });
                             continue;
                         }
                     }
@@ -821,7 +913,9 @@ impl EffectWindow {
                         continue;
                     }
                     if matches!(semantics, GraveyardSemantics::Sacrifice) {
-                        if evaluated.sacrifice_prohibited(id) {
+                        if evaluated.sacrifice_prohibited(id)
+                            || self.triggered_ability_prohibits_zone_action(&evaluated, id, false)
+                        {
                             continue;
                         }
                         if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
@@ -833,6 +927,21 @@ impl EffectWindow {
                     }
                     to_move.push((id, ObjectDestination::Graveyard));
                 }
+                if !regenerated_occurrences.is_empty()
+                    && let Some(ref regen_cut) = regen_before
+                {
+                    let regen_occs = std::mem::take(&mut regenerated_occurrences);
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        regen_cut,
+                        None,
+                        ctx.append,
+                        |_, _, _| Ok(regen_occs),
+                    )?;
+                }
                 let mut replacement_batch = None;
                 if !to_move.is_empty() {
                     let action = match semantics {
@@ -842,6 +951,21 @@ impl EffectWindow {
                         GraveyardSemantics::Discard => ZoneActionKind::EffectDiscard,
                         GraveyardSemantics::Mill => ZoneActionKind::EffectMill,
                     };
+                    if matches!(semantics, GraveyardSemantics::Discard)
+                        && !to_move.is_empty()
+                        && let Ok(current) = self.evaluated_characteristics()
+                        && let Some(cur) = self.resolution_cursor_mut()
+                    {
+                        for &(obj_id, _) in &to_move {
+                            if let Some(card) = current.get(obj_id) {
+                                cur.results
+                                    .discarded_types_by_player
+                                    .entry(card.owner)
+                                    .or_default()
+                                    .extend(card.current_types.iter().copied());
+                            }
+                        }
+                    }
                     let mut intents = Vec::with_capacity(to_move.len());
                     for &(obj_id, _) in &to_move {
                         if let Some(obj) = self.window.cards().get(obj_id) {
@@ -1109,6 +1233,25 @@ impl EffectWindow {
                                     )));
                                 }
                             }
+                            if matches!(semantics, GraveyardSemantics::Discard)
+                                && matches!(spec.selection, ZoneSelection::Random { .. })
+                            {
+                                let random_discarders: BTreeSet<SeatId> = movements
+                                    .iter()
+                                    .filter(|mv| {
+                                        !mv.before.is_token()
+                                            && matches!(mv.before.zone(), ObjectZone::Hand(_))
+                                    })
+                                    .map(|mv| mv.before.owner())
+                                    .collect();
+                                for discarder in random_discarders {
+                                    occs.push(RulesOccurrence::KeywordActionPerformed {
+                                        player: discarder,
+                                        action:
+                                            crate::program::PlayerTriggerAction::DiscardedAtRandom,
+                                    });
+                                }
+                            }
                             Ok(occs)
                         },
                     )?;
@@ -1145,11 +1288,15 @@ impl EffectWindow {
                 let to_move: Vec<(ObjectId, ObjectDestination)> = if skip_until_leaves {
                     Vec::new()
                 } else {
+                    let exile_eval = self.evaluated_characteristics()?;
                     selected
                         .iter()
                         .copied()
                         .filter(|id| {
-                            if Some(*id) == resolving_spell_id {
+                            if self.triggered_ability_prohibits_zone_action(&exile_eval, *id, true)
+                            {
+                                false
+                            } else if Some(*id) == resolving_spell_id {
                                 deferred_self = true;
                                 false
                             } else if let Some(card) = self.window.cards().get(*id) {
@@ -1257,7 +1404,26 @@ impl EffectWindow {
                     }
                     moved_pre_ids.extend(already_exiled.iter().copied());
                     moved_ids.extend(already_exiled.iter().copied());
+                    let exiler_seat = match &spec.actor {
+                        Some(sel) => self
+                            .eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                sel,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or(controller),
+                        None => controller,
+                    };
                     for &exiled_id in newly_exiled.iter().chain(&already_exiled) {
+                        self.record_exiled_by_source_name(exiled_id, source_id, Some(entry.id()));
+                        self.object_tags.set(
+                            exiled_id,
+                            TagKey::Label("exiled_by".to_owned()),
+                            TagValue::Seat(exiler_seat),
+                        );
                         if *face_down {
                             self.face_down_exile.insert(exiled_id, viewer_seat);
                         }
@@ -1288,6 +1454,44 @@ impl EffectWindow {
                                 .or_default()
                                 .insert(exiled_id);
                         }
+                        if let Some(grant) = &spec.post_exile_grant
+                            && let Some(owner) =
+                                self.window.cards().get(exiled_id).map(|c| c.owner())
+                        {
+                            self.grant_card_play_permission(crate::effects::CardPlayPermission {
+                                zone: crate::effects::CardPlayZone::Exile,
+                                object: exiled_id,
+                                player: owner,
+                                duration: crate::effects::CardPlayDuration::WhileInZone,
+                                any_color: false,
+                                free: false,
+                                cast_only: true,
+                                one_shot_group: None,
+                                alt_cost: Some(grant.owner_alt_cost.clone()),
+                            });
+                        }
+                    }
+                    if let Some(grant) = &spec.post_exile_grant
+                        && let Some(action) = &grant.keyword_action
+                        && !newly_exiled.is_empty()
+                    {
+                        let before_kw = self.rules_snapshot(None)?;
+                        let action = action.clone();
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_kw,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                    player: controller,
+                                    action,
+                                }])
+                            },
+                        )?;
                     }
                     if let Some(timing) = delayed_return
                         && !newly_exiled.is_empty()
@@ -1603,70 +1807,110 @@ impl EffectWindow {
                     }
                 }
                 let eval_entry = self.evaluated_characteristics()?;
+                let active_plane_ids: Vec<ObjectId> = self
+                    .planechase
+                    .as_ref()
+                    .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+                    .unwrap_or_default();
+                let active_player = self.window.active_player();
                 let mut to_move = Vec::new();
                 for id in selected {
                     if let Some(obj) = self.window.cards().get(id) {
                         let from_zone = obj.zone();
+                        let matches_prohibition =
+                            |ab: &crate::characteristics::StaticContinuousAbility,
+                             rule_ctrl: SeatId,
+                             rule_source: Option<ObjectId>| {
+                                let crate::characteristics::StaticContinuousAbility::ZoneEntryProhibition {
+                                    filter,
+                                    from_zones,
+                                    ..
+                                } = ab
+                                else {
+                                    return false;
+                                };
+                                let zone_matches = from_zones.is_empty()
+                                    || from_zones.iter().any(|z| {
+                                        matches!(
+                                            (z, from_zone),
+                                            (
+                                                crate::program::ZoneKind::Graveyard,
+                                                ObjectZone::Graveyard(_),
+                                            ) | (
+                                                crate::program::ZoneKind::Library,
+                                                ObjectZone::Library(_),
+                                            ) | (
+                                                crate::program::ZoneKind::Hand,
+                                                ObjectZone::Hand(_),
+                                            ) | (
+                                                crate::program::ZoneKind::Exile,
+                                                ObjectZone::Exile,
+                                            ) | (
+                                                crate::program::ZoneKind::Stack,
+                                                ObjectZone::Stack,
+                                            ) | (
+                                                crate::program::ZoneKind::Command,
+                                                ObjectZone::Command,
+                                            ) | (
+                                                crate::program::ZoneKind::Battlefield,
+                                                ObjectZone::Battlefield,
+                                            )
+                                        )
+                                    });
+                                if !zone_matches {
+                                    return false;
+                                }
+                                let empty_subtypes = BTreeSet::new();
+                                eval_entry.get(id).is_some_and(|cand| {
+                                    self.matches_object_filter(
+                                        **filter,
+                                        cand,
+                                        rule_ctrl,
+                                        rule_source,
+                                        &empty_subtypes,
+                                        &eval_entry,
+                                    )
+                                })
+                            };
                         let prohibited = eval_entry
                             .objects
                             .values()
-                            .filter(|p| p.zone == ObjectZone::Battlefield)
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    || (p.zone == ObjectZone::Command
+                                        && active_plane_ids.contains(&p.object))
+                            })
                             .any(|p| {
-                                let Some(p_ctrl) = p.controller else {
-                                    return false;
-                                };
-                                p.active_battlefield_rules().any(|ab| {
-                                    let crate::characteristics::StaticContinuousAbility::ZoneEntryProhibition {
-                                        filter,
-                                        from_zones,
-                                        ..
-                                    } = ab
-                                    else {
+                                if p.zone == ObjectZone::Command {
+                                    p.printed_text
+                                        .continuous
+                                        .iter()
+                                        .chain(&p.printed_text.additional_battlefield_abilities)
+                                        .any(|ab| {
+                                            matches_prohibition(ab, active_player, Some(p.object))
+                                        })
+                                } else {
+                                    let Some(rule_ctrl) = p.controller else {
                                         return false;
                                     };
-                                    let zone_matches = from_zones.is_empty()
-                                        || from_zones.iter().any(|z| {
-                                            matches!(
-                                                (z, from_zone),
-                                                (
-                                                    crate::program::ZoneKind::Graveyard,
-                                                    ObjectZone::Graveyard(_),
-                                                ) | (
-                                                    crate::program::ZoneKind::Library,
-                                                    ObjectZone::Library(_),
-                                                ) | (
-                                                    crate::program::ZoneKind::Hand,
-                                                    ObjectZone::Hand(_),
-                                                ) | (
-                                                    crate::program::ZoneKind::Exile,
-                                                    ObjectZone::Exile,
-                                                ) | (
-                                                    crate::program::ZoneKind::Stack,
-                                                    ObjectZone::Stack,
-                                                ) | (
-                                                    crate::program::ZoneKind::Command,
-                                                    ObjectZone::Command,
-                                                ) | (
-                                                    crate::program::ZoneKind::Battlefield,
-                                                    ObjectZone::Battlefield,
-                                                )
-                                            )
-                                        });
-                                    if !zone_matches {
-                                        return false;
-                                    }
-                                    let empty_subtypes = BTreeSet::new();
-                                    eval_entry.get(id).is_some_and(|cand| {
-                                        self.matches_object_filter(
-                                            **filter,
-                                            cand,
-                                            p_ctrl,
-                                            Some(p.object),
-                                            &empty_subtypes,
-                                            &eval_entry,
-                                        )
+                                    p.active_battlefield_rules().any(|ab| {
+                                        matches_prohibition(ab, rule_ctrl, Some(p.object))
                                     })
-                                })
+                                }
+                            })
+                            || self.temporary_rules.iter().any(|active| {
+                                let crate::program::TemporaryRuleKind::TemporaryStatic {
+                                    ability,
+                                    ..
+                                } = &active.rule
+                                else {
+                                    return false;
+                                };
+                                matches_prohibition(
+                                    ability.as_ref(),
+                                    active.controller,
+                                    active.source_object,
+                                )
                             });
                         if prohibited {
                             continue;
@@ -1790,12 +2034,37 @@ impl EffectWindow {
                             self.payloads.get(&entry.id())
                         && !payload.exiled_cost_objects.is_empty()
                     {
-                        let exiled_cost_ids = payload.exiled_cost_objects.clone();
-                        for &new_id in &entered_bf_ids {
-                            self.independent_exile_links
-                                .entry((new_id, crate::program::LinkedExileGroup::SourceLinked))
-                                .or_default()
-                                .extend(exiled_cost_ids.iter().copied());
+                        let exiled_cost_ids: Vec<ObjectId> = payload
+                            .exiled_cost_objects
+                            .iter()
+                            .copied()
+                            .filter(|&id| {
+                                self.window
+                                    .cards()
+                                    .get(id)
+                                    .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                            })
+                            .collect();
+                        if !exiled_cost_ids.is_empty() {
+                            for &new_id in &entered_bf_ids {
+                                self.independent_exile_links
+                                    .entry((new_id, crate::program::LinkedExileGroup::SourceLinked))
+                                    .or_default()
+                                    .extend(exiled_cost_ids.iter().copied());
+                                let linked = self
+                                    .characteristics
+                                    .linked_exiles
+                                    .entry(new_id)
+                                    .or_default();
+                                for &exiled_id in &exiled_cost_ids {
+                                    if !linked.contains(&exiled_id) {
+                                        linked.push(exiled_id);
+                                    }
+                                    self.characteristics
+                                        .linked_exile_no_auto_return
+                                        .insert(exiled_id);
+                                }
+                            }
                         }
                     }
                     if !entered_bf_ids.is_empty() {
@@ -1844,6 +2113,49 @@ impl EffectWindow {
                                         let cur =
                                             map.get(&new_id).cloned().unwrap_or_else(|| 0.into());
                                         map.insert(new_id, cur.plus(amount));
+                                    }
+                                }
+                            }
+                        }
+                        if spec.enter_with_noted_counters
+                            && let Some(noted) = self
+                                .characteristics
+                                .noted_counters_by_exiled_card
+                                .remove(&mv.before.id())
+                        {
+                            for (ck, amt) in noted {
+                                if !amt.is_positive() {
+                                    continue;
+                                }
+                                match ck {
+                                    CounterKind::PlusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: amt,
+                                                minus_one: 0.into(),
+                                            },
+                                        );
+                                    }
+                                    CounterKind::MinusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: 0.into(),
+                                                minus_one: amt,
+                                            },
+                                        );
+                                    }
+                                    other => {
+                                        if let Some(map) =
+                                            self.characteristics.named_permanent_counters_mut(other)
+                                        {
+                                            let cur = map
+                                                .get(&new_id)
+                                                .cloned()
+                                                .unwrap_or_else(|| 0.into());
+                                            map.insert(new_id, cur.plus(&amt));
+                                        }
                                     }
                                 }
                             }
@@ -2154,7 +2466,8 @@ impl EffectWindow {
             Vec::new()
         };
 
-        let succeeded = !moved_ids.is_empty() || moved_copies > 0;
+        let moved_total = moved_ids.len() + moved_copies;
+        let succeeded = required_exact_min.map_or(moved_total > 0, |req| moved_total >= req);
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(slot) = spec.bind_moved {
                 if spec.append_bindings {

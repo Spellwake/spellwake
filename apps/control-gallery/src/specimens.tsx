@@ -19,7 +19,6 @@ export function DeckNoMatches({ clearFilters }: { clearFilters: () => void }) {
   return (
     <EmptyState
       title="No matching decks"
-      description="Try another name or format."
       action={
         <ActionButton
           className="empty-deck-action"

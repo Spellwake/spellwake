@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors with shared obsidian-glass tokens.
 import {
   createVar,
   fallbackVar,

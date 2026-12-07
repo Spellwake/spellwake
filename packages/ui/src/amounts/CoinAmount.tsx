@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AmountDigits } from "./AmountDigits";
 import * as s from "./amounts.css";
 
@@ -7,6 +8,8 @@ export type CoinAmountProps = {
   /** Optional unit suffix rendered on the baseline beside the amount (e.g. `"/ ea"`). */
   unit?: string | undefined;
   unavailableLabel?: string;
+  /** Optional custom digit renderer (e.g. `@number-flow/react`) for animated balances. */
+  renderDigits?: ((amount: number) => ReactNode) | undefined;
 };
 /** Render the supplied whole-coin amount immediately, or an accessible unavailable state. */
 export function CoinAmount({
@@ -14,6 +17,7 @@ export function CoinAmount({
   iconSrc,
   unit,
   unavailableLabel = "Coin amount unavailable",
+  renderDigits,
 }: CoinAmountProps) {
   const known = amount !== null && Number.isSafeInteger(amount) && amount >= 0;
   const formatted = known ? amount.toLocaleString() : "–";
@@ -23,7 +27,11 @@ export function CoinAmount({
       {known && <img src={iconSrc} alt="" className={s.icon} />}
       <span className={s.coinText} aria-hidden="true">
         <span className={s.coinValue}>
-          <AmountDigits value={formatted} />
+          {known && renderDigits ? (
+            renderDigits(amount)
+          ) : (
+            <AmountDigits value={formatted} />
+          )}
         </span>
         {known && unit && <span className={s.coinUnit}>{unit}</span>}
       </span>

@@ -81,11 +81,11 @@ describe("playmats catalogue", () => {
 
     // All 5 Patreon exclusive playmats resolve cleanly by canonical UUID and asset_ref
     for (const [uuid, ref] of [
-      ["e0000004-0001-4000-8000-000000000004", "patreon-01-initiate-playmat"],
-      ["e0000004-0001-4000-8000-000000000008", "patreon-02-adept-playmat"],
-      ["e0000004-0001-4000-8000-000000000012", "patreon-03-mage-playmat"],
-      ["e0000004-0001-4000-8000-000000000016", "patreon-04-archmage-playmat"],
-      ["e0000004-0001-4000-8000-000000000020", "patreon-05-benefactor-playmat"],
+      ["e0000006-0001-4000-8000-000000000004", "patreon-01-initiate-playmat"],
+      ["e0000006-0001-4000-8000-000000000008", "patreon-02-adept-playmat"],
+      ["e0000006-0001-4000-8000-000000000012", "patreon-03-mage-playmat"],
+      ["e0000006-0001-4000-8000-000000000016", "patreon-04-archmage-playmat"],
+      ["e0000006-0001-4000-8000-000000000020", "patreon-05-benefactor-playmat"],
     ] as const) {
       const byUuid = resolvePlaymat(uuid);
       const byRef = resolvePlaymat(ref);

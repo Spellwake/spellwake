@@ -65,6 +65,9 @@ pub enum ActivationRestriction {
     /// Activate only if announced X equals this world-evaluable value expression
     /// evaluated from some opponent's perspective (e.g. Bargaining Table).
     XEqualsAnyOpponentValue(Box<crate::program::ValueExpr>),
+    /// Activate only if announced X equals `multiplier` times the mana value of the ability's
+    /// first target spell or object (CR 602.2b / CR 202.3e; e.g. Reflecting Mirror).
+    XEqualsTargetManaValue { multiplier: u8 },
     /// CR 702.142 Boast: activate only if this creature attacked this turn and only once each turn.
     Boast,
     /// Activate only if a composable [`crate::toolbox::ConditionExpr`] evaluates true at activation time.
@@ -139,6 +142,16 @@ impl ActivationRestriction {
         match self {
             Self::Exhaust | Self::PowerUp => true,
             Self::All(items) => items.iter().any(Self::has_exhaust),
+            _ => false,
+        }
+    }
+
+    /// Whether this restriction is specifically the Exhaust keyword (CR 702.180), excluding Power-Up.
+    #[must_use]
+    pub fn is_exhaust_keyword(&self) -> bool {
+        match self {
+            Self::Exhaust => true,
+            Self::All(items) => items.iter().any(Self::is_exhaust_keyword),
             _ => false,
         }
     }
@@ -1155,6 +1168,12 @@ pub enum ExtraActivationCost {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
+        /// True when this bounce cost is part of `Beam me up {COST}` so permanents with
+        /// `StaticRestriction::CantBeBeamedUp` cannot be chosen.
+        for_beam_me_up: bool,
+        /// When true, permanents under `StaticRestriction::CantBeBeamedUpForGranted`
+        /// (e.g. "Scotty can't be beamed up to cast a spell this way") also cannot be chosen.
+        for_granted_beam_me_up: bool,
     },
     DiscardCards {
         filter: crate::program::ObjectFilter,

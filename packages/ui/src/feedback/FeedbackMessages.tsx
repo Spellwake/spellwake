@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy feedback component — migrate remaining callers to Sonner toast and delete this component.
 import {
   useEffect,
   useId,

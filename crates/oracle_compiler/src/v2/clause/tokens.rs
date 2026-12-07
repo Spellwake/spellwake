@@ -50,6 +50,8 @@ fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) 
             &["or", "a", "planeswalker", "that", "player", "controls"],
         ]);
     };
+    let cm_cp = ts.checkpoint();
+    let _ = ts.eat_comma();
     if ts.eat_any_phrase(&[
         &["and", "that's", "tapped", "and", "attacking"],
         &["and", "that", "are", "tapped", "and", "attacking"],
@@ -80,6 +82,8 @@ fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) 
         &["tapped"],
     ]) {
         mods.tapped = true;
+    } else {
+        ts.restore(cm_cp);
     }
 }
 
@@ -246,6 +250,7 @@ fn parse_token_creation_named(
     // Copy token: `tokens that are copies of <src> [and that are tapped and attacking] [, except ...]`
     if (ts.eat_word("token") || ts.eat_word("tokens"))
         && (ts.eat_phrase(&["that", "are", "copies", "of"])
+            || ts.eat_phrase(&["that", "are", "each", "copies", "of"])
             || ts.eat_phrase(&["that's", "a", "copy", "of"]))
     {
         let source = parse_subject_ref(ts)?;
@@ -290,8 +295,56 @@ fn parse_token_creation_named(
             Some(PredefinedToken::YoungHeroRole)
         } else if ts.eat_phrase(&["virtuous", "role"]) {
             Some(PredefinedToken::VirtuousRole)
+        } else if ts.eat_phrase(&["questing", "role"]) {
+            Some(PredefinedToken::QuestingRole)
+        } else if ts.eat_phrase(&["mana", "confluence"]) {
+            Some(PredefinedToken::ManaConfluence)
         } else if ts.eat_phrase(&["spellgorger", "weird"]) {
             Some(PredefinedToken::SpellgorgerWeird)
+        } else if ts.eat_phrase(&["giant", "badger"]) {
+            Some(PredefinedToken::GiantBadger)
+        } else if ts.eat_phrase(&["black", "lotus"]) {
+            Some(PredefinedToken::BlackLotus)
+        } else if ts.eat_phrase(&["feroz's", "ban"])
+            || ts.eat_phrase(&["feroz", "'s", "ban"])
+            || crate::v2::parser::try_parse(ts, |s| {
+                if s.eat_tilde() && s.eat_phrase(&["'s", "ban"]) {
+                    Ok(())
+                } else {
+                    Err(s.err("not ~'s ban"))
+                }
+            })
+            .is_ok()
+        {
+            Some(PredefinedToken::FerozsBan)
+        } else if ts.eat_phrase(&["scryb", "sprites"]) {
+            Some(PredefinedToken::ScrybSprites)
+        } else if ts.eat_phrase(&["baneslayer", "angel"]) {
+            Some(PredefinedToken::BaneslayerAngel)
+        } else if crate::v2::parser::try_parse(ts, |s| {
+            if s.eat_word("akroma") && s.eat_comma() && s.eat_phrase(&["angel", "of", "wrath"]) {
+                Ok(())
+            } else {
+                Err(s.err("not akroma"))
+            }
+        })
+        .is_ok()
+        {
+            Some(PredefinedToken::AkromaAngelOfWrath)
+        } else if ts.eat_phrase(&["lord", "of", "the", "pit"]) {
+            Some(PredefinedToken::LordOfThePit)
+        } else if ts.eat_phrase(&["deep", "dish", "pizza"]) {
+            Some(PredefinedToken::DeepDishPizza)
+        } else if crate::v2::parser::try_parse(ts, |s| {
+            if s.eat_word("lorthos") && s.eat_comma() && s.eat_phrase(&["the", "tidemaker"]) {
+                Ok(())
+            } else {
+                Err(s.err("not lorthos"))
+            }
+        })
+        .is_ok()
+        {
+            Some(PredefinedToken::LorthosTheTidemaker)
         } else if let Some(w) = ts.next_word() {
             match w.to_ascii_lowercase().as_str() {
                 "treasure" => Some(PredefinedToken::Treasure),
@@ -313,6 +366,7 @@ fn parse_token_creation_named(
                 "vibranium" => Some(PredefinedToken::Vibranium),
                 "mutavault" => Some(PredefinedToken::Mutavault),
                 "gingerbrute" => Some(PredefinedToken::Gingerbrute),
+                "wastes" => Some(PredefinedToken::Wastes),
                 _ => None,
             }
         } else {
@@ -340,6 +394,23 @@ fn parse_token_creation_named(
     // Creature/artifact token: `[legendary] [<P>/<T>] [colors] [subtypes...] [card_types...] token(s) [named <Name>] [with <kws|"...">] [that are <colors>]`
     // Also supports `X/X`, `X/1`, `1/X` dynamic P/T tokens and non-P/T tokens (`black Vampire creature token`, `colorless artifact token named Lotus`)!
     let _ = ts.eat_word("legendary");
+    let mut colors = ColorMask::EMPTY;
+    let mut un_colors = Vec::new();
+    // Allow leading colors before P/T (e.g. `white 2/2 Cat creature token`).
+    loop {
+        let lcp = ts.checkpoint();
+        if let Some(w) = ts.peek_word() {
+            let low = w.to_ascii_lowercase();
+            if let Some(c) = lookup_color(&low) {
+                ts.next_word();
+                colors = colors.union(c);
+                let _ = ts.eat_word("and");
+                continue;
+            }
+        }
+        ts.restore(lcp);
+        break;
+    }
     let (power_expr, toughness_expr) = if let Some((p, t)) = ts.next_base_pt() {
         (Some(ValueExpr::Const(p)), Some(ValueExpr::Const(t)))
     } else {
@@ -370,7 +441,6 @@ fn parse_token_creation_named(
             (None, None)
         }
     };
-    let mut colors = ColorMask::EMPTY;
     let mut card_types = CardTypeMask::EMPTY;
     let mut subtypes = Vec::new();
     let mut saw_token_word = false;
@@ -391,6 +461,13 @@ fn parse_token_creation_named(
             ts.next_word();
             continue;
         }
+        if low == "pink" {
+            ts.next_word();
+            if !un_colors.contains(&crate::v2::ir::UnColor::Pink) {
+                un_colors.push(crate::v2::ir::UnColor::Pink);
+            }
+            continue;
+        }
         if let Some(c) = lookup_color(&low) {
             ts.next_word();
             colors = colors.union(c);
@@ -407,29 +484,67 @@ fn parse_token_creation_named(
     if !saw_token_word || (power_expr.is_none() && card_types.is_empty() && subtypes.is_empty()) {
         return Err(ts.err("expected P/T or token types before `token`"));
     }
-    // Optional `named [~'s] <Capitalized Name>`
+    // Optional `named your choice of <A>, <B>, ..., or <Z>` (`Goblin Cruciverbalist`) OR `named [~'s] <Capitalized Name>`
     let mut inline_name: Option<String> = None;
+    let mut name_choices: Vec<String> = Vec::new();
     if ts.eat_word("named") {
-        let mut parts: Vec<&str> = Vec::new();
-        if ts.eat_tilde() {
-            let _ = ts.eat_word("'s");
-            parts.push("~");
+        let choice_cp = ts.checkpoint();
+        if ts.eat_phrase(&["your", "choice", "of"]) {
+            let mut parsed = Vec::new();
+            let mut saw_or = false;
+            if let Some(first) = ts.peek_word()
+                && first.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            {
+                ts.next_word();
+                parsed.push(first.to_owned());
+                loop {
+                    let sep_cp = ts.checkpoint();
+                    let comma = ts.eat_comma();
+                    let or_kw = ts.eat_word("or");
+                    if (comma || or_kw)
+                        && let Some(w) = ts.peek_word()
+                        && w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    {
+                        ts.next_word();
+                        parsed.push(w.to_owned());
+                        if or_kw {
+                            saw_or = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    ts.restore(sep_cp);
+                    break;
+                }
+            }
+            if parsed.len() >= 2 && saw_or {
+                name_choices = parsed;
+            } else {
+                ts.restore(choice_cp);
+            }
         }
-        while parts.len() < 6
-            && let Some(w) = ts.peek_word()
-            && !w.eq_ignore_ascii_case("with")
-            && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-                || (!parts.is_empty()
-                    && matches!(
-                        w.to_ascii_lowercase().as_str(),
-                        "of" | "the" | "in" | "on" | "and" | "to"
-                    )))
-        {
-            ts.next_word();
-            parts.push(w);
-        }
-        if !parts.is_empty() {
-            inline_name = Some(parts.join(" "));
+        if name_choices.is_empty() {
+            let mut parts: Vec<&str> = Vec::new();
+            if ts.eat_tilde() {
+                let _ = ts.eat_word("'s");
+                parts.push("~");
+            }
+            while parts.len() < 6
+                && let Some(w) = ts.peek_word()
+                && !w.eq_ignore_ascii_case("with")
+                && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    || (!parts.is_empty()
+                        && matches!(
+                            w.to_ascii_lowercase().as_str(),
+                            "of" | "the" | "in" | "on" | "and" | "to"
+                        )))
+            {
+                ts.next_word();
+                parts.push(w);
+            }
+            if !parts.is_empty() {
+                inline_name = Some(parts.join(" "));
+            }
         }
     }
 
@@ -665,12 +780,14 @@ fn parse_token_creation_named(
             power: power_expr,
             toughness: toughness_expr,
             colors,
+            un_colors,
             card_types,
             subtypes,
             keywords,
             abilities,
             chosen_color,
             chosen_creature_type,
+            name_choices,
         },
         mods,
     ))
@@ -952,6 +1069,12 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
             }
         } else if eat_dont_copy_color(ts, item_cp) {
             exceptions.push(CopyException::DontCopyColor);
+        } else if ts.eat_any_phrase(&[
+            &["its", "color", "is", "that", "color"],
+            &["it's", "that", "color"],
+            &["they're", "that", "color"],
+        ]) {
+            exceptions.push(CopyException::SetColorToLoopColor);
         } else if eat_keep_self_pt(ts, item_cp) {
             exceptions.push(CopyException::KeepSelfPowerToughness);
         } else if eat_half_pt(ts, item_cp) {

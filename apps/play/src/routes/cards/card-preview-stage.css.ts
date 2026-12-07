@@ -38,6 +38,18 @@ export const frame = style({
   marginInline: "auto",
   transition: `transform ${m.duration.settle}s ${arrive}`,
   selectors: {
+    '&[data-zoomable="true"]': {
+      cursor: "grab",
+    },
+    '&[data-zoomable="true"]:focus-visible': {
+      outline: "2px solid rgba(231, 207, 159, 0.72)",
+      outlineOffset: "6px",
+      borderRadius: "10px",
+    },
+    '&[data-lifted="true"]': {
+      opacity: 0,
+      pointerEvents: "none",
+    },
     '&[data-size="builder"]': {
       width: "min(100%, 348px)",
     },
@@ -52,6 +64,9 @@ export const frame = style({
     },
     '&[data-rotation="180"]': {
       transform: "rotate(180deg)",
+    },
+    '&[data-rotation="270"]': {
+      transform: "rotate(-90deg) scale(0.76)",
     },
   },
 });

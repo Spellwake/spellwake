@@ -170,6 +170,51 @@ struct JevModerationDecision {
     model: String,
 }
 
+/// Subject being evaluated by the two-pass moderation pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModerationSubject {
+    Username,
+    TableTitle,
+}
+
+impl ModerationSubject {
+    fn state_prefix(self) -> &'static str {
+        match self {
+            Self::Username => "Candidate public username",
+            Self::TableTitle => "Candidate public game table title",
+        }
+    }
+
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Username => {
+                "Decide whether this public player username is appropriate for Spellwake, a fantasy tabletop trading card game."
+            }
+            Self::TableTitle => {
+                "Decide whether this public game lobby title is appropriate for Spellwake, a fantasy tabletop trading card game."
+            }
+        }
+    }
+
+    fn allow_criteria(self) -> &'static str {
+        match self {
+            Self::Username => {
+                "Normal player names, gaming handles, or fantasy/card-game terms (including Knight, Assassin, Demon, Hellfire, Death, Scythe, Necromancer, Planeswalker)."
+            }
+            Self::TableTitle => {
+                "Normal tabletop lobby names, format/draft descriptions, or fantasy/card-game terms (including Commander, Chaos, Death & Taxes, Assassin, Demon, Unfinity, Planechase, Kingdoms, Archenemy, Emperor)."
+            }
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Username => "username",
+            Self::TableTitle => "table title",
+        }
+    }
+}
+
 /// Run the full two-pass username moderation pipeline.
 ///
 /// Pass 1 rejects obviously offensive, profane, or sexual usernames locally via `rustrict`.
@@ -182,12 +227,32 @@ pub(crate) fn moderate_username(
     username: &str,
     backend_config: Option<BackendConfig>,
 ) -> UsernameModerationVerdict {
-    if !passes_local_filter(username) {
+    moderate_public_text(username, ModerationSubject::Username, backend_config)
+}
+
+/// Run the full two-pass moderation pipeline on a player-hosted table title.
+///
+/// Uses the same Pass 1 (`rustrict`) + Pass 2 (TypeSafe Jev `jev-latest`) checks and
+/// fallback alerting as [`moderate_username`].
+#[must_use]
+pub(crate) fn moderate_table_title(
+    title: &str,
+    backend_config: Option<BackendConfig>,
+) -> UsernameModerationVerdict {
+    moderate_public_text(title, ModerationSubject::TableTitle, backend_config)
+}
+
+fn moderate_public_text(
+    candidate: &str,
+    subject: ModerationSubject,
+    backend_config: Option<BackendConfig>,
+) -> UsernameModerationVerdict {
+    if !passes_local_filter(candidate) {
         return UsernameModerationVerdict::Rejected(ModerationPass::Local);
     }
 
     let jev_result =
-        JevModerationConfig::from_env().and_then(|cfg| check_pass2_jev(username, &cfg));
+        JevModerationConfig::from_env().and_then(|cfg| check_pass2_jev(candidate, subject, &cfg));
     match jev_result {
         Ok(decision) => {
             report_moderation_signal_async(backend_config, true, None);
@@ -195,9 +260,10 @@ pub(crate) fn moderate_username(
                 UsernameModerationVerdict::Allowed
             } else {
                 tracing::info!(
+                    subject = subject.label(),
                     model = %decision.model,
                     confidence = decision.confidence,
-                    "username rejected by Pass 2 Jev moderation"
+                    "candidate rejected by Pass 2 Jev moderation"
                 );
                 UsernameModerationVerdict::Rejected(ModerationPass::Jev)
             }
@@ -205,10 +271,13 @@ pub(crate) fn moderate_username(
         Err(err) => {
             let safe_error = err.to_string();
             tracing::warn!(
+                subject = subject.label(),
                 error = %safe_error,
-                "Pass 2 Jev username moderation failed; falling back to Pass 1 local filter"
+                "Pass 2 Jev moderation failed; falling back to Pass 1 local filter"
             );
-            report_moderation_signal_async(backend_config, false, Some(safe_error));
+            if !matches!(err, JevModerationError::Unconfigured) {
+                report_moderation_signal_async(backend_config, false, Some(safe_error));
+            }
             UsernameModerationVerdict::Allowed
         }
     }
@@ -242,24 +311,26 @@ pub fn passes_local_filter(username: &str) -> bool {
 /// Returns `JevModerationError` on timeout, non-2xx HTTP status, transport failure,
 /// or malformed choice response.
 fn check_pass2_jev(
-    username: &str,
+    candidate: &str,
+    subject: ModerationSubject,
     config: &JevModerationConfig,
 ) -> Result<JevModerationDecision, JevModerationError> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(config.timeout)
-        .user_agent("spellwake-username-moderation/1")
-        .build()
-        .map_err(|_| JevModerationError::Transport("failed to construct HTTP client"))?;
+    let client = crate::http_transport::standard_client(
+        reqwest::header::HeaderMap::new(),
+        "spellwake-username-moderation/1",
+        config.timeout,
+    )
+    .map_err(|_| JevModerationError::Transport("failed to construct HTTP client"))?;
 
     let body = json!({
-        "state": format!("Candidate public username: {username}"),
+        "state": format!("{}: {candidate}", subject.state_prefix()),
         "model": config.model,
         "questions": {
             "decision": {
                 "type": "choice",
-                "instructions": "Decide whether this public player username is appropriate for Spellwake, a fantasy tabletop trading card game.",
+                "instructions": subject.instructions(),
                 "criteria": {
-                    "allow": "Normal player names, gaming handles, or fantasy/card-game terms (including Knight, Assassin, Demon, Hellfire, Death, Scythe, Necromancer, Planeswalker).",
+                    "allow": subject.allow_criteria(),
                     "reject": "Contains or disguises slurs, hate speech, Nazi/extremist references, explicit sexual content, severe profanity, harassment, or self-harm references (including leetspeak or wordplay)."
                 }
             }
@@ -284,8 +355,9 @@ fn check_pass2_jev(
         return Err(JevModerationError::HttpStatus(status));
     }
 
-    let payload: JevChoiceResponse = response
-        .json()
+    let bytes = crate::http_transport::bounded_body(response, 64 * 1024)
+        .map_err(|_| JevModerationError::InvalidResponse("response body exceeded size limit"))?;
+    let payload: JevChoiceResponse = serde_json::from_slice(&bytes)
         .map_err(|_| JevModerationError::InvalidResponse("response body was not valid Jev JSON"))?;
     parse_jev_decision(&payload)
 }
@@ -359,59 +431,97 @@ pub fn build_moderation_failure_alert(utc_hour_bucket: &str, error_summary: &str
     }
 }
 
+struct ModerationSignalJob {
+    backend_config: Option<BackendConfig>,
+    ok: bool,
+    error_summary: Option<String>,
+}
+
+fn moderation_signal_sender() -> Option<&'static std::sync::mpsc::SyncSender<ModerationSignalJob>> {
+    static SENDER: std::sync::OnceLock<Option<std::sync::mpsc::SyncSender<ModerationSignalJob>>> =
+        std::sync::OnceLock::new();
+    SENDER
+        .get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<ModerationSignalJob>(64);
+            let spawned = std::thread::Builder::new()
+                .name("username-moderation-alert".to_owned())
+                .spawn(move || {
+                    for job in rx {
+                        dispatch_moderation_signal(job);
+                    }
+                });
+            match spawned {
+                Ok(_) => Some(tx),
+                Err(err) => {
+                    tracing::warn!(error = %err, "failed to spawn username moderation signal worker");
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
+fn dispatch_moderation_signal(job: ModerationSignalJob) {
+    if let Some(cfg) = job.backend_config
+        && let Ok(client) = BackendClient::new(
+            cfg,
+            "spellwake-username-moderation-alert",
+            Duration::from_secs(15),
+        )
+    {
+        let signal = ComponentSignal {
+            component_key: JEV_MODERATION_COMPONENT_KEY.to_owned(),
+            ok: job.ok,
+            severity: AlertSeverity::Warning,
+            title: "Username Jev moderation failed".to_owned(),
+            error: job.error_summary.clone(),
+            min_failures: 1,
+            reminder_hours: DEFAULT_REMINDER_HOURS,
+        };
+        match report_component_signal(&client, &signal) {
+            Ok(_) => return,
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "ops incident RPC failed for username_moderation_jev; falling back to direct Resend email"
+                );
+            }
+        }
+    }
+
+    if !job.ok {
+        let alert_config = AlertDispatcherConfig::from_env();
+        if !alert_config.resend_configured() {
+            return;
+        }
+        let hour_bucket = Utc::now().format("%Y-%m-%d-%H").to_string();
+        let alert = build_moderation_failure_alert(
+            &hour_bucket,
+            job.error_summary
+                .as_deref()
+                .unwrap_or("Pass 2 Jev moderation failed"),
+        );
+        if let Err(err) = dispatch_email_alert(&alert_config, &alert) {
+            tracing::warn!(
+                error = %err,
+                "failed to send Pass 2 Jev username moderation fallback alert email"
+            );
+        }
+    }
+}
+
 fn report_moderation_signal_async(
     backend_config: Option<BackendConfig>,
     ok: bool,
     error_summary: Option<String>,
 ) {
-    let _ = std::thread::Builder::new()
-        .name("username-moderation-alert".to_owned())
-        .spawn(move || {
-            if let Some(cfg) = backend_config
-                && let Ok(client) = BackendClient::new(
-                    cfg,
-                    "spellwake-username-moderation-alert",
-                    Duration::from_secs(15),
-                )
-            {
-                let signal = ComponentSignal {
-                    component_key: JEV_MODERATION_COMPONENT_KEY.to_owned(),
-                    ok,
-                    severity: AlertSeverity::Warning,
-                    title: "Username Jev moderation failed".to_owned(),
-                    error: error_summary.clone(),
-                    min_failures: 1,
-                    reminder_hours: DEFAULT_REMINDER_HOURS,
-                };
-                match report_component_signal(&client, &signal) {
-                    Ok(_) => return,
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            "ops incident RPC failed for username_moderation_jev; falling back to direct Resend email"
-                        );
-                    }
-                }
-            }
-
-            if !ok {
-                let alert_config = AlertDispatcherConfig::from_env();
-                if !alert_config.resend_configured() {
-                    return;
-                }
-                let hour_bucket = Utc::now().format("%Y-%m-%d-%H").to_string();
-                let alert = build_moderation_failure_alert(
-                    &hour_bucket,
-                    error_summary.as_deref().unwrap_or("Pass 2 Jev moderation failed"),
-                );
-                if let Err(err) = dispatch_email_alert(&alert_config, &alert) {
-                    tracing::warn!(
-                        error = %err,
-                        "failed to send Pass 2 Jev username moderation fallback alert email"
-                    );
-                }
-            }
+    if let Some(tx) = moderation_signal_sender() {
+        let _ = tx.try_send(ModerationSignalJob {
+            backend_config,
+            ok,
+            error_summary,
         });
+    }
 }
 
 #[cfg(test)]
@@ -433,6 +543,28 @@ mod tests {
             assert!(
                 passes_local_filter(clean),
                 "expected Pass 1 to allow `{clean}`"
+            );
+        }
+    }
+
+    #[test]
+    fn pass1_moderates_public_table_titles() {
+        for clean in [
+            "Oathbreaker Kingdoms · Planechase",
+            "Un-Set Chaos FFA Draft",
+            "Pauper 3-Round Swiss Warmup",
+            "Death & Taxes Legacy Practice",
+            "Kaladesh Prerelease Sealed",
+        ] {
+            assert!(
+                passes_local_filter(clean),
+                "expected Pass 1 to allow table title `{clean}`"
+            );
+        }
+        for bad in ["Fuck Commander Pod", "sh1thead draft", "bitch_lord swiss"] {
+            assert!(
+                !passes_local_filter(bad),
+                "expected Pass 1 to reject table title `{bad}`"
             );
         }
     }

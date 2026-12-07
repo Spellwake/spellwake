@@ -6,9 +6,13 @@ import {
   type RefObject,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { parseAsString, useQueryState } from "nuqs";
+import { parseAsString, useQueryStates } from "nuqs";
 import { Dialog } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
+import {
+  preloadImageUrl,
+  usePrefetchPublicPlayerIdentities,
+} from "../account/player-portrait";
 import { useSocialPeople, useSocialStatus } from "../data/social";
 import { useDeviceClass } from "../lib/display-scale";
 import {
@@ -23,7 +27,22 @@ import { tradePath } from "../trade/trade-sources";
 
 /** `?messages=` carries what Messages shows: a person, Requests, Find People, or the first friend. */
 export function useMessagesParam() {
-  return useQueryState("messages", parseAsString);
+  const [params, setParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
+  const setMessages = useCallback(
+    (
+      next: string | null,
+      options?: Parameters<typeof setParams>[1],
+    ) =>
+      setParams(
+        next !== null ? { messages: next, player: null } : { messages: null },
+        options,
+      ),
+    [setParams],
+  );
+  return [params.messages, setMessages] as const;
 }
 const viewOf = (value: string, source: MessagingSource): MessagesView => {
   if (value === "updates") return { kind: "updates" };
@@ -47,27 +66,39 @@ function Host({
   trigger: RefObject<HTMLElement | null>;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
+  const [, setOverlayParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const isPhone = useDeviceClass() === "phone";
   const view = viewOf(value, source);
   const panel = useRef<HTMLDivElement>(null);
   // "open" becomes the first friend once the friends are known, so their thread loads.
-  const opened = value === "open" && source.status === "ready" ? view : null;
+  const openedTarget =
+    value === "open" && source.status === "ready"
+      ? view.kind === "person"
+        ? view.id
+        : view.kind
+      : null;
   useEffect(() => {
-    if (opened)
-      void setValue(opened.kind === "person" ? opened.id : opened.kind, {
+    if (openedTarget)
+      void setValue(openedTarget, {
         history: "replace",
       });
-  }, [opened, setValue]);
+  }, [openedTarget, setValue]);
   const close = useCallback(() => {
     void setValue(null);
     trigger.current?.focus();
   }, [setValue, trigger]);
-  // A press outside the panel closes it, as the approved panel does.
+  // A press outside the panel closes it, unless a modal dialog (like Public Profile) is open above it.
   useEffect(() => {
     if (isPhone) return;
     const onPress = (event: PointerEvent) => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
       const target = event.target as Element | null;
       if (
         target &&
@@ -103,6 +134,9 @@ function Host({
             ? `/open-play/lobby?room=${encodeURIComponent(roomId)}`
             : "/open-play/lobby",
         )
+      }
+      onOpenProfile={(personId) =>
+        void setOverlayParams({ player: personId })
       }
       presentation={isPhone ? "sheet" : "panel"}
     />
@@ -174,5 +208,11 @@ export function useMessagingUnreadCount(updates: UpdatesSource): number {
       }
     }
   }
+  const preloadIds = Array.from(seenPeople).sort();
+  usePrefetchPublicPlayerIdentities(preloadIds);
+  useEffect(() => {
+    if (!isConnectedReady) return;
+    preloadImageUrl(`${import.meta.env.BASE_URL}coin.svg`);
+  }, [isConnectedReady]);
   return updatesUnread + unreadDms + incomingRequests;
 }

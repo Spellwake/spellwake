@@ -61,6 +61,7 @@ pub(crate) struct LowerCtx<'a> {
     pub intervening_died_card_filter: Option<spellwake_engine::program::ObjectFilter>,
     pub trigger_is_spell_cast: bool,
     pub trigger_is_saga_final_chapter: bool,
+    pub trigger_is_scheme_set_in_motion: bool,
     /// True while lowering an ability granted to another permanent by a spell or ability.
     pub in_granted_ability: bool,
     pub trigger_is_stack_entry: bool,
@@ -73,6 +74,9 @@ pub(crate) struct LowerCtx<'a> {
     pub in_loop_object: Option<BindingId>,
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
+    /// Binding slot of the most recent `RevealOnly` zone op; matches `last_moved_binding` iff the
+    /// latest zone op was a reveal (not a non-reveal move).
+    pub last_reveal_binding: Option<BindingId>,
     pub per_player_life_paid_track: Option<String>,
     /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
     pub last_put_into_hand_binding: Option<BindingId>,
@@ -81,8 +85,19 @@ pub(crate) struct LowerCtx<'a> {
     pub source_is_equipment: bool,
     /// Most recent exiled-pool binding (survives partial moves from the exiled pool, e.g. Aminatou's Augury).
     pub last_exiled_pool_binding: Option<BindingId>,
+    /// All exile result bindings accumulated in the current resolution body, so
+    /// "for each card exiled this way" covers sequential exile ops (e.g. Vulcan Mind-Meld).
+    pub all_exiled_bindings: Vec<BindingId>,
     /// Full scanned-card binding from `ExileUntilReveal` (including non-matching revealed cards).
     pub last_scanned_binding: Option<BindingId>,
+    /// Whether `last_scanned_binding` moved scanned cards into Exile (`true`) or left them in library via `RevealOnly` (`false`).
+    pub last_scanned_in_exile: bool,
+    /// Per-player prior-action count state track bound during a two-pass `ForEachPlayer` fusion
+    /// (e.g. Mind Bomb: "3 minus the number of cards they discarded this way").
+    pub player_prior_action_track: Option<(
+        spellwake_oracle_compiler::v2::ir::PriorActionKind,
+        spellwake_engine::toolbox::StateTrackKeySpec,
+    )>,
     /// Source object filter from a preceding `BindVariable(ColorCount(filter))` ("those colors").
     pub last_color_source_filter: Option<spellwake_oracle_compiler::v2::ir::ObjectFilter>,
     /// Multi-chooser target bindings `(chooser, binding_id)` (e.g. Mogg Assassin).
@@ -90,6 +105,14 @@ pub(crate) struct LowerCtx<'a> {
     pub last_guess_binding: Option<BindingId>,
     /// Binding holding the integer guessed by an opponent (`NumberGuessed`).
     pub last_guessed_number_binding: Option<BindingId>,
+    /// Binding holding a chosen turn-damage source object for `ValueExpr::DamageDealtBySourceThisTurn { single_source: true }`.
+    pub last_damage_source_binding: Option<BindingId>,
+    /// Binding holding a `Bool` (`true` = land, `false` = nonland) for `choose land or nonland` + `FilterPredicate::OfChosenKind`.
+    pub last_chosen_land_nonland_binding: Option<BindingId>,
+    /// Per-alternative `Bool` bindings from the most recent `Cost::Or` optional payment (for `ConditionExpr::PlayerPaidOnlyCost`).
+    pub last_paid_cost_option_bindings: Vec<(spellwake_oracle_compiler::v2::ir::Cost, BindingId)>,
+    /// Binding holding a chosen attacked player or planeswalker (`ExecValue::Players` or `ExecValue::Objects`).
+    pub last_chosen_defender_binding: Option<BindingId>,
     /// True while lowering an `AsYouCascade` static body where `AmongPriorCards` refers to `ObjectQuery::LastMoved`.
     pub inside_as_you_cascade: bool,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
@@ -107,12 +130,19 @@ pub(crate) struct LowerCtx<'a> {
     /// True after an immediate-cast instruction has been lowered earlier in the current body.
     pub cast_spell_in_body: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
+    pub delayed_other_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
+    /// Disjunction of controlled-permanent filters from an enclosing `intervening_if` (e.g.
+    /// `Done for the Day`: "if you control an Employee, a Performer, or a Robot ... If you control all three").
+    pub listed_control_filters: Option<Vec<spellwake_engine::program::ObjectFilter>>,
     /// Player stat compared by an enclosing strict-unique-extremum intervening-if (e.g. Wild Mammoth, Sokenzan Renegade).
     pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
     /// Battlefield object filter introduced by an enclosing trigger's intervening-if (e.g. Haphazard Bombardment, Quicksilver Fountain).
     pub intervening_if_object_filter: Option<spellwake_engine::program::ObjectFilter>,
     /// True when an enclosing trigger's intervening-if counts cards exiled with this source (e.g. Colfenor's Urn).
     pub intervening_if_linked_exile: bool,
+    /// Count expression introduced by an enclosing trigger's intervening-if (e.g. Sawblade Skinripper:
+    /// "if you sacrificed one or more permanents this turn, ... deals that much damage").
+    pub intervening_if_count_expr: Option<spellwake_engine::program::ValueExpr>,
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
     pub has_chosen_number: bool,
@@ -159,11 +189,16 @@ pub(crate) struct LowerCtx<'a> {
     pub last_counter_removed_cost: bool,
     /// True after an inline RemoveCounters instruction ran in the current body.
     pub last_counter_removed_in_body: bool,
+    /// Binding slot holding a `CounterKind` chosen by `PromptDomain::CounterKindOn`
+    /// in the current body (e.g. Aven Courier).
+    pub last_chosen_counter_kind_binding: Option<BindingId>,
     /// True when an activation or additional cost tapped permanent(s).
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_tapped_cost: bool,
     /// True when an activation cost exiled object(s) (e.g. Primordial Mist).
     pub last_exiled_cost: bool,
+    /// True when an activation cost sacrificed object(s) (e.g. The Guardian of Forever).
+    pub last_sacrificed_cost: bool,
     /// True after an inline energy payment ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_energy_paid: bool,
@@ -189,6 +224,18 @@ pub(crate) struct LowerCtx<'a> {
     /// Captured `(lhs, rhs)` from an enclosing comparison for `ValueExpr::PriorDifference`.
     #[allow(dead_code)] // Populated in effect.rs and consumed in value.rs.
     pub prior_compare_diff: Option<(EngineValueExpr, EngineValueExpr)>,
+    /// Active per-player chosen-objects `StateTrack` key for two-phase per-player choice
+    /// followups (e.g. Caught in a Parallel Universe: "each player chooses a creature ...
+    /// Each player creates a token that's a copy of the creature they chose").
+    pub player_chosen_objects_track: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Active per-player created-tokens `StateTrack` key for three-phase per-player choice
+    /// followups (e.g. Human—Time Lord Meta-Crisis: Pass 2 stores `CreatedTokens`, Pass 3
+    /// references `AnaphoraRef::ThatToken`).
+    pub player_created_tokens_track: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Captured object query from an enclosing `BranchCondition` count/existence check for
+    /// `SubjectRef::OneOfThem` in the `then` branch (e.g. "If there are five or more Heads on
+    /// the battlefield, tap two of them").
+    pub condition_subject_query: Option<ObjectQuery>,
     /// Active binding for an enclosing `RepeatLoopSpec::color_loop` iteration.
     #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
     pub color_loop_binding: Option<BindingId>,
@@ -201,6 +248,9 @@ pub(crate) struct LowerCtx<'a> {
     /// True when `as_enters_body` on this face includes a sacrifice whose count was recorded into
     /// the source permanent's `"v2:as_enters_sacrificed"` object state track.
     pub has_as_enters_sacrifice: bool,
+    /// True when this face has an entry or triggered ability that chooses a player/opponent into
+    /// `entry_player_choices` (enabling `ControllerSelector::ChosenPlayer` on static abilities).
+    pub source_has_player_choice: bool,
     /// Printed name of this card's meld partner when lowering a `layout == "meld"` part (CR 701.37).
     pub meld_partner_name: Option<String>,
     /// Explicit scope-carried binding environment for anaphora, player references, and pairs.
@@ -215,9 +265,18 @@ pub(crate) struct BindingEnv {
     pub prior_zone_card_types: Option<spellwake_oracle_compiler::v2::ir::ZoneRef>,
     /// Most recent `SeparateIntoPiles` partition: `(tag_key, pile_count)`.
     pub last_partition: Option<(TagKey, u8)>,
+    /// True inside the `then` branch of `ConditionFlag::PlayersTiedForFewest` so anaphoric
+    /// `ThosePlayers` ("each ...") selects every player tied for the minimum secret number.
+    pub those_players_secret_min_tied: bool,
+    /// True after a `SecretChoiceDomain::Number` instruction was lowered in the current body
+    /// so `ConditionFlag::PlayersTiedForFewest` and `PlayerRef::EachPlayerWithFewest` only
+    /// lower when secret-number tracks are actually populated (fail-closed otherwise).
+    pub has_secret_number_choice: bool,
     /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.
     pub last_chosen_pile: Option<(BindingId, BindingId)>,
     pub last_explicit_piles: Option<(BindingId, BindingId)>,
+    /// Most recent `DivideCreaturesIntoLabeledPiles` partition tag id and pile labels (e.g. Raging River).
+    pub last_labeled_pile_tag: Option<(u16, Vec<String>)>,
     /// Count expression of the most recent multi-coin flip (`CoinFlipMode::Count`), used by
     /// `ForEachDomain::CoinFlipOutcome { won: false }` to compute `total - CoinFlipsWon`.
     pub last_coin_flip_count: Option<EngineValueExpr>,
@@ -225,10 +284,27 @@ pub(crate) struct BindingEnv {
     pub last_chosen_color: Option<BindingId>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Direction))` binding in the current body.
     pub last_chosen_direction: Option<BindingId>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Letter))` binding in the current body.
+    pub last_chosen_letter: Option<BindingId>,
+    /// Binding holding a `Bool` (`true` iff the card played via `PlaysChosenCardIfAble` was cast as a spell).
+    pub last_played_as_spell_binding: Option<BindingId>,
+    /// True while lowering a delayed event trigger (`Effect::DelayedTrigger`).
+    pub in_delayed_trigger: bool,
+    /// Most recent `PromptChoice(PromptDomain::Players { .. })` binding in the current body.
+    pub last_player_choice_binding: Option<BindingId>,
+    /// Player group whose hands were revealed by a preceding `Reveal(HandOf(_))` zone op
+    /// (e.g. Every Hope Shall Vanish: "each opponent reveals their hand. Choose a nonland card from each of those hands.").
+    pub last_revealed_player_group: Option<AffectedPlayers>,
+    /// Enclosing `Optional` actor selector while lowering an optional body (e.g., `Bow to My Command`
+    /// where opponents choose which of their creatures to tap inside "they may tap ...").
+    pub optional_actor_selector: Option<spellwake_engine::toolbox::PlayerSelector>,
     /// True while lowering a delayed trigger inside a player-scoped duration (e.g. "until the end
     /// of defending player's next turn, whenever that player casts a spell..."), so `ThatPlayer`
     /// in the delayed trigger's event lowers to `TriggerPlayerScope::Specific(None)`.
     pub in_bound_player_delayed_trigger: bool,
+    /// True while lowering the body of a delayed `PlayerLosesGame` trigger so past-tense
+    /// permanents-controlled queries resolve against CR 800.4a loss snapshots.
+    pub in_player_loses_game_trigger: bool,
     /// Most recent `PromptChoice(ChooseCharacteristic(Number*))` binding in the current body.
     pub last_chosen_number: Option<BindingId>,
     /// Explicit `PlayerSelector` override for `v2::PlayerRef::ThatPlayer` when a prior effect
@@ -248,6 +324,10 @@ pub(crate) struct BindingEnv {
     pub second_player_binding: Option<BindingId>,
     /// Binding holding the chosen option index from the most recent `ChooseFromNamedOptions`.
     pub last_option_choice_binding: Option<BindingId>,
+    /// Player ref that made the most recent `ChooseFromNamedOptions` choice.
+    pub last_option_chooser: Option<spellwake_oracle_compiler::v2::ir::PlayerRef>,
+    /// Option labels from the most recent in-body `ChooseFromNamedOptions`.
+    pub last_option_labels: Vec<String>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -291,6 +371,7 @@ impl<'a> LowerCtx<'a> {
             intervening_died_card_filter: None,
             trigger_is_spell_cast: false,
             trigger_is_saga_final_chapter: false,
+            trigger_is_scheme_set_in_motion: false,
             in_granted_ability: false,
             trigger_is_stack_entry: false,
             trigger_life_paid_to_activate: false,
@@ -302,17 +383,25 @@ impl<'a> LowerCtx<'a> {
             in_loop_object: None,
             bound_x_slot: None,
             last_moved_binding: None,
+            last_reveal_binding: None,
             per_player_life_paid_track: None,
             last_put_into_hand_binding: None,
             last_unchosen_binding: None,
             source_is_aura: false,
             source_is_equipment: false,
             last_exiled_pool_binding: None,
+            all_exiled_bindings: Vec::new(),
             last_scanned_binding: None,
+            last_scanned_in_exile: false,
+            player_prior_action_track: None,
             last_color_source_filter: None,
             chosen_target_slots: Vec::new(),
             last_guess_binding: None,
             last_guessed_number_binding: None,
+            last_damage_source_binding: None,
+            last_chosen_land_nonland_binding: None,
+            last_paid_cost_option_bindings: Vec::new(),
+            last_chosen_defender_binding: None,
             inside_as_you_cascade: false,
             one_of_them_pool: None,
             last_succeeded_binding: None,
@@ -325,9 +414,12 @@ impl<'a> LowerCtx<'a> {
             excess_damage_filter: None,
             cast_spell_in_body: false,
             delayed_tag_key: None,
+            delayed_other_tag_key: None,
+            listed_control_filters: None,
             extremum_player_stat: None,
             intervening_if_object_filter: None,
             intervening_if_linked_exile: false,
+            intervening_if_count_expr: None,
             is_spell_body: false,
             last_damage_was_self: false,
             has_chosen_number: false,
@@ -349,8 +441,10 @@ impl<'a> LowerCtx<'a> {
             has_discard_cost_card: false,
             last_counter_removed_cost: false,
             last_counter_removed_in_body: false,
+            last_chosen_counter_kind_binding: None,
             last_tapped_cost: false,
             last_exiled_cost: false,
+            last_sacrificed_cost: false,
             last_energy_paid: false,
             had_counters_target: false,
             last_prevented_damage: false,
@@ -362,10 +456,14 @@ impl<'a> LowerCtx<'a> {
             vote_any_binding: None,
             vote_loop_object_binding: None,
             prior_compare_diff: None,
+            player_chosen_objects_track: None,
+            player_created_tokens_track: None,
+            condition_subject_query: None,
             color_loop_binding: None,
             counter_kind_binding: None,
             track_player_action_count: false,
             has_as_enters_sacrifice: false,
+            source_has_player_choice: false,
             meld_partner_name: None,
             bindings: BindingEnv::default(),
         }
@@ -391,6 +489,16 @@ impl<'a> LowerCtx<'a> {
             .and_then(|idx| u8::try_from(idx).ok())
     }
 
+    /// Look up an option label (case-insensitive) from the latest in-body `ChooseFromNamedOptions`.
+    #[must_use]
+    pub fn lookup_last_option_label(&self, label: &str) -> Option<u8> {
+        self.bindings
+            .last_option_labels
+            .iter()
+            .position(|l| l.eq_ignore_ascii_case(label))
+            .and_then(|idx| u8::try_from(idx).ok())
+    }
+
     fn reset_body_target_state(&mut self) {
         self.has_object_target = false;
         self.has_spell_target = false;
@@ -402,6 +510,8 @@ impl<'a> LowerCtx<'a> {
         self.attached_host_antecedent = false;
         self.one_of_them_pool = None;
         self.delayed_tag_key = None;
+        self.delayed_other_tag_key = None;
+        self.listed_control_filters = None;
         self.last_damage_was_self = false;
         self.has_chosen_number = false;
         self.last_paid_mana_binding = None;
@@ -413,9 +523,11 @@ impl<'a> LowerCtx<'a> {
         self.last_amassed_army = false;
         self.last_counter_removed_cost = false;
         self.last_counter_removed_in_body = false;
+        self.last_chosen_counter_kind_binding = None;
         self.bindings = BindingEnv::default();
         self.last_tapped_cost = false;
         self.last_exiled_cost = false;
+        self.last_sacrificed_cost = false;
         self.last_energy_paid = false;
         self.had_counters_target = false;
         self.last_prevented_damage = false;
@@ -423,8 +535,11 @@ impl<'a> LowerCtx<'a> {
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
         self.last_exiled_pool_binding = None;
+        self.all_exiled_bindings.clear();
         self.last_put_into_hand_binding = None;
         self.last_scanned_binding = None;
+        self.last_scanned_in_exile = false;
+        self.player_prior_action_track = None;
         self.last_color_source_filter = None;
         self.chosen_target_slots.clear();
     }
@@ -502,6 +617,7 @@ impl<'a> LowerCtx<'a> {
     pub fn alloc_activated_id(&mut self) -> ActivatedAbilityId {
         self.reset_body_target_state();
         self.last_moved_binding = None;
+        self.last_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;
@@ -513,6 +629,7 @@ impl<'a> LowerCtx<'a> {
     pub fn alloc_triggered_id(&mut self) -> TriggeredAbilityId {
         self.reset_body_target_state();
         self.last_moved_binding = None;
+        self.last_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;
@@ -596,6 +713,7 @@ impl<'a> LowerCtx<'a> {
             "bobblehead" => Some(ArtifactSubtype::Bobblehead),
             "book" => Some(ArtifactSubtype::Book),
             "clue" => Some(ArtifactSubtype::Clue),
+            "communicator" => Some(ArtifactSubtype::Communicator),
             "contraption" => Some(ArtifactSubtype::Contraption),
             "equipment" => Some(ArtifactSubtype::Equipment),
             "food" => Some(ArtifactSubtype::Food),
@@ -1387,7 +1505,7 @@ fn rewrite_player_selector_legacy_target(sel: &mut PlayerSelector, bind_to: Bind
     }
 }
 
-fn rewrite_instructions_legacy_player_target(
+pub(crate) fn rewrite_instructions_legacy_player_target(
     instructions: &mut [Instruction],
     bind_to: BindingId,
 ) -> bool {
@@ -1559,8 +1677,10 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
             }
             c
         }
-        Instruction::ForEach { body, .. } => {
-            rewrite_instructions_legacy_player_target(&mut body.instructions, bind_to)
+        Instruction::ForEach { query, body, .. } => {
+            let mut c = rewrite_object_query_legacy_player_target(query, bind_to);
+            c |= rewrite_instructions_legacy_player_target(&mut body.instructions, bind_to);
+            c
         }
         Instruction::ForEachPlayerQuery { selector, body, .. } => {
             let mut c = rewrite_player_selector_legacy_target(selector, bind_to);

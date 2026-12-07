@@ -285,6 +285,14 @@ impl LibraryTopFrame {
     pub fn domain_top_first(&self) -> &[ObjectId] {
         &self.domain_top_first
     }
+    /// True when this frame is a genuine library search (not a top-N look) of `actor`'s own library.
+    #[must_use]
+    pub fn is_own_library_search(&self, actor: SeatId) -> bool {
+        self.kind == LibraryChoiceKind::Search
+            && !self.look_top
+            && self.chooser == actor
+            && self.search_exile_owner.unwrap_or(self.chooser) == actor
+    }
 }
 /// Both Scry vectors are top-to-bottom; Surveil's graveyard vector selects only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -955,6 +963,9 @@ impl EffectWindow {
                     ) => player == ctrl,
                     crate::program::AffectedPlayers::EachOpponent
                     | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::YourTeam => {
+                        crate::variants::are_teammates(&self.seat_teams, ctrl, player)
+                    }
                     crate::program::AffectedPlayers::EachPlayer
                     | crate::program::AffectedPlayers::One(_)
                     | crate::program::AffectedPlayers::OpponentsOf(_)
@@ -991,6 +1002,10 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
                         | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
@@ -1004,7 +1019,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
                         | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
                         | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
-                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

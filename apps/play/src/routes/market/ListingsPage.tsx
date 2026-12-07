@@ -171,19 +171,17 @@ export function ListingsPage({
       ? `card:${listing.item.cardId}:${listing.item.setCode ?? ""}:${listing.item.number ?? ""}:${listing.item.finish}`
       : `pack:${listing.item.setCode ?? ""}:${listing.item.product}`;
   }, []);
-  const otherSellerListings = useMemo(
-    () => (ready?.listings ?? []).filter((listing) => !listing.isMine),
-    [ready?.listings],
-  );
+  const allListings = useMemo(() => ready?.listings ?? [], [ready?.listings]);
   // Deduplicate Marketplace by unique printing/SKU, surfacing the lowest
-  // available unit ask from other sellers while totalListedByAsset tracks full supply.
+  // available unit ask across all active listings (including your own) while
+  // totalListedByAsset tracks full supply.
   const marketListings = useMemo(() => {
     const unitAsk = (listing: Listing): number =>
       listing.total !== null && listing.quantity > 0
         ? listing.total / listing.quantity
         : Number.POSITIVE_INFINITY;
     const bestByAsset = new Map<string, Listing>();
-    for (const listing of otherSellerListings) {
+    for (const listing of allListings) {
       const key = listingAssetKey(listing);
       const current = bestByAsset.get(key);
       if (
@@ -196,7 +194,7 @@ export function ListingsPage({
       }
     }
     return [...bestByAsset.values()];
-  }, [otherSellerListings, listingAssetKey]);
+  }, [allListings, listingAssetKey]);
   const shown = useMemo(
     () =>
       ready
@@ -213,12 +211,19 @@ export function ListingsPage({
   );
   const totalListedByAsset = useMemo(() => {
     const totals = new Map<string, number>();
-    for (const listing of otherSellerListings) {
+    for (const listing of allListings) {
       const key = listingAssetKey(listing);
       totals.set(key, (totals.get(key) ?? 0) + listing.quantity);
     }
     return totals;
-  }, [otherSellerListings, listingAssetKey]);
+  }, [allListings, listingAssetKey]);
+  const myListedAssetKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const listing of allListings) {
+      if (listing.isMine) keys.add(listingAssetKey(listing));
+    }
+    return keys;
+  }, [allListings, listingAssetKey]);
   const otherCopiesOf = useCallback(
     (listing: Listing): number => {
       const total = totalListedByAsset.get(listingAssetKey(listing)) ?? listing.quantity;
@@ -295,18 +300,28 @@ export function ListingsPage({
     handled.current = completed;
     if (completed.kind === "bought") {
       setBuyQty(1);
+      const isPartial =
+        completed.quantity !== undefined &&
+        completed.quantity < completed.listing.quantity;
+      if (isPartial) return;
+      const boughtAssetKey = listingAssetKey(completed.listing);
+      const nextSameAsset = marketListings.find(
+        (listing) =>
+          listing.id !== completed.listing.id &&
+          listingAssetKey(listing) === boughtAssetKey,
+      );
+      if (nextSameAsset) {
+        select(nextSameAsset.id);
+        return;
+      }
       if (isCompact) setIsInspecting(false);
       const next = nextSelection(lastShown.current, completed.listing.id);
       select(next);
       if (!next) returnTarget.current = listHeading.current;
-    } else if (completed.kind === "cancelled") {
-      const next = nextSelection(lastShown.current, completed.listingId);
-      select(next);
-      if (!next) returnTarget.current = listHeading.current;
-    } else {
+    } else if (completed.kind === "created") {
       setIsCreating(false);
     }
-  }, [completed]);
+  }, [completed, isCompact, listingAssetKey, marketListings]);
 
   const selectedId = selected?.id ?? null;
   useEffect(() => {
@@ -357,7 +372,7 @@ export function ListingsPage({
       ? [
           {
             key: "price",
-            label: `${query.priceMin ?? 0}–${query.priceMax ?? "any"} coins`,
+            label: `${query.priceMin ?? 0}–${query.priceMax ?? "any"}`,
             remove: () => update({ priceMin: null, priceMax: null }),
           },
         ]
@@ -419,7 +434,32 @@ export function ListingsPage({
 
   const messages = [
     ...(ready?.failure
-      ? [{ id: "read", text: ready.failure, onDismiss: ready.dismissFailure }]
+      ? [
+          {
+            id: "read",
+            tone: "error" as const,
+            text: ready.failure,
+            onDismiss: ready.dismissFailure,
+          },
+        ]
+      : []),
+    ...(operation?.kind === "buy" &&
+    (operation.stage.kind === "rejected" ||
+      operation.stage.kind === "unconfirmed")
+      ? [
+          {
+            id: `buy-${operation.listing.id}`,
+            tone: "error" as const,
+            text:
+              operation.stage.kind === "rejected"
+                ? operation.stage.message
+                : "Purchase not confirmed.",
+            onDismiss:
+              operation.stage.kind === "rejected"
+                ? ready?.dismissOperation
+                : undefined,
+          },
+        ]
       : []),
     ...(completed && ready
       ? [
@@ -452,7 +492,7 @@ export function ListingsPage({
   const buyOrderTargets = useMemo<readonly BuyOrderTarget[]>(() => {
     if (!ready) return [];
     const byId = new Map<string, BuyOrderTarget>();
-    for (const listing of ready.listings) {
+    for (const listing of allListings) {
       if (!listing.assetId) continue;
       const unit =
         listing.total !== null && listing.quantity > 0
@@ -493,7 +533,7 @@ export function ListingsPage({
     return [...byId.values()].sort((a, b) =>
       listingName(a.item).localeCompare(listingName(b.item)),
     );
-  }, [ready]);
+  }, [ready, allListings]);
 
   const filters =
     ready && facets ? (
@@ -546,18 +586,15 @@ export function ListingsPage({
     (activeBuyOperation?.stage.kind === "unconfirmed" &&
       activeBuyOperation.stage.isChecking);
   const isBuyUnconfirmed = activeBuyOperation?.stage.kind === "unconfirmed";
-  const buyError =
-    activeBuyOperation?.stage.kind === "rejected"
-      ? activeBuyOperation.stage.message
-      : isBuyUnconfirmed
-        ? "Purchase not confirmed."
-        : null;
   const shortOfCoins =
     activeListingTotal !== null &&
     ready?.balance !== null &&
     ready?.balance !== undefined &&
     activeListingTotal > ready.balance;
 
+  const hasOwnListingForSelected = selected
+    ? selected.isMine || myListedAssetKeys.has(listingAssetKey(selected))
+    : false;
   const selectedOrders = useMemo(() => {
     if (!selected?.assetId) return [];
     return buyOrdersByAsset.get(selected.assetId) ?? [];
@@ -585,8 +622,12 @@ export function ListingsPage({
   }, [ready?.listings]);
 
   const highestBid = selectedOrders[0] ?? null;
-  const bestFillableBid =
-    selectedOrders.find((order) => !order.isMine) ?? null;
+  const hasOwnBuyOrderForSelected = selectedOrders.some(
+    (order) => order.isMine,
+  );
+  const bestFillableBid = hasOwnBuyOrderForSelected
+    ? null
+    : (selectedOrders.find((order) => !order.isMine) ?? null);
   const totalBidQuantity = selectedOrders.reduce(
     (sum, order) => sum + order.quantity,
     0,
@@ -613,6 +654,7 @@ export function ListingsPage({
               url={selected.item.faceUrl}
               name={selected.item.name}
               finish={selected.item.finish}
+              promoTypes={selected.item.promoTypes ?? null}
               hideFinishTag
             />
           ) : (
@@ -663,19 +705,21 @@ export function ListingsPage({
           />
         </div>
 
-        <QuantityStepper
-          label="Quantity"
-          value={activeListingQty}
-          min={1}
-          max={selectedMaxBuyQty}
-          showMax
-          disabled={
-            !canSelectListingQty(selected) ||
-            isBuyingSelected ||
-            isBuyUnconfirmed
-          }
-          onChange={setBuyQty}
-        />
+        {!hasOwnListingForSelected && (
+          <QuantityStepper
+            label="Quantity"
+            value={activeListingQty}
+            min={1}
+            max={selectedMaxBuyQty}
+            showMax
+            disabled={
+              !canSelectListingQty(selected) ||
+              isBuyingSelected ||
+              isBuyUnconfirmed
+            }
+            onChange={setBuyQty}
+          />
+        )}
 
         <>
           <button
@@ -683,6 +727,7 @@ export function ListingsPage({
             type="button"
             className={s.inspectorAction}
             disabled={
+              hasOwnListingForSelected ||
               isBuyingSelected ||
               (!isBuyUnconfirmed &&
                 (!ready?.canTrade ||
@@ -690,7 +735,7 @@ export function ListingsPage({
                   shortOfCoins))
             }
               onClick={() => {
-                if (!ready) return;
+                if (!ready || hasOwnListingForSelected) return;
                 if (isBuyUnconfirmed) {
                   ready.checkStatus();
                   return;
@@ -709,7 +754,9 @@ export function ListingsPage({
                 }
               }}
             >
-              {isBuyingSelected ? (
+              {hasOwnListingForSelected ? (
+                "Listed by you"
+              ) : isBuyingSelected ? (
                 <LoaderCircle
                   className={s.buttonSpinner}
                   aria-label="Buying"
@@ -725,11 +772,6 @@ export function ListingsPage({
                 "Buy"
               )}
             </button>
-            {(buyError || shortOfCoins) && (
-              <p className={s.buyAlert} role="alert">
-                {buyError ?? "Not enough available coins."}
-              </p>
-            )}
           </>
       </div>
 
@@ -756,22 +798,34 @@ export function ListingsPage({
 
           <div
             className={
-              bestFillableBid && ready.fillBuyOrder
+              (bestFillableBid || hasOwnBuyOrderForSelected) &&
+              ready.fillBuyOrder
                 ? s.bidAskActions
                 : undefined
             }
           >
-            {bestFillableBid && ready.fillBuyOrder && (
+            {hasOwnBuyOrderForSelected && ready.fillBuyOrder ? (
               <button
-                ref={sellOrderButton}
                 type="button"
                 className={s.inspectorActionSecondary}
-                aria-haspopup="dialog"
-                onClick={() => setSellingOrder(bestFillableBid)}
+                disabled
               >
-                {`Sell now ${bestFillableBid.unitPriceCoins.toLocaleString("en-US")}`}
-                <img className={s.inlineCoin} src={COIN} alt="" />
+                Bid by you
               </button>
+            ) : (
+              bestFillableBid &&
+              ready.fillBuyOrder && (
+                <button
+                  ref={sellOrderButton}
+                  type="button"
+                  className={s.inspectorActionSecondary}
+                  aria-haspopup="dialog"
+                  onClick={() => setSellingOrder(bestFillableBid)}
+                >
+                  {`Sell now ${bestFillableBid.unitPriceCoins.toLocaleString("en-US")}`}
+                  <img className={s.inlineCoin} src={COIN} alt="" />
+                </button>
+              )
             )}
             <button
               ref={buyOrderButton}
@@ -898,7 +952,7 @@ export function ListingsPage({
               role="region"
               aria-label="Marketplace listings"
             >
-              {shown.map((listing) => {
+              {shown.map((listing, index) => {
                 const isSelected = !isCompact && listing.id === selected?.id;
                 const name = listingName(listing.item);
                 const unitPrice = listingUnitPrice(listing);
@@ -920,7 +974,11 @@ export function ListingsPage({
                     >
                       <span className={s.productArtBox}>
                         <span className={s.productArtInner}>
-                          <ListingArt item={listing.item} hideFinishTag />
+                          <ListingArt
+                            item={listing.item}
+                            hideFinishTag
+                            eager={index < 12}
+                          />
                         </span>
                       </span>
 
@@ -957,9 +1015,7 @@ export function ListingsPage({
                               others > 0
                                 ? ` + ${others.toLocaleString()} more`
                                 : "";
-                            return listing.item.kind === "card"
-                              ? `· ${listing.quantity.toLocaleString()} listed${moreSuffix}`
-                              : `· ${formatQuantity("pack", listing.quantity)} listed${moreSuffix}`;
+                            return `· ${listing.quantity.toLocaleString()} listed${moreSuffix}`;
                           })()}
                         </span>
                       </span>
@@ -981,6 +1037,7 @@ export function ListingsPage({
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" || ready?.isUnread ? null : isEmptyMarket ? (
                 <EmptyState
+                  illustration="market"
                   title="No listings yet"
                   {...(ready?.canTrade
                     ? {
@@ -1081,7 +1138,7 @@ export function ListingsPage({
                     const res = await ready.placeBuyOrder!(input);
                     if (res.ok) {
                       setOrderNotice(
-                        `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins).`,
+                        `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} ¤).`,
                       );
                     }
                     return res;
@@ -1105,7 +1162,7 @@ export function ListingsPage({
                 const res = await ready.placeBuyOrder!(input);
                 if (res.ok) {
                   setOrderNotice(
-                    `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins).`,
+                    `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} ¤).`,
                   );
                 }
                 return res;
@@ -1123,7 +1180,7 @@ export function ListingsPage({
                 if (res.ok) {
                   const payout = qty * order.unitPriceCoins;
                   setOrderNotice(
-                    `Sold ${qty} × ${listingName(order.item)} for ${payout.toLocaleString("en-US")} coins.`,
+                    `Sold ${qty} × ${listingName(order.item)} for ${payout.toLocaleString("en-US")} ¤.`,
                   );
                 }
                 return res;

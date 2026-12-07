@@ -215,6 +215,69 @@ impl CataloguePolicy {
         }
         set_bucket
     }
+
+    /// True if a printing is a non-gameplay paper insert (World Championship player bios,
+    /// decklists, or ads; DFC substitute checklists; or token-set paper reminder/celebration
+    /// inserts such as `Companion`, `On an Adventure`, `Plot`, `Ticket Bucket-Bot`,
+    /// `God Pack Celebration Card`, `A Mysterious Creature`, and `The Ring // The Ring Tempts You`).
+    #[must_use]
+    pub fn is_excluded_non_gameplay_insert(
+        &self,
+        set_code: &str,
+        name: &str,
+        type_line: Option<&str>,
+    ) -> bool {
+        let Some(tl) = type_line.map(str::trim) else {
+            return false;
+        };
+        let name_l = name.trim().to_ascii_lowercase();
+        let set_l = set_code.trim().to_ascii_lowercase();
+
+        // Paper disguise/cloak overlay and double-faced Ring rules-reminder insert in token sets.
+        if (name_l == "a mysterious creature" && tl.eq_ignore_ascii_case("Creature"))
+            || name_l == "the ring // the ring tempts you"
+        {
+            return true;
+        }
+
+        if !tl.eq_ignore_ascii_case("Card") && !tl.eq_ignore_ascii_case("Card // Card") {
+            return false;
+        }
+        let is_wc_insert = set_l.starts_with("wc")
+            && (name_l.contains(" bio") || name_l.contains("decklist") || name_l.ends_with(" ad"));
+        let is_checklist = name_l.contains("checklist");
+        let is_token_reminder_insert = matches!(
+            name_l.as_str(),
+            "companion"
+                | "on an adventure"
+                | "plot"
+                | "ticket bucket-bot"
+                | "god pack celebration card"
+        );
+        is_wc_insert || is_checklist || is_token_reminder_insert
+    }
+
+    /// Classifies an individual printing across the 3 canonical buckets, also excluding
+    /// non-gameplay `Card` inserts (World Championship player bios/decklists/ads and DFC
+    /// substitute checklists).
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn classify_printing_full(
+        &self,
+        set_code: &str,
+        set_name: &str,
+        set_type: Option<&str>,
+        digital: bool,
+        has_paper: bool,
+        layout: &str,
+        name: &str,
+        type_line: Option<&str>,
+    ) -> CardBucket {
+        if self.is_excluded_non_gameplay_insert(set_code, name, type_line) {
+            return CardBucket::Excluded;
+        }
+        self.classify_printing(set_code, set_name, set_type, digital, has_paper, layout)
+    }
 }
 
 #[cfg(test)]
@@ -374,6 +437,61 @@ mod tests {
                 "double_faced_token"
             ),
             CardBucket::Excluded
+        );
+
+        // Non-gameplay Card inserts (WC player bios, decklists, ads, DFC checklists) -> Excluded
+        assert_eq!(
+            p.classify_printing_full(
+                "wc04",
+                "World Championship Decks 2004",
+                Some("memorabilia"),
+                false,
+                true,
+                "token",
+                "Gabriel Nassif Bio",
+                Some("Card"),
+            ),
+            CardBucket::Excluded
+        );
+        assert_eq!(
+            p.classify_printing_full(
+                "wc98",
+                "World Championship Decks 1998",
+                Some("memorabilia"),
+                false,
+                true,
+                "token",
+                "Ben Rubin Decklist",
+                Some("Card"),
+            ),
+            CardBucket::Excluded
+        );
+        assert_eq!(
+            p.classify_printing_full(
+                "txln",
+                "Ixalan Tokens",
+                Some("token"),
+                false,
+                true,
+                "token",
+                "Ixalan Checklist",
+                Some("Card"),
+            ),
+            CardBucket::Excluded
+        );
+        // Real helper cards stay InGameOnly
+        assert_eq!(
+            p.classify_printing_full(
+                "tcm2",
+                "Commander Anthology Volume II Tokens",
+                Some("token"),
+                false,
+                true,
+                "token",
+                "Experience",
+                Some("Card"),
+            ),
+            CardBucket::InGameOnly
         );
 
         // Square corners

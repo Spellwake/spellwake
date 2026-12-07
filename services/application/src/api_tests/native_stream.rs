@@ -137,6 +137,8 @@ fn state(base: &str, workers: usize, streams: usize) -> ApiState {
         config: Arc::new(config(base)),
         permits: Arc::new(Semaphore::new(workers)),
         stream_permits: Arc::new(Semaphore::new(streams)),
+        account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
+        chat_limiter: TableChatLimiter::new(),
     }
 }
 async fn direct(state: ApiState, token: &str) -> Response {

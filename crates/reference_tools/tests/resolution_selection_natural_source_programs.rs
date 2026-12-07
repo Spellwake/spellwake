@@ -100,6 +100,8 @@ fn expected(helper: &Helper) -> Program {
     // production BasicLand constructor or a clone of a teaching definition.
     Program {
         cannot_be_copied: false,
+        planar_subtypes: std::collections::BTreeSet::new(),
+        cast_while_searching_library: false,
         any_number_in_deck: false,
         conditional_flash: None,
         zone_replacement_extras: std::collections::BTreeMap::new(),
@@ -108,6 +110,8 @@ fn expected(helper: &Helper) -> Program {
         prepare_spell: None,
         enters_prepared: false,
         entry_tap_unless: None,
+        continues_until_eot_if_leaves: Default::default(),
+        entry_tap_riders: Vec::new(),
         opening_hand_action: spellwake_engine::program::OpeningHandAction::None,
         entry_copy: None,
         splice: None,

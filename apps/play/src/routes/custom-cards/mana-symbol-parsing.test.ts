@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   lookupManaSymbolSvg,
   normalizeManaSymbolToken,
-} from "../../../../../packages/ui/src/cards/mana-symbols";
+} from "@spellwake/card-renderer";
 import {
   markupToTipTapDoc,
   normalizeShorthandManaCost,

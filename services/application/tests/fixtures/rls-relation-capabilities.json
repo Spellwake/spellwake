@@ -3426,7 +3426,8 @@
         "required_product_qty",
         "min_players",
         "max_players",
-        "trophy_title"
+        "trophy_title",
+        "unified_event_id"
       ],
       "service_role": [
         "id",
@@ -3449,7 +3450,8 @@
         "required_product_qty",
         "min_players",
         "max_players",
-        "trophy_title"
+        "trophy_title",
+        "unified_event_id"
       ],
       "supabase_auth_admin": []
     }
@@ -3752,7 +3754,9 @@
         "unlocked_pack_units",
         "state",
         "created_at",
-        "reserved_pack_units"
+        "reserved_pack_units",
+        "priced_remaining_pack_units",
+        "price_epoch_started_at"
       ],
       "service_role": [
         "id",
@@ -3767,7 +3771,9 @@
         "state",
         "created_at",
         "updated_at",
-        "reserved_pack_units"
+        "reserved_pack_units",
+        "priced_remaining_pack_units",
+        "price_epoch_started_at"
       ],
       "supabase_auth_admin": []
     }

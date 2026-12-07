@@ -30,6 +30,13 @@ impl EffectWindow {
                 .stack_entry_for_source(&entry)
                 .ok_or(EffectError::InconsistentProgram)?;
             (None, TargetRef::Stack(id))
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Triggering)
+        {
+            let id = self
+                .triggering_stack_entry(entry.id())
+                .ok_or(EffectError::InconsistentProgram)?;
+            (None, TargetRef::Stack(id))
         } else {
             let bound = self.instruction_target(&entry)?;
             let choice = bound.choice();
@@ -117,10 +124,23 @@ impl EffectWindow {
                         }
                         .cloned()
                         .unwrap_or_default();
-                        self.resolution_cursor_mut()
-                            .ok_or(EffectError::WrongResolutionFrame)?
-                            .results
-                            .counter_target_types = target_type_set;
+                        let target_card_id = self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|candidate| candidate.id() == countered)
+                            .and_then(|candidate| self.window.spell_object(candidate));
+                        let target_mv = self.entry_spell_mana_value(countered);
+                        {
+                            let results = &mut self
+                                .resolution_cursor_mut()
+                                .ok_or(EffectError::WrongResolutionFrame)?
+                                .results;
+                            results.counter_target_types = target_type_set;
+                            results.counter_target_entry = Some(countered);
+                            results.counter_target_card = target_card_id;
+                            results.counter_target_mana_value = target_mv;
+                        }
                         if self.spell_cannot_be_countered_by(countered, Some(&entry))? {
                             self.resolution_cursor_mut()
                                 .ok_or(EffectError::WrongResolutionFrame)?
@@ -314,6 +334,9 @@ impl EffectWindow {
                     StackOpKind::Retarget {
                         single_target_only,
                         new_target,
+                        new_target_player,
+                        chooser,
+                        suppress_trigger_source_name,
                         ..
                     } => {
                         let original = match spec.target {
@@ -326,6 +349,9 @@ impl EffectWindow {
                             crate::toolbox::StackTargetSelector::Source => self
                                 .stack_entry_for_source(&entry)
                                 .ok_or(EffectError::InconsistentProgram)?,
+                            crate::toolbox::StackTargetSelector::Triggering => self
+                                .triggering_stack_entry(entry.id())
+                                .ok_or(EffectError::InconsistentProgram)?,
                             _ => {
                                 let TargetRef::Stack(original) = target else {
                                     return Err(EffectError::InconsistentProgram);
@@ -333,26 +359,29 @@ impl EffectWindow {
                                 original
                             }
                         };
-                        let changes = if let Some(query) = new_target
-                            && !matches!(
-                                query.as_ref(),
-                                crate::toolbox::ObjectQuery::ZoneScan { .. }
-                            ) {
+                        let fixed_obj = new_target
+                            .as_deref()
+                            .filter(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }));
+                        let (retarget_actor, changes) = if fixed_obj.is_some()
+                            || new_target_player.is_some()
+                        {
                             let Some(fixed_changes) = self.resolve_fixed_retarget(
                                 &entry,
                                 original,
                                 *single_target_only,
-                                Some(query),
-                                None,
+                                fixed_obj,
+                                new_target_player.as_deref(),
                             )?
                             else {
                                 return Ok(());
                             };
-                            fixed_changes
+                            (entry.controller(), fixed_changes)
                         } else {
                             let (actor, changes) =
                                 copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
-                            let expected_actor = if matches!(
+                            let expected_actor = if let Some(rp) = chooser {
+                                self.resolving_player_identity_at(*rp, self.resolution_cursor())?
+                            } else if matches!(
                                 spec.target,
                                 crate::toolbox::StackTargetSelector::Bound(_)
                             ) {
@@ -368,7 +397,7 @@ impl EffectWindow {
                             if actor != expected_actor {
                                 return Err(EffectError::WrongChooser);
                             }
-                            changes
+                            (actor, changes)
                         };
                         if changes.is_empty() {
                             return Ok(());
@@ -393,8 +422,10 @@ impl EffectWindow {
                         }
                         InstructionCut::Ready(RulesOccurrence::StackTargetsChanged {
                             entry: original,
+                            actor: retarget_actor,
                             before,
                             after,
+                            suppress_source_name: suppress_trigger_source_name.clone(),
                         })
                     }
                     StackOpKind::Copy {
@@ -529,6 +560,9 @@ impl EffectWindow {
                 p,
                 crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom { .. }
                     | crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(_)
+                    | crate::characteristics::ResolvedPartSpec::OnlyBlockedByFlyingOrBoundPile {
+                        ..
+                    }
                     | crate::characteristics::ResolvedPartSpec::DynamicProtection(
                         crate::characteristics::DynamicProtectionKind::ColorsOf(_)
                     )
@@ -635,6 +669,37 @@ impl EffectWindow {
                     }
                     continue;
                 }
+                if let crate::characteristics::ResolvedPartSpec::OnlyBlockedByFlyingOrBoundPile {
+                    tag_id,
+                    choice_binding,
+                } = part
+                {
+                    if let Some(pile_index) =
+                        cursor.and_then(|c| c.env.option_index(*choice_binding))
+                    {
+                        let key = crate::toolbox::TagKey::Partition(*tag_id);
+                        let expected =
+                            crate::toolbox::TagValue::Int(RulesInteger::from(i64::from(pile_index)));
+                        let allowed: BTreeSet<ObjectId> = self
+                            .window
+                            .cards()
+                            .iter()
+                            .filter(|obj| {
+                                obj.zone() == ObjectZone::Battlefield
+                                    && self.object_tags.get(obj.id(), &key) == Some(&expected)
+                            })
+                            .map(crate::object_identity::GameObject::id)
+                            .collect();
+                        out.push(
+                            crate::characteristics::ResolvedPartSpec::BlockingRestriction(
+                                crate::characteristics::BlockingRestriction::OnlyBlockedByFlyingOrObjects(
+                                    allowed,
+                                ),
+                            ),
+                        );
+                    }
+                    continue;
+                }
                 if let crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
                     donor,
                     scope,
@@ -671,14 +736,17 @@ impl EffectWindow {
                         let include_activated = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::LoyaltyOnly
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_loyalty = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedExceptLoyalty
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_triggered = matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedAndTriggered
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         if include_activated {
                             for mut ab in activated {

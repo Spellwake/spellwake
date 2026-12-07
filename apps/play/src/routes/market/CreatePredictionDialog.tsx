@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   CalendarDays,
   ChevronLeft,
@@ -15,6 +17,7 @@ import {
 } from "@spellwake/ui/icons";
 import { Dialog, EmptyState, TextField } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -86,21 +89,84 @@ function toShowcaseCard(card: PrintingLabel): ListingItem {
   };
 }
 
-/** A month of dates; arrows move the focused day, Enter chooses it, Escape closes. */
+/** A month of dates rendered in a top-layer popover anchored to the date trigger so modal frames never clip it. */
 function Calendar({
+  anchorRef,
   value,
   schedule,
   onChoose,
   onClose,
 }: {
+  anchorRef: RefObject<HTMLButtonElement | null>;
   value: string | null;
   schedule: Schedule;
   onChoose: (ymd: string) => void;
   onClose: () => void;
-}): ReactElement {
+}): ReactElement | null {
   const [focused, setFocused] = useState(value ?? schedule.earliest);
   const [month, setMonth] = useState(monthOf(focused));
+  const popoverRef = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
+
+  // Promote into browser top-layer so the popover sits cleanly above native <dialog>.showModal().
+  useLayoutEffect(() => {
+    const el = popoverRef.current;
+    if (!el) return;
+    const place = () => {
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const popWidth = Math.max(276, Math.round(rect.width));
+      const popHeight = el.offsetHeight || 292;
+      const margin = 12;
+      const gap = 8;
+      const spaceBelow = window.innerHeight - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      const openAbove = spaceBelow < popHeight + gap && spaceAbove > spaceBelow;
+      const rawTop = openAbove ? rect.top - popHeight - gap : rect.bottom + gap;
+      const top = Math.max(margin, Math.min(rawTop, window.innerHeight - popHeight - margin));
+      const left = Math.max(margin, Math.min(rect.right - popWidth, window.innerWidth - popWidth - margin));
+      setCoords({ top: Math.round(top), left: Math.round(left), width: popWidth });
+    };
+
+    if (typeof el.showPopover === "function" && !el.matches(":popover-open")) {
+      try {
+        el.showPopover();
+      } catch {
+        // Fallback to fixed z-index positioning if popover API is unavailable.
+      }
+    }
+    place();
+    const raf = window.requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      if (typeof el.hidePopover === "function" && el.matches(":popover-open")) {
+        try {
+          el.hidePopover();
+        } catch {
+          // Ignore already-closed popover.
+        }
+      }
+    };
+  }, [anchorRef, month]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (anchorRef.current?.contains(target)) return;
+      onClose();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [anchorRef, onClose]);
+
   useEffect(() => {
     grid.current
       ?.querySelector<HTMLButtonElement>(`[data-day="${focused}"]`)
@@ -142,9 +208,27 @@ function Calendar({
     }
   };
   const [year, index] = month.split("-").map(Number);
-  return (
+  if (typeof document === "undefined") return null;
+  // Portal inside the enclosing native <dialog> when present so the browser's
+  // modal-dialog inertness does not block clicks, while popover="manual" still
+  // promotes the calendar into the top layer above the modal frame.
+  const portalTarget = anchorRef.current?.closest("dialog") ?? document.body;
+
+  return createPortal(
     <div
+      ref={popoverRef}
+      popover="manual"
       className={s.createCalendar}
+      style={
+        coords
+          ? {
+              top: `${coords.top}px`,
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              visibility: "visible",
+            }
+          : { visibility: "hidden" }
+      }
       role="dialog"
       aria-label="Choose end date"
       onKeyDown={onKeyDown}
@@ -201,7 +285,8 @@ function Calendar({
           );
         })}
       </div>
-    </div>
+    </div>,
+    portalTarget,
   );
 }
 
@@ -295,16 +380,24 @@ export function CreatePredictionDialog({
       : `Will ${card.name} be at least ${pricePart} on ${datePart}?`;
   }, [card, target, targetError, deadline, condition]);
 
+  useToastFeedback(
+    open && price?.state === "failed"
+      ? [
+          {
+            id: "prediction-price-check",
+            tone: "error",
+            text: "Couldn’t check the price for this printing.",
+          },
+        ]
+      : [],
+  );
+
   const activeError =
     price?.state === "unavailable"
       ? "Price unavailable for this printing."
-      : price?.state === "failed"
-        ? "Couldn’t check the price for this printing."
-        : touched.target && targetError
-          ? targetError
-          : touched.date && dateError
-            ? dateError
-            : source.commandFailure;
+      : touched.date && dateError
+        ? dateError
+        : null;
 
   const { cards } = source;
   const scryfallSets = useScryfallSets();
@@ -443,7 +536,10 @@ export function CreatePredictionDialog({
                 </div>
               ) : (
                 <div className={m.myMarketEmpty}>
-                  <EmptyState title="Search for a card printing." />
+                  <EmptyState
+                    illustration="search"
+                    title="Search for a card printing."
+                  />
                 </div>
               )}
             </div>
@@ -540,7 +636,11 @@ export function CreatePredictionDialog({
                     className={m.modalPriceInput}
                     inputMode="decimal"
                     autoComplete="off"
-                    placeholder="0.00"
+                    placeholder={
+                      price?.state === "ready" && price.currentUsd
+                        ? usd(price.currentUsd).replace(/^\$/, "")
+                        : "0.00"
+                    }
                     value={target}
                     disabled={source.publishPending}
                     aria-invalid={
@@ -584,6 +684,7 @@ export function CreatePredictionDialog({
 
             {isCalendarOpen && (
               <Calendar
+                anchorRef={dateButton}
                 value={deadline}
                 schedule={schedule}
                 onChoose={(ymd) => {

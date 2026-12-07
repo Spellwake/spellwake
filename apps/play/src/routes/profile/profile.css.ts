@@ -49,19 +49,150 @@ export const username = style({
   overflowWrap: "anywhere",
 });
 
+export const heroSubtitle = style({
+  margin: "-10px 0 2px",
+  font: `500 12.5px/1.3 ${t.font.face}`,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  color: "rgba(215, 183, 124, 0.86)",
+});
+
+export const heroSubtitleMuted = style([
+  heroSubtitle,
+  {
+    color: t.color.muted,
+  },
+]);
+
+export const heroActions = style({
+  width: "min(236px, 100%)",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: "8px",
+  marginTop: "4px",
+});
+
+export const heroActionRow = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "8px",
+});
+
+export const heroPrimaryBtn = style({
+  appearance: "none",
+  width: "100%",
+  height: "38px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  border: "1px solid #efe9d8",
+  background: "#efe9d8",
+  color: "#14151a",
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "#f8f3e6",
+      borderColor: "#f8f3e6",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.55,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroGhostBtn = style({
+  appearance: "none",
+  width: "100%",
+  height: "38px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(255, 255, 255, 0.05)",
+  color: shellTokens.ink,
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.1)",
+      borderColor: "rgba(255, 255, 255, 0.24)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.55,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroQuietRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "16px",
+  marginTop: "2px",
+});
+
+export const heroTextLink = style({
+  appearance: "none",
+  border: 0,
+  background: "transparent",
+  padding: "4px 6px",
+  borderRadius: "6px",
+  font: `500 12.5px/1.2 ${t.font.face}`,
+  color: t.color.muted,
+  cursor: "pointer",
+  transition: "color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      color: shellTokens.ink,
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.5,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroDangerLink = style([
+  heroTextLink,
+  {
+    color: "rgba(248, 134, 134, 0.84)",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        color: "#fca5a5",
+      },
+    },
+  },
+]);
+
 export const rightPane = style({
   flex: 1,
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "14px",
+  gap: "16px",
   paddingTop: "4px",
 });
 
 export const rightHeader = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "baseline",
   justifyContent: "space-between",
+  gap: "12px",
   paddingRight: "36px",
 });
 
@@ -71,9 +202,63 @@ export const sectionTitle = style({
   color: shellTokens.ink,
 });
 
+export const sectionCount = style({
+  font: `400 12.5px/1 ${t.font.face}`,
+  color: t.color.muted,
+});
+
+export const summaryStrip = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  borderRadius: "12px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.03)",
+  overflow: "hidden",
+  flexShrink: 0,
+  marginBottom: "14px",
+});
+
+export const summaryCell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  padding: "11px 14px",
+  minWidth: 0,
+  selectors: {
+    "& + &": {
+      borderLeft: "1px solid rgba(255, 255, 255, 0.07)",
+    },
+  },
+});
+
+export const summaryLabel = style({
+  font: `500 11px/1 ${t.font.face}`,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: t.color.muted,
+});
+
+export const summaryValue = style({
+  font: `600 15px/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: shellTokens.ink,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+export const summaryValueAccent = style([
+  summaryValue,
+  {
+    color: "#e6c98e",
+  },
+]);
+
 export const ranks = style({
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
@@ -99,7 +284,14 @@ export const rankRow = style([
     alignItems: "center",
     justifyContent: "space-between",
     gap: "16px",
-    padding: "13px 4px",
+    padding: "13px 10px",
+    borderRadius: "10px",
+    transition: "background-color 140ms ease",
+    selectors: {
+      "&:hover": {
+        background: "rgba(255, 255, 255, 0.035)",
+      },
+    },
   },
 ]);
 
@@ -111,7 +303,7 @@ export const rankFormat = style({
 });
 
 export const formatName = style({
-  font: `500 16px/1.25 ${t.font.face}`,
+  font: `500 15.5px/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -129,11 +321,60 @@ export const rankMeta = style({
 });
 
 export const rating = style({
-  minWidth: "48px",
+  minWidth: "52px",
+  padding: "4px 8px",
+  borderRadius: "7px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.04)",
   textAlign: "right",
-  font: `600 15px/1 ${t.font.face}`,
+  font: `600 13.5px/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
+});
+
+export const emptyState = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "10px",
+  padding: "20px 16px",
+  textAlign: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
+});
+
+export const emptyMedallion = style({
+  width: "48px",
+  height: "48px",
+  borderRadius: "50%",
+  display: "grid",
+  placeItems: "center",
+  border: "1px solid rgba(215, 183, 124, 0.28)",
+  background: "rgba(65, 48, 29, 0.28)",
+  color: "rgba(215, 183, 124, 0.85)",
+  marginBottom: "2px",
+});
+
+export const emptyTitle = style({
+  margin: 0,
+  font: `500 17px/1.25 ${shellTokens.serif}`,
+  color: shellTokens.ink,
+});
+
+export const emptySub = style({
+  margin: 0,
+  maxWidth: "260px",
+  font: `400 13px/1.45 ${t.font.face}`,
+  color: t.color.muted,
 });
 
 export const note = style({

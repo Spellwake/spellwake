@@ -183,6 +183,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChooseCreatureType
         | EntryTap::ChooseCardName
         | EntryTap::ChooseNonlandCardName
+        | EntryTap::ChooseCreatureCardName
         | EntryTap::ChooseOpponent
         | EntryTap::ChoosePlayer
         | EntryTap::ChooseTwoPlayers
@@ -201,7 +202,8 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChosenOpponentControls
         | EntryTap::UnlessRevealHandLandType(_, _)
         | EntryTap::UnlessRevealHandSubtype { .. }
-        | EntryTap::UnlessPayLife(_) => true,
+        | EntryTap::UnlessPayLife(_)
+        | EntryTap::MayEnterTapped => true,
     }
 }
 

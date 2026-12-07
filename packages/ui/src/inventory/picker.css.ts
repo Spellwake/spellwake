@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens and BrowseTile/stage primitives.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "../controls.css";
 

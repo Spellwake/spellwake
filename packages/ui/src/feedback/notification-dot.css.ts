@@ -80,6 +80,28 @@ export const md = style({
   height: "8px",
 });
 
+/** Larger luminous sparkle dot for card/pack grid tiles where the four-point glint stays visible at rest. */
+export const lg = style({
+  width: "11px",
+  height: "11px",
+  boxShadow:
+    "0 0 4px 1px rgba(255, 250, 228, 0.9), 0 0 11px 2px rgba(240, 200, 118, 0.65)",
+  selectors: {
+    "&::before": {
+      width: "210%",
+      height: "1.5px",
+      opacity: 0.72,
+      transform: "translate(-50%, -50%) scaleX(1)",
+    },
+    "&::after": {
+      width: "1.5px",
+      height: "210%",
+      opacity: 0.72,
+      transform: "translate(-50%, -50%) scaleY(1)",
+    },
+  },
+});
+
 /** Anchors the dot in the top-right corner of a relative container. */
 export const corner = style({
   position: "absolute",

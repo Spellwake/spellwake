@@ -305,7 +305,7 @@ export function EntryRoute({
       return;
     }
     if (!live) {
-      toast.error("Authentication service is not configured in this build.");
+      toast.error("Sign-in isn’t available right now.");
       return;
     }
     if (!begin("sending")) return;
@@ -364,7 +364,7 @@ export function EntryRoute({
   }
   async function openProvider(provider: SignInProvider): Promise<void> {
     if (!live) {
-      toast.error("Authentication service is not configured in this build.");
+      toast.error("Sign-in isn’t available right now.");
       return;
     }
     if (!begin("provider")) return;

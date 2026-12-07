@@ -450,7 +450,6 @@ export const referralPill = style({
   transition: `transform 150ms ${arrive}, border-color 150ms ${arrive}, background 150ms ${arrive}, color 150ms ${arrive}`,
   selectors: {
     "&:hover": {
-      transform: "translateY(-1px)",
       borderColor: "rgba(255, 255, 255, 0.24)",
       background: "rgba(26, 31, 44, 0.78)",
     },

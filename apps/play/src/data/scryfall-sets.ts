@@ -25,7 +25,9 @@ async function fetchScryfallPaperSets(
     signal: signal ?? null,
     headers: { Accept: "application/json" },
   });
-  if (!response.ok) return [];
+  if (!response.ok) {
+    throw new Error(`Scryfall sets request failed (${response.status})`);
+  }
   const payload = (await response.json()) as {
     readonly data?: readonly RawScryfallSet[];
   };
@@ -55,18 +57,29 @@ async function fetchScryfallPaperSets(
     });
 }
 
+export function useScryfallSetsQuery(enabled = true): {
+  data: readonly ScryfallSetEntry[];
+  isPending: boolean;
+} {
+  const query = useQuery({
+    queryKey: ["scryfall-paper-sets"],
+    queryFn: ({ signal }) => fetchScryfallPaperSets(signal),
+    enabled,
+    staleTime: 1000 * 60 * 60,
+    gcTime: 1000 * 60 * 60,
+    retry: 1,
+  });
+  return {
+    data: query.data ?? [],
+    isPending: enabled ? query.isPending : false,
+  };
+}
+
 /**
  * Dynamically loads all paper Magic: The Gathering sets from Scryfall
  * (`https://api.scryfall.com/sets`), cached for the session so filter pickers
  * cover the full Magic catalog instead of only locally loaded listings.
  */
 export function useScryfallSets(): readonly ScryfallSetEntry[] {
-  const query = useQuery({
-    queryKey: ["scryfall-paper-sets"],
-    queryFn: ({ signal }) => fetchScryfallPaperSets(signal),
-    staleTime: 1000 * 60 * 60,
-    gcTime: 1000 * 60 * 60,
-    retry: false,
-  });
-  return query.data ?? [];
+  return useScryfallSetsQuery().data;
 }

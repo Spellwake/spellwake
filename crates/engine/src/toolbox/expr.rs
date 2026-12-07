@@ -38,6 +38,12 @@ pub enum ConditionExpr {
     },
     /// Read a boolean flag from [`crate::toolbox::ExecEnv`] (defaults to `false` if unset).
     BoundBool(BindingId),
+    /// True if any object resolved by `query` currently has at least one counter of the
+    /// `CounterKind` bound at `kind_binding` in [`crate::toolbox::ExecEnv`] (false if unbound).
+    ObjectHasBoundCounterKind {
+        query: Box<ObjectQuery>,
+        kind_binding: BindingId,
+    },
     /// True if `query` resolves to at least one object.
     NonEmpty(Box<ObjectQuery>),
     /// True if every object returned by `query` (and at least one when `require_non_empty`) matches `filter`.
@@ -111,6 +117,22 @@ pub enum ConditionExpr {
         min_count: u16,
         min_damage: u16,
     },
+    /// True when the two creatures resolved by `subject` could legally exchange blocking
+    /// relationships (`as_attackers == false`: two blockers exchanging the attackers each is
+    /// blocking; `as_attackers == true`: two attackers exchanging the blockers blocking each).
+    EachCouldExchangeBlockers {
+        subject: Box<ObjectQuery>,
+        as_attackers: bool,
+    },
+    /// True when any spell on the stack resolved by `subject` would destroy a battlefield
+    /// permanent matching `filter` if it resolved right now (CR 701.8, e.g. Equinox).
+    SpellWouldDestroy {
+        subject: Box<ObjectQuery>,
+        filter: Box<ObjectFilter>,
+    },
+    /// True when `subject` resolves to one or more objects and all of them share at least one
+    /// standard MTG card type (CR 300.1, e.g. `All Good Things...`).
+    AllShareCardType { subject: Box<ObjectQuery> },
 }
 
 impl ConditionExpr {
@@ -529,6 +551,12 @@ impl ConditionExpr {
         Self::ge(ValueExpr::SourceState(SourceStateExpr::Prepared), 1)
     }
 
+    /// Source permanent is harnessed (CR 701.64).
+    #[must_use]
+    pub fn source_is_harnessed() -> Self {
+        Self::ge(ValueExpr::SourceState(SourceStateExpr::Harnessed), 1)
+    }
+
     /// Source permanent's entry option index equals `option`.
     #[must_use]
     pub fn source_entry_option(option: u8) -> Self {
@@ -683,10 +711,17 @@ impl ConditionExpr {
             Self::PlayerCount { selector, .. } => selector.uses_target(),
             Self::Compare { left, right, .. } => left.uses_target() || right.uses_target(),
             Self::Resolution(cond) => cond.left.uses_target() || cond.right.uses_target(),
-            Self::NonEmpty(q) | Self::HasTag { query: q, .. } => q.uses_target(),
-            Self::AllMatch { query, filter, .. } | Self::AnyMatch { query, filter } => {
-                query.uses_target() || filter.uses_target_permanent()
-            }
+            Self::NonEmpty(q)
+            | Self::HasTag { query: q, .. }
+            | Self::ObjectHasBoundCounterKind { query: q, .. }
+            | Self::EachCouldExchangeBlockers { subject: q, .. }
+            | Self::AllShareCardType { subject: q } => q.uses_target(),
+            Self::AllMatch { query, filter, .. }
+            | Self::AnyMatch { query, filter }
+            | Self::SpellWouldDestroy {
+                subject: query,
+                filter,
+            } => query.uses_target() || filter.uses_target_permanent(),
             Self::ControlsSameNameCount { filter, .. } => filter.uses_target_permanent(),
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_target),
             Self::Not(c) => c.uses_target(),
@@ -711,6 +746,7 @@ impl ConditionExpr {
         match self {
             Self::Always(_)
             | Self::BoundBool(_)
+            | Self::ObjectHasBoundCounterKind { .. }
             | Self::TargetIsPlayer
             | Self::PreviousTurnCasts(_)
             | Self::TriggeringAbilityNotMana
@@ -731,7 +767,10 @@ impl ConditionExpr {
             Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => true,
+            | Self::HasTag { .. }
+            | Self::EachCouldExchangeBlockers { .. }
+            | Self::SpellWouldDestroy { .. }
+            | Self::AllShareCardType { .. } => true,
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_source),
             Self::Not(c) => c.uses_source(),
             Self::TurnDamageSources {
@@ -762,11 +801,15 @@ impl ConditionExpr {
             }
             Self::Resolution(cond) => cond.is_world_evaluable(),
             Self::BoundBool(_)
+            | Self::ObjectHasBoundCounterKind { .. }
             | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => false,
+            | Self::HasTag { .. }
+            | Self::EachCouldExchangeBlockers { .. }
+            | Self::SpellWouldDestroy { .. }
+            | Self::AllShareCardType { .. } => false,
             Self::And(cs) | Self::Or(cs) => cs.iter().all(Self::is_world_evaluable),
             Self::Not(c) => c.is_world_evaluable(),
             Self::TurnDamageSources {
@@ -1008,6 +1051,7 @@ impl ConditionExpr {
             Self::Not(c) => c.rewrite_creature_type(from, to),
             Self::Always(_)
             | Self::BoundBool(_)
+            | Self::ObjectHasBoundCounterKind { .. }
             | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::HasTag { .. }
@@ -1016,8 +1060,14 @@ impl ConditionExpr {
             | Self::PreviousTurnCasts(_)
             | Self::TriggeringAbilityNotMana
             | Self::ControlsMeldPair
-            | Self::AnyOpponentLostLifeAtLeast(_) => {}
-            Self::TurnDamageSources { source_filter, .. } => {
+            | Self::AnyOpponentLostLifeAtLeast(_)
+            | Self::EachCouldExchangeBlockers { .. }
+            | Self::AllShareCardType { .. } => {}
+            Self::TurnDamageSources { source_filter, .. }
+            | Self::SpellWouldDestroy {
+                filter: source_filter,
+                ..
+            } => {
                 source_filter.rewrite_creature_type(from, to);
             }
         }
@@ -1064,8 +1114,17 @@ impl ConditionExpr {
                 }
                 filter.validate_vocabulary(vocabulary)
             }
-            Self::NonEmpty(q) | Self::HasTag { query: q, .. } => q.validate_vocabulary(vocabulary),
-            Self::AllMatch { query, filter, .. } | Self::AnyMatch { query, filter } => {
+            Self::NonEmpty(q)
+            | Self::HasTag { query: q, .. }
+            | Self::ObjectHasBoundCounterKind { query: q, .. }
+            | Self::EachCouldExchangeBlockers { subject: q, .. }
+            | Self::AllShareCardType { subject: q } => q.validate_vocabulary(vocabulary),
+            Self::AllMatch { query, filter, .. }
+            | Self::AnyMatch { query, filter }
+            | Self::SpellWouldDestroy {
+                subject: query,
+                filter,
+            } => {
                 query.validate_vocabulary(vocabulary)?;
                 filter.validate_vocabulary(vocabulary)
             }
@@ -1144,11 +1203,17 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => Ok(()),
             Self::BoundBool(_)
+            | Self::ObjectHasBoundCounterKind { .. }
             | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => Err(CharacteristicDefinitionError::ContradictorySelector),
+            | Self::HasTag { .. }
+            | Self::EachCouldExchangeBlockers { .. }
+            | Self::SpellWouldDestroy { .. }
+            | Self::AllShareCardType { .. } => {
+                Err(CharacteristicDefinitionError::ContradictorySelector)
+            }
             Self::TurnDamageSources { .. } => {
                 if self.is_world_evaluable() {
                     Ok(())
@@ -1203,11 +1268,15 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => Ok(()),
             Self::BoundBool(_)
+            | Self::ObjectHasBoundCounterKind { .. }
             | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => Err(DefinitionError::InvalidInstruction),
+            | Self::HasTag { .. }
+            | Self::EachCouldExchangeBlockers { .. }
+            | Self::SpellWouldDestroy { .. }
+            | Self::AllShareCardType { .. } => Err(DefinitionError::InvalidInstruction),
             Self::TurnDamageSources { .. } => {
                 if self.is_world_evaluable() {
                     Ok(())
@@ -1247,8 +1316,19 @@ impl ConditionExpr {
     }
 }
 
+fn controller_selector_uses_source(ctrl: ControllerSelector) -> bool {
+    matches!(
+        ctrl,
+        ControllerSelector::SourceItself
+            | ControllerSelector::SourcePair
+            | ControllerSelector::SelfAtMaxSpeed
+            | ControllerSelector::EnchantedPlayer
+            | ControllerSelector::ChosenPlayer
+    )
+}
+
 fn selector_uses_source(sel: &PermanentSelector) -> bool {
-    use crate::characteristics::{CombatSelector, NameFilter};
+    use crate::characteristics::{CombatSelector, NameFilter, SelectorZoneScope};
     sel.attached_to_source
         || sel.exclude_source
         || sel.matches_source_entry_type
@@ -1262,13 +1342,18 @@ fn selector_uses_source(sel: &PermanentSelector) -> bool {
             .source_condition
             .as_ref()
             .is_some_and(ConditionExpr::uses_source)
-        || matches!(
-            sel.controller,
-            ControllerSelector::SourceItself
-                | ControllerSelector::SourcePair
-                | ControllerSelector::SelfAtMaxSpeed
-                | ControllerSelector::EnchantedPlayer
-        )
+        || controller_selector_uses_source(sel.controller)
+        || match sel.zone_scope {
+            SelectorZoneScope::Stack(ctrl)
+            | SelectorZoneScope::Hand(ctrl)
+            | SelectorZoneScope::Graveyard(ctrl)
+            | SelectorZoneScope::Library(ctrl)
+            | SelectorZoneScope::Exile(ctrl)
+            | SelectorZoneScope::MultiZone { owner: ctrl, .. } => {
+                controller_selector_uses_source(ctrl)
+            }
+            SelectorZoneScope::Battlefield | SelectorZoneScope::NonBattlefield(_) => false,
+        }
         || sel.enchanted_by_controller_aura
         || matches!(
             sel.combat_role,

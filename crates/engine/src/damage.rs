@@ -74,6 +74,12 @@ impl From<DamageMultiplierId> for DamageEffectId {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DamageAttemptId(u64);
+impl DamageAttemptId {
+    #[must_use]
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DamageBatchId(u64);
 

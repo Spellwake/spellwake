@@ -46,6 +46,7 @@ import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary, useOwnProfile } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
+import { isConstructedFormat } from "../data/formats";
 import { scryfallImage } from "../data/scryfall-images";
 import { inviteAddress } from "../data/room-invite";
 import type { IntentDisposition } from "../data/intent-journal";
@@ -1148,6 +1149,8 @@ export function useConnectedLobby(
             formats:
               !room.competitive && formatNames.size > 0
                 ? [...formatNames.values()]
+                    .filter((name) => isConstructedFormat(name))
+                    .sort((a, b) => a.localeCompare(b))
                 : [roomFormat],
             tableRules: profiles.data
               .filter(

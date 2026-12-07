@@ -33681,6 +33681,7 @@ fn wave_a18_jaya_ballard_emblem_casts_from_graveyard_and_exiles_on_resolve() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let jaya = *compile_custom_card(&jaya_input, &vocab)
         .program
@@ -34225,6 +34226,7 @@ fn wave_c20_verdant_command_counters_loyalty_ability_and_gains_life() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let test_walker = *spellwake_card_programs::custom_card::compile_custom_card(&pw_input, &vocab)
         .program
@@ -34785,6 +34787,7 @@ fn wave_c21_drain_power_taps_opponent_lands_and_steals_mana() {
                 defense: None,
                 color_indicator: None,
             }],
+            set_plugin: None,
         };
         *spellwake_card_programs::custom_card::compile_custom_card(&input, &vocab)
             .program
@@ -34887,6 +34890,7 @@ fn wave_c21_glittering_lion_loses_damage_prevention_and_takes_damage() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let lion = *spellwake_card_programs::custom_card::compile_custom_card(&lion_input, &vocab)
         .program
@@ -34905,6 +34909,7 @@ fn wave_c21_glittering_lion_loses_damage_prevention_and_takes_damage() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let bolt = *spellwake_card_programs::custom_card::compile_custom_card(&bolt_input, &vocab)
         .program
@@ -51021,6 +51026,7 @@ fn wave_b23_conditional_exile_self_cast_lukka_and_monk_class() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let lukka = *compile_custom_card(&lukka_input, &vocab)
         .program
@@ -74391,6 +74397,7 @@ fn wave_c39_simultaneous_directional_control_rotation_3p() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let aminatou = *compile_custom_card(&aminatou_input, &vocab)
         .program
@@ -90541,6 +90548,7 @@ fn wave_b47_target_bound_damage_source_jeska_live_gameplay() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let jeska = *spellwake_card_programs::custom_card::compile_custom_card(&jeska_input, &vocab)
         .program
@@ -109429,6 +109437,7 @@ fn wave_b61_carth_the_lion_loyalty_cost_delta() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let walker = *spellwake_card_programs::custom_card::compile_custom_card(&walker_input, &vocab)
         .program
@@ -110266,6 +110275,7 @@ fn wave_b61_birgi_boast_twice_and_overwhelming_splendor() {
             defense: None,
             color_indicator: None,
         }],
+        set_plugin: None,
     };
     let walker = *spellwake_card_programs::custom_card::compile_custom_card(&walker_input, &vocab)
         .program

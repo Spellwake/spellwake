@@ -175,6 +175,13 @@ function mixRgb(
   ];
 }
 
+const SVG_RASTER_MAX = 512;
+
+function isSvgBlob(blob: Blob, url: string): boolean {
+  if (blob.type.toLowerCase().includes("svg")) return true;
+  return /\.svg(?:[?#]|$)/i.test(url);
+}
+
 async function fetchImageBitmapCors(
   url: string | null | undefined,
   signal?: AbortSignal,
@@ -188,11 +195,12 @@ async function fetchImageBitmapCors(
     });
     if (!res.ok) return null;
     const blob = await res.blob();
-    if (typeof createImageBitmap === "function") {
+    const svg = isSvgBlob(blob, url);
+    if (!svg && typeof createImageBitmap === "function") {
       try {
         return await createImageBitmap(blob);
       } catch {
-        // SVGs on some browsers need <img> decoding.
+        // Fall through to <img> decoding.
       }
     }
     const objectUrl = URL.createObjectURL(blob);
@@ -203,6 +211,33 @@ async function fetchImageBitmapCors(
         el.onerror = () => resolve(null);
         el.src = objectUrl;
       });
+      if (!img) return null;
+      if (typeof img.decode === "function") {
+        await img.decode().catch(() => undefined);
+      }
+      const nw = img.naturalWidth || img.width;
+      const nh = img.naturalHeight || img.height;
+      if (
+        svg &&
+        nw > 0 &&
+        nh > 0 &&
+        typeof document !== "undefined" &&
+        typeof createImageBitmap === "function"
+      ) {
+        const scale = SVG_RASTER_MAX / Math.max(nw, nh);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(nw * scale));
+        canvas.height = Math.max(1, Math.round(nh * scale));
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          try {
+            return await createImageBitmap(canvas);
+          } catch {
+            // Fall back to decoded <img>.
+          }
+        }
+      }
       return img;
     } finally {
       URL.revokeObjectURL(objectUrl);
@@ -456,44 +491,110 @@ export async function buildBakedPackMaps(
   // === 5. BOLD EMBOSSED SET TITLE + DARK PILL PLATE ===
   const rawName = print.setName.trim().toUpperCase();
   const displayName =
-    rawName.length <= 18 ? rawName : rawName.split(":")[0]!.trim();
-  const serifFamily = print.serif || 'Georgia, "Times New Roman", serif';
-  let titlePx = Math.round(68 * S);
-  aCtx.font = `700 ${titlePx}px ${serifFamily}`;
-  if (aCtx.measureText(displayName).width > HALF - Math.round(90 * S)) {
-    titlePx = Math.round(52 * S);
-    aCtx.font = `700 ${titlePx}px ${serifFamily}`;
-  }
+    rawName.length <= 22 ? rawName : rawName.split(":")[0]!.trim();
+  const serifFamily =
+    print.serif && !print.serif.includes("var(")
+      ? print.serif
+      : 'Cinzel, Georgia, "Times New Roman", serif';
+  const maxTitleW = HALF - Math.round(110 * S);
+
+  const layoutTitleLines = (): { lines: string[]; fontPx: number } => {
+    const setFont = (px: number) => {
+      aCtx.font = `700 ${px}px ${serifFamily}`;
+    };
+    const pxLarge = Math.round(68 * S);
+    setFont(pxLarge);
+    if (aCtx.measureText(displayName).width <= maxTitleW) {
+      return { lines: [displayName], fontPx: pxLarge };
+    }
+    const pxMed = Math.round(54 * S);
+    setFont(pxMed);
+    if (aCtx.measureText(displayName).width <= maxTitleW) {
+      return { lines: [displayName], fontPx: pxMed };
+    }
+
+    const words = displayName.split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      // Choose the word boundary that produces the most balanced 2-line split.
+      let bestLines: [string, string] = [words[0]!, words.slice(1).join(" ")];
+      let bestMaxW = Number.POSITIVE_INFINITY;
+      for (let split = 1; split < words.length; split += 1) {
+        const l1 = words.slice(0, split).join(" ");
+        const l2 = words.slice(split).join(" ");
+        const maxW = Math.max(
+          aCtx.measureText(l1).width,
+          aCtx.measureText(l2).width,
+        );
+        if (maxW < bestMaxW) {
+          bestMaxW = maxW;
+          bestLines = [l1, l2];
+        }
+      }
+      for (let basePx = 54; basePx >= 32; basePx -= 2) {
+        const px = Math.round(basePx * S);
+        setFont(px);
+        const w1 = aCtx.measureText(bestLines[0]).width;
+        const w2 = aCtx.measureText(bestLines[1]).width;
+        if (Math.max(w1, w2) <= maxTitleW) {
+          return { lines: bestLines, fontPx: px };
+        }
+      }
+      return { lines: bestLines, fontPx: Math.round(32 * S) };
+    }
+
+    for (let basePx = 50; basePx >= 32; basePx -= 2) {
+      const px = Math.round(basePx * S);
+      setFont(px);
+      if (aCtx.measureText(displayName).width <= maxTitleW) {
+        return { lines: [displayName], fontPx: px };
+      }
+    }
+    return { lines: [displayName], fontPx: Math.round(32 * S) };
+  };
+
+  const { lines: titleLines, fontPx: titlePx } = layoutTitleLines();
+  const titleFont = `700 ${titlePx}px ${serifFamily}`;
+  aCtx.font = titleFont;
   aCtx.textAlign = "center";
   aCtx.textBaseline = "top";
   const titleX = HALF / 2;
-  const titleY = Math.round(cyCenter + 168 * S);
+  const titleY = Math.round(
+    cyCenter + (titleLines.length > 1 ? 148 : 168) * S,
+  );
+  const titleLineH = Math.round(titlePx * 1.15);
 
-  // Drop shadow + dark stroke + warm cream foil ink
-  aCtx.lineJoin = "round";
-  aCtx.lineWidth = Math.max(2, 10 * S);
-  aCtx.strokeStyle = "rgba(4, 5, 8, 0.92)";
-  aCtx.strokeText(displayName, titleX + 3 * S, titleY + 5 * S);
-  aCtx.lineWidth = Math.max(1.5, 5 * S);
-  aCtx.strokeStyle = "rgba(10, 12, 18, 0.95)";
-  aCtx.strokeText(displayName, titleX, titleY);
-  aCtx.fillStyle = "rgb(255, 252, 244)";
-  aCtx.fillText(displayName, titleX, titleY);
-
-  fCtx.font = aCtx.font;
+  fCtx.font = titleFont;
   fCtx.textAlign = "center";
   fCtx.textBaseline = "top";
   fCtx.fillStyle = "rgb(190, 36, 215)";
-  fCtx.fillText(displayName, titleX, titleY);
 
-  bCtx.font = aCtx.font;
+  bCtx.font = titleFont;
   bCtx.textAlign = "center";
   bCtx.textBaseline = "top";
   bCtx.fillStyle = "rgb(205, 205, 205)";
-  bCtx.fillText(displayName, titleX, titleY);
+
+  // Drop shadow + dark stroke + warm cream foil ink for each wrapped line
+  aCtx.lineJoin = "round";
+  titleLines.forEach((line, idx) => {
+    const ly = titleY + idx * titleLineH;
+    aCtx.lineWidth = Math.max(2, 10 * S);
+    aCtx.strokeStyle = "rgba(4, 5, 8, 0.92)";
+    aCtx.strokeText(line, titleX + 3 * S, ly + 5 * S, maxTitleW);
+    aCtx.lineWidth = Math.max(1.5, 5 * S);
+    aCtx.strokeStyle = "rgba(10, 12, 18, 0.95)";
+    aCtx.strokeText(line, titleX, ly, maxTitleW);
+    aCtx.fillStyle = "rgb(255, 252, 244)";
+    aCtx.fillText(line, titleX, ly, maxTitleW);
+
+    fCtx.fillText(line, titleX, ly, maxTitleW);
+    bCtx.fillText(line, titleX, ly, maxTitleW);
+  });
 
   // Metallic accent divider rule
-  const ruleY = titleY + Math.round(86 * S);
+  const ruleY =
+    titleLines.length > 1
+      ? titleY + titleLines.length * titleLineH + Math.round(14 * S)
+      : titleY + Math.round(86 * S);
   const ruleHalfW = Math.round(165 * S);
   aCtx.fillStyle = "rgba(6, 8, 12, 0.9)";
   aCtx.fillRect(
@@ -514,10 +615,15 @@ export async function buildBakedPackMaps(
     .toUpperCase()
     .replace("MAGIC ", "");
   const badgeText = `${kindText}  ·  ${countText}`;
-  const badgePx = Math.round(34 * S);
-  aCtx.font = `700 ${badgePx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  const badgeW = aCtx.measureText(badgeText).width;
   const pillPadX = Math.round(28 * S);
+  const maxBadgeW = HALF - Math.round(110 * S) - pillPadX * 2;
+  let badgePx = Math.round(34 * S);
+  aCtx.font = `700 ${badgePx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  while (badgePx > Math.round(20 * S) && aCtx.measureText(badgeText).width > maxBadgeW) {
+    badgePx -= Math.max(1, Math.round(2 * S));
+    aCtx.font = `700 ${badgePx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  }
+  const badgeW = Math.min(aCtx.measureText(badgeText).width, maxBadgeW);
   const pillH = Math.round(58 * S);
   const pillX = titleX - badgeW / 2 - pillPadX;
   const pillY = ruleY + Math.round(20 * S);
@@ -535,7 +641,7 @@ export async function buildBakedPackMaps(
   aCtx.textAlign = "center";
   aCtx.textBaseline = "middle";
   aCtx.fillStyle = rgbStr(brightAccent);
-  aCtx.fillText(badgeText, titleX, pillY + pillH / 2 + 1 * S);
+  aCtx.fillText(badgeText, titleX, pillY + pillH / 2 + 1 * S, maxBadgeW);
 
   // Back center fin seam + clean Spellwake info lines
   const finX = HALF + HALF / 2;
@@ -543,13 +649,19 @@ export async function buildBakedPackMaps(
   aCtx.fillRect(finX - Math.round(4 * S), CRIMP_H, Math.round(8 * S), bodyH);
 
   const smallPx = Math.round(26 * S);
+  const maxBackW = HALF - Math.round(110 * S);
   aCtx.font = `500 ${smallPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   aCtx.fillStyle = "rgba(218, 222, 232, 0.78)";
   aCtx.textAlign = "center";
   aCtx.textBaseline = "top";
-  const backLines = [displayName, `${kindText} · ${countText}`, "SPELLWAKE"];
+  const backLines = [...titleLines, `${kindText} · ${countText}`, "SPELLWAKE"];
   backLines.forEach((line, idx) => {
-    aCtx.fillText(line, finX, Math.round(H * 0.5 + 150 * S + idx * 44 * S));
+    aCtx.fillText(
+      line,
+      finX,
+      Math.round(H * 0.5 + 150 * S + idx * 44 * S),
+      maxBackW,
+    );
   });
 
   if (artImg && "close" in artImg) artImg.close();

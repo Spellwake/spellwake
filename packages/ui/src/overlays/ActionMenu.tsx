@@ -20,9 +20,12 @@ export interface ActionMenuProps {
   trigger: ReactElement;
   commands: readonly MenuCommand[];
   onCommand: (id: string) => void;
+  disabled?: boolean;
   defaultOpen?: boolean;
   className?: string;
   alignOffset?: number;
+  /** Optional portal container (e.g. inside a native <dialog> top layer). */
+  portalContainer?: HTMLElement | null;
 }
 /** The caller supplies commands for this context and owns their effects and confirmations. */
 export function ActionMenu({
@@ -30,15 +33,19 @@ export function ActionMenu({
   trigger,
   commands,
   onCommand,
+  disabled = false,
   defaultOpen = false,
   className = "",
   alignOffset = 0,
+  portalContainer,
 }: ActionMenuProps) {
   const marker = useRef<SVGSVGElement>(null);
   return (
     <Menu.Root defaultOpen={defaultOpen} modal={false}>
-      <Menu.Trigger asChild>{trigger}</Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Trigger asChild disabled={disabled}>
+        {trigger}
+      </Menu.Trigger>
+      <Menu.Portal container={portalContainer ?? undefined}>
         <Menu.Content
           aria-label={label}
           align="end"

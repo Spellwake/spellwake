@@ -304,6 +304,17 @@ function applyEqualityOp(matched: boolean, op: CmpOp): boolean {
   return false;
 }
 
+function searchableTreatmentText(finish: string): string {
+  const parts = finish
+    .split("·")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0 && part !== "nonfoil" && part !== "non-foil");
+  if (parts.some((p) => p.includes("borderless"))) {
+    parts.push("full art", "fullart");
+  }
+  return parts.join(" ");
+}
+
 function evaluateTerm(
   card: OwnedCard,
   printing: OwnedPrinting,
@@ -314,9 +325,14 @@ function evaluateTerm(
   const needle = value.trim().toLowerCase();
   if (field === null) {
     if (!needle) return true;
-    return [card.name, card.type ?? "", card.rules ?? ""].some((text) =>
-      text.toLowerCase().includes(needle),
-    );
+    return [
+      card.name,
+      card.type ?? "",
+      card.rules ?? "",
+      printing.setName,
+      printing.setCode ?? "",
+      searchableTreatmentText(printing.finish),
+    ].some((text) => text.toLowerCase().includes(needle));
   }
 
   switch (field) {
@@ -396,6 +412,28 @@ function evaluateTerm(
       }
       if (needle === "foil") {
         return applyEqualityOp(isFoilFinish(printing.finish), op);
+      }
+      if (needle === "nonfoil" || needle === "non-foil") {
+        return applyEqualityOp(!isFoilFinish(printing.finish), op);
+      }
+      if (
+        needle === "borderless" ||
+        needle === "fullart" ||
+        needle === "full" ||
+        needle === "etched" ||
+        needle === "extended" ||
+        needle === "extendedart" ||
+        needle === "showcase" ||
+        needle === "retro"
+      ) {
+        const treatment = searchableTreatmentText(printing.finish);
+        const token =
+          needle === "full" || needle === "fullart"
+            ? "borderless"
+            : needle === "extendedart"
+              ? "extended"
+              : needle;
+        return applyEqualityOp(treatment.includes(token), op);
       }
       return false;
     }

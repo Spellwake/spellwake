@@ -29,6 +29,13 @@ fn native_card_type(
         Wire::Enchantment => CardType::Enchantment,
         Wire::Kindred => CardType::Kindred,
         Wire::Stickers => CardType::Stickers,
+        Wire::Emblem => CardType::Emblem,
+        Wire::Plane => CardType::Plane,
+        Wire::Phenomenon => CardType::Phenomenon,
+        Wire::Scheme => CardType::Scheme,
+        Wire::Conspiracy => CardType::Conspiracy,
+        Wire::Dungeon => CardType::Dungeon,
+        Wire::HelperCard => CardType::HelperCard,
     }
 }
 fn native_mana_color(color: ManaColor) -> ManaType {
@@ -314,6 +321,19 @@ fn translate_card_type_from_wire(
         crate::player_wire::PlayerCardType::Sorcery => spellwake_engine::program::CardType::Sorcery,
         crate::player_wire::PlayerCardType::Stickers => {
             spellwake_engine::program::CardType::Stickers
+        }
+        crate::player_wire::PlayerCardType::Emblem => spellwake_engine::program::CardType::Emblem,
+        crate::player_wire::PlayerCardType::Plane => spellwake_engine::program::CardType::Plane,
+        crate::player_wire::PlayerCardType::Phenomenon => {
+            spellwake_engine::program::CardType::Phenomenon
+        }
+        crate::player_wire::PlayerCardType::Scheme => spellwake_engine::program::CardType::Scheme,
+        crate::player_wire::PlayerCardType::Conspiracy => {
+            spellwake_engine::program::CardType::Conspiracy
+        }
+        crate::player_wire::PlayerCardType::Dungeon => spellwake_engine::program::CardType::Dungeon,
+        crate::player_wire::PlayerCardType::HelperCard => {
+            spellwake_engine::program::CardType::HelperCard
         }
     }
 }
@@ -1778,8 +1798,12 @@ impl NativeScope<'_> {
             fused: false,
             disturb: false,
             modal_back: false,
+            static_optional_mana: std::collections::BTreeMap::new(),
             prototype: false,
             prepare: false,
+            sticker_kicker: false,
+            assist_player: None,
+            assist_mana: None,
             use_alternative,
             use_granted_flashback: allocation.is_some_and(|value| value.use_granted_flashback),
             mana: allocation.map(payment),

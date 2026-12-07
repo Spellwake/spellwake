@@ -66,6 +66,7 @@ impl EffectWindow {
                 if traits.zone != ObjectZone::Battlefield
                     || traits.controller != Some(controller)
                     || !traits.current_supertypes.contains(&Supertype::Legendary)
+                    || traits.cant_leave_battlefield
                 {
                     continue;
                 }

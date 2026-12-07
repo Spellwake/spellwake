@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { cleanThreeTextureCorners } from "@spellwake/stage-3d";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import { createBakedPackInstance } from "./baked-pack";
 import {
   CARD,
@@ -132,20 +134,16 @@ export async function mountPackStage(
     travel: bezier(options.curves.travel),
   };
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    powerPreference: "high-performance",
-  });
-  renderer.setPixelRatio(
-    // The stage fills the window; past 1.5x the extra pixels cost frames, not clarity.
-    Math.min(window.devicePixelRatio, detail === "full" ? 1.5 : 1.25),
+  const renderer = sharedWebGLStudio.getRenderer();
+  if (!renderer) {
+    throw new Error("Shared WebGL studio renderer unavailable.");
+  }
+  // The stage fills the window; past 1.5x the extra pixels cost frames, not clarity.
+  const stageDpr = Math.min(
+    window.devicePixelRatio || 1,
+    detail === "full" ? 1.5 : 1.25,
   );
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.setClearColor(0x000000, 0);
-  const canvas = renderer.domElement;
+  const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   canvas.style.position = "absolute";
   canvas.style.inset = "0";
@@ -173,7 +171,7 @@ export async function mountPackStage(
   });
   if (options.signal?.aborted) {
     bakedPack.dispose();
-    renderer.dispose();
+    environment.dispose();
     canvas.remove();
     options.signal.throwIfAborted();
   }
@@ -416,9 +414,10 @@ export async function mountPackStage(
   const motes: Mote[] = [];
 
   // ─── Cards ────────────────────────────────────────────────────────────────
-  const cardBack = await new THREE.TextureLoader()
+  const rawCardBack = await new THREE.TextureLoader()
     .loadAsync(options.cardBackUrl)
     .catch(() => null);
+  const cardBack = rawCardBack ? cleanThreeTextureCorners(rawCardBack) : null;
   if (cardBack) {
     cardBack.colorSpace = THREE.SRGBColorSpace;
     cardBack.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -486,6 +485,7 @@ export async function mountPackStage(
           }),
         ),
       );
+      shadow.renderOrder = -1;
       shadow.visible = false;
       shadow.renderOrder = -1;
       scene.add(shadow);
@@ -542,11 +542,10 @@ export async function mountPackStage(
     };
     const changed = next.width !== size.width || next.height !== size.height;
     size = next;
-    renderer.setSize(size.width, size.height, false);
     camera.aspect = size.width / size.height;
     camera.updateProjectionMatrix();
     moteMaterial.uniforms.uScale!.value =
-      (size.height * renderer.getPixelRatio()) /
+      (size.height * stageDpr) /
       (2 * Math.tan(((CAMERA.fov / 2) * Math.PI) / 180));
     frameArea();
     // Slots measured for a different layout would deal to the wrong places.
@@ -793,7 +792,7 @@ export async function mountPackStage(
     card.shadow.position.set(
       card.mesh.position.x,
       card.mesh.position.y - k12 * e - lift * 0.18,
-      -0.004,
+      -0.18,
     );
     card.shadow.scale.set(
       card.mesh.scale.x * CARD.width * (1 + 112 / 160),
@@ -843,7 +842,15 @@ export async function mountPackStage(
       poseCard(card, 1);
     }
     camera.position.set(0, 0, CAMERA.distance);
-    renderer.render(scene, camera);
+    sharedWebGLStudio.renderAndBlit(
+      scene,
+      camera,
+      canvas,
+      size.width,
+      size.height,
+      stageDpr,
+      1.05,
+    );
     settle?.();
     settle = null;
   };
@@ -1007,7 +1014,15 @@ export async function mountPackStage(
     updateFlecks(clock, dt);
     updateMotes(clock, dt, emit);
 
-    renderer.render(scene, camera);
+    sharedWebGLStudio.renderAndBlit(
+      scene,
+      camera,
+      canvas,
+      size.width,
+      size.height,
+      stageDpr,
+      1.05,
+    );
     if (host.dataset.phase !== phase) host.dataset.phase = phase;
     if (!document.hidden) animation = requestAnimationFrame(tick);
   };
@@ -1060,7 +1075,6 @@ export async function mountPackStage(
     for (const value of disposables) value.dispose();
     fleckMesh.dispose();
     environment.dispose();
-    renderer.dispose();
     canvas.remove();
     settle?.();
     settle = null;

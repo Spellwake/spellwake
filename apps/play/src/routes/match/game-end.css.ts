@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens and dividerTokens.cutX/cutY (no hard-coded hexes or solid dividers).
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 

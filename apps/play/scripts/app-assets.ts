@@ -78,3 +78,17 @@ export const portraitSealAppAssets = [
   ...portraitSealIds.map((id) => `seals/2d/${id}.webp` as const),
   ...portraitSealIds.map((id) => `seals/glb/${id}.glb` as const),
 ] as const;
+
+/**
+ * Private runtime card typography pack (`.woff2`) stored in `Spellwake/spellwake-assets`
+ * (`~/.cache/sw-app-runtime/fonts/cards/`) for Spellwake's custom card frame compositor.
+ */
+export const cardTypographyAssets = [
+  "fonts/cards/beleren-bold.woff2",
+  "fonts/cards/beleren-sc.woff2",
+  "fonts/cards/mplantin.woff2",
+  "fonts/cards/mplantin-italic.woff2",
+  "fonts/cards/mplantin-bold.woff2",
+  "fonts/cards/gotham-medium.woff2",
+  "fonts/cards/goudy-medieval.woff2",
+] as const;

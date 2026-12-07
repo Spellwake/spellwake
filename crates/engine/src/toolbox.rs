@@ -30,10 +30,10 @@ pub use continuous::{ApplyContinuousSpec, ContinuousPayload};
 pub use env::{BindingId, ExecEnv, ExecValue, ObjectSnapshot};
 pub use expr::ConditionExpr;
 pub use life_damage::{
-    AdjustLifeSpec, DamageSourceQuery, DamageTargetQuery, DealDamageSpec, LibraryTopAction, LifeOp,
-    MutatePlayerSpec, NoteCharacteristicAction, PlayerDesignationOp, PlayerGameOutcome,
-    PlayerKeywordAction, PlayerMutation, RandomEventOp, SecretChoiceDomain, TurnControlScope,
-    TurnFlowOp, VoteDomain,
+    AdjustLifeSpec, ConjureDestination, ConjureSpec, DamageSourceQuery, DamageTargetQuery,
+    DealDamageSpec, LibraryTopAction, LifeOp, MutatePlayerSpec, NoteCharacteristicAction,
+    PlanarDeckOp, PlayerDesignationOp, PlayerGameOutcome, PlayerKeywordAction, PlayerMutation,
+    RandomEventOp, SecretChoiceDomain, TurnControlScope, TurnFlowOp, VoteDomain,
 };
 pub use mutate::{
     AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,
@@ -42,7 +42,8 @@ pub use mutate::{
     TokenCopyModification, TokenCopySpec,
 };
 pub use query::{
-    ObjectQuery, PlayerDesignation, PlayerExtremumStat, PlayerSelector, QuerySlice, QueryZone,
+    NameExtremumKind, ObjectQuery, PlayerDesignation, PlayerExtremumStat, PlayerSelector,
+    QuerySlice, QueryZone,
 };
 pub use stack_op::{
     CounterDestination, ImmediateCastSpec, NamedCardCopySpec, StackOpKind, StackOpSpec,
@@ -54,6 +55,6 @@ pub use tags::{
     StateTrackValue, TagKey, TagValue,
 };
 pub use zone_op::{
-    DelayedZoneAction, GraveyardSemantics, LibraryOrderPos, SelectionConstraint, ZoneController,
-    ZoneDest, ZoneOpSpec, ZoneSelection,
+    DelayedZoneAction, GraveyardSemantics, LibraryOrderPos, PostExileGrant, SelectionConstraint,
+    ZoneController, ZoneDest, ZoneOpSpec, ZoneSelection,
 };

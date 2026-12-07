@@ -117,6 +117,7 @@ pub struct TurnPosition {
     pub step: Step,
     pub cleanup_iteration: u64,
     pub additional_damage: bool,
+    pub last_strike_damage: bool,
 }
 
 /// Report actual work, not a permission to skip it. Cleanup includes discard,
@@ -127,8 +128,14 @@ pub enum WorkCompleted {
     Draw,
     DeclareAttackers,
     DeclareBlockers,
-    CombatDamage { additional_step_required: bool },
-    Cleanup { priority_required: bool },
+    CombatDamage {
+        additional_step_required: bool,
+    },
+    /// Complete a regular combat damage step that requires a trailing last-strike combat damage step.
+    CombatDamageLastStrikeRequired,
+    Cleanup {
+        priority_required: bool,
+    },
 }
 
 /// The attacker fact is combat history through this priority round, including
@@ -159,6 +166,7 @@ pub struct TurnScheduler {
     stage: TurnStage,
     skip_first_draw: bool,
     additional_damage_required: bool,
+    last_strike_damage_required: bool,
     step_ordinal: u32,
 }
 impl TurnScheduler {
@@ -185,10 +193,12 @@ impl TurnScheduler {
                 step: start.step,
                 cleanup_iteration: 0,
                 additional_damage: false,
+                last_strike_damage: false,
             },
             stage: TurnStage::Priority,
             skip_first_draw,
             additional_damage_required: false,
+            last_strike_damage_required: false,
             step_ordinal: 0,
         };
         state.enter(start.step);
@@ -205,7 +215,9 @@ impl TurnScheduler {
                 .ok_or(TurnError::CleanupExhausted)?;
         }
         next.additional_damage_required = false;
+        next.last_strike_damage_required = false;
         next.position.additional_damage = false;
+        next.position.last_strike_damage = false;
         next.enter(Step::Cleanup);
         Ok(next)
     }
@@ -213,7 +225,9 @@ impl TurnScheduler {
     pub(crate) fn jump_to_postcombat_main(&self) -> Self {
         let mut next = self.clone();
         next.additional_damage_required = false;
+        next.last_strike_damage_required = false;
         next.position.additional_damage = false;
+        next.position.last_strike_damage = false;
         next.enter(Step::PostcombatMain);
         next
     }
@@ -285,6 +299,15 @@ impl TurnScheduler {
                     return Err(TurnError::WrongWork);
                 }
                 next.additional_damage_required = additional_step_required;
+                next.last_strike_damage_required = false;
+                next.stage = TurnStage::Priority;
+            }
+            (TurnWork::CombatDamage { .. }, WorkCompleted::CombatDamageLastStrikeRequired) => {
+                if self.position.last_strike_damage {
+                    return Err(TurnError::WrongWork);
+                }
+                next.additional_damage_required = false;
+                next.last_strike_damage_required = true;
                 next.stage = TurnStage::Priority;
             }
             (
@@ -306,6 +329,7 @@ impl TurnScheduler {
                     .ok_or(TurnError::TurnExhausted)?;
                 next.position.cleanup_iteration = 0;
                 next.position.additional_damage = false;
+                next.position.last_strike_damage = false;
                 next.lands_played = 0.into();
                 next.enter(Step::Untap);
             }
@@ -381,11 +405,19 @@ impl TurnScheduler {
             Step::DeclareBlockers => next.enter(Step::CombatDamage),
             Step::CombatDamage if self.additional_damage_required => {
                 next.position.additional_damage = true;
+                next.position.last_strike_damage = false;
                 next.additional_damage_required = false;
+                next.enter(Step::CombatDamage);
+            }
+            Step::CombatDamage if self.last_strike_damage_required => {
+                next.position.additional_damage = true;
+                next.position.last_strike_damage = true;
+                next.last_strike_damage_required = false;
                 next.enter(Step::CombatDamage);
             }
             Step::CombatDamage => {
                 next.position.additional_damage = false;
+                next.position.last_strike_damage = false;
                 next.enter(Step::EndCombat);
             }
             Step::EndCombat => next.enter(Step::PostcombatMain),

@@ -69,14 +69,18 @@ impl EffectWindow {
         let Some(object) = self.window.cards().get(id).cloned() else {
             return Ok(());
         };
-        if self
+        let effective_controller = self
             .evaluated_characteristics()?
             .get(id)
-            .is_some_and(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+            .and_then(|p| p.controller);
+        if let Some(controller) = effective_controller
             && let Some(combat) = &mut self.combat
-            && let Some(combatant) = Combatant::from_object(&object)
+            && let Some(combatant) = Combatant::from_object_with_controller(&object, controller)
+            && combat.enter_blocking(combatant, attacker)
         {
-            let _ = combat.enter_blocking(combatant, attacker);
+            self.characteristics
+                .record_blocked_by_this_turn(id, attacker);
         }
         Ok(())
     }

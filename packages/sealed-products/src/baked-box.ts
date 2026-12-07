@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fetchImageCors } from "./fetch-image-cors";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   buildBakedPackMaps,
@@ -73,36 +74,6 @@ function mixRgb(
   ];
 }
 
-async function fetchImageCors(
-  url: string | null | undefined,
-): Promise<ImageBitmap | HTMLImageElement | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { mode: "cors", credentials: "omit" });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (typeof createImageBitmap === "function") {
-      try {
-        return await createImageBitmap(blob);
-      } catch {
-        // Fallback for SVG blobs.
-      }
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      return await new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = objectUrl;
-      });
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  } catch {
-    return null;
-  }
-}
 
 type PanelPbrMaps = {
   albedo: THREE.CanvasTexture;
@@ -335,20 +306,27 @@ function paintBoxPanel(
   bCtx.fillStyle = "rgb(210, 210, 210)";
   bCtx.fillText(displayName, cx, titleY);
 
-  // Dark pill plate behind product line + pack count ("PLAY BOOSTER DISPLAY · 36 PACKS")
+  // Dark pill plate behind product line + dynamic pack count
   const packCount = skin.packCount ?? 36;
+  const badgeOverride = skin.retailBadgeOverride?.trim().toUpperCase();
   const prodLabel =
-    skin.packTier === "collector"
-      ? "COLLECTOR BOOSTER DISPLAY"
-      : skin.packTier === "set"
-        ? "SET BOOSTER DISPLAY"
-        : skin.packTier === "draft"
-          ? "DRAFT BOOSTER DISPLAY"
-          : "PLAY BOOSTER DISPLAY";
+    badgeOverride && badgeOverride !== "BOOSTER BOX"
+      ? badgeOverride
+      : skin.packTier === "collector"
+        ? "COLLECTOR BOOSTER DISPLAY"
+        : skin.packTier === "set"
+          ? "SET BOOSTER DISPLAY"
+          : skin.packTier === "draft"
+            ? "DRAFT BOOSTER DISPLAY"
+            : skin.packTier === "vintage"
+              ? "BOOSTER DISPLAY"
+              : "PLAY BOOSTER DISPLAY";
   const subTxt =
     panelKind === "end_wall"
       ? `${packCount} PACKS`
-      : `${prodLabel}  ·  ${packCount} PACKS`;
+      : skin.contentsLineOverride
+        ? skin.contentsLineOverride.trim().toUpperCase()
+        : `${prodLabel}  ·  ${packCount} PACKS`;
 
   const subPx = Math.max(14, Math.round(titlePx * 0.38));
   aCtx.font = `700 ${subPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
@@ -582,30 +560,24 @@ export async function createBakedBoxInstance(
       ? Math.max(0, Math.min(1, progress))
       : 0;
     // 1. Flip flush retail lid cleanly upright to display the upper marquee
-    const lidT = Math.min(1, t / 0.55);
+    const lidT = Math.min(1, t / 0.48);
     const lidEased = 1 - Math.pow(1 - lidT, 3);
     if (lidPivot) {
       lidPivot.rotation.x = -lidEased * 1.72;
     }
-    // 2. Hero front packs rise cleanly straight UP out of the open columns before fanning forward
-    const extractT = Math.max(0, (t - 0.35) / 0.65);
-    const rise = Math.min(1, extractT / 0.68);
-    const fan = Math.max(0, (extractT - 0.55) / 0.45);
-    const riseEased = 1 - Math.pow(1 - rise, 3);
-    const fanEased = 1 - Math.pow(1 - fan, 2);
+    // 2. Hero front packs rise strictly vertically AFTER the lid clears, staying inside
+    //    their column footprint so they never clip through the lid or front/side box walls.
+    const extractT = Math.max(0, (t - 0.48) / 0.52);
+    const riseEased = 1 - Math.pow(1 - extractT, 3);
 
     for (const hp of heroPacks) {
-      const rowFactor = hp.rowIndex === 0 ? 1.0 : hp.rowIndex === 1 ? 0.58 : 0.28;
+      const liftY = hp.rowIndex === 0 ? 0.052 : hp.rowIndex === 1 ? 0.032 : 0.016;
       hp.node.position.set(
-        hp.basePos.x + hp.colSign * fanEased * 0.008 * rowFactor,
-        hp.basePos.y + riseEased * 0.068 * rowFactor,
-        hp.basePos.z + fanEased * 0.018 * rowFactor,
+        hp.basePos.x,
+        hp.basePos.y + riseEased * liftY,
+        hp.basePos.z,
       );
-      hp.node.rotation.set(
-        hp.baseRot.x + fanEased * 0.14 * rowFactor,
-        hp.baseRot.y - hp.colSign * fanEased * 0.12 * rowFactor,
-        hp.baseRot.z,
-      );
+      hp.node.rotation.set(hp.baseRot.x, hp.baseRot.y, hp.baseRot.z);
     }
   };
 

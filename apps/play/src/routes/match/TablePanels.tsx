@@ -39,7 +39,9 @@ import {
   RangeSlider,
   SelectMenu,
   SettingSwitch,
+  toast,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchChatEntry } from "../../match/match-sources";
 import {
   CHAT_LIMIT,
@@ -87,7 +89,6 @@ export function TableChat({
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState(false);
   const newest = messages.at(-1);
 
   useLayoutEffect(() => {
@@ -106,10 +107,9 @@ export function TableChat({
   const submit = async (text: string) => {
     if (!send || sending) return;
     setSending(true);
-    setRefused(false);
     const accepted = await send(text).catch(() => false);
     setSending(false);
-    setRefused(!accepted);
+    if (!accepted) toast.error("Couldn’t send message.");
     setDraft((current) => settleDraft(current, text, accepted));
   };
 
@@ -169,11 +169,6 @@ export function TableChat({
               ))
             )}
           </div>
-          {refused && (
-            <p className={s.chatRefused} role="status">
-              Couldn’t send message.
-            </p>
-          )}
           {watching || !send ? (
             <ChatComposer mode="watching" />
           ) : (
@@ -184,10 +179,7 @@ export function TableChat({
               pending={sending}
               value={draft}
               placeholder="Message the table…"
-              onChange={(text) => {
-                setDraft(text);
-                if (refused) setRefused(false);
-              }}
+              onChange={setDraft}
               onSend={(text) => void submit(text)}
             />
           )}
@@ -427,6 +419,11 @@ export function ConcedeConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement {
+  useToastFeedback(
+    open && failed
+      ? [{ id: "concede-failed", tone: "error", text: "Couldn’t concede." }]
+      : [],
+  );
   return (
     <ConfirmationDialog
       open={open}
@@ -440,12 +437,6 @@ export function ConcedeConfirmation({
       dismissOnBackdrop
       onCancel={onCancel}
       onConfirm={onConfirm}
-    >
-      {failed && (
-        <p className={s.concedeFailed} role="alert">
-          Couldn’t concede.
-        </p>
-      )}
-    </ConfirmationDialog>
+    />
   );
 }

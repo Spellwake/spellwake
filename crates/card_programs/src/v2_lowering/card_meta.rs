@@ -20,8 +20,8 @@ use spellwake_engine::{
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     program::{
         ArtifactSubtype, BodyTarget, CardType, EnchantmentSubtype, ExecutableBody,
-        PermanentDefinition, PlaneswalkerSubtype, Program, ProgramKind, SpellDefinition,
-        SpellSubtype, Supertype,
+        PermanentDefinition, PlanarSubtype, PlaneswalkerSubtype, Program, ProgramKind,
+        SpellDefinition, SpellSubtype, Supertype,
     },
 };
 
@@ -49,6 +49,7 @@ pub(crate) struct ParsedTypeLine {
     pub enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
     pub spell_subtypes: BTreeSet<SpellSubtype>,
     pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
+    pub planar_subtypes: BTreeSet<PlanarSubtype>,
     pub is_aura: bool,
     pub is_equipment: bool,
     pub is_fortification: bool,
@@ -188,6 +189,7 @@ pub(crate) fn build_base_program(
         p.artifact_subtypes = types.artifact_subtypes;
         p.enchantment_subtypes = types.enchantment_subtypes;
         p.planeswalker_subtypes = types.planeswalker_subtypes;
+        p.planar_subtypes = types.planar_subtypes;
         p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x {
             opts.printed_loyalty.map(|n| i64::from(n).into())
         } else {
@@ -394,6 +396,7 @@ pub(crate) fn parse_type_line(
         .or_else(|| line.split_once('\u{2014}'))
         .unwrap_or((line, ""));
     let mut parsed = ParsedTypeLine::default();
+    let mut saw_token_prefix = false;
 
     for token in types_part.split_whitespace() {
         match token {
@@ -411,6 +414,12 @@ pub(crate) fn parse_type_line(
             }
             "Ongoing" => {
                 parsed.supertypes.insert(Supertype::Ongoing);
+            }
+            "Elite" => {
+                parsed.supertypes.insert(Supertype::Elite);
+            }
+            "Token" => {
+                saw_token_prefix = true;
             }
             "Creature" => {
                 parsed.card_types.insert(CardType::Creature);
@@ -442,10 +451,35 @@ pub(crate) fn parse_type_line(
             "Stickers" => {
                 parsed.card_types.insert(CardType::Stickers);
             }
+            "Emblem" => {
+                parsed.card_types.insert(CardType::Emblem);
+            }
+            "Plane" => {
+                parsed.card_types.insert(CardType::Plane);
+            }
+            "Phenomenon" => {
+                parsed.card_types.insert(CardType::Phenomenon);
+            }
+            "Scheme" => {
+                parsed.card_types.insert(CardType::Scheme);
+            }
+            "Conspiracy" => {
+                parsed.card_types.insert(CardType::Conspiracy);
+            }
+            "Dungeon" => {
+                parsed.card_types.insert(CardType::Dungeon);
+            }
+            "Card" | "Boss" | "Event" => {
+                parsed.card_types.insert(CardType::HelperCard);
+            }
             _ => {
                 return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));
             }
         }
+    }
+
+    if parsed.card_types.is_empty() && saw_token_prefix {
+        parsed.card_types.insert(CardType::HelperCard);
     }
 
     if parsed.card_types.is_empty() {
@@ -458,9 +492,19 @@ pub(crate) fn parse_type_line(
     let is_artifact = parsed.card_types.contains(&CardType::Artifact);
     let is_enchantment = parsed.card_types.contains(&CardType::Enchantment);
     let is_planeswalker = parsed.card_types.contains(&CardType::Planeswalker);
+    let is_emblem = parsed.card_types.contains(&CardType::Emblem);
+    let is_plane = parsed.card_types.contains(&CardType::Plane);
     let is_battle = parsed.card_types.contains(&CardType::Battle);
     let is_spell = parsed.card_types.contains(&CardType::Instant)
         || parsed.card_types.contains(&CardType::Sorcery);
+
+    if is_plane
+        && !subtypes_part.trim().is_empty()
+        && let Some(pt) = PlanarSubtype::from_label(subtypes_part)
+    {
+        parsed.planar_subtypes.insert(pt);
+        return Ok(parsed);
+    }
 
     let sub_tokens: Vec<&str> = subtypes_part.split_whitespace().collect();
     let mut i = 0usize;
@@ -539,7 +583,9 @@ pub(crate) fn parse_type_line(
             i += 1;
             continue;
         }
-        if is_planeswalker && let Some(pt) = PlaneswalkerSubtype::from_label(tok) {
+        if (is_planeswalker || is_emblem)
+            && let Some(pt) = PlaneswalkerSubtype::from_label(tok)
+        {
             parsed.planeswalker_subtypes.insert(pt);
             i += 1;
             continue;

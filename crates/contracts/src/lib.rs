@@ -9,6 +9,7 @@ extern crate self as spellwake_contracts;
 
 pub mod catalogue_policy;
 pub mod creature_types;
+pub mod digital_tabletop_errata;
 pub mod names;
 pub mod teaching_profile;
 

@@ -13,6 +13,7 @@ import {
   type FindMatchSource,
   type MatchLength,
 } from "../../play/find-match";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./play-dialog.css";
 
 /** The time spent searching, as "0:12". */
@@ -61,6 +62,11 @@ export function PlayDialog({
   const [wanted, setWanted] = useState<MatchLength>("single");
   const [ranked, setRanked] = useState(mode === "collection");
   const [stopping, setStopping] = useState(false);
+  useToastFeedback(
+    find.failure
+      ? [{ id: "find-match-failure", tone: "error", text: find.failure }]
+      : [],
+  );
   const lengths = find.lengths;
   // A format with one match length offers that one.
   const length: MatchLength =
@@ -121,7 +127,6 @@ export function PlayDialog({
               {find.since !== null && <Elapsed since={find.since} />}
             </p>
           )}
-          {find.failure && <p className={s.failure}>{find.failure}</p>}
         </div>
       </Dialog>
     );
@@ -183,11 +188,6 @@ export function PlayDialog({
                 onCheckedChange={setRanked}
               />
             </div>
-          )}
-          {find.failure && (
-            <p className={s.failure} role="alert">
-              {find.failure}
-            </p>
           )}
         </div>
       </Dialog>

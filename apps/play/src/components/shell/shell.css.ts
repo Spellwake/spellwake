@@ -25,8 +25,8 @@ export const shellTokens = {
   stagePadTop: "36px",
   stagePadInline: "40px",
   compactBar: "80px",
-  serif: '"Lora", Georgia, serif',
-  sans: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+  serif: controlTokens.font.display,
+  sans: controlTokens.font.face,
 } as const;
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });
@@ -231,16 +231,18 @@ export const logoMark = style({
   objectFit: "contain",
   transform: "translateY(6px)",
   transformOrigin: "50% 50%",
+  selectors: {
+    [compact]: {
+      width: "54px",
+      height: "54px",
+      transform: "none",
+    },
+  },
   "@media": {
     [standardMotion]: {
       selectors: {
         [`${logo}:hover &`]: {
           animation: `${logoBreath} 2.1s ease-in-out infinite`,
-        },
-        [compact]: {
-          width: "54px",
-          height: "54px",
-          transform: "none",
         },
       },
     },
@@ -459,8 +461,8 @@ export const chevron = style({
 });
 /** Corner offset for the Messages & notifications light dot. */
 export const newDot = style({
-  top: "11px",
-  right: "11px",
+  top: "6px",
+  right: "6px",
 });
 /** Corner offset for the Account portrait light dot. */
 export const accountDot = style({
@@ -468,34 +470,51 @@ export const accountDot = style({
   right: "10px",
 });
 
-/** Compact pill badge beside League for joining an active system event immediately. */
+/** Pill badge beside League for joining an active system event immediately. */
 export const liveEventBadge = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
   display: "inline-flex",
   alignItems: "center",
-  gap: "8px",
-  height: "32px",
-  padding: "0 12px",
-  marginLeft: "4px",
+  alignSelf: "center",
+  gap: "10px",
+  height: "40px",
+  padding: "0 16px",
+  marginLeft: "8px",
   borderRadius: "999px",
-  border: "1px solid rgba(232, 192, 114, 0.42)",
+  border: "1px solid rgba(232, 192, 114, 0.44)",
   background:
-    "linear-gradient(135deg, rgba(232, 192, 114, 0.16) 0%, rgba(17, 21, 29, 0.84) 100%)",
-  color: "#f4e1b6",
+    "linear-gradient(180deg, rgba(26, 29, 39, 0.88) 0%, rgba(14, 16, 22, 0.92) 100%)",
+  color: "#f6efe0",
   fontFamily: shellTokens.sans,
-  fontSize: "13px",
+  fontSize: "14px",
   fontWeight: 600,
   lineHeight: 1,
   textDecoration: "none",
   whiteSpace: "nowrap",
-  maxWidth: "210px",
-  boxShadow: `0 0 14px ${shellTokens.glow}26`,
-  transition: "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
+  maxWidth: "280px",
+  boxShadow: `inset 0 1px 0 rgba(255, 244, 218, 0.16), 0 0 14px ${shellTokens.glow}24`,
+  transition:
+    "border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease",
   selectors: {
-    "&:hover": {
-      borderColor: "rgba(232, 192, 114, 0.78)",
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
       background:
-        "linear-gradient(135deg, rgba(232, 192, 114, 0.26) 0%, rgba(22, 26, 36, 0.90) 100%)",
-      boxShadow: `0 0 18px ${shellTokens.glow}4d`,
+        "radial-gradient(120% 145% at 50% 100%, rgba(232, 192, 114, 0.36) 0%, rgba(232, 192, 114, 0.12) 48%, transparent 76%)",
+      opacity: 0,
+      transition: "opacity 200ms ease",
+      pointerEvents: "none",
+      zIndex: 0,
+    },
+    "&:hover": {
+      borderColor: "rgba(232, 192, 114, 0.82)",
+      boxShadow: `inset 0 0 18px rgba(232, 192, 114, 0.28), inset 0 1px 0 rgba(255, 244, 218, 0.34), 0 0 22px ${shellTokens.glow}4d`,
+    },
+    "&:hover::before": {
+      opacity: 1,
     },
     "&:focus-visible": {
       outline: `2px solid ${shellTokens.active}`,
@@ -504,25 +523,38 @@ export const liveEventBadge = style({
   },
 });
 
-export const liveEventDot = style({
-  width: "7px",
-  height: "7px",
-  borderRadius: "50%",
-  flexShrink: 0,
-  backgroundColor: shellTokens.glow,
-  boxShadow: `0 0 8px 1px ${shellTokens.glow}cc`,
-});
-
 export const liveEventLabel = style({
+  position: "relative",
+  zIndex: 1,
+  display: "inline-flex",
+  alignItems: "center",
+  lineHeight: 1,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 });
 
 export const liveEventAction = style({
-  color: "#e2c489",
-  fontSize: "11px",
-  letterSpacing: "0.06em",
+  position: "relative",
+  zIndex: 1,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: "18px",
+  paddingLeft: "10px",
+  borderLeft: "1px solid rgba(232, 192, 114, 0.28)",
+  color: "#f2deb0",
+  fontSize: "12px",
+  fontWeight: 700,
+  lineHeight: 1,
+  letterSpacing: "0.07em",
   textTransform: "uppercase",
   flexShrink: 0,
+  transition: "color 180ms ease, text-shadow 180ms ease",
+  selectors: {
+    [`${liveEventBadge}:hover &`]: {
+      color: "#fff3d1",
+      textShadow: `0 0 10px ${shellTokens.glow}aa`,
+    },
+  },
 });

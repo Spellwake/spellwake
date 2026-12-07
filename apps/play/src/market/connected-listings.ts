@@ -10,6 +10,7 @@ import { ownerBearer, useAccountSummary } from "../data/account";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
+import { friendlyFailMessage } from "../lib/friendly-errors";
 import { useAllSets } from "./connected-supply";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
 import { CONSTRUCTED_FORMAT_NAMES } from "../data/formats";
@@ -53,11 +54,21 @@ type Pending = { kind: Kind; targetId: string; operation: Operation };
 function rejection(journal: EconomyJournal, kind: Kind): string {
   if (journal.state !== "rejected") return UNAVAILABLE;
   const errors = journal.errors as Record<string, unknown>;
+  if ("restriction" in errors) {
+    return friendlyFailMessage(
+      errors,
+      kind === "listing_create"
+        ? "Trade restricted: couldn’t create listing."
+        : ACCOUNT_LIMIT,
+    );
+  }
   if ("coins" in errors) return NO_COINS;
   if ("value" in errors) return ACCOUNT_LIMIT;
   if ("account" in errors) return MARKET_CLOSED;
   if ("assets" in errors && kind === "listing_create") return NOT_ENOUGH;
-  return kind === "listing_create" ? "Couldn’t create listing." : UNAVAILABLE;
+  const fallback =
+    kind === "listing_create" ? "Couldn’t create listing." : UNAVAILABLE;
+  return friendlyFailMessage(errors, fallback);
 }
 
 /** Commands of this account whose answer never came, as saved by their journals. Reading sends nothing. */
@@ -211,6 +222,10 @@ export function useConnectedListings(): ListingsSource {
       string,
       { code: string | null; keyArtUrl: string | null }
     >();
+    const byCode = new Map<
+      string,
+      { name: string; code: string | null; keyArtUrl: string | null }
+    >();
     for (const page of sets.data?.pages ?? []) {
       for (const entry of page.items) {
         const meta = {
@@ -219,9 +234,12 @@ export function useConnectedListings(): ListingsSource {
         };
         byId.set(entry.id, meta);
         byName.set(entry.name.toLowerCase(), meta);
+        if (entry.code) {
+          byCode.set(entry.code.toUpperCase(), { name: entry.name, ...meta });
+        }
       }
     }
-    return { byId, byName };
+    return { byId, byName, byCode };
   }, [sets.data]);
 
   const packNames = useMemo(
@@ -240,9 +258,28 @@ export function useConnectedListings(): ListingsSource {
       asset:
         | { kind: "card"; printingId: string }
         | { kind: "pack"; recipeId: string }
+        | {
+            kind: "sealed_product";
+            sealedProductId: string;
+            title?: string | undefined;
+            setCode?: string | null | undefined;
+            productLine?: string | undefined;
+            physicalModelKind?: string | undefined;
+          }
         | { kind: "coin"; currencyKey: string },
     ): ListingItem | null => {
       if (asset.kind === "coin") return null;
+      if (asset.kind === "sealed_product") {
+        const code = asset.setCode?.toUpperCase() ?? null;
+        const setMeta = code ? setLookup.byCode.get(code) : undefined;
+        return {
+          kind: "pack",
+          product: asset.title ?? "Sealed product",
+          setName: setMeta?.name ?? code ?? "Sealed product",
+          setCode: code ?? setMeta?.code ?? null,
+          keyArtUrl: setMeta?.keyArtUrl ?? null,
+        };
+      }
       if (asset.kind === "pack") {
         const product = packNames.get(asset.recipeId);
         const setMeta = product
@@ -571,12 +608,23 @@ export function useConnectedListings(): ListingsSource {
   };
 
   if (gap) return { status: gap };
-  if (
+  const publicLoading =
     publicRead.isPending ||
+    (publicRead.hasNextPage && !publicRead.isFetchNextPageError);
+  const ownLoading =
     ownRead.isPending ||
-    labels.isPending ||
+    (ownRead.hasNextPage && !ownRead.isFetchNextPageError);
+  const productsLoading =
     products.isPending ||
-    sets.isPending
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  if (
+    publicLoading ||
+    ownLoading ||
+    labels.isPending ||
+    productsLoading ||
+    setsLoading
   ) {
     return { status: "loading" };
   }
@@ -808,8 +856,18 @@ export function useConnectedListings(): ListingsSource {
             ]);
             return;
           }
-          const errors =
-            res.status === "fail" ? (res.data as Record<string, unknown>) : {};
+          if (res.status === "error") {
+            setPending((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : null,
+            );
+            return;
+          }
+          const errors = res.data as Record<string, unknown>;
           const message =
             "coins" in errors
               ? NO_COINS
@@ -817,14 +875,21 @@ export function useConnectedListings(): ListingsSource {
                 ? ACCOUNT_LIMIT
                 : "account" in errors
                   ? MARKET_CLOSED
-                  : UNAVAILABLE;
+                  : "revision" in errors || "price" in errors
+                    ? "Listing changed. Check the updated terms."
+                    : "listing" in errors || "assets" in errors || "quantity" in errors
+                      ? UNAVAILABLE
+                      : "Couldn’t complete purchase. Try again.";
           setPending((current) =>
             current ? withStage(current, { kind: "rejected", message }) : null,
           );
         } catch {
           setPending((current) =>
             current
-              ? withStage(current, { kind: "rejected", message: UNAVAILABLE })
+              ? withStage(current, {
+                  kind: "rejected",
+                  message: "Couldn’t complete purchase. Try again.",
+                })
               : null,
           );
         }

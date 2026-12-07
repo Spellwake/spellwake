@@ -102,25 +102,21 @@ pub(super) async fn list(
     };
     state
         .blocking(move |config| {
-            let client = match config.actor() {
-                Ok(c) => c,
-                Err(e) => return actor_error(e),
-            };
-            let mut filter = format!(
-                "/rest/v1/event?order=created_at.desc&limit={limit}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,trophy_title,created_at,started_at,completed_at"
-            );
-            if let Some(ref mode) = query.play_mode {
-                filter.push_str(&format!("&play_mode=eq.{mode}"));
-            }
-            if let Some(ref st) = query.state {
-                filter.push_str(&format!("&state=eq.{st}"));
-            } else {
-                filter.push_str("&state=in.(scheduled,lobby,drafting,deckbuilding,running)");
-            }
-            match client.authenticated_table_get(&token, &filter) {
-                Ok(rows) => success(json!({ "events": rows })),
-                Err(e) => actor_error(e),
-            }
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "read_tables_directory",
+                        &json!({
+                            "p_play_mode": query.play_mode,
+                            "p_state": query.state,
+                            "p_limit": limit,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
         })
         .await
 }
@@ -135,19 +131,74 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     if !params.is_object() {
         return fail(StatusCode::BAD_REQUEST, "body", "invalid");
     }
+    let title = params
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    if title.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "title", "required");
+    }
+    let conspiracy_enabled = params
+        .get("conspiracyEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pack_mix = params
+        .get("packMix")
+        .filter(|v| v.is_array())
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let pack_mix_label = params
+        .get("packMixLabel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let has_variant_options = conspiracy_enabled
+        || pack_mix_label.is_some()
+        || pack_mix.as_array().is_some_and(|a| !a.is_empty());
+
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
+            let verdict = crate::username_moderation::moderate_table_title(
+                &title,
+                config.backend_config().ok(),
+            );
+            if matches!(
+                verdict,
+                crate::username_moderation::UsernameModerationVerdict::Rejected(_)
+            ) {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "title",
+                    "Choose an appropriate table name.",
+                );
+            }
+            let created = config.actor().and_then(|c| {
+                let res = c.authenticated_rpc(
+                    &token,
+                    "create_event_lobby",
+                    &json!({ "p_params": params }),
+                )?;
+                if has_variant_options
+                    && let ApiResponse::Success { ref data } = res
+                    && let Some(event_id) = data.get("eventId").and_then(Value::as_str)
+                {
+                    let _ = c.authenticated_rpc(
                         &token,
-                        "create_event_lobby",
-                        &json!({ "p_params": params }),
-                    )
-                }),
-                &["event"],
-                StatusCode::CREATED,
-            )
+                        "set_event_variant_options",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_conspiracy_enabled": conspiracy_enabled,
+                            "p_pack_mix": pack_mix,
+                            "p_pack_mix_label": pack_mix_label,
+                        }),
+                    );
+                }
+                Ok(res)
+            });
+            relay_event_rpc(created, &["event"], StatusCode::CREATED)
         })
         .await
 }
@@ -175,19 +226,23 @@ pub(super) async fn detail(
                 Ok(c) => c,
                 Err(e) => return actor_error(e),
             };
+            let actor = match client.resolve(&token) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
             let events = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,trophy_title,created_at,started_at,completed_at"
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,trophy_title,created_at,started_at,completed_at"
                 ),
             ) {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let Some(event_row) = events.as_array().and_then(|arr| arr.first()).cloned() else {
+            let Some(mut event_row) = events.as_array().and_then(|arr| arr.first()).cloned() else {
                 return fail(StatusCode::NOT_FOUND, "event", "unavailable");
             };
-            let participants = match client.authenticated_table_get(
+            let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
                     "/rest/v1/event_participant?event_id=eq.{event_id}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
@@ -196,6 +251,55 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
+            // Enrich host & participant display handles while preserving blind-pod privacy.
+            if let Ok(ApiResponse::Success { data: handle_data }) = client.authenticated_rpc(
+                &token,
+                "read_event_participant_handles",
+                &json!({ "p_event_id": event_id }),
+            ) {
+                if let (Some(ev_obj), Some(host_name)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("hostUsername").cloned(),
+                ) {
+                    ev_obj.insert("host_username".to_owned(), host_name);
+                }
+                if let (Some(rows), Some(part_map)) = (
+                    participants.as_array_mut(),
+                    handle_data.get("participants").and_then(Value::as_object),
+                ) {
+                    for row in rows {
+                        if let Some(obj) = row.as_object_mut()
+                            && let Some(pid) = obj.get("id").and_then(Value::as_str)
+                            && let Some(info) = part_map.get(pid).and_then(Value::as_object)
+                        {
+                            if let Some(uname) = info.get("username").cloned() {
+                                obj.insert("username".to_owned(), uname);
+                            }
+                            if let Some(is_self) = info.get("is_self").cloned() {
+                                obj.insert("is_self".to_owned(), is_self);
+                            }
+                        }
+                    }
+                }
+            }
+            // Redact other participants' deck_revision_id UUIDs; expose a boolean deckSubmitted flag instead.
+            let caller_id = actor.account().map(|id| id.to_string());
+            if let Some(rows) = participants.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut() {
+                        let is_self = caller_id.as_deref().is_some()
+                            && obj.get("account_id").and_then(Value::as_str)
+                                == caller_id.as_deref();
+                        let has_deck = obj
+                            .get("deck_revision_id")
+                            .is_some_and(|v| !v.is_null());
+                        obj.insert("deckSubmitted".to_owned(), Value::Bool(has_deck));
+                        if !is_self {
+                            obj.insert("deck_revision_id".to_owned(), Value::Null);
+                        }
+                    }
+                }
+            }
             let prize_slots = match client.authenticated_table_get(
                 &token,
                 &format!(

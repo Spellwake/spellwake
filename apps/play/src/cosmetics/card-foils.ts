@@ -359,6 +359,24 @@ export function formatPrintingTreatment(options: {
     : baseLabel;
 }
 
+/**
+ * Returns the display label for a card finish when it is a foil or special
+ * treatment, or `null` for plain Nonfoil (the default, left implicit in UI).
+ * Strips redundant `"Nonfoil"` suffixes from compound treatments like
+ * `"Extended Art · Nonfoil"` -> `"Extended Art"`.
+ */
+export function visibleFinishLabel(
+  finish: string | null | undefined,
+): string | null {
+  const raw = finish?.trim() ?? "";
+  if (!raw) return null;
+  const parts = raw
+    .split("·")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !/^non[- ]?foil$/i.test(part));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /** Return the natural inspection rotation angle supported for an MTG card layout. */
 export function layoutRotationStep(
   layout: string | null | undefined,

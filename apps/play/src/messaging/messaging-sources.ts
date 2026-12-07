@@ -32,7 +32,8 @@ export type ThreadEvent =
   | {
       kind: "trade";
       id: string;
-      state: "open" | "declined" | "expired";
+      isMine?: boolean;
+      state: "open" | "completed" | "canceled" | "declined" | "expired";
       sentAt: string;
     }
   | {

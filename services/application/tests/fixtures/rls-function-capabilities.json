@@ -469,6 +469,14 @@
     ]
   },
   {
+    "name": "effective_pool_pricing_remaining",
+    "arguments": "p_starting_pack_units bigint, p_remaining_pack_units bigint, p_reserved_pack_units bigint, p_priced_remaining_pack_units bigint, p_price_epoch_started_at timestamp with time zone, p_now timestamp with time zone",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "enqueue_matchmaking_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_mode text, p_competitive boolean, p_alternatives jsonb",
     "roles": [

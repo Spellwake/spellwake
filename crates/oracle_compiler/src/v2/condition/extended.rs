@@ -561,6 +561,14 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
     // Mana spent comparisons
     {
         let mcp = ts.checkpoint();
+        if ts.eat_phrase(&["another", "player", "spent", "mana", "to", "cast"])
+            && eat_was_cast_target(ts)
+        {
+            return Ok(ConditionExpr::Flag(
+                ConditionFlag::AnotherPlayerSpentManaToCast,
+            ));
+        }
+        ts.restore(mcp);
         if ts.eat_phrase(&["the", "amount", "of", "mana", "spent", "to", "cast"])
             && let Ok(subj) = try_parse(ts, parse_subject_ref)
             && ts.eat_phrase(&["was", "less", "than", "its", "mana", "value"])
@@ -1173,6 +1181,9 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             (&["mill"], PriorActionKind::MilledThisWay),
             (&["mills"], PriorActionKind::MilledThisWay),
             (&["milled"], PriorActionKind::MilledThisWay),
+            (&["draw"], PriorActionKind::DrawnThisWay),
+            (&["draws"], PriorActionKind::DrawnThisWay),
+            (&["drew"], PriorActionKind::DrawnThisWay),
             (&["exile"], PriorActionKind::ExiledThisWay),
             (&["exiles"], PriorActionKind::ExiledThisWay),
             (&["exiled"], PriorActionKind::ExiledThisWay),
@@ -1923,6 +1934,64 @@ fn parse_wave2_flag_conditions_b(ts: &mut TokenStream<'_>) -> Option<ConditionEx
         ts.restore(cp);
     }
 
+    // Conspiracy (`Worldknit`): `every card in your card pool started the game in your library or in the command zone`
+    if ts.eat_phrase(&["every", "card", "in"])
+        && matches!(
+            try_parse(ts, parse_zone_ref),
+            Ok(ZoneRef {
+                zone: ZoneKind::DraftPool,
+                owner: ZoneOwner::You,
+            })
+        )
+        && ts.eat_phrase(&["started", "the", "game", "in"])
+        && matches!(
+            try_parse(ts, parse_zone_ref),
+            Ok(ZoneRef {
+                zone: ZoneKind::Library,
+                owner: ZoneOwner::You,
+            })
+        )
+        && ts.eat_phrase(&["or", "in"])
+        && matches!(
+            try_parse(ts, parse_zone_ref),
+            Ok(ZoneRef {
+                zone: ZoneKind::CommandZone,
+                ..
+            })
+        )
+    {
+        return Some(ConditionExpr::Flag(
+            ConditionFlag::EveryCardInPoolStartedInLibraryOrCommandZone,
+        ));
+    }
+    ts.restore(cp);
+
+    // Dice doubles (`If both results are the same`)
+    if ts.eat_phrase(&["both", "results", "are", "the", "same"]) {
+        return Some(ConditionExpr::Flag(ConditionFlag::RolledDoubles));
+    }
+    ts.restore(cp);
+
+    // `"<Card Name>" is in <zone>` (`if "The Ignoble Serpent" is in your command zone`)
+    if let Some(quoted_name) = ts.next_quoted() {
+        let neg = ts.eat_phrase(&["isn't", "in"]) || ts.eat_phrase(&["is", "not", "in"]);
+        let pos = !neg && ts.eat_phrase(&["is", "in"]);
+        if (pos || neg)
+            && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        {
+            let cond = ConditionExpr::ZoneHasCount {
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::Named(quoted_name.to_owned())],
+                    ..Default::default()
+                }),
+                zone,
+                min_count: 1,
+            };
+            return Some(if neg { not_cond(cond) } else { cond });
+        }
+    }
+    ts.restore(cp);
+
     // `(one or more | a | no) cards were put into exile [from anywhere] this turn`
     {
         let neg = ts.eat_word("no");
@@ -2191,11 +2260,11 @@ fn parse_wave3_flag_conditions_a(ts: &mut TokenStream<'_>) -> Option<ConditionEx
     }
     ts.restore(cp);
 
-    // `a permanent was put into your hand from the battlefield this turn`
+    // `a permanent was put into / returned to your hand from the battlefield this turn`
     if let Ok(flt) = try_parse(ts, parse_object_filter)
         && (flt.any_permanent || !flt.any_types.is_empty())
         && ts.eat_any_word(&["was", "were"])
-        && ts.eat_phrase(&["put", "into"])
+        && (ts.eat_phrase(&["put", "into"]) || ts.eat_phrase(&["returned", "to"]))
         && let Ok(dest) = try_parse(ts, parse_zone_ref)
         && dest.zone == ZoneKind::Hand
         && ts.eat_word("from")

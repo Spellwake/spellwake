@@ -3,7 +3,6 @@ import {
   ballotDates,
   boughtMessage,
   classifyBallotBucket,
-  dropQuarterLabel,
   isCollectibleSupplySet,
   matchTiles,
   quantityProblem,
@@ -12,6 +11,7 @@ import {
   type QuoteTerms,
   type SupplyTile,
 } from "../market/supply-sources";
+import { seasonCodeOf } from "../league/league-sources";
 
 const terms = (remaining: number, total: number | null): QuoteTerms => ({
   quantity: 1,
@@ -105,10 +105,10 @@ describe("the vote's dates", () => {
     expect(
       shortDate(ballotDates(new Date("2027-02-10T00:00:00Z")).closes),
     ).toBe("Mar 25");
-    expect(dropQuarterLabel("Jan 1")).toBe("Q1");
-    expect(dropQuarterLabel("Apr 1")).toBe("Q2");
-    expect(dropQuarterLabel("Jul 1")).toBe("Q3");
-    expect(dropQuarterLabel("Oct 1")).toBe("Q4");
+    expect(seasonCodeOf(nextDrop)).toBe("27-Q1");
+    expect(seasonCodeOf(ballotDates(new Date("2027-02-10T00:00:00Z")).nextDrop)).toBe("27-Q2");
+    expect(seasonCodeOf(ballotDates(new Date("2027-05-10T00:00:00Z")).nextDrop)).toBe("27-Q3");
+    expect(seasonCodeOf(ballotDates(new Date("2027-08-10T00:00:00Z")).nextDrop)).toBe("27-Q4");
     const refDate = new Date("2026-12-04T00:00:00Z");
     expect(classifyBallotBucket("expansion", "2024-08-02", refDate)).toBe("premier");
     expect(classifyBallotBucket("masters", "2023-08-04", refDate)).toBe("supplemental");

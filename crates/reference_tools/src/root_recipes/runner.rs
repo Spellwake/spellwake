@@ -980,6 +980,7 @@ impl Bindings {
                                         | TriggerRelated::MiracleRevealed(_)
                                         | TriggerRelated::ReflexiveTrigger { .. }
                                         | TriggerRelated::CounterDelta { .. }
+                                        | TriggerRelated::DieRollResult(_)
                                         | TriggerRelated::LeftGame(_) => false,
                                     }
                                 }

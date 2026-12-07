@@ -559,7 +559,8 @@ impl EffectWindow {
                 | ManaSpendEffect::CastGainLife { filter, .. }
                 | ManaSpendEffect::CastScry { filter, .. }
                 | ManaSpendEffect::CastCopySpell(filter)
-                | ManaSpendEffect::ExileOnResolveLinked { filter, .. } => self
+                | ManaSpendEffect::ExileOnResolveLinked { filter, .. }
+                | ManaSpendEffect::CastCreateCreatureToken { filter, .. } => self
                     .matches_object_filter(
                         filter,
                         spell,
@@ -754,6 +755,55 @@ impl EffectWindow {
                         }
                         payload.exile_on_resolve_link = Some(source.object.id());
                     }
+                }
+                ManaSpendEffect::CastCreateCreatureToken { token, .. } if filter_matches => {
+                    let mut subtype_set = std::collections::BTreeSet::from([token.creature_type]);
+                    let mut ordered_subtypes =
+                        vec![crate::token::TokenSubtype::Creature(token.creature_type)];
+                    if let Some(second) = token.second_creature_type
+                        && subtype_set.insert(second)
+                    {
+                        ordered_subtypes.push(crate::token::TokenSubtype::Creature(second));
+                    }
+                    let mut program = crate::program::Program::creature(
+                        None,
+                        i64::from(token.power).into(),
+                        i64::from(token.toughness).into(),
+                        subtype_set,
+                    );
+                    let colors = token.decoded_colors();
+                    if !colors.is_empty() {
+                        program.effect_defined_colors = Some(colors);
+                    }
+                    if let Some(kw) = token.keyword {
+                        program = program.with_printed_keywords([kw]);
+                    }
+                    let definition = crate::token::TokenDefinition::new(
+                        program,
+                        crate::token::TokenName::Default { ordered_subtypes },
+                        &self.creature_vocabulary,
+                    )
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                    let creation = crate::token::TokenCreation {
+                        enters_tapped: token.enters_tapped,
+                        definition,
+                        amount: crate::program::ValueExpr::Literal(i64::from(token.count).into()),
+                        base_size: None,
+                        recipients: crate::token::TokenRecipients::Controller,
+                        attacking_defender: None,
+                    };
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::CreateTokens {
+                                creations: vec![creation],
+                            }],
+                        )),
+                        stack_subject: None,
+                        units: 1.into(),
+                    });
                 }
                 _ => {}
             }

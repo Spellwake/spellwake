@@ -304,6 +304,12 @@ impl EffectWindow {
         if let Some(frame) = self.pending_life_replacement_decision() {
             return Some(frame);
         }
+        if let Some(frame) = self.pending_token_replacement_decision() {
+            return Some(frame);
+        }
+        if let Some(frame) = self.pending_entering_attacker_decision() {
+            return Some(frame);
+        }
         match self.pending_work.as_ref() {
             Some(PendingWork::Combat(cursor)) if cursor.attack_payment.is_some() => {
                 match &cursor.frame {
@@ -737,6 +743,10 @@ impl EffectWindow {
                 }
             }
             ResolvingPlayer::ActivePlayer => self.window.active_player(),
+            ResolvingPlayer::ChallengeDeck => self
+                .characteristics
+                .challenge_deck_seat
+                .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::EnchantedPlayer => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
@@ -813,7 +823,7 @@ impl EffectWindow {
                     }
                     crate::occurrence::TriggerRelated::Discard { player, .. } => Some(*player),
                     crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.controller()),
-                    crate::occurrence::TriggerRelated::CardDrawn { player }
+                    crate::occurrence::TriggerRelated::CardDrawn { player, .. }
                     | crate::occurrence::TriggerRelated::PlayerLost(player) => Some(*player),
                     _ => None,
                 };
@@ -1369,16 +1379,31 @@ impl EffectWindow {
                 crate::toolbox::PlayerMutation::KeywordAction(
                     crate::toolbox::PlayerKeywordAction::Blight { .. },
                 ) => {
-                    let player = spec
-                        .resolving_player()
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let players = match &spec.players {
+                        crate::toolbox::PlayerSelector::Resolving(p) => {
+                            crate::program::AffectedPlayers::One(*p)
+                        }
+                        crate::toolbox::PlayerSelector::Group(group) => *group,
+                        crate::toolbox::PlayerSelector::Bound(slot) => {
+                            crate::program::AffectedPlayers::BoundSlot(*slot)
+                        }
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let actors =
+                        self.selection_players(players, controller, self.resolution_cursor())?;
                     let evaluated = self.evaluated_characteristics()?;
-                    Ok(evaluated.objects.values().any(|v| {
-                        v.zone == ObjectZone::Battlefield
-                            && v.controller == Some(actor)
-                            && v.is_creature()
-                            && self.window.cards().phased_out_under(v.object).is_none()
+                    Ok(actors.into_iter().any(|actor| {
+                        evaluated.objects.values().any(|v| {
+                            v.zone == ObjectZone::Battlefield
+                                && v.controller == Some(actor)
+                                && v.is_creature()
+                                && self.window.cards().phased_out_under(v.object).is_none()
+                        })
                     }))
                 }
                 crate::toolbox::PlayerMutation::LibraryTop(
@@ -1859,8 +1884,10 @@ impl EffectWindow {
                         crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
                             | crate::toolbox::ObjectStateMarkerOp::SolveCase
                             | crate::toolbox::ObjectStateMarkerOp::SetPrepared
+                            | crate::toolbox::ObjectStateMarkerOp::Harness
                             | crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { .. }
                             | crate::toolbox::ObjectStateMarkerOp::UnlockDoor { .. }
+                            | crate::toolbox::ObjectStateMarkerOp::PutSticker { .. }
                     ) | crate::toolbox::ObjectMutation::Counters(
                         crate::toolbox::CounterOp::Distribute { .. }
                     ) | crate::toolbox::ObjectMutation::Combat(

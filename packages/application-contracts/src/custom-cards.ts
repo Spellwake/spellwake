@@ -299,12 +299,62 @@ function matchesLayoutFaceCount(
     : faceCount === 1;
 }
 
+/** Layer 2 keyword macro rule in a Custom Set's Rules Engine Plugin. */
+export const keywordMacroRuleSchema = z.strictObject({
+  keyword: safeDisplayText(48).refine((s) => s.trim().length > 0, "Keyword required."),
+  parameter: safeDisplayText(32).nullable().optional(),
+  expansion: safeDisplayText(512).refine((s) => s.trim().length > 0, "Expansion required."),
+  description: safeDisplayText(160).nullable().optional(),
+});
+export type KeywordMacroRule = z.infer<typeof keywordMacroRuleSchema>;
+
+/** Layer 3 structured engine hook rule in a Custom Set's Rules Engine Plugin. */
+export const engineHookRuleSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("spliceOntoActivatedAbility"),
+    keyword: safeDisplayText(48).refine((s) => s.trim().length > 0, "Keyword required."),
+    sourceSubtype: safeDisplayText(48).refine((s) => s.trim().length > 0, "Source subtype required."),
+    excludeManaAbilities: z.boolean().default(false),
+    description: safeDisplayText(160).nullable().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("winGameReplacementFromHand"),
+    clausePrefix: safeDisplayText(160).refine((s) => s.trim().length > 0, "Clause prefix required."),
+    matchCardType: safeDisplayText(48).nullable().optional(),
+    description: safeDisplayText(160).nullable().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("tableActionTrigger"),
+    clausePrefix: safeDisplayText(160)
+      .refine((s) => !/[\r\n]/.test(s), "Clause prefix must be a single line.")
+      .refine(
+        (s) => s.trim().length >= 8 && s.trim().split(/\s+/).length >= 2,
+        "Clause prefix must be at least 8 characters and 2 words.",
+      ),
+    effectOracle: safeDisplayText(256)
+      .refine((s) => !/[\r\n]/.test(s), "Effect oracle text must be a single line.")
+      .refine((s) => s.trim().length > 0, "Effect oracle text required."),
+    description: safeDisplayText(160).nullable().optional(),
+  }),
+]);
+export type EngineHookRule = z.infer<typeof engineHookRuleSchema>;
+
+/** Set-level Rules Engine Plugin (Layer 1 custom creature types + Layer 2 keyword macros + Layer 3 engine hooks). */
+export const setRulesPluginSchema = z.strictObject({
+  creatureTypes: z.array(safeDisplayText(48)).max(64).default([]),
+  customSubtypes: z.array(safeDisplayText(48)).max(64).default([]),
+  keywordMacros: z.array(keywordMacroRuleSchema).max(64).default([]),
+  engineHooks: z.array(engineHookRuleSchema).max(32).default([]),
+});
+export type SetRulesPlugin = z.infer<typeof setRulesPluginSchema>;
+
 /** Slim rules-only payload sent to /v1/custom-cards/compile and /standardize (<= 16 KiB). */
 export const customCardCompileInputSchema = z
   .strictObject({
     layout: customCardLayoutSchema,
     rarity: customCardRaritySchema,
     faces: z.array(customCardFaceRulesSchema).min(1).max(2),
+    setPlugin: setRulesPluginSchema.optional(),
   })
   .refine(
     (card) => matchesLayoutFaceCount(card.layout, card.faces.length),
@@ -440,6 +490,8 @@ export const standardizeResultSchema = z.strictObject({
   failureReason: z.string().max(512).nullable().optional(),
   usedAi: z.boolean().optional(),
   compileReport: customCardCompileResultSchema.optional(),
+  suggestedSetPlugin: setRulesPluginSchema.nullable().optional(),
+  pluginSummary: safeDisplayText(320).nullable().optional(),
 });
 export type StandardizeResult = z.infer<typeof standardizeResultSchema>;
 
@@ -477,6 +529,7 @@ export const saveCustomCardRequestSchema = z
     flavorTexts: z.array(safeDisplayText(512).nullable()).max(2).default([]),
     collectorNote: safeDisplayText(120).nullable().default(null),
     art: z.array(customCardSaveArtItemSchema).max(2).default([]),
+    setPlugin: setRulesPluginSchema.optional(),
   })
   .refine(
     (card) => matchesLayoutFaceCount(card.layout, card.faces.length),
@@ -496,6 +549,16 @@ export const customCardArtMetaSchema = z.strictObject({
 });
 export type CustomCardArtMeta = z.infer<typeof customCardArtMetaSchema>;
 
+export const customCardBakedFaceMetaSchema = z.strictObject({
+  faceIndex: z.number().int().min(0).max(1),
+  mimeType: z.enum(["image/webp", "image/png"]),
+  imageSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  visualSignature: z.string().min(1).max(64),
+});
+export type CustomCardBakedFaceMeta = z.infer<
+  typeof customCardBakedFaceMetaSchema
+>;
+
 export const customCardRevisionViewSchema = z.strictObject({
   revisionId: identifierSchema,
   customCardId: identifierSchema,
@@ -512,6 +575,7 @@ export const customCardRevisionViewSchema = z.strictObject({
   stage2Playable: z.boolean(),
   compilerRevision: z.string().min(1).max(64),
   art: z.array(customCardArtMetaSchema).max(2),
+  bakedFaces: z.array(customCardBakedFaceMetaSchema).max(2).optional(),
   createdAt: instantSchema,
 });
 export type CustomCardRevisionView = z.infer<

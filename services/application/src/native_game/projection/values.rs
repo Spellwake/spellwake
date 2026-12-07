@@ -38,6 +38,13 @@ pub(super) fn card_type(value: spellwake_engine::program::CardType) -> PlayerCar
         spellwake_engine::program::CardType::Instant => PlayerCardType::Instant,
         spellwake_engine::program::CardType::Sorcery => PlayerCardType::Sorcery,
         spellwake_engine::program::CardType::Stickers => PlayerCardType::Stickers,
+        spellwake_engine::program::CardType::Emblem => PlayerCardType::Emblem,
+        spellwake_engine::program::CardType::Plane => PlayerCardType::Plane,
+        spellwake_engine::program::CardType::Phenomenon => PlayerCardType::Phenomenon,
+        spellwake_engine::program::CardType::Scheme => PlayerCardType::Scheme,
+        spellwake_engine::program::CardType::Conspiracy => PlayerCardType::Conspiracy,
+        spellwake_engine::program::CardType::Dungeon => PlayerCardType::Dungeon,
+        spellwake_engine::program::CardType::HelperCard => PlayerCardType::HelperCard,
     }
 }
 pub(super) fn supertype(value: spellwake_engine::program::Supertype) -> PlayerSupertype {
@@ -47,6 +54,7 @@ pub(super) fn supertype(value: spellwake_engine::program::Supertype) -> PlayerSu
         spellwake_engine::program::Supertype::Ongoing => PlayerSupertype::Ongoing,
         spellwake_engine::program::Supertype::Snow => PlayerSupertype::Snow,
         spellwake_engine::program::Supertype::World => PlayerSupertype::World,
+        spellwake_engine::program::Supertype::Elite => PlayerSupertype::Legendary,
     }
 }
 pub(super) fn land_type(value: spellwake_engine::land::LandType) -> PlayerLandType {
@@ -160,6 +168,12 @@ pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) 
         KeywordAbility::Rampage(_) => PlayerKeyword::Rampage,
         KeywordAbility::AnyProtection => PlayerKeyword::AnyProtection,
         KeywordAbility::AnyLandwalk => PlayerKeyword::AnyLandwalk,
+        KeywordAbility::BeamMeUpEqualToManaCost => PlayerKeyword::Flashback,
+        KeywordAbility::Daunt => PlayerKeyword::Menace,
+        KeywordAbility::Hope => PlayerKeyword::Indestructible,
+        KeywordAbility::Squirrellink | KeywordAbility::Knightlifelink => PlayerKeyword::Lifelink,
+        KeywordAbility::LastStrike => PlayerKeyword::FirstStrike,
+        _ => PlayerKeyword::Haste,
     }
 }
 pub(super) fn phase(value: spellwake_engine::turn::Phase) -> PlayerPhase {

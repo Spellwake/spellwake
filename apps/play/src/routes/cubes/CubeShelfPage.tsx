@@ -178,6 +178,7 @@ export function CubeShelfPage({
       filterControl={
         <SelectMenu
           label="Cube type"
+          variant="toolbar"
           value={activeKind}
           options={KIND_OPTIONS}
           onValueChange={(value) =>

@@ -60,6 +60,7 @@ export {
   TabletopPropsRig,
   type TabletopDeckBoxColor,
   type TabletopDiceStyle,
+  type TabletopDieSides,
   type TabletopPropsOptions,
 } from "./tabletop-props";
 
@@ -122,6 +123,7 @@ export {
   isPatreonTierSlug,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
+  renderCosmeticSleeveTile3D,
   type CardBack3DStyle,
   type CosmeticSleeve3DHandle,
   type CosmeticSleeve3DSpec,
@@ -136,12 +138,15 @@ export {
 
 export {
   ALL_COSMETIC_DICE_3D_SPECS,
+  STORE_DICE_CANONICAL_IDS,
   buildDice3DAssembly,
+  createCosmeticDiceTileSubject,
   createBeveledD20Geometry,
   createBeveledD6Geometry,
   createDoubleSidedCoinGeometry,
   mountCosmeticDice3D,
   paintCosmeticDice2D,
+  renderCosmeticDiceTile3D,
   resolveDice3DSpec,
   type BuildDice3DAssemblyOptions,
   type BuiltDice3DAssembly,

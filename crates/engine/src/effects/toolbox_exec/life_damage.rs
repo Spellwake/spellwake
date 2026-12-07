@@ -908,7 +908,10 @@ impl EffectWindow {
                         }
                     }
                 }
-                self.emit_fight_occurrences(entry.id(), index, &pairs, ctx.append)?;
+                let fought = self.emit_fight_occurrences(entry.id(), index, &pairs, ctx.append)?;
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_fought_objects = fought;
+                }
                 let inputs = self.fight_damage_inputs(&pairs)?;
                 if inputs.is_empty() {
                     self.advance_instruction()?;
@@ -1784,7 +1787,11 @@ impl EffectWindow {
                 }
                 return Ok(StepOutcome::Complete(RuleCompletion::GameEnded));
             }
-            PlayerMutation::TurnFlow(TurnFlowOp::TakeExtraTurn) => {
+            PlayerMutation::TurnFlow(
+                op @ (TurnFlowOp::TakeExtraTurn | TurnFlowOp::TakeExtraTurnNoSchemes),
+            ) => {
+                let schemes_cant_be_set_in_motion =
+                    matches!(op, TurnFlowOp::TakeExtraTurnNoSchemes);
                 let before = self.rules_snapshot(None)?;
                 let current = &before.view().evaluated;
                 for player in seats {
@@ -1805,6 +1812,7 @@ impl EffectWindow {
                                     } if match rel {
                                         AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
                                         AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                        AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
                                         AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
                                         AffectedPlayers::EachPlayer
                                         | AffectedPlayers::One(_)
@@ -1814,7 +1822,10 @@ impl EffectWindow {
                             })
                     });
                     if !skip_extra_turn {
-                        self.extra_turns.push(player);
+                        self.extra_turns.push(crate::effects::QueuedExtraTurn {
+                            seat: player,
+                            schemes_cant_be_set_in_motion,
+                        });
                     }
                 }
             }
@@ -1946,6 +1957,30 @@ impl EffectWindow {
             PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed) => {
                 self.resolve_speed(entry, index, ctx.append)?;
             }
+            PlayerMutation::Designation(PlayerDesignationOp::StartSpeedIfNone) => {
+                for seat in seats {
+                    if self.speed(seat) == 0 {
+                        let before = self.rules_snapshot(None)?;
+                        self.characteristics.speed.insert(seat, 1);
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::SpeedChanged {
+                                    player: seat,
+                                    before: 0,
+                                    after: 1,
+                                }])
+                            },
+                        )?;
+                    }
+                }
+            }
             PlayerMutation::Designation(PlayerDesignationOp::ReduceSpeed { amount, floor }) => {
                 for seat in seats {
                     let cur = self.speed(seat);
@@ -2006,13 +2041,27 @@ impl EffectWindow {
                             }
                         }
                     }
-                    let events = self
+                    let departed_plane = self
+                        .planechase
+                        .as_ref()
+                        .and_then(|pc| pc.active_plane())
+                        .is_some_and(|p| !p.is_phenomenon);
+                    let mut events = self
                         .planechase
                         .as_mut()
                         .and_then(|pc| pc.planeswalk(actor_seat).ok())
                         .unwrap_or_default();
                     self.planeswalk_count = self.planeswalk_count.saturating_add(1);
                     if !events.is_empty() {
+                        if departed_plane {
+                            let phased_in = self.expire_on_planeswalk();
+                            if !phased_in.is_empty() {
+                                events.push(RulesOccurrence::Phased {
+                                    objects: phased_in,
+                                    out: false,
+                                });
+                            }
+                        }
                         self.emit_from(
                             EventCause::Instruction {
                                 entry: entry.id(),
@@ -2028,8 +2077,293 @@ impl EffectWindow {
                     self.planeswalk_count = self.planeswalk_count.saturating_add(1);
                 }
             }
+            PlayerMutation::Designation(PlayerDesignationOp::PlanarDeckOp(op)) => {
+                let actor_seat = seats.first().copied().unwrap_or(entry.controller());
+                if self.planechase.is_some() {
+                    match op {
+                        crate::toolbox::PlanarDeckOp::RevealTopOptionalBottom => {
+                            let top_name = self
+                                .planechase
+                                .as_ref()
+                                .and_then(|pc| pc.planar_deck().front())
+                                .map(|card| card.name.clone());
+                            if let Some(name) = top_name {
+                                let chosen = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take());
+                                let Some(choice) = chosen else {
+                                    let labels = vec![
+                                        format!("Keep {name} on top"),
+                                        format!("Put {name} on bottom"),
+                                    ];
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        actor_seat,
+                                        labels,
+                                    )?));
+                                };
+                                if choice == 1
+                                    && let Some(pc) = self.planechase.as_mut()
+                                {
+                                    pc.put_top_on_bottom();
+                                }
+                            }
+                        }
+                        crate::toolbox::PlanarDeckOp::RevealTopTriggerChaos {
+                            count,
+                            any_order_bottom,
+                        } => {
+                            let revealed = self
+                                .planechase
+                                .as_ref()
+                                .map(|pc| pc.peek_top(usize::from(*count)))
+                                .unwrap_or_default();
+                            let revealed_len = revealed.len();
+                            let bottom_order = if *any_order_bottom && revealed_len > 1 {
+                                if let Some(choice) = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take())
+                                {
+                                    let remaining: Vec<usize> = (0..revealed_len)
+                                        .filter(|i| !self.planar_bottom_order.contains(i))
+                                        .collect();
+                                    if let Some(&picked) = remaining
+                                        .get(usize::from(choice))
+                                        .or_else(|| remaining.first())
+                                    {
+                                        self.planar_bottom_order.push(picked);
+                                    }
+                                }
+                                let remaining: Vec<usize> = (0..revealed_len)
+                                    .filter(|i| !self.planar_bottom_order.contains(i))
+                                    .collect();
+                                if remaining.len() > 1 {
+                                    let labels: Vec<String> = remaining
+                                        .iter()
+                                        .filter_map(|&idx| revealed.get(idx))
+                                        .map(|card| format!("Put {} on bottom next", card.name))
+                                        .collect();
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        actor_seat,
+                                        labels,
+                                    )?));
+                                }
+                                let mut order = std::mem::take(&mut self.planar_bottom_order);
+                                order.extend(remaining);
+                                Some(order)
+                            } else {
+                                self.planar_bottom_order.clear();
+                                None
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            if revealed_len > 0
+                                && let Some(pc) = self.planechase.as_mut()
+                            {
+                                if let Some(order) = bottom_order {
+                                    pc.put_revealed_bottom_ordered(revealed_len, &order);
+                                } else {
+                                    pc.reveal_top_and_put_bottom(revealed_len);
+                                }
+                            }
+                            let events: Vec<RulesOccurrence> = revealed
+                                .into_iter()
+                                .filter(|card| !card.is_phenomenon)
+                                .map(|card| RulesOccurrence::PlanarEvent {
+                                    event: crate::program::PlanarTriggerEvent::ChaosEnsues,
+                                    plane: card.object_id,
+                                    player: actor_seat,
+                                })
+                                .collect();
+                            if !events.is_empty() {
+                                self.chaos_count =
+                                    self.chaos_count.saturating_add(events.len() as u32);
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(events.clone()),
+                                )?;
+                            }
+                        }
+                        crate::toolbox::PlanarDeckOp::RevealUntilPlanesTriggerChaos {
+                            plane_count,
+                            any_order_bottom,
+                        } => {
+                            let (revealed, plane_indices) = self
+                                .planechase
+                                .as_ref()
+                                .map(|pc| pc.peek_until_planes(usize::from(*plane_count)))
+                                .unwrap_or_default();
+                            let revealed_len = revealed.len();
+                            let bottom_order = if *any_order_bottom && revealed_len > 1 {
+                                if let Some(choice) = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take())
+                                {
+                                    let remaining: Vec<usize> = (0..revealed_len)
+                                        .filter(|i| !self.planar_bottom_order.contains(i))
+                                        .collect();
+                                    if let Some(&picked) = remaining
+                                        .get(usize::from(choice))
+                                        .or_else(|| remaining.first())
+                                    {
+                                        self.planar_bottom_order.push(picked);
+                                    }
+                                }
+                                let remaining: Vec<usize> = (0..revealed_len)
+                                    .filter(|i| !self.planar_bottom_order.contains(i))
+                                    .collect();
+                                if remaining.len() > 1 {
+                                    let labels: Vec<String> = remaining
+                                        .iter()
+                                        .filter_map(|&idx| revealed.get(idx))
+                                        .map(|card| format!("Put {} on bottom next", card.name))
+                                        .collect();
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        actor_seat,
+                                        labels,
+                                    )?));
+                                }
+                                let mut order = std::mem::take(&mut self.planar_bottom_order);
+                                order.extend(remaining);
+                                Some(order)
+                            } else {
+                                self.planar_bottom_order.clear();
+                                None
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            if revealed_len > 0
+                                && let Some(pc) = self.planechase.as_mut()
+                            {
+                                if let Some(order) = bottom_order {
+                                    pc.put_revealed_bottom_ordered(revealed_len, &order);
+                                } else {
+                                    pc.apply_reveal_choose_top_rest_bottom(
+                                        revealed_len,
+                                        None,
+                                        None,
+                                    );
+                                }
+                            }
+                            let events: Vec<RulesOccurrence> = plane_indices
+                                .into_iter()
+                                .filter_map(|idx| revealed.get(idx))
+                                .map(|card| RulesOccurrence::PlanarEvent {
+                                    event: crate::program::PlanarTriggerEvent::ChaosEnsues,
+                                    plane: card.object_id,
+                                    player: actor_seat,
+                                })
+                                .collect();
+                            if !events.is_empty() {
+                                self.chaos_count =
+                                    self.chaos_count.saturating_add(events.len() as u32);
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(events.clone()),
+                                )?;
+                            }
+                        }
+                        crate::toolbox::PlanarDeckOp::RevealUntilPlanesChooseTop {
+                            plane_count,
+                            random_rest_bottom,
+                        } => {
+                            let (revealed, plane_indices) = self
+                                .planechase
+                                .as_ref()
+                                .map(|pc| pc.peek_until_planes(usize::from(*plane_count)))
+                                .unwrap_or_default();
+                            let revealed_len = revealed.len();
+                            if revealed_len > 0 {
+                                let chosen_revealed_idx = if plane_indices.is_empty() {
+                                    None
+                                } else if plane_indices.len() == 1 {
+                                    Some(plane_indices[0])
+                                } else {
+                                    let chosen = self
+                                        .resolution_cursor_mut()
+                                        .and_then(|c| c.chosen_option_index.take());
+                                    let Some(choice) = chosen else {
+                                        let labels: Vec<String> = plane_indices
+                                            .iter()
+                                            .filter_map(|&idx| revealed.get(idx))
+                                            .map(|card| format!("Put {} on top", card.name))
+                                            .collect();
+                                        return Ok(StepOutcome::Pending(self.option_frame(
+                                            entry.id(),
+                                            index,
+                                            actor_seat,
+                                            labels,
+                                        )?));
+                                    };
+                                    plane_indices
+                                        .get(usize::from(choice))
+                                        .copied()
+                                        .or_else(|| plane_indices.first().copied())
+                                };
+                                let seed = random_rest_bottom.then(|| {
+                                    self.window.revision().wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                                        ^ (index as u64)
+                                });
+                                if let Some(pc) = self.planechase.as_mut() {
+                                    pc.apply_reveal_choose_top_rest_bottom(
+                                        revealed_len,
+                                        chosen_revealed_idx,
+                                        seed,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             PlayerMutation::Designation(PlayerDesignationOp::ChaosEnsues) => {
                 self.chaos_count = self.chaos_count.saturating_add(1);
+                let active_ids: Vec<ObjectId> = self
+                    .planechase
+                    .as_ref()
+                    .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+                    .unwrap_or_default();
+                if !active_ids.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let mut events: Vec<RulesOccurrence> =
+                        Vec::with_capacity(seats.len() * active_ids.len());
+                    for &seat in &seats {
+                        for &active_id in &active_ids {
+                            events.push(RulesOccurrence::PlanarEvent {
+                                event: crate::program::PlanarTriggerEvent::ChaosEnsues,
+                                plane: active_id,
+                                player: seat,
+                            });
+                        }
+                    }
+                    if !events.is_empty() {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(events.clone()),
+                        )?;
+                    }
+                }
             }
             PlayerMutation::Designation(PlayerDesignationOp::RollPlanarDie) => {
                 for seat in seats {
@@ -2052,11 +2386,31 @@ impl EffectWindow {
                         if let Some(pc) = self.planechase.as_mut() {
                             let _ = pc.reorder_top_put_bottom(look_n, usize::from(choice));
                         }
-                        let events = self
+                        let mut events = vec![RulesOccurrence::PlanarDieRolled {
+                            player: seat,
+                            outcome: crate::variants::PlanarDieOutcome::Planeswalk,
+                        }];
+                        let departed_plane = self
+                            .planechase
+                            .as_ref()
+                            .and_then(|pc| pc.active_plane())
+                            .is_some_and(|p| !p.is_phenomenon);
+                        if let Some(pw_events) = self
                             .planechase
                             .as_mut()
                             .and_then(|pc| pc.planeswalk(seat).ok())
-                            .unwrap_or_default();
+                        {
+                            events.extend(pw_events);
+                            if departed_plane {
+                                let phased_in = self.expire_on_planeswalk();
+                                if !phased_in.is_empty() {
+                                    events.push(RulesOccurrence::Phased {
+                                        objects: phased_in,
+                                        out: false,
+                                    });
+                                }
+                            }
+                        }
                         self.planeswalk_count = self.planeswalk_count.saturating_add(1);
                         if !events.is_empty() {
                             self.emit_from(
@@ -2096,12 +2450,22 @@ impl EffectWindow {
                         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
                         z ^ (z >> 31)
                     };
+                    let blank_is_chaos =
+                        self.has_planar_die_blank_is_chaos(&before.view().evaluated);
+                    let planeswalk_is_chaos =
+                        self.has_planar_die_planeswalk_is_chaos(&before.view().evaluated);
                     let mut chosen_entropy = mix(0);
                     if extra_rolls > 0 {
                         let rank = |w: u64| -> u8 {
                             match crate::variants::PlanarDieOutcome::from_entropy(w) {
+                                crate::variants::PlanarDieOutcome::Blank if blank_is_chaos => 1,
                                 crate::variants::PlanarDieOutcome::Blank => 0,
                                 crate::variants::PlanarDieOutcome::Chaos => 1,
+                                crate::variants::PlanarDieOutcome::Planeswalk
+                                    if planeswalk_is_chaos =>
+                                {
+                                    1
+                                }
                                 crate::variants::PlanarDieOutcome::Planeswalk => 2,
                             }
                         };
@@ -2116,8 +2480,9 @@ impl EffectWindow {
                             }
                         }
                     }
-                    if crate::variants::PlanarDieOutcome::from_entropy(chosen_entropy)
-                        == crate::variants::PlanarDieOutcome::Planeswalk
+                    if !planeswalk_is_chaos
+                        && crate::variants::PlanarDieOutcome::from_entropy(chosen_entropy)
+                            == crate::variants::PlanarDieOutcome::Planeswalk
                     {
                         let replacements = self.find_planeswalk_look_reorder_replacements(
                             &before.view().evaluated,
@@ -2156,22 +2521,41 @@ impl EffectWindow {
                             }
                         }
                     }
-                    let outcome = self
+                    let departed_plane = self
                         .planechase
-                        .as_mut()
-                        .and_then(|pc| pc.roll_planar_die(seat, chosen_entropy).ok());
+                        .as_ref()
+                        .and_then(|pc| pc.active_plane())
+                        .is_some_and(|p| !p.is_phenomenon);
+                    let outcome = self.planechase.as_mut().and_then(|pc| {
+                        pc.roll_planar_die_with_overrides(
+                            seat,
+                            chosen_entropy,
+                            blank_is_chaos,
+                            planeswalk_is_chaos,
+                        )
+                        .ok()
+                    });
                     if let Some(res) = outcome {
+                        let mut events = res.occurrences;
                         match res.outcome {
                             crate::variants::PlanarDieOutcome::Planeswalk => {
                                 self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+                                if departed_plane {
+                                    let phased_in = self.expire_on_planeswalk();
+                                    if !phased_in.is_empty() {
+                                        events.push(RulesOccurrence::Phased {
+                                            objects: phased_in,
+                                            out: false,
+                                        });
+                                    }
+                                }
                             }
                             crate::variants::PlanarDieOutcome::Chaos => {
                                 self.chaos_count = self.chaos_count.saturating_add(1);
                             }
                             crate::variants::PlanarDieOutcome::Blank => {}
                         }
-                        if !res.occurrences.is_empty() {
-                            let events = res.occurrences;
+                        if !events.is_empty() {
                             self.emit_from(
                                 EventCause::Instruction {
                                     entry: entry.id(),
@@ -2184,6 +2568,50 @@ impl EffectWindow {
                             )?;
                         }
                     }
+                }
+            }
+            PlayerMutation::Designation(PlayerDesignationOp::SetTriggeringSchemeInMotionAgain) => {
+                if self.can_set_scheme_in_motion()? {
+                    let triggering_scheme = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|member| match member.related {
+                            crate::occurrence::TriggerRelated::SchemeSetInMotion { scheme } => {
+                                Some(scheme)
+                            }
+                            _ => None,
+                        });
+                    if let Some(scheme) = triggering_scheme {
+                        for &seat in &seats {
+                            let before = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::SchemeSetInMotion {
+                                        scheme,
+                                        archenemy: seat,
+                                    }])
+                                },
+                            )?;
+                        }
+                    }
+                }
+            }
+            PlayerMutation::Designation(PlayerDesignationOp::ReplaceNextSetSchemeInMotion {
+                count,
+            }) => {
+                for &seat in &seats {
+                    self.next_set_scheme_in_motion_count
+                        .entry(seat)
+                        .or_default()
+                        .push_back(*count);
                 }
             }
             PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)) => {
@@ -2236,9 +2664,37 @@ impl EffectWindow {
                     cursor_snap.as_ref(),
                 )?;
                 let ctrl_seat = ctrl_seats.first().copied().unwrap_or(controller);
-                for target_seat in seats {
-                    self.pending_turn_controls
-                        .push((target_seat, ctrl_seat, *scope));
+                match *scope {
+                    crate::toolbox::TurnControlScope::NextTurn
+                    | crate::toolbox::TurnControlScope::NextCombatPhase => {
+                        for target_seat in seats {
+                            self.pending_turn_controls
+                                .push((target_seat, ctrl_seat, *scope));
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::UntilSourceFinishesResolving => {
+                        for target_seat in seats {
+                            self.resolution_player_controls.push((
+                                entry.id(),
+                                target_seat,
+                                ctrl_seat,
+                            ));
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::WhileLastCastSpellResolves => {
+                        if let Some(&cast_entry_id) = cursor_snap
+                            .as_ref()
+                            .and_then(|c| c.results.cast_stack_entries_this_resolution.last())
+                        {
+                            for target_seat in seats {
+                                self.resolution_player_controls.push((
+                                    cast_entry_id,
+                                    target_seat,
+                                    ctrl_seat,
+                                ));
+                            }
+                        }
+                    }
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalStep {
@@ -2320,14 +2776,22 @@ impl EffectWindow {
                 let preserve_damage_track = self.characteristics.track_damage_dealt_by;
                 let preserve_commander_colors =
                     self.characteristics.commander_chosen_colors.clone();
+                let preserve_nonlegendary_creature_names = self
+                    .characteristics
+                    .nonlegendary_creature_card_names
+                    .clone();
                 *self.characteristics = crate::characteristics::CharacteristicState::default();
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;
+                self.characteristics.nonlegendary_creature_card_names =
+                    preserve_nonlegendary_creature_names;
+                self.characteristics.seat_teams = self.seat_teams.clone();
 
                 self.mana.clear();
                 self.restricted_mana.clear();
                 self.triggered_mana_queue.clear();
                 self.combat = None;
+                self.characteristics.finish_current_combat();
                 self.damage.clear();
                 self.deathtouch_damage.clear();
                 self.regeneration_shields.clear();
@@ -2340,6 +2804,11 @@ impl EffectWindow {
                 self.additional_step_resume = None;
                 self.pending_turn_controls.clear();
                 self.active_turn_controller = None;
+                self.resolution_player_controls.clear();
+                self.characteristics
+                    .pending_turn_face_up_before_events
+                    .clear();
+                self.characteristics.turn_face_up_before_events.clear();
                 self.skip_turns_remaining.clear();
                 self.skip_steps_remaining.clear();
                 self.skipped_turns.clear();
@@ -2357,6 +2826,12 @@ impl EffectWindow {
                 self.timed_goads.clear();
                 self.object_tags = Default::default();
                 self.state_tracks = Default::default();
+                self.contraption_sprockets.clear();
+                self.crank_counters.clear();
+                self.characteristics.turns_started_by_seat.clear();
+                self.characteristics
+                    .turns_started_by_seat
+                    .insert(self.window.active_player(), 1);
 
                 // Expose preserved exiled cards to follow-up instructions (CR 725.4).
                 if let Some(cursor) = self.resolution_cursor_mut() {
@@ -2596,6 +3071,25 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerMutation::KeywordAction(PlayerKeywordAction::SetTriggerStackX(new_x)) => {
+                let target_entry = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|member| match &member.related {
+                        crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                        crate::occurrence::TriggerRelated::TargetingEntry(id)
+                        | crate::occurrence::TriggerRelated::SpellCopied { entry: id, .. } => {
+                            Some(*id)
+                        }
+                        _ => None,
+                    })
+                    .filter(|&id| id != entry.id());
+                if let Some(target_id) = target_entry {
+                    self.window
+                        .set_stack_entry_chosen_x(target_id, RulesInteger::from(i64::from(*new_x)));
+                }
+            }
             PlayerMutation::KeywordAction(PlayerKeywordAction::Proliferate) => {
                 if self.pending_proliferates.is_none() {
                     let chooser = seats.first().copied().unwrap_or_else(|| entry.controller());
@@ -2660,6 +3154,339 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            PlayerMutation::SetNamedChoice { label } => {
+                if let Some(src) = match entry.kind() {
+                    crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                        Some(source.id())
+                    }
+                    crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                } {
+                    let normalized = label.to_ascii_lowercase();
+                    for &seat in &seats {
+                        self.characteristics
+                            .player_named_choices
+                            .insert((src, seat), normalized.clone());
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::SwapNamedChoice { first, second } => {
+                if let Some(src) = match entry.kind() {
+                    crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                        Some(source.id())
+                    }
+                    crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                } {
+                    let first_norm = first.to_ascii_lowercase();
+                    let second_norm = second.to_ascii_lowercase();
+                    for &seat in &seats {
+                        if let Some(existing) = self
+                            .characteristics
+                            .player_named_choices
+                            .get_mut(&(src, seat))
+                        {
+                            if existing.eq_ignore_ascii_case(&first_norm) {
+                                *existing = second_norm.clone();
+                            } else if existing.eq_ignore_ascii_case(&second_norm) {
+                                *existing = first_norm.clone();
+                            }
+                        }
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::LoseAllCounters(kind) => {
+                let cause = EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                };
+                for &seat in &seats {
+                    self.remove_all_player_counters(seat, *kind, cause.clone(), ctx.append)?;
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::RemoveSourceEmblem => {
+                if let crate::stack_window::StackKind::Emblem { emblem } = entry.kind() {
+                    self.characteristics.emblems.remove(emblem);
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::ConjureCards(conjure) => {
+                let raw_count = self.resolve_value_expr(controller, &conjure.count)?;
+                let count = if raw_count.is_positive() {
+                    raw_count.to_usize().unwrap_or(0)
+                } else {
+                    0
+                };
+                let mut random_indices = Vec::new();
+                if conjure.random && count > 0 && !seats.is_empty() {
+                    let ready = self
+                        .resolution_cursor()
+                        .is_some_and(|cur| cur.results.random_conjure_ready);
+                    if !ready {
+                        self.suspend_for_random_resolution(controller)?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.random_conjure_ready = false;
+                        random_indices = std::mem::take(&mut cur.results.random_conjure_indices);
+                    }
+                }
+                // Resolve every requested card name up-front before mutating state so
+                // missing conjure-catalog definitions fail closed atomically.
+                let mut per_seat_programs: Vec<(SeatId, Vec<crate::program::Program>)> =
+                    Vec::with_capacity(seats.len());
+                let mut rand_iter = random_indices.into_iter();
+                for &seat in &seats {
+                    let mut programs_for_seat = Vec::new();
+                    if conjure.random {
+                        for _ in 0..count {
+                            let idx = rand_iter.next().ok_or(EffectError::InconsistentProgram)?;
+                            let name = conjure
+                                .card_names
+                                .get(idx)
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            let program = self
+                                .lookup_conjure_program(name)
+                                .ok_or(EffectError::UnknownConjureCard)?;
+                            programs_for_seat.push(program);
+                        }
+                    } else {
+                        for name in &conjure.card_names {
+                            let program = self
+                                .lookup_conjure_program(name)
+                                .ok_or(EffectError::UnknownConjureCard)?;
+                            for _ in 0..count {
+                                programs_for_seat.push(program.clone());
+                            }
+                        }
+                    }
+                    per_seat_programs.push((seat, programs_for_seat));
+                }
+                let attach_hosts: Vec<ObjectId> = match conjure.attached_to.as_deref() {
+                    Some(query) => {
+                        let cursor_snap = self.resolution_cursor().cloned();
+                        self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            query,
+                            cursor_snap.as_ref(),
+                        )?
+                    }
+                    None => Vec::new(),
+                };
+                let cause = EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                };
+                let mut conjured_ids = Vec::new();
+                for (seat, programs_for_seat) in per_seat_programs {
+                    for program in programs_for_seat {
+                        let is_aura = program
+                            .enchantment_subtypes
+                            .contains(&crate::program::EnchantmentSubtype::Aura);
+                        let is_daybound = program.nightbound_back.is_some();
+                        let max_prog_id = self.programs.keys().next_back().map_or(0, |c| c.0);
+                        let max_obj_id = self.window.cards().max_card_id().map_or(0, |c| c.0);
+                        let card_id = max_prog_id
+                            .max(max_obj_id)
+                            .checked_add(1)
+                            .map(crate::object_identity::CardId)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let dest = match conjure.destination {
+                            crate::toolbox::ConjureDestination::Hand => {
+                                crate::object_identity::ObjectDestination::Hand
+                            }
+                            crate::toolbox::ConjureDestination::LibraryTop => {
+                                crate::object_identity::ObjectDestination::LibraryTop
+                            }
+                            crate::toolbox::ConjureDestination::LibraryBottom => {
+                                crate::object_identity::ObjectDestination::LibraryBottom
+                            }
+                            crate::toolbox::ConjureDestination::Battlefield => {
+                                crate::object_identity::ObjectDestination::Battlefield {
+                                    controller: seat,
+                                }
+                            }
+                            crate::toolbox::ConjureDestination::Graveyard => {
+                                crate::object_identity::ObjectDestination::Graveyard
+                            }
+                            crate::toolbox::ConjureDestination::Exile => {
+                                crate::object_identity::ObjectDestination::Exile
+                            }
+                        };
+                        let chosen_host = if conjure.destination
+                            == crate::toolbox::ConjureDestination::Battlefield
+                            && conjure.attached_to.is_some()
+                        {
+                            if is_aura {
+                                let mut probe = self.clone();
+                                std::sync::Arc::make_mut(&mut probe.programs)
+                                    .insert(card_id, program.clone());
+                                let probe_obj =
+                                    probe
+                                        .window
+                                        .conjure_card(card_id, seat, dest, is_daybound)?;
+                                probe
+                                    .characteristics
+                                    .register_battlefield_entry(probe_obj.id())?;
+                                let probe_eval = probe.evaluated_characteristics()?;
+                                let host = probe_eval.get(probe_obj.id()).and_then(|aura_view| {
+                                    attach_hosts.iter().copied().find(|&h| {
+                                        probe.aura_can_enchant_object(
+                                            aura_view,
+                                            h,
+                                            seat,
+                                            &probe_eval,
+                                        )
+                                    })
+                                });
+                                if host.is_none() {
+                                    continue;
+                                }
+                                host
+                            } else {
+                                attach_hosts.iter().copied().find(|&h| {
+                                    self.window
+                                        .cards()
+                                        .get(h)
+                                        .is_some_and(|obj| obj.zone() == ObjectZone::Battlefield)
+                                })
+                            }
+                        } else {
+                            None
+                        };
+                        let before = self.rules_snapshot(None)?;
+                        std::sync::Arc::make_mut(&mut self.programs).insert(card_id, program);
+                        let created = self.window.conjure_card(card_id, seat, dest, is_daybound)?;
+                        let new_id = created.id();
+                        if created.zone() == ObjectZone::Battlefield {
+                            self.characteristics.register_battlefield_entry(new_id)?;
+                            self.apply_battlefield_entry_replacements(&[new_id])?;
+                            self.apply_entry_counters(
+                                &before,
+                                new_id,
+                                crate::characteristics::PowerToughnessCounters::default(),
+                                0,
+                            )?;
+                            if let Some(host) = chosen_host {
+                                let _ = self.attach_if_legal(
+                                    entry.id(),
+                                    new_id,
+                                    TargetRef::Object(host),
+                                );
+                            }
+                            let after_snap = self.rules_snapshot(None)?;
+                            if let Some(after_app) = after_snap.view().appearance(new_id) {
+                                let mut before_app = after_app.clone();
+                                before_app.object = after_app.object.as_outside_the_game();
+                                before_app.attached_to = None;
+                                self.emit_from(
+                                    cause.clone(),
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| {
+                                        Ok(vec![RulesOccurrence::ZoneChange(Box::new(
+                                            crate::occurrence::ZoneOccurrence {
+                                                additional_arrivals: Vec::new(),
+                                                madness: false,
+                                                before: before_app.clone(),
+                                                after: after_app.clone(),
+                                                reason: crate::occurrence::ZoneReason::Conjure,
+                                            },
+                                        ))])
+                                    },
+                                )?;
+                            }
+                        }
+                        if conjure.reveal {
+                            let reveal_occ = match conjure.destination {
+                                crate::toolbox::ConjureDestination::Hand => {
+                                    Some(RulesOccurrence::HandCardRevealed {
+                                        object: created.clone(),
+                                    })
+                                }
+                                crate::toolbox::ConjureDestination::LibraryTop
+                                | crate::toolbox::ConjureDestination::LibraryBottom => {
+                                    Some(RulesOccurrence::LibraryCardRevealed {
+                                        object: created.clone(),
+                                    })
+                                }
+                                _ => None,
+                            };
+                            if let Some(occ) = reveal_occ {
+                                let snap = self.rules_snapshot(None)?;
+                                self.emit_from(
+                                    cause.clone(),
+                                    &snap,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(vec![occ.clone()]),
+                                )?;
+                            }
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results
+                                    .revealed_by_player
+                                    .entry(seat)
+                                    .or_default()
+                                    .push(new_id);
+                            }
+                        }
+                        conjured_ids.push(new_id);
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_moved_objects = conjured_ids.clone();
+                    cur.results.last_action_succeeded = !conjured_ids.is_empty();
+                    cur.results.last_action_count =
+                        Some(RulesInteger::from_usize(conjured_ids.len()));
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::PlaneswalkRevealUntil {
+                plane_count,
+                keep_current_planes,
+            } => {
+                for &seat in &seats {
+                    let before = self.rules_snapshot(None)?;
+                    let events = self
+                        .planechase
+                        .as_mut()
+                        .and_then(|pc| {
+                            pc.planeswalk_reveal_until(
+                                seat,
+                                usize::from(plane_count.get()),
+                                *keep_current_planes,
+                            )
+                            .ok()
+                        })
+                        .unwrap_or_default();
+                    if !events.is_empty() {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(events.clone()),
+                        )?;
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::LibraryTop(_)
             | PlayerMutation::Designation(
                 PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou,
@@ -2683,5 +3510,115 @@ impl EffectWindow {
         }
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)
+    }
+
+    /// Return true when an active static or temporary rule matches `predicate`.
+    fn has_planar_die_modifier(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        predicate: impl Fn(&crate::characteristics::StaticContinuousAbility) -> bool,
+    ) -> bool {
+        let active_plane_ids: Vec<ObjectId> = self
+            .planechase
+            .as_ref()
+            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+            .unwrap_or_default();
+        if evaluated
+            .objects
+            .values()
+            .filter(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    || (perm.zone == ObjectZone::Command
+                        && !perm.is_face_down
+                        && active_plane_ids.contains(&perm.object))
+            })
+            .any(|perm| perm.active_battlefield_rules().any(&predicate))
+        {
+            return true;
+        }
+        if evaluated
+            .emblem_rules
+            .iter()
+            .any(|(_, ability)| predicate(ability))
+        {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, evaluated)
+                .is_some_and(&predicate)
+        })
+    }
+
+    /// Remove all counters of `kind` from `player` and emit `PlayerCounterChanged` when positive.
+    pub(in crate::effects) fn remove_all_player_counters(
+        &mut self,
+        player: SeatId,
+        kind: crate::effects::CounterKind,
+        cause: EventCause,
+        append: &mut crate::occurrence::RulesJournal,
+    ) -> Result<(), EffectError> {
+        if kind.is_permanent() || !self.window.participants().contains(&player) {
+            return Ok(());
+        }
+        let prev = self.player_counters_of_kind(player, kind);
+        if !prev.is_positive() {
+            return Ok(());
+        }
+        let before = self.rules_snapshot(None)?;
+        match kind {
+            crate::effects::CounterKind::Poison => {
+                self.set_poison_counters(player, 0.into());
+            }
+            crate::effects::CounterKind::Experience => {
+                self.characteristics.experience.remove(&player);
+            }
+            other => {
+                if let Some(map) = self.characteristics.player_counters.get_mut(&other) {
+                    map.remove(&player);
+                }
+            }
+        }
+        self.emit_from(cause, &before, None, append, |_, _, _| {
+            Ok(vec![RulesOccurrence::PlayerCounterChanged {
+                player,
+                kind,
+                before: prev,
+                after: 0.into(),
+            }])
+        })
+    }
+
+    /// Return true when an active static or temporary rule turns blank planar die rolls
+    /// into `{CHAOS}` rolls (Planechase: Chaotic Aether).
+    fn has_planar_die_blank_is_chaos(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        self.has_planar_die_modifier(evaluated, |ability| {
+            matches!(
+                ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::PlanarDieBlankIsChaos,
+                    ..
+                }
+            )
+        })
+    }
+
+    /// Return true when an active static or temporary rule turns planeswalk rolls of the
+    /// planar die into `{CHAOS}` instead (Planechase: Fixed Point in Time).
+    fn has_planar_die_planeswalk_is_chaos(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        self.has_planar_die_modifier(evaluated, |ability| {
+            matches!(
+                ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::PlanarDiePlaneswalkIsChaos,
+                    ..
+                }
+            )
+        })
     }
 }

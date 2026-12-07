@@ -5,6 +5,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import NumberFlow from "@number-flow/react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import {
@@ -78,11 +79,9 @@ function DestinationNav({
       })}
       {activeSystemEvent && (
         <Link
-          to={`/events/${activeSystemEvent.id}`}
+          to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}`}
           className={s.liveEventBadge}
-          title={`Join ${activeSystemEvent.title}`}
         >
-          <span className={s.liveEventDot} aria-hidden="true" />
           <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
           <span className={s.liveEventAction}>Join</span>
         </Link>
@@ -100,8 +99,8 @@ export function AppHeader({
   accountRef,
   onViewProfile,
   onOpenCosmetics,
-  onOpenDefaults,
   onOpenPolicy,
+  onOpenReportBug,
   onToggleMessages,
   isMessagesOpen,
   newUpdates = 0,
@@ -123,8 +122,8 @@ export function AppHeader({
   /** Opens Account settings at Profile. */
   onViewProfile: () => void;
   onOpenCosmetics: () => void;
-  onOpenDefaults: () => void;
   onOpenPolicy: () => void;
+  onOpenReportBug: () => void;
   /** Opens or closes Messages under its button. */
   onToggleMessages: () => void;
   isMessagesOpen: boolean;
@@ -184,7 +183,11 @@ export function AppHeader({
       {children}
       <div className={s.headerActions}>
         <span className={s.balance}>
-          <CoinAmount amount={coins} iconSrc={asset("coin.svg")} />
+          <CoinAmount
+            amount={coins}
+            iconSrc={asset("coin.svg")}
+            renderDigits={(n) => <NumberFlow value={n} />}
+          />
         </span>
         <GlobalUtilityCluster
           username={username}
@@ -206,8 +209,8 @@ export function AppHeader({
           onToggleMessages={onToggleMessages}
           onViewProfile={onViewProfile}
           onOpenCosmetics={onOpenCosmetics}
-          onOpenDefaults={onOpenDefaults}
           onOpenPolicy={onOpenPolicy}
+          onOpenReportBug={onOpenReportBug}
           onSignOut={onSignOut}
           onFallbackNavigate={(command) => void navigate(command)}
         />

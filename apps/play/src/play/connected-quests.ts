@@ -38,6 +38,7 @@ export function useConnectedQuests(): QuestsSource {
   const quests = useQuery({
     queryKey: ["daily-quests", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
+    staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to see quests.");
       const bearer = await ownerBearer(services, owner);

@@ -2,9 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CustomCardFileV1 } from "@spellwake/application-contracts";
 import {
   crc32,
-  decodeSwcardJson,
   embedMetadataInPng,
-  encodeSwcardJson,
   extractMetadataFromPng,
   SPELLWAKE_PNG_ITXT_KEYWORD,
 } from "./codec";
@@ -66,20 +64,7 @@ const SAMPLE_CARD: CustomCardFileV1 = {
   ],
 };
 
-describe("PNG iTXt and .swcard.json codec", () => {
-  test("round-trips .swcard.json cleanly and rejects invalid schemas", () => {
-    const json = encodeSwcardJson(SAMPLE_CARD);
-    const decoded = decodeSwcardJson(json);
-    expect(decoded.ok).toBe(true);
-    if (decoded.ok) {
-      expect(decoded.card.faces[0]?.name).toBe("Aetherblade Vanguard");
-      expect(decoded.card.faces[0]?.art?.artist).toBe("Elena Vance");
-    }
-
-    const invalid = decodeSwcardJson('{"schema":"wrong-v0"}');
-    expect(invalid.ok).toBe(false);
-  });
-
+describe("PNG iTXt codec", () => {
   test("round-trips lossless uncompressed PNG iTXt metadata and detects CRC tampering", () => {
     const basePng = makeMinimalPng();
     expect(extractMetadataFromPng(basePng)).toEqual({ kind: "none" });
@@ -115,5 +100,101 @@ describe("PNG iTXt and .swcard.json codec", () => {
     tampered[targetIdx] = (tampered[targetIdx] ?? 0) ^ 0x01;
     const tamperedResult = extractMetadataFromPng(tampered);
     expect(tamperedResult.kind).toBe("invalid");
+  });
+
+  test("preserves optional visual printing fields (frameStyle, borderColor, watermark, collector) in PNG iTXt round-trip", () => {
+    const basePng = makeMinimalPng();
+    const styledCard: CustomCardFileV1 = {
+      ...SAMPLE_CARD,
+      frameStyle: "showcase",
+      borderColor: "gold",
+      watermark: "dragon",
+      setCode: "QZH",
+      collectorNumber: "042",
+      setSymbolIconId: "crown",
+    };
+    const embedded = embedMetadataInPng(basePng, styledCard);
+    const extracted = extractMetadataFromPng(embedded);
+    expect(extracted.kind).toBe("embedded");
+    if (extracted.kind === "embedded") {
+      expect(extracted.card.frameStyle).toBe("showcase");
+      expect(extracted.card.borderColor).toBe("gold");
+      expect(extracted.card.watermark).toBe("dragon");
+      expect(extracted.card.setCode).toBe("QZH");
+      expect(extracted.card.collectorNumber).toBe("042");
+      expect(extracted.card.setSymbolIconId).toBe("crown");
+      expect(extracted.card.faces[0]?.art?.artist).toBe("Elena Vance");
+    }
+  });
+
+  test("validates all synced guild and faction watermarks (izzet, phyrexian, golgari, etc.) in PNG iTXt round-trip", () => {
+    const basePng = makeMinimalPng();
+    for (const wm of ["izzet", "phyrexian", "golgari", "dungeons", "colorpie"] as const) {
+      const card: CustomCardFileV1 = {
+        ...SAMPLE_CARD,
+        watermark: wm,
+      };
+      const embedded = embedMetadataInPng(basePng, card);
+      const extracted = extractMetadataFromPng(embedded);
+      expect(extracted.kind).toBe("embedded");
+      if (extracted.kind === "embedded") {
+        expect(extracted.card.watermark).toBe(wm);
+      }
+    }
+  });
+
+  test("preserves Batch C/D layouts, frameEffects, securityStamp, alias, and collector metadata in PNG iTXt round-trip", () => {
+    const png = makeMinimalPng();
+    const card: CustomCardFileV1 = {
+      schema: "spellwake-custom-card-v1",
+      layout: "prototype",
+      rarity: "mythic",
+      collectorNote: "BRO #231",
+      frameStyle: "modern",
+      borderColor: "black",
+      frameEffects: ["universesbeyond", "lesson"],
+      securityStamp: "triangle",
+      watermark: "planeswalker",
+      setCode: "BRO",
+      collectorNumber: "231",
+      collectorTotal: "287",
+      collectorLanguage: "EN",
+      collectorCopyright: "SPELLWAKE STUDIO",
+      setSymbolIconId: "gem",
+      faces: [
+        {
+          name: "Phyrexian Fleshgorger",
+          flavorName: "Mecha-Gorger",
+          manaCost: "{7}",
+          typeLine: "Artifact Creature \u2014 Phyrexian Wurm",
+          oracleText: "Prototype {1}{B}{B} \u2014 3/3\nMenace, lifelink",
+          power: "7",
+          toughness: "5",
+          loyalty: null,
+          defense: null,
+          prototypeManaCost: "{1}{B}{B}",
+          prototypePower: "3",
+          prototypeToughness: "3",
+          flavorText: null,
+          frameAccent: "artifact",
+          art: null,
+        },
+      ],
+    };
+    const encoded = embedMetadataInPng(png, card);
+    const extracted = extractMetadataFromPng(encoded);
+    expect(extracted.kind).toBe("embedded");
+    if (extracted.kind === "embedded") {
+      expect(extracted.card.layout).toBe("prototype");
+      expect(extracted.card.frameEffects).toEqual(["universesbeyond", "lesson"]);
+      expect(extracted.card.securityStamp).toBe("triangle");
+      expect(extracted.card.collectorTotal).toBe("287");
+      expect(extracted.card.collectorLanguage).toBe("EN");
+      expect(extracted.card.collectorCopyright).toBe("SPELLWAKE STUDIO");
+      expect(extracted.card.faces[0]?.flavorName).toBe("Mecha-Gorger");
+      expect(extracted.card.faces[0]?.prototypeManaCost).toBe("{1}{B}{B}");
+      expect(extracted.card.faces[0]?.prototypePower).toBe("3");
+      expect(extracted.card.faces[0]?.prototypeToughness).toBe("3");
+    }
   });
 });

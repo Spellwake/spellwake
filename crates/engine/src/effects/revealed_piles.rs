@@ -581,6 +581,7 @@ impl EffectWindow {
             }
             if let Some(host) = self.resolution_aura_choices.remove(&movement.before.id()) {
                 self.characteristics.attach(id, host, true)?;
+                self.queue_as_becomes_attached_choices_now(id);
             }
             let added =
                 self.apply_entry_counters(&before, id, PowerToughnessCounters::default(), 0)?;
@@ -684,6 +685,7 @@ impl EffectWindow {
                                 free,
                                 cast_only,
                                 one_shot_group: None,
+                                alt_cost: None,
                             });
                         }
                     }
@@ -762,7 +764,11 @@ impl EffectWindow {
                 if selected.iter().all(|id| domain.contains(id))
                     && selected.iter().collect::<BTreeSet<_>>().len() == selected.len() =>
             {
-                work.first = Some(selected)
+                work.first = Some(selected);
+                if let Some(resolving) = next.window.resolving() {
+                    next.characteristics
+                        .record_guess_or_pile_entry(resolving.id());
+                }
             }
             (PileChoice::Take { first, second }, DecisionReply::ChoosePile(index @ (1 | 2))) => {
                 work.hand = Some(if index == 1 { first } else { second }.clone())

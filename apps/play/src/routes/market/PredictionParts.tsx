@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — remove TitleTrail and hard-coded hexes; consolidate onto shared obsidian-glass stage primitives.
 import type { ReactElement } from "react";
 import { CalendarDays, Check } from "@spellwake/ui/icons";
 import { PredictionsIcon } from "@spellwake/ui";
@@ -82,6 +83,7 @@ export function SidePill({
   );
 }
 
+// TODO(legacy-ui): NEEDS TO BE DELETED - old legacy bad design (only used by legacy Standings/History).
 /** A trail of sparks after the page title, drawn rather than painted. */
 export function TitleTrail(): ReactElement {
   return (

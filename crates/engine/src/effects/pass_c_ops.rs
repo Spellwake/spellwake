@@ -364,6 +364,7 @@ impl EffectWindow {
                                     && o.controller == Some(controller)
                                     && o.is_creature()
                                     && o.tapped == Some(false)
+                                    && !o.cant_become_tapped_except_attacking
                                     && !o.attacking
                             })
                             .map(|o| o.object)
@@ -400,6 +401,15 @@ impl EffectWindow {
                                     .and_then(|o| o.power_toughness.as_ref())
                                     .map(|pt| pt.derived.power.clone())
                                     .unwrap_or_else(|| 0.into());
+                                self.turn_face_up_if_pending_before_event(
+                                    enlisted_id,
+                                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    ctx.append,
+                                )?;
                                 let before = self.rules_snapshot(None)?;
                                 let (updated, changes) =
                                     self.window.tap_for_effect(entry.id(), &[enlisted_id])?;
@@ -608,6 +618,7 @@ impl EffectWindow {
                                 ResolvingPlayer::ChosenPlayer,
                             ),
                             amount: ValueExpr::Literal(amount.clone()),
+                            library_owner: None,
                             bind_drawn: None,
                         }))
                     };
@@ -1325,6 +1336,40 @@ impl EffectWindow {
                                         }
                                     }
                                 }
+                                crate::toolbox::NoteCharacteristicAction::CountersOnTarget => {
+                                    let target_id =
+                                        entry.targets().targets().iter().find_map(|t| match t.choice().target {
+                                            crate::targets::TargetRef::Object(id) => Some(id),
+                                            _ => None,
+                                        });
+                                    if let Some(tid) = target_id {
+                                        let mut counters =
+                                            self.characteristics.all_permanent_counters(tid);
+                                        if counters.is_empty()
+                                            && let Some(departed) = self
+                                                .characteristics
+                                                .last_departed_counters
+                                                .get(&tid)
+                                        {
+                                            counters = departed.clone();
+                                        }
+                                        let exiled_key = self
+                                            .window
+                                            .cards()
+                                            .get(tid)
+                                            .and_then(crate::object_identity::GameObject::card_id)
+                                            .and_then(|cid| self.window.cards().current_identity(cid))
+                                            .or_else(|| {
+                                                self.resolution_cursor().and_then(|c| {
+                                                    c.results.last_moved_objects.first().copied()
+                                                })
+                                            })
+                                            .unwrap_or(tid);
+                                        self.characteristics
+                                            .noted_counters_by_exiled_card
+                                            .insert(exiled_key, counters);
+                                    }
+                                }
                             }
                         }
                         self.advance_instruction()?;
@@ -1415,6 +1460,19 @@ impl EffectWindow {
                             }
                         }
                         if !to_tap.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            for &id in &to_tap {
+                                self.turn_face_up_if_pending_before_event(
+                                    id,
+                                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                                    cause.clone(),
+                                    ctx.append,
+                                )?;
+                            }
+                            let before = self.rules_snapshot(None)?;
                             let (window, changes) =
                                 self.window.tap_for_effect(entry.id(), &to_tap)?;
                             self.window = window;
@@ -1422,10 +1480,6 @@ impl EffectWindow {
                                 changes,
                                 crate::occurrence::StatusReason::Effect,
                             );
-                            let cause = EventCause::Instruction {
-                                entry: entry.id(),
-                                instruction: index,
-                            };
                             self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
                                 Ok(occurrences)
                             })?;
@@ -1656,6 +1710,7 @@ impl EffectWindow {
                                     .collect();
                                 let max_val = nums.iter().map(|&(_, n)| n).max().unwrap_or(0);
                                 let min_val = nums.iter().map(|&(_, n)| n).min().unwrap_or(0);
+                                let min_count = nums.iter().filter(|&&(_, n)| n == min_val).count();
                                 self.state_tracks.set(
                                     crate::toolbox::StateTrackKey::Global(
                                         "secret_number_max".to_owned(),
@@ -1672,6 +1727,32 @@ impl EffectWindow {
                                         i64::from(min_val),
                                     )),
                                 );
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_chose_min_count".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        i64::try_from(min_count).unwrap_or(i64::MAX),
+                                    )),
+                                );
+                                for &seat in self.window.participants() {
+                                    for key in [
+                                        "secret_number",
+                                        "secret_chose_max",
+                                        "secret_chose_min",
+                                        "secret_chose_unique_min",
+                                    ] {
+                                        self.state_tracks.set(
+                                            crate::toolbox::StateTrackKey::Player(
+                                                seat,
+                                                key.to_owned(),
+                                            ),
+                                            crate::toolbox::StateTrackValue::Int(
+                                                RulesInteger::from(0),
+                                            ),
+                                        );
+                                    }
+                                }
                                 for (seat, num) in nums {
                                     self.state_tracks.set(
                                         crate::toolbox::StateTrackKey::Player(
@@ -1698,6 +1779,19 @@ impl EffectWindow {
                                         ),
                                         crate::toolbox::StateTrackValue::Int(RulesInteger::from(
                                             if num == min_val { 1 } else { 0 },
+                                        )),
+                                    );
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_chose_unique_min".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if num == min_val && min_count == 1 {
+                                                1
+                                            } else {
+                                                0
+                                            },
                                         )),
                                     );
                                 }
@@ -2135,6 +2229,7 @@ impl EffectWindow {
                                         && evaluated.get(id).is_some_and(|v| {
                                             v.zone == ObjectZone::Battlefield
                                                 && v.controller == Some(payer)
+                                                && !v.cant_become_tapped_except_attacking
                                                 && (v.has_type(
                                                     crate::characteristics::CardType::Artifact,
                                                 ) || v.is_creature())
@@ -2142,6 +2237,17 @@ impl EffectWindow {
                                 })
                                 .collect();
                             if !tapped_helpers.is_empty() {
+                                for &id in &tapped_helpers {
+                                    self.turn_face_up_if_pending_before_event(
+                                        id,
+                                        crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        ctx.append,
+                                    )?;
+                                }
                                 let before = self.rules_snapshot(None)?;
                                 let (window, changes) =
                                     self.window.tap_for_effect(entry.id(), &tapped_helpers)?;
@@ -2275,6 +2381,203 @@ impl EffectWindow {
                         )
                         .ok_or(EffectError::InconsistentProgram)?;
                         self.begin_token_entries(&[creation], None, false)?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::RollToVisitAttractions,
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let roller =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        if !cursor_snap.results.die_roll_ready {
+                            self.suspend_for_random_resolution(roller)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if let Some(outcome) = self.run_pending_die_roll_modifiers(
+                            ctx,
+                            entry,
+                            index,
+                            roller,
+                            std::num::NonZeroU16::new(6).expect("6 is non-zero"),
+                            &cursor_snap,
+                        )? {
+                            return Ok(outcome);
+                        }
+                        let rolls = cursor_snap.results.last_die_rolls.clone();
+                        if !rolls.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            let evaluated = self.evaluated_characteristics()?;
+                            let mut occs: Vec<RulesOccurrence> = Vec::new();
+                            let visit_results: Vec<u16> = if cursor_snap.results.die_roll_sum_extra
+                                > 0
+                                && !rolls.is_empty()
+                            {
+                                let group_len = cursor_snap
+                                    .results
+                                    .die_roll_sum_extra
+                                    .saturating_add(1)
+                                    .min(rolls.len());
+                                let summed = rolls[..group_len]
+                                    .iter()
+                                    .copied()
+                                    .fold(0u16, u16::saturating_add);
+                                let mut out = Vec::with_capacity(1 + rolls.len() - group_len);
+                                out.push(summed);
+                                out.extend_from_slice(&rolls[group_len..]);
+                                out
+                            } else {
+                                rolls.clone()
+                            };
+                            for &result in &rolls {
+                                occs.push(RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides: 6,
+                                    result,
+                                });
+                            }
+                            for &result in &visit_results {
+                                occs.push(RulesOccurrence::RolledToVisitAttractions {
+                                    player: roller,
+                                    result,
+                                });
+                                if (1..=6).contains(&result) {
+                                    let bit = 1u8 << result;
+                                    for obj in self.window.cards().iter() {
+                                        if obj.zone() == ObjectZone::Battlefield
+                                            && obj.controller() == Some(roller)
+                                            && evaluated.get(obj.id()).is_some_and(|ev| {
+                                                ev.defined.artifact_subtypes.contains(
+                                                    &crate::program::ArtifactSubtype::Attraction,
+                                                )
+                                            })
+                                            && self.copiable_program(obj.id()).is_some_and(|prog| {
+                                                (prog.attraction_lights & bit) != 0
+                                            })
+                                        {
+                                            occs.push(RulesOccurrence::AttractionVisited {
+                                                player: roller,
+                                                attraction: obj.id(),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                                player: roller,
+                                action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                            });
+                            // CR 702.26o (Ferris Wheel): Phase in permanents held phased out until
+                            // `roller` rolls `max_roll` or less while rolling to visit Attractions.
+                            let mut release_ids: Vec<ObjectId> = Vec::new();
+                            self.phased_out_until_attraction_roll.retain(
+                                |&(obj_id, seat, max_roll)| {
+                                    if seat == roller
+                                        && rolls.iter().any(|&r| r <= u16::from(max_roll))
+                                    {
+                                        release_ids.push(obj_id);
+                                        false
+                                    } else {
+                                        true
+                                    }
+                                },
+                            );
+                            if !release_ids.is_empty() {
+                                let allow_phase_in = !evaluated.objects.values().any(|perm| {
+                                    perm.has_battlefield_rule(|ab| {
+                                        matches!(
+                                            ab,
+                                            crate::characteristics::StaticContinuousAbility::UntapRule {
+                                                rule: crate::characteristics::StaticUntapRule::PermanentsCannotPhaseIn,
+                                                ..
+                                            }
+                                        )
+                                    })
+                                });
+                                let cant_phase_in: BTreeSet<ObjectId> = self
+                                    .temporary_rules
+                                    .iter()
+                                    .filter(|active| {
+                                        !active.consumed
+                                            && matches!(
+                                                active.rule,
+                                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                                    kind: crate::program::TempPlayerRestrictionKind::CantPhaseIn,
+                                                    ..
+                                                }
+                                            )
+                                    })
+                                    .flat_map(|active| active.resolved_objects.iter().copied())
+                                    .collect();
+                                if allow_phase_in {
+                                    let eligible: Vec<ObjectId> = release_ids
+                                        .into_iter()
+                                        .filter(|id| !cant_phase_in.contains(id))
+                                        .collect();
+                                    if !eligible.is_empty() {
+                                        let returned = self.window.phase_in(&eligible)?;
+                                        if !returned.is_empty() {
+                                            occs.push(RulesOccurrence::Phased {
+                                                objects: returned,
+                                                out: false,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
+                        let total: i64 = rolls.iter().map(|&v| i64::from(v)).sum();
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_die_roll = Some(RulesInteger::from(total));
+                            cur.results.reset_die_roll_state();
+                            cur.results.last_action_succeeded = !rolls.is_empty();
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::ClaimAttractionPrize,
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let actor =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let source_id = match entry.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        };
+                        if let Some(source_id) = source_id {
+                            let before = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::AttractionPrizeClaimed {
+                                        player: actor,
+                                        attraction: source_id,
+                                    }])
+                                },
+                            )?;
+                        }
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_succeeded = true;
+                        }
+                        self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
@@ -2562,6 +2865,10 @@ impl EffectWindow {
                             .clone();
                         let actor =
                             self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        if self.player_cant_venture_again_this_turn(actor)? {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
                         let active = self
                             .characteristics
                             .dungeons
@@ -2654,6 +2961,7 @@ impl EffectWindow {
                             .ok_or(EffectError::InconsistentProgram)?;
                         let is_bottom = room.exits.is_empty();
                         let room_ops = room.body.instructions.clone();
+                        self.characteristics.record_venture_this_turn(actor);
                         let progress = self.characteristics.dungeons.entry(actor).or_default();
                         if is_bottom {
                             progress.active = None;
@@ -3041,6 +3349,7 @@ impl EffectWindow {
                                     free: true,
                                     cast_only: true,
                                     one_shot_group: None,
+                                    alt_cost: None,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
@@ -3125,8 +3434,7 @@ impl EffectWindow {
                                 if let Some(cur) = self.resolution_cursor_mut() {
                                     cur.results.last_die_roll = Some(0.into());
                                     cur.results.last_die_rolls.clear();
-                                    cur.results.die_roll_mod_done.clear();
-                                    cur.results.die_roll_mod_done.clear();
+                                    cur.results.reset_die_roll_state();
                                 }
                                 self.advance_instruction()?;
                                 return Ok(StepOutcome::Continue);
@@ -3134,360 +3442,15 @@ impl EffectWindow {
                             self.suspend_for_random_resolution(roller)?;
                             return Ok(StepOutcome::Continue);
                         }
-                        if cursor_snap.results.die_roll_ignore_chosen > 0
-                            && cursor_snap.results.last_die_rolls.len() > 1
-                        {
-                            let chosen = self
-                                .resolution_cursor_mut()
-                                .and_then(|c| c.chosen_option_index.take());
-                            let Some(idx) = chosen else {
-                                let labels = cursor_snap
-                                    .results
-                                    .last_die_rolls
-                                    .iter()
-                                    .map(|v| format!("Ignore {v}"))
-                                    .collect();
-                                return Ok(StepOutcome::Pending(self.option_frame(
-                                    entry.id(),
-                                    index,
-                                    roller,
-                                    labels,
-                                )?));
-                            };
-                            let drop_idx =
-                                usize::from(idx).min(cursor_snap.results.last_die_rolls.len() - 1);
-                            if let Some(cur) = self.resolution_cursor_mut() {
-                                cur.results.last_die_rolls.remove(drop_idx);
-                                cur.results.die_roll_ignore_chosen =
-                                    cur.results.die_roll_ignore_chosen.saturating_sub(1);
-                            }
-                            return Ok(StepOutcome::Continue);
-                        }
-                        // CR 706.5: Offer optional after-die-roll result modifiers
-                        // (e.g. Xenosquirrels, Night Shift of the Living Dead) before
-                        // finalizing results or emitting DieRolled triggers.
-                        {
-                            let evaluated = self.evaluated_characteristics()?;
-                            let modifiers =
-                                self.collect_die_roll_result_modifiers(&evaluated, roller);
-                            let mut next_mod = None;
-                            'find_mod: for (src_id, mod_cost, delta, once_each_turn, reroll) in
-                                modifiers
-                            {
-                                if once_each_turn
-                                    && self.state_tracks.int_or_zero(
-                                        &crate::toolbox::StateTrackKey::Object(
-                                            src_id,
-                                            "die_roll_mod_turn".to_owned(),
-                                        ),
-                                    ) == RulesInteger::from(self.current_turn_number as i64)
-                                {
-                                    continue;
-                                }
-                                let can_pay = match &mod_cost {
-                                    crate::characteristics::DieRollModifyCost::PayLife(amt) => {
-                                        let req = RulesInteger::from(i64::from(*amt));
-                                        self.life.get(roller).is_some_and(|l| *l >= req)
-                                            && !self
-                                                .life_total_cant_change_players(&evaluated)
-                                                .contains(&roller)
-                                            && !self.life_loss_prohibitions().contains(&roller)
-                                    }
-                                    crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
-                                        kind,
-                                        count: cnt,
-                                    } => {
-                                        self.counters_of_kind(src_id, *kind)
-                                            >= RulesInteger::from(i64::from(*cnt))
-                                    }
-                                    crate::characteristics::DieRollModifyCost::PayMana(mc) => {
-                                        self.auto_build_unrestricted_mana_payment(roller, mc)
-                                            .is_some()
-                                    }
-                                };
-                                if !can_pay {
-                                    continue;
-                                }
-                                let indices = if reroll {
-                                    0..usize::from(!cursor_snap.results.last_die_rolls.is_empty())
-                                } else {
-                                    0..cursor_snap.results.last_die_rolls.len()
-                                };
-                                for die_idx in indices {
-                                    if !cursor_snap
-                                        .results
-                                        .die_roll_mod_done
-                                        .contains(&(src_id, die_idx))
-                                    {
-                                        next_mod = Some((
-                                            src_id,
-                                            die_idx,
-                                            mod_cost,
-                                            delta,
-                                            once_each_turn,
-                                            reroll,
-                                        ));
-                                        break 'find_mod;
-                                    }
-                                }
-                            }
-                            if let Some((
-                                src_id,
-                                die_idx,
-                                mod_cost,
-                                delta,
-                                once_each_turn,
-                                reroll,
-                            )) = next_mod
-                            {
-                                let cur_val = cursor_snap.results.last_die_rolls[die_idx];
-                                let chosen = self
-                                    .resolution_cursor_mut()
-                                    .and_then(|c| c.chosen_option_index.take());
-                                let Some(choice) = chosen else {
-                                    let labels = if reroll {
-                                        vec![
-                                            format!("Keep {cur_val}"),
-                                            "Pay cost and reroll".to_owned(),
-                                        ]
-                                    } else {
-                                        let inc_val = cur_val.saturating_add(u16::from(delta));
-                                        let mut ls = vec![
-                                            format!("Keep {cur_val}"),
-                                            format!("Increase to {inc_val}"),
-                                        ];
-                                        if cur_val > 0 {
-                                            let dec_val = cur_val.saturating_sub(u16::from(delta));
-                                            ls.push(format!("Decrease to {dec_val}"));
-                                        }
-                                        ls
-                                    };
-                                    return Ok(StepOutcome::Pending(self.option_frame(
-                                        entry.id(),
-                                        index,
-                                        roller,
-                                        labels,
-                                    )?));
-                                };
-                                match choice {
-                                    0 => {
-                                        if let Some(cur) = self.resolution_cursor_mut() {
-                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
-                                        }
-                                    }
-                                    1 | 2 if !reroll || choice == 1 => {
-                                        let cause = EventCause::Instruction {
-                                            entry: entry.id(),
-                                            instruction: index,
-                                        };
-                                        match mod_cost {
-                                            crate::characteristics::DieRollModifyCost::PayLife(
-                                                amt,
-                                            ) => {
-                                                self.pay_life_at_cut(
-                                                    roller,
-                                                    RulesInteger::from(i64::from(amt)),
-                                                    cause,
-                                                    None,
-                                                    ctx.append,
-                                                )?;
-                                            }
-                                            crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
-                                                kind,
-                                                count: cnt,
-                                            } => {
-                                                let amt = ValueExpr::literal(
-                                                    RulesInteger::from(i64::from(cnt)),
-                                                );
-                                                self.remove_counters_from_objects(
-                                                    entry,
-                                                    index,
-                                                    &[src_id],
-                                                    Some(kind),
-                                                    Some(&amt),
-                                                    ctx.append,
-                                                )?;
-                                            }
-                                            crate::characteristics::DieRollModifyCost::PayMana(
-                                                mc,
-                                            ) => {
-                                                let auto_payment = self
-                                                    .auto_build_unrestricted_mana_payment(
-                                                        roller, &mc,
-                                                    )
-                                                    .ok_or(EffectError::InsufficientMana)?;
-                                                let spend = self.prepare_mana_payment(
-                                                    &mc,
-                                                    Some(&auto_payment),
-                                                    roller,
-                                                )?;
-                                                let receipt = crate::mana::ManaPaymentRecord {
-                                                    from_lots: Default::default(),
-                                                    source: entry.id(),
-                                                    payer: roller,
-                                                    cost: mc,
-                                                    spend,
-                                                    restricted_mana: Vec::new(),
-                                                };
-                                                self.debit_mana_at_cut(
-                                                    &receipt,
-                                                    false,
-                                                    None,
-                                                    ctx.append,
-                                                )?;
-                                            }
-                                        }
-                                        if once_each_turn {
-                                            self.state_tracks.set(
-                                                crate::toolbox::StateTrackKey::Object(
-                                                    src_id,
-                                                    "die_roll_mod_turn".to_owned(),
-                                                ),
-                                                crate::toolbox::StateTrackValue::Int(
-                                                    RulesInteger::from(
-                                                        self.current_turn_number as i64,
-                                                    ),
-                                                ),
-                                            );
-                                        }
-                                        if reroll {
-                                            if let Some(cur) = self.resolution_cursor_mut() {
-                                                cur.results.die_roll_ready = false;
-                                                cur.results.last_die_rolls.clear();
-                                                cur.results.die_roll_mod_done.clear();
-                                            }
-                                            self.suspend_for_random_resolution(roller)?;
-                                            return Ok(StepOutcome::Continue);
-                                        }
-                                        let updated = if choice == 1 {
-                                            cur_val.saturating_add(u16::from(delta))
-                                        } else {
-                                            cur_val.saturating_sub(u16::from(delta))
-                                        };
-                                        if let Some(cur) = self.resolution_cursor_mut() {
-                                            if let Some(slot) =
-                                                cur.results.last_die_rolls.get_mut(die_idx)
-                                            {
-                                                *slot = updated;
-                                            }
-                                            if once_each_turn {
-                                                cur.results
-                                                    .die_roll_mod_done
-                                                    .push((src_id, die_idx));
-                                            }
-                                        }
-                                    }
-                                    _ => {
-                                        if let Some(cur) = self.resolution_cursor_mut() {
-                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
-                                        }
-                                    }
-                                }
-                                return Ok(StepOutcome::Continue);
-                            }
-                        }
-                        // CR 706.6 / 613.4b: Offer optional after-die-roll base-stat exchanges
-                        // (e.g. Vedalken Squirrel-Whacker) before finalizing results or emitting
-                        // DieRolled triggers.
-                        if !cursor_snap.results.last_die_rolls.is_empty() {
-                            let evaluated = self.evaluated_characteristics()?;
-                            let exchanges = self.collect_die_roll_base_stat_exchanges(
-                                &evaluated,
-                                roller,
-                                sides.get(),
-                            );
-                            let mut next_exchange = None;
-                            for src_id in exchanges {
-                                if cursor_snap
-                                    .results
-                                    .die_roll_mod_done
-                                    .contains(&(src_id, usize::MAX))
-                                {
-                                    continue;
-                                }
-                                if let Some(src_obj) = evaluated.objects.get(&src_id)
-                                    && src_obj.zone == ObjectZone::Battlefield
-                                    && let Some(pt) = src_obj.power_toughness.as_ref()
-                                {
-                                    next_exchange = Some((
-                                        src_id,
-                                        pt.base.power.clone(),
-                                        pt.base.toughness.clone(),
-                                    ));
-                                    break;
-                                }
-                            }
-                            if let Some((src_id, base_power, base_toughness)) = next_exchange {
-                                let chosen = self
-                                    .resolution_cursor_mut()
-                                    .and_then(|c| c.chosen_option_index.take());
-                                let Some(choice) = chosen else {
-                                    let mut labels = vec!["Keep rolled results".to_owned()];
-                                    for (die_idx, &die_val) in
-                                        cursor_snap.results.last_die_rolls.iter().enumerate()
-                                    {
-                                        labels.push(format!(
-                                            "Exchange die #{} ({die_val}) with base power ({})",
-                                            die_idx + 1,
-                                            base_power.to_usize().unwrap_or(0)
-                                        ));
-                                        labels.push(format!(
-                                            "Exchange die #{} ({die_val}) with base toughness ({})",
-                                            die_idx + 1,
-                                            base_toughness.to_usize().unwrap_or(0)
-                                        ));
-                                    }
-                                    return Ok(StepOutcome::Pending(self.option_frame(
-                                        entry.id(),
-                                        index,
-                                        roller,
-                                        labels,
-                                    )?));
-                                };
-                                if let Some(cur) = self.resolution_cursor_mut() {
-                                    cur.results.die_roll_mod_done.push((src_id, usize::MAX));
-                                }
-                                if choice > 0 {
-                                    let slot = usize::from(choice - 1);
-                                    let die_idx = slot / 2;
-                                    let is_power = slot % 2 == 0;
-                                    if let Some(&old_die) =
-                                        cursor_snap.results.last_die_rolls.get(die_idx)
-                                    {
-                                        let old_base = if is_power {
-                                            &base_power
-                                        } else {
-                                            &base_toughness
-                                        };
-                                        let new_die = old_base
-                                            .to_usize()
-                                            .map_or(0, |v| u16::try_from(v).unwrap_or(u16::MAX));
-                                        if let Some(cur) = self.resolution_cursor_mut()
-                                            && let Some(slot_mut) =
-                                                cur.results.last_die_rolls.get_mut(die_idx)
-                                        {
-                                            *slot_mut = new_die;
-                                        }
-                                        let new_stat = RulesInteger::from(i64::from(old_die));
-                                        let part = if is_power {
-                                            crate::characteristics::ResolvedPart::SetPower(new_stat)
-                                        } else {
-                                            crate::characteristics::ResolvedPart::SetToughness(
-                                                new_stat,
-                                            )
-                                        };
-                                        self.modify_objects_for_duration(
-                                            entry,
-                                            index,
-                                            [src_id].into(),
-                                            crate::characteristics::ResolvedParts(vec![part]),
-                                            crate::characteristics::ResolvedDuration::NoStatedDuration,
-                                            ctx.append,
-                                        )?;
-                                    }
-                                }
-                                return Ok(StepOutcome::Continue);
-                            }
+                        if let Some(outcome) = self.run_pending_die_roll_modifiers(
+                            ctx,
+                            entry,
+                            index,
+                            roller,
+                            *sides,
+                            &cursor_snap,
+                        )? {
+                            return Ok(outcome);
                         }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
                         if !rolls.is_empty() {
@@ -3496,7 +3459,7 @@ impl EffectWindow {
                                 instruction: index,
                             };
                             let before = self.rules_snapshot(None)?;
-                            let occs: Vec<RulesOccurrence> = rolls
+                            let mut occs: Vec<RulesOccurrence> = rolls
                                 .iter()
                                 .map(|&result| RulesOccurrence::DieRolled {
                                     player: roller,
@@ -3504,6 +3467,13 @@ impl EffectWindow {
                                     result,
                                 })
                                 .collect();
+                            if !rolls.is_empty() {
+                                occs.push(RulesOccurrence::KeywordActionPerformed {
+                                    player: roller,
+                                    action:
+                                        crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                                });
+                            }
                             self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
                         }
                         let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
@@ -3549,27 +3519,53 @@ impl EffectWindow {
                                 )),
                             );
                         }
+                        let logical_rolls: Vec<u16> =
+                            if cursor_snap.results.die_roll_sum_extra > 0 && !rolls.is_empty() {
+                                let group_len = cursor_snap
+                                    .results
+                                    .die_roll_sum_extra
+                                    .saturating_add(1)
+                                    .min(rolls.len());
+                                let summed = rolls[..group_len]
+                                    .iter()
+                                    .copied()
+                                    .fold(0u16, u16::saturating_add);
+                                let mut out = Vec::with_capacity(1 + rolls.len() - group_len);
+                                out.push(summed);
+                                out.extend_from_slice(&rolls[group_len..]);
+                                out
+                            } else {
+                                rolls.clone()
+                            };
                         let mut unchosen_result: Option<u16> = None;
                         let final_result: u16 = match mode {
-                            DieRollMode::Sum => {
-                                rolls.iter().copied().fold(0u16, u16::saturating_add)
+                            DieRollMode::Sum => logical_rolls
+                                .iter()
+                                .copied()
+                                .fold(0u16, u16::saturating_add),
+                            DieRollMode::KeepHighest => {
+                                logical_rolls.iter().copied().max().unwrap_or(0)
                             }
-                            DieRollMode::KeepHighest => rolls.iter().copied().max().unwrap_or(0),
                             DieRollMode::IgnoreLowest => {
-                                let sum = rolls.iter().copied().fold(0u16, u16::saturating_add);
-                                let lowest = rolls.iter().copied().min().unwrap_or(0);
+                                let sum = logical_rolls
+                                    .iter()
+                                    .copied()
+                                    .fold(0u16, u16::saturating_add);
+                                let lowest = logical_rolls.iter().copied().min().unwrap_or(0);
                                 sum.saturating_sub(lowest)
                             }
                             DieRollMode::ChooseOne => {
-                                if rolls.len() <= 1 {
-                                    rolls.first().copied().unwrap_or(0)
+                                if logical_rolls.len() <= 1 {
+                                    logical_rolls.first().copied().unwrap_or(0)
                                 } else {
                                     let chosen = self
                                         .resolution_cursor_mut()
                                         .and_then(|c| c.chosen_option_index.take());
                                     let Some(idx) = chosen else {
-                                        let labels =
-                                            rolls.iter().map(|v| format!("Result: {v}")).collect();
+                                        let labels = logical_rolls
+                                            .iter()
+                                            .map(|v| format!("Result: {v}"))
+                                            .collect();
                                         return Ok(StepOutcome::Pending(self.option_frame(
                                             entry.id(),
                                             index,
@@ -3578,12 +3574,12 @@ impl EffectWindow {
                                         )?));
                                     };
                                     let chosen_idx = usize::from(idx);
-                                    unchosen_result = rolls
+                                    unchosen_result = logical_rolls
                                         .iter()
                                         .enumerate()
                                         .find(|&(i, _)| i != chosen_idx)
                                         .map(|(_, &v)| v);
-                                    rolls.get(chosen_idx).copied().unwrap_or(0)
+                                    logical_rolls.get(chosen_idx).copied().unwrap_or(0)
                                 }
                             }
                         };
@@ -3621,7 +3617,7 @@ impl EffectWindow {
                             );
                         }
                         if let Some(cur) = self.resolution_cursor_mut() {
-                            cur.results.die_roll_ready = false;
+                            cur.results.reset_die_roll_state();
                             cur.results.last_die_rolls.clear();
                             cur.results.last_die_roll = Some(final_result_int.clone());
                             cur.env.bind(
@@ -3684,6 +3680,399 @@ impl EffectWindow {
                             return Ok(StepOutcome::Continue);
                         }
                         self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RollDieAndStore {
+                            sides,
+                            count,
+                            target,
+                        },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let roller =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        if !cursor_snap.results.die_roll_ready {
+                            let raw_n = self.resolve_value_expr(entry.controller(), count)?;
+                            if !raw_n.is_positive() {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_die_roll = Some(0.into());
+                                    cur.results.last_die_rolls.clear();
+                                    cur.results.reset_die_roll_state();
+                                }
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            self.suspend_for_random_resolution(roller)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if let Some(outcome) = self.run_pending_die_roll_modifiers(
+                            ctx,
+                            entry,
+                            index,
+                            roller,
+                            *sides,
+                            &cursor_snap,
+                        )? {
+                            return Ok(outcome);
+                        }
+                        let rolls = cursor_snap.results.last_die_rolls.clone();
+                        let targets = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            target,
+                            Some(&cursor_snap),
+                        )?;
+                        if !rolls.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            for &oid in &targets {
+                                self.characteristics
+                                    .store_die_results(oid, sides.get(), &rolls);
+                            }
+                            let mut occs: Vec<RulesOccurrence> = rolls
+                                .iter()
+                                .map(|&result| RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides: sides.get(),
+                                    result,
+                                })
+                                .collect();
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                                player: roller,
+                                action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                            });
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.reset_die_roll_state();
+                            cur.results.last_die_roll = Some(
+                                rolls
+                                    .iter()
+                                    .fold(0i64, |acc, &v| acc.saturating_add(i64::from(v)))
+                                    .into(),
+                            );
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RerollStoredResults { target },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let roller =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let targets = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            target,
+                            Some(&cursor_snap),
+                        )?;
+                        let Some(&target_id) = targets.first() else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        let stored = self.characteristics.stored_die_results(target_id).to_vec();
+                        if stored.is_empty() {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let chosen_indices: Vec<u8> =
+                            match cursor_snap.pending_prompt_reply.as_ref() {
+                                Some(crate::toolbox::PromptChoiceReply::Options(indices)) => {
+                                    indices.clone()
+                                }
+                                None => {
+                                    let max = u8::try_from(stored.len()).unwrap_or(u8::MAX);
+                                    let labels: Vec<String> = stored
+                                        .iter()
+                                        .take(usize::from(max))
+                                        .enumerate()
+                                        .map(|(i, &(sides, val))| {
+                                            format!("Die #{} (d{} = {})", i + 1, sides, val)
+                                        })
+                                        .collect();
+                                    let frame = crate::toolbox::PromptChoiceFrame {
+                                        revision: self.revision,
+                                        entry: entry.id(),
+                                        instruction: index,
+                                        chooser: roller,
+                                        category: crate::toolbox::ChoiceCategory::Generic,
+                                        domain: crate::toolbox::ResolvedPromptDomain::Options {
+                                            labels,
+                                            min: 0,
+                                            max,
+                                            allow_repeat: false,
+                                        },
+                                    };
+                                    if let Some(cur) = self.resolution_cursor_mut() {
+                                        cur.pending_prompt_frame = Some(frame.clone());
+                                    }
+                                    return Ok(StepOutcome::Pending(
+                                        crate::effects::EffectDecision::PromptChoice(frame),
+                                    ));
+                                }
+                                _ => return Err(EffectError::WrongResolutionFrame),
+                            };
+                        if chosen_indices.is_empty() {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_prompt_reply = None;
+                                cur.results.die_roll_ready = false;
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if !cursor_snap.results.die_roll_ready {
+                            self.suspend_for_random_resolution(roller)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        // CR 706.5 / 706.6: Apply pending die-roll modifiers when all rerolled
+                        // stored dice share a single die size (the common uniform-die case such as
+                        // Centaur of Attention's d6 pool; heterogeneous multi-size rerolls cannot
+                        // share a single-sides modifier prompt).
+                        let uniform_sides: Option<std::num::NonZeroU16> = {
+                            let mut seen: Option<u16> = None;
+                            let mut uniform = true;
+                            for &idx_u8 in &chosen_indices {
+                                if let Some(&(sides, _)) = stored.get(usize::from(idx_u8)) {
+                                    match seen {
+                                        None => seen = Some(sides),
+                                        Some(prev) if prev == sides => {}
+                                        Some(_) => {
+                                            uniform = false;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if uniform {
+                                seen.and_then(std::num::NonZeroU16::new)
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(sides_nz) = uniform_sides
+                            && let Some(outcome) = self.run_pending_die_roll_modifiers(
+                                ctx,
+                                entry,
+                                index,
+                                roller,
+                                sides_nz,
+                                &cursor_snap,
+                            )?
+                        {
+                            return Ok(outcome);
+                        }
+                        let rolls = cursor_snap.results.last_die_rolls.clone();
+                        let cause = EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        };
+                        let before = self.rules_snapshot(None)?;
+                        let mut occs = Vec::with_capacity(rolls.len() + 1);
+                        for (idx_u8, new_val) in
+                            chosen_indices.into_iter().zip(rolls.iter().copied())
+                        {
+                            let idx = usize::from(idx_u8);
+                            if let Some(&(sides, _)) = stored.get(idx) {
+                                self.characteristics
+                                    .replace_stored_die_result(target_id, idx, new_val);
+                                occs.push(RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides,
+                                    result: new_val,
+                                });
+                            }
+                        }
+                        if !occs.is_empty() {
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                                player: roller,
+                                action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                            });
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_prompt_reply = None;
+                            cur.results.reset_die_roll_state();
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::BreakDieRollTies {
+                            contenders,
+                            sides,
+                            highest,
+                            bind_winner,
+                        },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        if cursor_snap.results.tiebreak_contenders.is_empty() {
+                            let seats = self.eval_player_selector_at(
+                                entry.controller(),
+                                Some(entry),
+                                contenders,
+                                Some(&cursor_snap),
+                            )?;
+                            let mut initial: Vec<(SeatId, RulesInteger)> = Vec::new();
+                            for seat in seats {
+                                let key = crate::toolbox::StateTrackKey::Player(
+                                    seat,
+                                    "last_roll_result".to_owned(),
+                                );
+                                if let Some(crate::toolbox::StateTrackValue::Int(val)) =
+                                    self.state_tracks.get(&key)
+                                {
+                                    initial.push((seat, val.clone()));
+                                }
+                            }
+                            let tied: Vec<SeatId> = if let Some(ext) = if *highest {
+                                initial.iter().map(|(_, v)| v).max().cloned()
+                            } else {
+                                initial.iter().map(|(_, v)| v).min().cloned()
+                            } {
+                                initial
+                                    .into_iter()
+                                    .filter(|(_, v)| *v == ext)
+                                    .map(|(s, _)| s)
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            };
+                            if tied.len() <= 1 {
+                                if let Some(slot) = *bind_winner
+                                    && let Some(cur) = self.resolution_cursor_mut()
+                                {
+                                    cur.env.bind(slot, crate::toolbox::ExecValue::Players(tied));
+                                }
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let first_roller = tied[0];
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.tiebreak_contenders = tied;
+                                cur.results.tiebreak_round_results.clear();
+                                cur.results.reset_die_roll_state();
+                            }
+                            self.suspend_for_random_resolution(first_roller)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let next_idx = cursor_snap.results.tiebreak_round_results.len();
+                        let roller = cursor_snap
+                            .results
+                            .tiebreak_contenders
+                            .get(next_idx)
+                            .copied()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        if !cursor_snap.results.die_roll_ready {
+                            self.suspend_for_random_resolution(roller)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if let Some(outcome) = self.run_pending_die_roll_modifiers(
+                            ctx,
+                            entry,
+                            index,
+                            roller,
+                            *sides,
+                            &cursor_snap,
+                        )? {
+                            return Ok(outcome);
+                        }
+                        let rolls = cursor_snap.results.last_die_rolls.clone();
+                        let kept = rolls.iter().copied().max().unwrap_or(1);
+                        if !rolls.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            let mut occs: Vec<RulesOccurrence> = rolls
+                                .iter()
+                                .map(|&result| RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides: sides.get(),
+                                    result,
+                                })
+                                .collect();
+                            occs.push(RulesOccurrence::KeywordActionPerformed {
+                                player: roller,
+                                action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+                            });
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                roller,
+                                "last_roll_result".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
+                                kept,
+                            ))),
+                        );
+                        let mut next_roller_to_suspend: Option<SeatId> = None;
+                        let mut finished_winner: Option<Vec<SeatId>> = None;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.reset_die_roll_state();
+                            cur.results.last_die_rolls.clear();
+                            cur.results.tiebreak_round_results.push((roller, kept));
+                            if cur.results.tiebreak_round_results.len()
+                                < cur.results.tiebreak_contenders.len()
+                            {
+                                next_roller_to_suspend = cur
+                                    .results
+                                    .tiebreak_contenders
+                                    .get(cur.results.tiebreak_round_results.len())
+                                    .copied();
+                            } else {
+                                let round_results =
+                                    std::mem::take(&mut cur.results.tiebreak_round_results);
+                                let next_tied: Vec<SeatId> = if let Some(ext) = if *highest {
+                                    round_results.iter().map(|&(_, v)| v).max()
+                                } else {
+                                    round_results.iter().map(|&(_, v)| v).min()
+                                } {
+                                    round_results
+                                        .into_iter()
+                                        .filter(|&(_, v)| v == ext)
+                                        .map(|(s, _)| s)
+                                        .collect()
+                                } else {
+                                    Vec::new()
+                                };
+                                if next_tied.len() <= 1 {
+                                    cur.results.tiebreak_contenders.clear();
+                                    finished_winner = Some(next_tied);
+                                } else {
+                                    next_roller_to_suspend = Some(next_tied[0]);
+                                    cur.results.tiebreak_contenders = next_tied;
+                                }
+                            }
+                        }
+                        if let Some(winners) = finished_winner {
+                            if let Some(slot) = *bind_winner
+                                && let Some(cur) = self.resolution_cursor_mut()
+                            {
+                                cur.env
+                                    .bind(slot, crate::toolbox::ExecValue::Players(winners));
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if let Some(next_roller) = next_roller_to_suspend {
+                            self.suspend_for_random_resolution(next_roller)?;
+                        }
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::RandomEvent(
@@ -3935,6 +4324,9 @@ impl EffectWindow {
                                             pay_suspend_cost: false,
                                             exile_if_would_go_to_graveyard: false,
                                             bind_succeeded: None,
+                                            land_mana_abilities_only: false,
+                                            bind_cast_as_spell: None,
+                                            face_down_creature: false,
                                         },
                                     ),
                                 ))
@@ -4007,6 +4399,388 @@ impl EffectWindow {
             },
             other => Ok(StepOutcome::Next(other)),
         }
+    }
+
+    /// CR 706.5 / 706.6: Process pending die-roll ignore choices, after-roll result modifiers,
+    /// and base-stat exchanges shared by RandomEventOp::RollDie and RollToVisitAttractions.
+    fn run_pending_die_roll_modifiers(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &crate::stack_window::StackEntry,
+        index: usize,
+        roller: SeatId,
+        sides: std::num::NonZeroU16,
+        cursor_snap: &ResolutionCursor,
+    ) -> Result<Option<StepOutcome>, EffectError> {
+        if cursor_snap.results.die_roll_ignore_chosen > 0
+            && cursor_snap.results.last_die_rolls.len() > 1
+        {
+            let chosen = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.chosen_option_index.take());
+            let Some(idx) = chosen else {
+                let labels = cursor_snap
+                    .results
+                    .last_die_rolls
+                    .iter()
+                    .map(|v| format!("Ignore {v}"))
+                    .collect();
+                return Ok(Some(StepOutcome::Pending(self.option_frame(
+                    entry.id(),
+                    index,
+                    roller,
+                    labels,
+                )?)));
+            };
+            let drop_idx = usize::from(idx).min(cursor_snap.results.last_die_rolls.len() - 1);
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.last_die_rolls.remove(drop_idx);
+                cur.results.die_roll_ignore_chosen =
+                    cur.results.die_roll_ignore_chosen.saturating_sub(1);
+            }
+            return Ok(Some(StepOutcome::Continue));
+        }
+        // CR 706.5: Offer optional/mandatory value-triggered single-die rerolls
+        // (e.g. Clam-I-Am: "If you roll a 3 on a six-sided die, you may reroll that die.")
+        // before finalizing results or emitting DieRolled triggers.
+        if !cursor_snap.results.last_die_rolls.is_empty() {
+            let evaluated = self.evaluated_characteristics()?;
+            let rerolls = self.collect_die_roll_result_rerolls(&evaluated, roller, sides.get());
+            let mut next_reroll = None;
+            'find_reroll: for (ability_id, src_id, reroller_seat, trigger_val, optional) in rerolls
+            {
+                for (die_idx, &val) in cursor_snap.results.last_die_rolls.iter().enumerate() {
+                    if val == u16::from(trigger_val)
+                        && !cursor_snap
+                            .results
+                            .die_roll_reroll_done
+                            .contains(&(ability_id, src_id, die_idx))
+                    {
+                        next_reroll =
+                            Some((ability_id, src_id, reroller_seat, die_idx, val, optional));
+                        break 'find_reroll;
+                    }
+                }
+            }
+            if let Some((ability_id, src_id, reroller_seat, die_idx, cur_val, optional)) =
+                next_reroll
+            {
+                let do_reroll = if optional {
+                    let chosen = self
+                        .resolution_cursor_mut()
+                        .and_then(|c| c.chosen_option_index.take());
+                    let Some(choice) = chosen else {
+                        let labels = vec![format!("Keep {cur_val}"), format!("Reroll {cur_val}")];
+                        return Ok(Some(StepOutcome::Pending(self.option_frame(
+                            entry.id(),
+                            index,
+                            reroller_seat,
+                            labels,
+                        )?)));
+                    };
+                    choice == 1
+                } else {
+                    true
+                };
+                if do_reroll {
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.die_roll_reroll_index = Some(die_idx);
+                        cur.results.die_roll_ready = false;
+                    }
+                    self.suspend_for_random_resolution(roller)?;
+                } else if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results
+                        .die_roll_reroll_done
+                        .push((ability_id, src_id, die_idx));
+                }
+                return Ok(Some(StepOutcome::Continue));
+            }
+        }
+        // CR 706.5: Offer optional after-die-roll result modifiers
+        // (e.g. Xenosquirrels, Night Shift of the Living Dead) before
+        // finalizing results or emitting DieRolled triggers.
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let modifiers = self.collect_die_roll_result_modifiers(&evaluated, roller);
+            let mut next_mod = None;
+            'find_mod: for (src_id, mod_cost, delta, once_each_turn, reroll) in modifiers {
+                if once_each_turn
+                    && self
+                        .state_tracks
+                        .int_or_zero(&crate::toolbox::StateTrackKey::Object(
+                            src_id,
+                            "die_roll_mod_turn".to_owned(),
+                        ))
+                        == RulesInteger::from(self.current_turn_number as i64)
+                {
+                    continue;
+                }
+                let can_pay = match &mod_cost {
+                    crate::characteristics::DieRollModifyCost::PayLife(amt) => {
+                        let req = RulesInteger::from(i64::from(*amt));
+                        self.life.get(roller).is_some_and(|l| *l >= req)
+                            && !self
+                                .life_total_cant_change_players(&evaluated)
+                                .contains(&roller)
+                            && !self.life_loss_prohibitions().contains(&roller)
+                    }
+                    crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                        kind,
+                        count: cnt,
+                    } => {
+                        self.counters_of_kind(src_id, *kind) >= RulesInteger::from(i64::from(*cnt))
+                    }
+                    crate::characteristics::DieRollModifyCost::PayMana(mc) => self
+                        .auto_build_unrestricted_mana_payment(roller, mc)
+                        .is_some(),
+                };
+                if !can_pay {
+                    continue;
+                }
+                let indices = if reroll {
+                    0..usize::from(!cursor_snap.results.last_die_rolls.is_empty())
+                } else {
+                    0..cursor_snap.results.last_die_rolls.len()
+                };
+                for die_idx in indices {
+                    if !cursor_snap
+                        .results
+                        .die_roll_mod_done
+                        .contains(&(src_id, die_idx))
+                    {
+                        next_mod = Some((src_id, die_idx, mod_cost, delta, once_each_turn, reroll));
+                        break 'find_mod;
+                    }
+                }
+            }
+            if let Some((src_id, die_idx, mod_cost, delta, once_each_turn, reroll)) = next_mod {
+                let cur_val = cursor_snap.results.last_die_rolls[die_idx];
+                let chosen = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.chosen_option_index.take());
+                let Some(choice) = chosen else {
+                    let labels = if reroll {
+                        vec![format!("Keep {cur_val}"), "Pay cost and reroll".to_owned()]
+                    } else {
+                        let inc_val = cur_val.saturating_add(u16::from(delta));
+                        let mut ls =
+                            vec![format!("Keep {cur_val}"), format!("Increase to {inc_val}")];
+                        if cur_val > 0 {
+                            let dec_val = cur_val.saturating_sub(u16::from(delta));
+                            ls.push(format!("Decrease to {dec_val}"));
+                        }
+                        ls
+                    };
+                    return Ok(Some(StepOutcome::Pending(self.option_frame(
+                        entry.id(),
+                        index,
+                        roller,
+                        labels,
+                    )?)));
+                };
+                match choice {
+                    0 => {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                        }
+                    }
+                    1 | 2 if !reroll || choice == 1 => {
+                        let cause = EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        };
+                        match mod_cost {
+                                            crate::characteristics::DieRollModifyCost::PayLife(
+                                                amt,
+                                            ) => {
+                                                self.pay_life_at_cut(
+                                                    roller,
+                                                    RulesInteger::from(i64::from(amt)),
+                                                    cause,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                            crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                                                kind,
+                                                count: cnt,
+                                            } => {
+                                                let amt = ValueExpr::literal(
+                                                    RulesInteger::from(i64::from(cnt)),
+                                                );
+                                                self.remove_counters_from_objects(
+                                                    entry,
+                                                    index,
+                                                    &[src_id],
+                                                    Some(kind),
+                                                    Some(&amt),
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                            crate::characteristics::DieRollModifyCost::PayMana(
+                                                mc,
+                                            ) => {
+                                                let auto_payment = self
+                                                    .auto_build_unrestricted_mana_payment(
+                                                        roller, &mc,
+                                                    )
+                                                    .ok_or(EffectError::InsufficientMana)?;
+                                                let spend = self.prepare_mana_payment(
+                                                    &mc,
+                                                    Some(&auto_payment),
+                                                    roller,
+                                                )?;
+                                                let receipt = crate::mana::ManaPaymentRecord {
+                                                    from_lots: Default::default(),
+                                                    source: entry.id(),
+                                                    payer: roller,
+                                                    cost: mc,
+                                                    spend,
+                                                    restricted_mana: Vec::new(),
+                                                };
+                                                self.debit_mana_at_cut(
+                                                    &receipt,
+                                                    false,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                        }
+                        if once_each_turn {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Object(
+                                    src_id,
+                                    "die_roll_mod_turn".to_owned(),
+                                ),
+                                crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                    self.current_turn_number as i64,
+                                )),
+                            );
+                        }
+                        if reroll {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.die_roll_ready = false;
+                                cur.results.last_die_rolls.clear();
+                                cur.results.die_roll_mod_done.clear();
+                            }
+                            self.suspend_for_random_resolution(roller)?;
+                            return Ok(Some(StepOutcome::Continue));
+                        }
+                        let updated = if choice == 1 {
+                            cur_val.saturating_add(u16::from(delta))
+                        } else {
+                            cur_val.saturating_sub(u16::from(delta))
+                        };
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            if let Some(slot) = cur.results.last_die_rolls.get_mut(die_idx) {
+                                *slot = updated;
+                            }
+                            if once_each_turn {
+                                cur.results.die_roll_mod_done.push((src_id, die_idx));
+                            }
+                        }
+                    }
+                    _ => {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                        }
+                    }
+                }
+                return Ok(Some(StepOutcome::Continue));
+            }
+        }
+        // CR 706.6 / 613.4b: Offer optional after-die-roll base-stat exchanges
+        // (e.g. Vedalken Squirrel-Whacker) before finalizing results or emitting
+        // DieRolled triggers.
+        if !cursor_snap.results.last_die_rolls.is_empty() {
+            let evaluated = self.evaluated_characteristics()?;
+            let exchanges =
+                self.collect_die_roll_base_stat_exchanges(&evaluated, roller, sides.get());
+            let mut next_exchange = None;
+            for src_id in exchanges {
+                if cursor_snap
+                    .results
+                    .die_roll_mod_done
+                    .contains(&(src_id, usize::MAX))
+                {
+                    continue;
+                }
+                if let Some(src_obj) = evaluated.objects.get(&src_id)
+                    && src_obj.zone == ObjectZone::Battlefield
+                    && let Some(pt) = src_obj.power_toughness.as_ref()
+                {
+                    next_exchange =
+                        Some((src_id, pt.base.power.clone(), pt.base.toughness.clone()));
+                    break;
+                }
+            }
+            if let Some((src_id, base_power, base_toughness)) = next_exchange {
+                let chosen = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.chosen_option_index.take());
+                let Some(choice) = chosen else {
+                    let mut labels = vec!["Keep rolled results".to_owned()];
+                    for (die_idx, &die_val) in cursor_snap.results.last_die_rolls.iter().enumerate()
+                    {
+                        labels.push(format!(
+                            "Exchange die #{} ({die_val}) with base power ({})",
+                            die_idx + 1,
+                            base_power.to_usize().unwrap_or(0)
+                        ));
+                        labels.push(format!(
+                            "Exchange die #{} ({die_val}) with base toughness ({})",
+                            die_idx + 1,
+                            base_toughness.to_usize().unwrap_or(0)
+                        ));
+                    }
+                    return Ok(Some(StepOutcome::Pending(self.option_frame(
+                        entry.id(),
+                        index,
+                        roller,
+                        labels,
+                    )?)));
+                };
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.die_roll_mod_done.push((src_id, usize::MAX));
+                }
+                if choice > 0 {
+                    let slot = usize::from(choice - 1);
+                    let die_idx = slot / 2;
+                    let is_power = slot % 2 == 0;
+                    if let Some(&old_die) = cursor_snap.results.last_die_rolls.get(die_idx) {
+                        let old_base = if is_power {
+                            &base_power
+                        } else {
+                            &base_toughness
+                        };
+                        let new_die = old_base
+                            .to_usize()
+                            .map_or(0, |v| u16::try_from(v).unwrap_or(u16::MAX));
+                        if let Some(cur) = self.resolution_cursor_mut()
+                            && let Some(slot_mut) = cur.results.last_die_rolls.get_mut(die_idx)
+                        {
+                            *slot_mut = new_die;
+                        }
+                        let new_stat = RulesInteger::from(i64::from(old_die));
+                        let part = if is_power {
+                            crate::characteristics::ResolvedPart::SetPower(new_stat)
+                        } else {
+                            crate::characteristics::ResolvedPart::SetToughness(new_stat)
+                        };
+                        self.modify_objects_for_duration(
+                            entry,
+                            index,
+                            [src_id].into(),
+                            crate::characteristics::ResolvedParts(vec![part]),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            ctx.append,
+                        )?;
+                    }
+                }
+                return Ok(Some(StepOutcome::Continue));
+            }
+        }
+        Ok(None)
     }
 
     fn execute_unlock_door_resolved(

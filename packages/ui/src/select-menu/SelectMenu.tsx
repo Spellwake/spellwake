@@ -1,6 +1,24 @@
-import { Fragment, useCallback, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import * as Select from "@radix-ui/react-select";
-import { Check, ChevronDown } from "../icons";
+import {
+  autoUpdate,
+  flip,
+  offset,
+  shift,
+  size as floatingSize,
+  useFloating,
+} from "@floating-ui/react-dom";
+import { Check, ChevronDown, Search } from "../icons";
 import * as s from "../controls.css";
 import { designPixels } from "../design-pixels";
 
@@ -17,6 +35,7 @@ export interface SelectMenuProps {
   label: string;
   leadingIcon?: ReactNode;
   valuePrefix?: string;
+  variant?: "form" | "toolbar";
   size?: "default" | "compact";
   value: string;
   options: readonly SelectOption[];
@@ -24,6 +43,343 @@ export interface SelectMenuProps {
   disabled?: boolean;
   defaultOpen?: boolean;
   name?: string;
+  /** Render a filterable search input at the top of the dropdown menu. */
+  searchable?: boolean;
+  /** Placeholder shown in the search box when `searchable` is true. */
+  searchPlaceholder?: string;
+}
+
+function SearchableSelectMenu({
+  label,
+  options,
+  leadingIcon,
+  valuePrefix,
+  variant = "form",
+  size = "default",
+  value,
+  onValueChange,
+  disabled = false,
+  defaultOpen = false,
+  searchPlaceholder = "Search…",
+}: SelectMenuProps) {
+  const listboxId = useId();
+  const [open, setOpen] = useState(defaultOpen);
+  const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
+    null,
+  );
+  const triggerElRef = useRef<HTMLButtonElement | null>(null);
+  const popupElRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedOption = options.find((option) => option.value === value);
+  const triggerLeading = selectedOption?.leading ?? leadingIcon;
+  const usesOptionLeading = selectedOption?.leading !== undefined;
+  const isCompact = size === "compact";
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        opt.value.toLowerCase().includes(q),
+    );
+  }, [options, query]);
+
+  const { refs, floatingStyles } = useFloating({
+    open,
+    placement: "bottom-start",
+    strategy: "fixed",
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(5),
+      flip({ padding: 10 }),
+      shift({ padding: 10 }),
+      floatingSize({
+        padding: 10,
+        apply({ rects, availableHeight, elements }) {
+          const minWidth = Math.max(rects.reference.width, 224);
+          elements.floating.style.minWidth = `${minWidth}px`;
+          elements.floating.style.width = "max-content";
+          elements.floating.style.maxWidth = "min(340px, calc(100vw - 20px))";
+          elements.floating.style.maxHeight = `${Math.max(180, Math.min(340, availableHeight))}px`;
+        },
+      }),
+    ],
+  });
+
+  const setTriggerNode = useCallback(
+    (node: HTMLButtonElement | null) => {
+      triggerElRef.current = node;
+      refs.setReference(node);
+      setPortalContainer(node?.closest("dialog") ?? null);
+    },
+    [refs],
+  );
+
+  const setPopupNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      popupElRef.current = node;
+      refs.setFloating(node);
+    },
+    [refs],
+  );
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const activeIdx = filtered.findIndex(
+      (opt) => opt.value === value && !opt.disabled,
+    );
+    setHighlightedIndex(activeIdx >= 0 ? activeIdx : 0);
+    const raf = window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (
+        !target ||
+        triggerElRef.current?.contains(target) ||
+        popupElRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerElRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  const choose = (opt: SelectOption) => {
+    if (opt.disabled) return;
+    setOpen(false);
+    onValueChange(opt.value);
+    triggerElRef.current?.focus();
+  };
+
+  const moveHighlight = (delta: 1 | -1) => {
+    if (filtered.length === 0) return;
+    let next = highlightedIndex;
+    for (let step = 0; step < filtered.length; step += 1) {
+      next = (next + delta + filtered.length) % filtered.length;
+      if (!filtered[next]?.disabled) {
+        setHighlightedIndex(next);
+        return;
+      }
+    }
+  };
+
+  const targetContainer =
+    portalContainer ?? (typeof document !== "undefined" ? document.body : null);
+
+  return (
+    <>
+      <button
+        ref={setTriggerNode}
+        type="button"
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={open ? listboxId : undefined}
+        disabled={disabled}
+        className={s.trigger}
+        data-variant={variant === "toolbar" ? "toolbar" : undefined}
+        data-size={isCompact ? "compact" : undefined}
+        data-state={open ? "open" : "closed"}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span
+          className={s.triggerLabel}
+          style={
+            triggerLeading || valuePrefix
+              ? { display: "inline-flex", alignItems: "center", gap: "0.5em" }
+              : undefined
+          }
+        >
+          {triggerLeading && (
+            <span
+              aria-hidden="true"
+              className={s.icon}
+              data-size={isCompact ? "compact" : undefined}
+              style={{
+                opacity: usesOptionLeading ? 1 : 0.72,
+                flexShrink: 0,
+                lineHeight: 0,
+              }}
+            >
+              {triggerLeading}
+            </span>
+          )}
+          {valuePrefix}
+          <span
+            style={{
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {selectedOption?.label ?? value}
+          </span>
+        </span>
+        <span className={s.caret} aria-hidden="true">
+          <ChevronDown
+            size={isCompact ? designPixels(16) : designPixels(20)}
+            aria-hidden="true"
+          />
+        </span>
+      </button>
+
+      {open &&
+        targetContainer &&
+        createPortal(
+          <div
+            ref={setPopupNode}
+            className={s.popup}
+            style={{ ...floatingStyles, width: "auto" }}
+          >
+            <div className={s.selectSearchRow}>
+              <Search
+                style={{ width: "14px", height: "14px", flexShrink: 0 }}
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className={s.selectSearchInput}
+                aria-label={`Search ${label}`}
+                placeholder={searchPlaceholder}
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    moveHighlight(1);
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    moveHighlight(-1);
+                  } else if (event.key === "Enter") {
+                    event.preventDefault();
+                    const picked = filtered[highlightedIndex];
+                    if (picked) choose(picked);
+                  }
+                }}
+              />
+            </div>
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label={label}
+              className={s.viewport}
+            >
+              {filtered.length === 0 ? (
+                <div className={s.selectEmpty}>No matches</div>
+              ) : (
+                filtered.map((option, idx) => {
+                  const isSelected = option.value === value;
+                  const isHighlighted = idx === highlightedIndex;
+                  return (
+                    <Fragment key={option.value}>
+                      {option.dividerBefore && !query.trim() && (
+                        <div
+                          className={s.dividerLineHorizontal}
+                          style={{ marginBlock: "5px" }}
+                        />
+                      )}
+                      <div
+                        role="option"
+                        aria-selected={isSelected}
+                        aria-disabled={option.disabled || undefined}
+                        className={s.option}
+                        data-size={isCompact ? "compact" : undefined}
+                        data-state={isSelected ? "checked" : "unchecked"}
+                        data-highlighted={isHighlighted ? "" : undefined}
+                        data-disabled={option.disabled ? "" : undefined}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          choose(option);
+                        }}
+                      >
+                        {option.leading ? (
+                          <span
+                            style={{
+                              display: "flex",
+                              flex: "1 1 auto",
+                              alignItems: "center",
+                              gap: "0.55em",
+                              minWidth: 0,
+                              overflow: "hidden",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={s.icon}
+                              data-size={isCompact ? "compact" : undefined}
+                              style={{ flexShrink: 0, lineHeight: 0 }}
+                            >
+                              {option.leading}
+                            </span>
+                            <span
+                              style={{
+                                minWidth: 0,
+                                flex: "1 1 auto",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {option.label}
+                            </span>
+                          </span>
+                        ) : (
+                          <span>{option.label}</span>
+                        )}
+                        {isSelected && (
+                          <Check
+                            size={designPixels(15)}
+                            style={{ flexShrink: 0 }}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                    </Fragment>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          targetContainer,
+        )}
+    </>
+  );
 }
 
 export function SelectMenu({
@@ -31,9 +387,27 @@ export function SelectMenu({
   options,
   leadingIcon,
   valuePrefix,
+  variant = "form",
   size = "default",
+  searchable = false,
+  searchPlaceholder,
   ...props
 }: SelectMenuProps) {
+  if (searchable) {
+    return (
+      <SearchableSelectMenu
+        label={label}
+        options={options}
+        variant={variant}
+        size={size}
+        searchable
+        {...(leadingIcon !== undefined ? { leadingIcon } : {})}
+        {...(valuePrefix !== undefined ? { valuePrefix } : {})}
+        {...(searchPlaceholder !== undefined ? { searchPlaceholder } : {})}
+        {...props}
+      />
+    );
+  }
   const selectedOption = options.find((option) => option.value === props.value);
   const triggerLeading = selectedOption?.leading ?? leadingIcon;
   const usesOptionLeading = selectedOption?.leading !== undefined;
@@ -51,8 +425,8 @@ export function SelectMenu({
         ref={setTriggerNode}
         aria-label={label}
         className={s.trigger}
+        data-variant={variant === "toolbar" ? "toolbar" : undefined}
         data-size={isCompact ? "compact" : undefined}
-        title={selectedOption?.label}
       >
         {triggerLeading || valuePrefix ? (
           <span
@@ -118,7 +492,6 @@ export function SelectMenu({
                   disabled={option.disabled ?? false}
                   className={s.option}
                   data-size={isCompact ? "compact" : undefined}
-                  title={option.label}
                 >
                   {option.leading ? (
                     <span

@@ -1,157 +1,64 @@
 import { useEffect, useMemo, useState } from "react";
 import { atomWithStorage } from "jotai/utils";
-import type {
-  CustomCardFrameAccent,
-  CustomCardLayout,
-  CustomCardRarity,
-} from "@spellwake/application-contracts";
 import {
-  renderCardFrameToPngBytes,
+  renderCardFrameToPreviewBlob,
   type CardFaceFrameInput,
-  type CardFrameBorder,
-  type CardFrameStyle,
-} from "@spellwake/ui";
+} from "@spellwake/card-renderer";
+import {
+  BAKED_CARD_WIDTH,
+  computePrintingVisualSignature,
+  fetchServerBakedCustomCardFace,
+  getOrBakeCustomCardFaceUrl,
+  makeBakedCardKey,
+  peekBakedCustomCardUrl,
+  readBakedCustomCardUrl,
+} from "../../custom-cards/baked-card-cache";
+import {
+  BUILTIN_SET_ICONS,
+  DEFAULT_CUSTOM_SET,
+  buildCustomCardFrameInput,
+  type CustomCardPrinting,
+  type CustomSet,
+} from "../../custom-cards/card-printing";
 import type { StudioDraftFace, VaultCard } from "../../custom-cards/studio-draft";
+import { vaultCardToDraftFaces } from "./custom-cards-types";
 
-export type BuiltinSetIconId =
-  | "crown"
-  | "flame"
-  | "compass"
-  | "sparkles"
-  | "shield"
-  | "swords"
-  | "gem"
-  | "moon"
-  | "sun"
-  | "star";
+export {
+  BAKED_CARD_WIDTH,
+  bakeAndSaveCustomCardFaces,
+  computePrintingVisualSignature,
+  deleteBakedCardsForCard,
+  getOrBakeCustomCardFaceUrl,
+  makeBakedCardKey,
+  readBakedCustomCardUrl,
+} from "../../custom-cards/baked-card-cache";
 
-export const BUILTIN_SET_ICONS: readonly {
-  id: BuiltinSetIconId;
-  label: string;
-  svgPath: string;
-}[] = [
-  {
-    id: "sparkles",
-    label: "Arcane Crest",
-    svgPath:
-      "M12 1.8L20.8 6.9V17.1L12 22.2L3.2 17.1V6.9L12 1.8ZM12 6.2L7.2 14.8H16.8L12 6.2Z",
-  },
-  {
-    id: "gem",
-    label: "Hedron",
-    svgPath:
-      "M12 1.5L20 12L12 22.5L4 12L12 1.5ZM12 5.4L8.2 12L12 18.6L15.8 12L12 5.4ZM12 8.8L13.6 12L12 15.2L10.4 12L12 8.8Z",
-  },
-  {
-    id: "moon",
-    label: "Eclipse",
-    svgPath:
-      "M14.2 2.2A9.8 9.8 0 1 0 21.8 14.6A7.6 7.6 0 1 1 14.2 2.2ZM16.8 6.2A2.6 2.6 0 1 0 16.8 11.4A2.6 2.6 0 1 0 16.8 6.2Z",
-  },
-  {
-    id: "flame",
-    label: "Dragonfire",
-    svgPath:
-      "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z",
-  },
-  {
-    id: "crown",
-    label: "Sovereign Crown",
-    svgPath:
-      "M2.5 19.5L4.5 7.5L9.2 12L12 4.5L14.8 12L19.5 7.5L21.5 19.5H2.5ZM6.4 16.8H17.6L16.9 13.1L14.2 15.1L12 10.1L9.8 15.1L7.1 13.1L6.4 16.8Z",
-  },
-  {
-    id: "shield",
-    label: "Guild Signet",
-    svgPath:
-      "M12 1.8L20.5 5.2V11.6C20.5 16.8 16.8 20.6 12 22.4C7.2 20.6 3.5 16.8 3.5 11.6V5.2L12 1.8ZM12 6.6L8.2 11.6L12 16.8L15.8 11.6L12 6.6Z",
-  },
-  {
-    id: "swords",
-    label: "Twin Blades",
-    svgPath:
-      "M4 3L9.8 3.6L12 9.4L14.2 3.6L20 3L14.8 12.6L18.2 16L16.4 17.8L14 15.4L12 19.8L10 15.4L7.6 17.8L5.8 16L9.2 12.6L4 3ZM12 12.2L10.6 14.6L12 16.6L13.4 14.6L12 12.2Z",
-  },
-  {
-    id: "compass",
-    label: "Grimoire",
-    svgPath:
-      "M2 5.2C5.2 4.4 8.8 5 11.2 7.2V19.6C8.6 17.6 5.2 17.2 2 18V5.2ZM22 5.2C18.8 4.4 15.2 5 12.8 7.2V19.6C15.4 17.6 18.8 17.2 22 18V5.2Z",
-  },
-  {
-    id: "sun",
-    label: "Hourglass",
-    svgPath:
-      "M5 2.5H19V5.2L14.2 11.8L19 18.8V21.5H5V18.8L9.8 11.8L5 5.2V2.5ZM8.2 5.2L12 10.4L15.8 5.2H8.2ZM12 13.6L8.2 18.8H15.8L12 13.6Z",
-  },
-  {
-    id: "star",
-    label: "Arcane Eye",
-    svgPath:
-      "M1.5 12C4.2 7.2 7.8 4.8 12 4.8C16.2 4.8 19.8 7.2 22.5 12C19.8 16.8 16.2 19.2 12 19.2C7.8 19.2 4.2 16.8 1.5 12ZM12 7.6A4.4 4.4 0 1 0 12 16.4A4.4 4.4 0 1 0 12 7.6ZM12 9.2L13.4 12L12 14.8L10.6 12L12 9.2Z",
-  },
-];
-
-export const CUSTOM_FOIL_FINISHES = [
-  { value: "Nonfoil", label: "Nonfoil" },
-  { value: "Traditional Foil", label: "Traditional Foil" },
-  { value: "Etched Foil", label: "Etched Foil" },
-  { value: "Surge Foil", label: "Surge Foil" },
-  { value: "Galaxy Foil", label: "Galaxy Foil" },
-  { value: "Textured Foil", label: "Textured Foil" },
-  { value: "Halo Foil", label: "Halo Foil" },
-  { value: "Gilded Foil", label: "Gilded Foil" },
-  { value: "Confetti Foil", label: "Confetti Foil" },
-  { value: "Raised Foil", label: "Raised Foil" },
-  { value: "Fractured Foil", label: "Fractured Foil" },
-  { value: "Double Rainbow Foil", label: "Double Rainbow Foil" },
-  { value: "Oil Slick Raised Foil", label: "Oil Slick Raised Foil" },
-] as const;
-
-export interface CustomSet {
-  id: string;
-  name: string;
-  code: string;
-  iconKind: "builtin" | "upload";
-  builtinIconId: BuiltinSetIconId;
-  uploadedIconDataUrl: string | null;
-}
-
-export const CUSTOM_FRAME_STYLES: readonly {
-  value: CardFrameStyle;
-  label: string;
-}[] = [
-  { value: "modern", label: "Modern" },
-  { value: "borderless", label: "Borderless" },
-  { value: "extended", label: "Extended Art" },
-  { value: "retro", label: "Retro (Old Border)" },
-  { value: "showcase", label: "Showcase" },
-  { value: "full_art", label: "Full Art" },
-];
-
-export const CUSTOM_BORDER_COLORS: readonly {
-  value: CardFrameBorder;
-  label: string;
-}[] = [
-  { value: "black", label: "Black" },
-  { value: "white", label: "White" },
-  { value: "silver", label: "Silver" },
-  { value: "gold", label: "Gold" },
-];
-
-export interface CustomCardPrinting {
-  id: string;
-  label: string;
-  setId: string | null;
-  collectorNumber: string;
-  finish: string;
-  frameAccent: CustomCardFrameAccent;
-  frameStyle?: CardFrameStyle;
-  borderColor?: CardFrameBorder;
-  flavorTexts: [string, string];
-  artist: string;
-  artDataUrls: [string | null, string | null];
-}
+export {
+  BUILTIN_SET_ICONS,
+  CUSTOM_BORDER_COLORS,
+  CUSTOM_FOIL_FINISHES,
+  CUSTOM_FRAME_EFFECTS,
+  CUSTOM_FRAME_STYLES,
+  CUSTOM_SECURITY_STAMPS,
+  CUSTOM_WATERMARKS,
+  DEFAULT_CUSTOM_SET,
+  buildCustomCardFrameInput,
+  clonePrintingsForDuplication,
+  countCardsInCustomSet,
+  createDefaultPrinting,
+  createDefaultPrintingFromRevision,
+  hasActiveSetRulesPlugin,
+  hydrateImportedPrintingAndSet,
+  isFlippableTwoFaceLayout,
+  isSingleSidedTwoFaceLayout,
+  readStoredPrintingAndSet,
+  resolveBuiltinSetIconId,
+  resolvePrintingFaceAccent,
+  type BuiltinSetIconId,
+  type CustomCardPrinting,
+  type CustomSet,
+  type ImportedPrintingSeed,
+} from "../../custom-cards/card-printing";
 
 export function customSetIconDataUrl(set: CustomSet): string {
   if (set.iconKind === "upload" && set.uploadedIconDataUrl) {
@@ -286,7 +193,7 @@ export function formatCustomCardDiagnostic(diag: {
       .replace(/^Could not parse clause\s*\(([^)]+)\):\s*/i, "")
       .trim();
     return {
-      summary: "Couldn't understand this rules line — try standard Magic phrasing.",
+      summary: "Couldn't understand this rules line. Try standardize phrasing.",
       clause: clause ?? (cleaned || null),
     };
   }
@@ -309,33 +216,6 @@ export function formatCustomCardDiagnostic(diag: {
     .replace(/\s{2,}/g, " ")
     .trim();
   return { summary: sanitized || "Card isn't playable yet.", clause };
-}
-
-export const DEFAULT_CUSTOM_SET: CustomSet = {
-  id: "default-custom-set",
-  name: "Custom Set",
-  code: "CST",
-  iconKind: "builtin",
-  builtinIconId: "sparkles",
-  uploadedIconDataUrl: null,
-};
-
-export function createDefaultPrinting(
-  overrides: Partial<CustomCardPrinting> = {},
-): CustomCardPrinting {
-  return {
-    id: overrides.id ?? crypto.randomUUID(),
-    label: overrides.label ?? "Original",
-    setId: overrides.setId !== undefined ? overrides.setId : DEFAULT_CUSTOM_SET.id,
-    collectorNumber: overrides.collectorNumber ?? "001",
-    finish: overrides.finish ?? "Nonfoil",
-    frameAccent: overrides.frameAccent ?? "auto",
-    frameStyle: overrides.frameStyle ?? "modern",
-    borderColor: overrides.borderColor ?? "black",
-    flavorTexts: overrides.flavorTexts ?? ["", ""],
-    artist: overrides.artist ?? "",
-    artDataUrls: overrides.artDataUrls ?? [null, null],
-  };
 }
 
 export const customSetsAtom = atomWithStorage<CustomSet[]>(
@@ -456,9 +336,12 @@ export function useResolvedCustomCardFaces(
   faces: readonly StudioDraftFace[],
   apiOrigin: string,
   bearer: string | null,
+  enabled = true,
 ): readonly StudioDraftFace[] {
-  const frontRev = faces[0]?.artUrl ? null : (faces[0]?.copyFromRevisionId ?? null);
-  const backRev = faces[1]?.artUrl ? null : (faces[1]?.copyFromRevisionId ?? null);
+  const frontRev =
+    enabled && !faces[0]?.artUrl ? (faces[0]?.copyFromRevisionId ?? null) : null;
+  const backRev =
+    enabled && !faces[1]?.artUrl ? (faces[1]?.copyFromRevisionId ?? null) : null;
   const frontPath = frontRev
     ? `/v1/custom-cards/revisions/${encodeURIComponent(frontRev)}/art/0`
     : null;
@@ -487,100 +370,6 @@ export function useResolvedCustomCardFaces(
   }, [faces, frontArtUrl, backArtUrl]);
 }
 
-export function buildCustomCardFrameInput(params: {
-  layout: CustomCardLayout;
-  rarity: CustomCardRarity;
-  faces: readonly StudioDraftFace[];
-  faceIndex: 0 | 1;
-  printing?: CustomCardPrinting | null;
-  setCode?: string | null;
-  customSet?: CustomSet | null;
-}): CardFaceFrameInput {
-  const primary = params.faces[params.faceIndex] ?? params.faces[0]!;
-  const secondary =
-    params.faces.length > 1
-      ? (params.faces[params.faceIndex === 0 ? 1 : 0] ?? null)
-      : null;
-  const printing = params.printing;
-  const rawPrintingArt = printing?.artDataUrls[params.faceIndex] ?? null;
-  const safePrintingArt =
-    rawPrintingArt && !rawPrintingArt.startsWith("blob:")
-      ? rawPrintingArt
-      : null;
-  const artUrl = safePrintingArt ?? primary.artUrl ?? null;
-  const flavorText =
-    (printing?.flavorTexts[params.faceIndex] || primary.flavorText) || null;
-  const artist = printing?.artist || primary.artist || null;
-  const effectiveSetCode = params.customSet?.code ?? params.setCode ?? null;
-  const collectorParts = [
-    effectiveSetCode ? effectiveSetCode.toUpperCase() : null,
-    printing?.collectorNumber ? `#${printing.collectorNumber}` : null,
-  ].filter(Boolean);
-  const setSymbolPath =
-    params.customSet && params.customSet.iconKind === "builtin"
-      ? (BUILTIN_SET_ICONS.find((i) => i.id === params.customSet?.builtinIconId)
-          ?.svgPath ?? null)
-      : null;
-  const setSymbolUrl =
-    params.customSet && params.customSet.iconKind === "upload"
-      ? params.customSet.uploadedIconDataUrl
-      : null;
-
-  return {
-    kind: "card_face",
-    layout: params.layout,
-    rarity: params.rarity,
-    frameAccent: printing?.frameAccent ?? primary.frameAccent,
-    frameStyle: printing?.frameStyle ?? "modern",
-    borderColor: printing?.borderColor ?? "black",
-    faceIndex: params.faceIndex,
-    collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,
-    setSymbolPath,
-    setSymbolUrl,
-    face: {
-      name: primary.name || "Untitled Card",
-      manaCost: primary.manaCost,
-      typeLine: primary.typeLine || "Card",
-      oracleText: primary.oracleText,
-      flavorText,
-      power: primary.power,
-      toughness: primary.toughness,
-      loyalty: primary.loyalty,
-      defense: primary.defense,
-      colorIndicator: primary.colorIndicator,
-      artist,
-      artUrl,
-      cropX: primary.cropX,
-      cropY: primary.cropY,
-      zoom: primary.zoom,
-    },
-    ...(secondary
-      ? {
-          secondaryFace: {
-            name: secondary.name || "Back Face",
-            manaCost: secondary.manaCost,
-            typeLine: secondary.typeLine || "Card",
-            oracleText: secondary.oracleText,
-            flavorText: secondary.flavorText || null,
-            power: secondary.power,
-            toughness: secondary.toughness,
-            loyalty: secondary.loyalty,
-            defense: secondary.defense,
-            colorIndicator: secondary.colorIndicator,
-            artist: secondary.artist || null,
-            artUrl:
-              printing?.artDataUrls[params.faceIndex === 0 ? 1 : 0] ??
-              secondary.artUrl ??
-              null,
-            cropX: secondary.cropX,
-            cropY: secondary.cropY,
-            zoom: secondary.zoom,
-          },
-        }
-      : {}),
-  };
-}
-
 /**
  * Renders a `CardFaceFrameInput` into a cached object URL PNG so custom cards
  * display inside the exact same 3D interactive `CardPreviewStage` + WebGL foil
@@ -589,11 +378,11 @@ export function buildCustomCardFrameInput(params: {
 export function useCustomCardPreviewUrl(
   input: CardFaceFrameInput | null,
   debounceMs = 120,
+  width = 560,
 ): string | null {
-  const key = input ? JSON.stringify(input) : null;
-  const [url, setUrl] = useState<string | null>(() =>
-    key ? (previewUrlCache.get(key) ?? null) : null,
-  );
+  const key = input ? `${width}:${JSON.stringify(input)}` : null;
+  const cachedNow = key ? (previewUrlCache.get(key) ?? null) : null;
+  const [url, setUrl] = useState<string | null>(cachedNow);
 
   useEffect(() => {
     if (!input || !key) {
@@ -606,16 +395,13 @@ export function useCustomCardPreviewUrl(
       return;
     }
     let alive = true;
-    const timer = window.setTimeout(() => {
-      void renderCardFrameToPngBytes(input, { width: 745 })
-        .then((bytes) => {
+    const render = () => {
+      void renderCardFrameToPreviewBlob(input, { width })
+        .then((blob) => {
           if (!alive) return;
-          const copy = new Uint8Array(bytes.byteLength);
-          copy.set(bytes);
-          const blob = new Blob([copy.buffer], { type: "image/png" });
           const nextUrl = URL.createObjectURL(blob);
           previewUrlCache.set(key, nextUrl);
-          if (previewUrlCache.size > 160) {
+          if (previewUrlCache.size > 240) {
             const firstKey = previewUrlCache.keys().next().value;
             if (firstKey) {
               const old = previewUrlCache.get(firstKey);
@@ -628,12 +414,160 @@ export function useCustomCardPreviewUrl(
         .catch(() => {
           /* keep previous rendered frame on transient canvas error */
         });
-    }, debounceMs);
+    };
+    if (debounceMs <= 0) {
+      render();
+      return () => {
+        alive = false;
+      };
+    }
+    const timer = window.setTimeout(render, debounceMs);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [key, input, debounceMs]);
+  }, [key, input, debounceMs, width]);
 
-  return url;
+  return cachedNow ?? url;
+}
+
+/**
+ * Loads a saved custom card face image directly from the persistent IndexedDB baked-image
+ * cache (0ms memory hit / ~2ms IndexedDB hit — no raw-art download or Canvas work).
+ * Only falls back to rendering via `@spellwake/card-renderer` when no baked image exists
+ * yet for this `(revisionId, faceIndex, printingVisualSignature)`, persisting the output
+ * immediately so subsequent views and matches stay instant until the card is edited again.
+ */
+export function useBakedCustomCardUrl(params: {
+  card: VaultCard;
+  printing: CustomCardPrinting;
+  customSet: CustomSet | null;
+  faceIndex: 0 | 1;
+  apiOrigin: string;
+  bearer: string | null;
+  enabled?: boolean;
+}): string | null {
+  const { card, printing, customSet, faceIndex, apiOrigin, bearer, enabled = true } = params;
+  const revisionId = card.currentRevision.revisionId;
+  const visualSignature = useMemo(
+    () => computePrintingVisualSignature(printing, customSet),
+    [printing, customSet],
+  );
+  const bakedKey = makeBakedCardKey(revisionId, faceIndex, visualSignature);
+  const memHit = enabled ? peekBakedCustomCardUrl(bakedKey) : null;
+
+  const [state, setState] = useState<{ key: string; url: string | null; missed: boolean }>(() => ({
+    key: bakedKey,
+    url: memHit,
+    missed: false,
+  }));
+
+  const hasMatchingServerBake = Boolean(
+    card.currentRevision.bakedFaces?.some(
+      (b) => b.faceIndex === faceIndex && b.visualSignature === visualSignature,
+    ),
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    const hitNow = peekBakedCustomCardUrl(bakedKey);
+    if (hitNow) {
+      setState({ key: bakedKey, url: hitNow, missed: false });
+      return;
+    }
+    let alive = true;
+    void readBakedCustomCardUrl(bakedKey).then(async (stored) => {
+      if (!alive) return;
+      if (stored) {
+        setState({ key: bakedKey, url: stored, missed: false });
+        return;
+      }
+      if (hasMatchingServerBake && apiOrigin && bearer) {
+        const remote = await fetchServerBakedCustomCardFace({
+          apiOrigin,
+          bearer,
+          cardId: card.id,
+          revisionId,
+          faceIndex,
+          visualSignature,
+        });
+        if (!alive) return;
+        if (remote) {
+          setState({ key: bakedKey, url: remote, missed: false });
+          return;
+        }
+      }
+      setState({ key: bakedKey, url: null, missed: true });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [
+    bakedKey,
+    enabled,
+    hasMatchingServerBake,
+    apiOrigin,
+    bearer,
+    card.id,
+    revisionId,
+    faceIndex,
+    visualSignature,
+  ]);
+
+  const needsBake = Boolean(enabled && !memHit && state.key === bakedKey && state.missed);
+  const rawFaces = useMemo(() => vaultCardToDraftFaces(card), [card]);
+  const resolvedFaces = useResolvedCustomCardFaces(rawFaces, apiOrigin, bearer, needsBake);
+
+  const waitingForSavedArt = Boolean(
+    needsBake &&
+      bearer &&
+      apiOrigin &&
+      ((rawFaces[0]?.copyFromRevisionId && !resolvedFaces[0]?.artUrl) ||
+        (rawFaces[1]?.copyFromRevisionId && !resolvedFaces[1]?.artUrl)),
+  );
+
+  useEffect(() => {
+    if (!needsBake || waitingForSavedArt) return;
+    let alive = true;
+    const frameInput = buildCustomCardFrameInput({
+      layout: card.currentRevision.layout,
+      rarity: card.currentRevision.rarity,
+      faces: resolvedFaces,
+      faceIndex,
+      printing,
+      setCode: customSet?.code ?? null,
+      customSet,
+    });
+    void getOrBakeCustomCardFaceUrl({
+      cardId: card.id,
+      revisionId,
+      faceIndex,
+      visualSignature,
+      input: frameInput,
+      width: BAKED_CARD_WIDTH,
+      apiOrigin,
+      bearer,
+    }).then((bakedUrl) => {
+      if (alive && bakedUrl) {
+        setState({ key: bakedKey, url: bakedUrl, missed: false });
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [
+    needsBake,
+    waitingForSavedArt,
+    card,
+    resolvedFaces,
+    faceIndex,
+    printing,
+    customSet,
+    revisionId,
+    visualSignature,
+    bakedKey,
+  ]);
+
+  if (memHit) return memHit;
+  return state.key === bakedKey ? state.url : null;
 }

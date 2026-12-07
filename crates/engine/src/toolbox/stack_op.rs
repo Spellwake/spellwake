@@ -98,6 +98,14 @@ pub struct ImmediateCastSpec {
     pub exile_if_would_go_to_graveyard: bool,
     /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
     pub bind_succeeded: Option<crate::toolbox::BindingId>,
+    /// When true, while paying the mana cost of the spell being cast, the caster may activate mana
+    /// abilities only from lands they control (and only for mana spent to play that card, e.g. Word of Command).
+    pub land_mana_abilities_only: bool,
+    /// Optional binding updated with `ExecValue::Bool(true)` iff a card was cast as a spell
+    /// (and `false` if played as a land or not played).
+    pub bind_cast_as_spell: Option<crate::toolbox::BindingId>,
+    /// When true, cast the card face down as a 2/2 colorless creature spell (CR 708.2).
+    pub face_down_creature: bool,
 }
 
 impl ImmediateCastSpec {
@@ -122,6 +130,9 @@ impl ImmediateCastSpec {
             pay_suspend_cost: false,
             exile_if_would_go_to_graveyard: false,
             bind_succeeded: None,
+            land_mana_abilities_only: false,
+            bind_cast_as_spell: None,
+            face_down_creature: false,
         }
     }
 
@@ -196,11 +207,14 @@ pub enum StackOpKind {
         forced_target_player: Option<PlayerSelector>,
     },
     /// Copy the selected stack object for each other legal target matching `filter`
-    /// (and optionally each other player when `include_players` is true).
-    /// Each copy targets a different one of those objects/players (Zada, Radiate, Precursor Golem).
+    /// (and optionally each other player, stack spell, and/or non-battlefield card).
+    /// Each copy targets a different one of those objects/players (Zada, Radiate, Precursor Golem,
+    /// Glimmervoid Basin).
     CopyForEachOther {
         filter: Box<crate::program::ObjectFilter>,
         include_players: bool,
+        include_stack_entries: bool,
+        include_non_battlefield_cards: bool,
         copy_controller: Option<PlayerSelector>,
     },
     /// Change targets of a targeted stack object.
@@ -211,7 +225,15 @@ pub enum StackOpKind {
     Retarget {
         single_target_only: bool,
         new_target: Option<Box<crate::toolbox::ObjectQuery>>,
+        /// Optional fixed player target (deterministically retargets to the resolved player if legal).
+        new_target_player: Option<Box<crate::toolbox::PlayerSelector>>,
         new_target_player_only: bool,
+        /// Optional player who chooses the new targets (defaults to resolving entry controller,
+        /// or bound stack entry controller for `StackTargetSelector::Bound`).
+        chooser: Option<crate::program::ResolvingPlayer>,
+        /// When set, changing targets via this instruction does not trigger abilities of
+        /// permanents with this card name (CR 603.2, e.g. Psychic Battle).
+        suppress_trigger_source_name: Option<String>,
     },
     /// Reselect targets at random for the selected stack object(s) (and optionally any copies
     /// created earlier in the same resolution, e.g. Chef's Kiss, CR 115.7d).
@@ -220,6 +242,7 @@ pub enum StackOpKind {
     RetargetAtRandom {
         exclude_controller_and_controlled: bool,
         include_recent_copies: bool,
+        single_target_only: bool,
     },
     /// Controller of the resolving effect gains control of the targeted spell on the stack.
     GainControl,
@@ -261,6 +284,22 @@ pub enum StackOpKind {
     /// CR 707.13: create a copy of a card defined by name (from a prior option choice binding)
     /// and optionally cast it immediately during resolution (e.g. Garth One-Eye).
     CreateNamedCardCopy(Box<NamedCardCopySpec>),
+    /// Exile the targeted spell from the stack (without countering it) with `count` counters
+    /// of `counter_kind` on it, scheduling a recurring upkeep trigger on that spell's
+    /// controller's upkeeps to tick down counters and put the card onto the stack as a copy
+    /// of the original spell when no counters remain (e.g. Ertai's Meddling).
+    DelayExileSpell {
+        counter_kind: crate::effects::CounterKind,
+        count: Box<ValueExpr>,
+    },
+    /// Recurring upkeep tick for a spell exiled by `DelayExileSpell`: removes one counter
+    /// and, if none remain, puts the exiled card onto the stack as a copy of the original spell.
+    TickDelayedExiledSpell(ObjectId),
+    /// Attach a turn-face-up-before-events replacement to the most recently cast spell in this
+    /// resolution (carried onto the permanent it becomes as it resolves, e.g. Illusionary Mask).
+    RegisterTurnFaceUpBeforeEvents {
+        flags: crate::face_down::TurnFaceUpBeforeEvents,
+    },
 }
 
 impl StackOpKind {
@@ -280,8 +319,21 @@ impl StackOpKind {
             Self::Discover { player, value } => player.uses_target() || value.uses_target(),
             Self::ImmediateCast(spec) => spec.uses_target(),
             Self::CreateNamedCardCopy(spec) => spec.uses_target(),
+            Self::DelayExileSpell { count, .. } => count.uses_target(),
+            Self::TickDelayedExiledSpell(_) | Self::RegisterTurnFaceUpBeforeEvents { .. } => false,
+            Self::Retarget {
+                new_target,
+                new_target_player,
+                ..
+            } => {
+                new_target
+                    .as_deref()
+                    .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    || new_target_player
+                        .as_deref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
             Self::Counter { .. }
-            | Self::Retarget { .. }
             | Self::RetargetAtRandom { .. }
             | Self::GainControl
             | Self::Encore
@@ -337,6 +389,23 @@ impl StackOpKind {
             }
             Self::CreateNamedCardCopy(spec) => {
                 spec.validate_vocabulary(vocabulary)?;
+            }
+            Self::Retarget {
+                new_target,
+                new_target_player,
+                ..
+            } => {
+                if let Some(query) = new_target {
+                    query.validate_vocabulary(vocabulary)?;
+                }
+                if let Some(selector) = new_target_player {
+                    selector.validate_vocabulary(vocabulary)?;
+                }
+            }
+            Self::DelayExileSpell { count, .. } => {
+                count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
             }
             _ => {}
         }
@@ -520,7 +589,10 @@ impl StackOpSpec {
             op: StackOpKind::Retarget {
                 single_target_only,
                 new_target: None,
+                new_target_player: None,
                 new_target_player_only: false,
+                chooser: None,
+                suppress_trigger_source_name: None,
             },
         }
     }
@@ -533,7 +605,31 @@ impl StackOpSpec {
             op: StackOpKind::Retarget {
                 single_target_only: false,
                 new_target: None,
+                new_target_player: None,
                 new_target_player_only: false,
+                chooser: None,
+                suppress_trigger_source_name: None,
+            },
+        }
+    }
+
+    /// Change target(s) of the triggering spell or ability on the stack (e.g. Psychic Battle),
+    /// optionally specifying who chooses the new targets and a permanent name whose triggers
+    /// are suppressed by this target change.
+    #[must_use]
+    pub fn retarget_triggering(
+        chooser: Option<crate::program::ResolvingPlayer>,
+        suppress_trigger_source_name: Option<String>,
+    ) -> Self {
+        Self {
+            target: StackTargetSelector::Triggering,
+            op: StackOpKind::Retarget {
+                single_target_only: false,
+                new_target: None,
+                new_target_player: None,
+                new_target_player_only: false,
+                chooser,
+                suppress_trigger_source_name,
             },
         }
     }
@@ -546,7 +642,10 @@ impl StackOpSpec {
             op: StackOpKind::Retarget {
                 single_target_only,
                 new_target: Some(Box::new(new_target)),
+                new_target_player: None,
                 new_target_player_only: false,
+                chooser: None,
+                suppress_trigger_source_name: None,
             },
         }
     }
@@ -563,7 +662,7 @@ impl StackOpSpec {
         )
     }
 
-    /// True if this `StackOp` is a deterministic fixed-object retarget (no interactive prompt).
+    /// True if this `StackOp` is a deterministic fixed-object or fixed-player retarget (no interactive prompt).
     #[must_use]
     pub fn is_deterministic_retarget(&self) -> bool {
         matches!(
@@ -572,6 +671,12 @@ impl StackOpSpec {
                 new_target: Some(query),
                 ..
             } if !matches!(query.as_ref(), crate::toolbox::ObjectQuery::ZoneScan { .. })
+        ) || matches!(
+            &self.op,
+            StackOpKind::Retarget {
+                new_target_player: Some(_),
+                ..
+            }
         )
     }
 
@@ -614,7 +719,9 @@ impl StackOpSpec {
                     ..
                 } | StackOpKind::Retarget { .. }
             ) | (
-                StackTargetSelector::Bound(_) | StackTargetSelector::Source,
+                StackTargetSelector::Bound(_)
+                    | StackTargetSelector::Source
+                    | StackTargetSelector::Triggering,
                 StackOpKind::Retarget { .. }
             )
         )
@@ -712,6 +819,25 @@ impl StackOpSpec {
         Self {
             target: StackTargetSelector::Source,
             op: StackOpKind::ReboundCast(object),
+        }
+    }
+
+    #[must_use]
+    pub fn delay_exile_spell(counter_kind: crate::effects::CounterKind, count: ValueExpr) -> Self {
+        Self {
+            target: StackTargetSelector::Targeted,
+            op: StackOpKind::DelayExileSpell {
+                counter_kind,
+                count: Box::new(count),
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn tick_delayed_exiled_spell(exiled: ObjectId) -> Self {
+        Self {
+            target: StackTargetSelector::Source,
+            op: StackOpKind::TickDelayedExiledSpell(exiled),
         }
     }
 

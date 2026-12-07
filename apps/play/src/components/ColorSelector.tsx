@@ -33,17 +33,17 @@ function ManaPip({ symbol }: { symbol: string }): ReactElement {
   );
 }
 
-export interface ColorSelectorProps {
+export type ColorSelectorProps = {
   /** Accessible label for the select trigger. Defaults to "Color". */
   label?: string;
   /** Currently selected color value ("All", "White", "Blue", "Black", "Red", "Green", "Colorless"). */
-  value: string;
+  value: MtgColorFilterValue;
   /** Called when the user picks a color. */
-  onValueChange: (value: string) => void;
+  onValueChange: (value: MtgColorFilterValue) => void;
   /** Whether to include the "All" option. Defaults to true. */
   includeAll?: boolean;
   disabled?: boolean;
-}
+};
 
 /**
  * Shared Magic: The Gathering color selector in canonical WUBRG + Colorless
@@ -81,7 +81,7 @@ export function ColorSelector({
       leadingIcon={<ManaWheel />}
       value={value}
       options={options}
-      onValueChange={onValueChange}
+      onValueChange={(next) => onValueChange(next as MtgColorFilterValue)}
       {...(disabled !== undefined ? { disabled } : {})}
     />
   );

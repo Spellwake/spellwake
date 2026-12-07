@@ -11,6 +11,7 @@ import {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import { refreshEconomyQueries } from "../data/economy-cache";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import {
@@ -27,6 +28,7 @@ import {
   READ_ATTEMPTS,
   useInventoryGap,
 } from "../collection/connected-inventory";
+import { seasonCodeOf } from "../league/league-sources";
 import {
   ballotDates,
   classifyBallotBucket,
@@ -123,6 +125,8 @@ export function useAllSets() {
     queryKey: ["supply-sets", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
     initialPageParam: null as string | null,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ pageParam, signal }) => {
       if (!owner || !services) throw new Error("Sign in to see sets.");
@@ -212,13 +216,6 @@ export function useConnectedSupply(): SupplySource {
         .filter((entry) => Boolean(entry.code))
         .map((entry) => [entry.code!.toUpperCase(), entry]),
     );
-    const recipeBySetCode = new Map<string, string>();
-    for (const item of productList) {
-      const code = item.setCode?.toUpperCase();
-      if (code && !recipeBySetCode.has(code)) {
-        recipeBySetCode.set(code, item.id);
-      }
-    }
 
     const pools = supplyShop.data ?? [];
     const offeredCodes = new Set<string>();
@@ -231,7 +228,6 @@ export function useConnectedSupply(): SupplySource {
       const setName = pool.setName ?? set?.name ?? code;
       const setId = set?.id ?? pool.poolId;
       const keyArtUrl = pool.keyArtUrl ?? set?.keyArtUrl ?? null;
-      const recipeId = recipeBySetCode.get(code) ?? null;
 
       for (const sku of pool.products) {
         const productLine = sku.productLine as SealedProductLine;
@@ -259,13 +255,11 @@ export function useConnectedSupply(): SupplySource {
             ? Math.max(availableNow, waveCap)
             : totalCap;
         const label = stripLeadingSetName(setName, sku.title);
-        const isSingleBooster =
-          physicalModelKind === "booster_pack" && sku.packEquivalentUnits === 1;
 
         productTiles.push({
           kind: "product",
-          id: isSingleBooster && recipeId ? recipeId : sku.id,
-          recipeId: isSingleBooster ? recipeId : null,
+          id: sku.id,
+          recipeId: null,
           setId,
           setName,
           setCode: code,
@@ -312,7 +306,7 @@ export function useConnectedSupply(): SupplySource {
         };
       });
     return [...productTiles, ...bare];
-  }, [sets.data, productList, supplyShop.data, scryfallByCode]);
+  }, [sets.data, supplyShop.data, scryfallByCode]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{
@@ -330,11 +324,56 @@ export function useConnectedSupply(): SupplySource {
       ),
     [],
   );
-  const dialogQuote = usePackQuote(
-    target?.tileId ?? null,
-    String(target?.quantity ?? 1),
-    target !== null,
+  const targetTile = useMemo(
+    () =>
+      target
+        ? (tiles.find(
+            (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+              entry.kind === "product" && entry.id === target.tileId,
+          ) ?? null)
+        : null,
+    [target, tiles],
   );
+  const isDirectPackTarget = Boolean(targetTile?.recipeId);
+  const dialogQuote = usePackQuote(
+    isDirectPackTarget ? (target?.tileId ?? null) : null,
+    String(target?.quantity ?? 1),
+    target !== null && isDirectPackTarget,
+  );
+  const sealedQuote = useQuery({
+    queryKey: [
+      "sealed-product-quote",
+      session?.accountId,
+      services?.api.origin,
+      targetTile?.quote?.policyId ?? null,
+      target?.tileId ?? null,
+      target?.quantity ?? 1,
+    ],
+    enabled: Boolean(
+      session &&
+        services &&
+        target !== null &&
+        targetTile &&
+        !isDirectPackTarget &&
+        targetTile.quote?.policyId,
+    ),
+    staleTime: 15_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services || !target || !targetTile?.quote?.policyId) {
+        throw new Error(LOAD_FAILED);
+      }
+      const res = await services.api.supplyShopQuote(
+        await ownerBearer(services, session),
+        targetTile.quote.policyId,
+        target.tileId,
+        target.quantity,
+        signal,
+      );
+      if (res.status !== "success") throw new Error(LOAD_FAILED);
+      return res.data;
+    },
+  });
 
   // One purchase at a time, held open until its outcome is known.
   const [purchase, setPurchase] = useState<Purchase | null>(null);
@@ -532,11 +571,13 @@ export function useConnectedSupply(): SupplySource {
     const dates = ballotDates(new Date(page.cutoff));
     const closes = shortDate(new Date(page.cutoff));
     const nextDrop = shortDate(dates.nextDrop);
+    const seasonLabel = seasonCodeOf(dates.nextDrop);
     const winners = page.items.filter((c) => c.winner === true);
     return {
       status: "ready",
       closes,
       nextDrop,
+      seasonLabel,
       isOpen: page.isOpen,
       canVote: page.canVote,
       qualifies: page.qualifies,
@@ -619,18 +660,24 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending || supplyShop.isPending || products.isPending) {
+  const hasInitialSets = Boolean(sets.data?.pages.length);
+  const setsLoading =
+    !hasInitialSets &&
+    (sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError));
+  if (setsLoading || supplyShop.isPending) {
     return { status: "loading" };
   }
   const readFailed =
     (sets.isError && !sets.data) || (supplyShop.isError && !supplyShop.data);
   const balance = Number(summary.data?.wallet.available);
-  const dialogTerms = dialogQuote.data ? termsOf(dialogQuote.data.quote) : null;
+  const activeQuoteQuery = isDirectPackTarget ? dialogQuote : sealedQuote;
+  const dialogTerms = activeQuoteQuery.data
+    ? termsOf(activeQuoteQuery.data.quote)
+    : null;
   return {
     status: "ready",
     tiles,
-    isAppending:
-      sets.hasNextPage || products.hasNextPage || sets.isFetchingNextPage,
+    isAppending: sets.hasNextPage || sets.isFetchingNextPage,
     isUnread: readFailed && tiles.length === 0,
     failure: readFailed && !isFailureDismissed ? LOAD_FAILED : null,
     dismissFailure: () => setIsFailureDismissed(true),
@@ -639,7 +686,7 @@ export function useConnectedSupply(): SupplySource {
     quote: target
       ? {
           ...target,
-          state: dialogQuote.isError
+          state: activeQuoteQuery.isError
             ? "failed"
             : dialogTerms
               ? "ready"
@@ -652,6 +699,115 @@ export function useConnectedSupply(): SupplySource {
     buy: (tileId, quantity, terms) => {
       if (terms.total === null || terms.totalText === null) return;
       if (purchase && purchase.stage.kind !== "rejected") return;
+      const tile = tiles.find(
+        (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+          entry.kind === "product" && entry.id === tileId,
+      );
+      if (!tile) return;
+      if (tile.recipeId === null) {
+        if (!session || !services) return;
+        const maxTotalCoins = terms.totalText;
+        const poolId = terms.policyId;
+        setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
+        void (async () => {
+          try {
+            const bearer = await ownerBearer(services, session);
+            const res = await services.api.buySealedProduct(bearer, {
+              requestId: crypto.randomUUID(),
+              poolId,
+              sealedProductId: tileId,
+              quantity,
+              maxTotalCoins,
+            });
+            if (res.status === "success") {
+              setCompleted({
+                kind: "bought",
+                setName: tile.setName,
+                quantity,
+              });
+              setPurchase(null);
+              await Promise.all([
+                refreshEconomyQueries(
+                  queries,
+                  session.accountId,
+                  services.api.origin,
+                ),
+                queries.invalidateQueries({
+                  queryKey: ["sealed-product-quote", session.accountId],
+                }),
+              ]);
+              return;
+            }
+            if (res.status === "fail") {
+              const errors = res.data as Record<string, unknown>;
+              const message =
+                "coins" in errors
+                  ? NO_COINS
+                  : "price" in errors || "quote" in errors
+                    ? CHANGED
+                    : "stock" in errors
+                      ? "Not enough stock available right now."
+                      : "account" in errors
+                        ? CLOSED
+                        : "pool" in errors || "product" in errors
+                          ? GONE
+                          : "Couldn’t complete purchase. Try again.";
+              setPurchase((current) =>
+                current
+                  ? withStage(current, { kind: "rejected", message })
+                  : current,
+              );
+              await Promise.all([
+                queries.invalidateQueries({
+                  queryKey: ["set-supply-shop", session.accountId],
+                }),
+                queries.invalidateQueries({
+                  queryKey: ["sealed-product-quote", session.accountId],
+                }),
+              ]);
+              return;
+            }
+            setPurchase((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : current,
+            );
+            void Promise.allSettled([
+              refreshEconomyQueries(
+                queries,
+                session.accountId,
+                services.api.origin,
+              ),
+              queries.invalidateQueries({
+                queryKey: ["sealed-product-quote", session.accountId],
+              }),
+            ]);
+          } catch {
+            setPurchase((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : current,
+            );
+            void Promise.allSettled([
+              refreshEconomyQueries(
+                queries,
+                session.accountId,
+                services.api.origin,
+              ),
+              queries.invalidateQueries({
+                queryKey: ["sealed-product-quote", session.accountId],
+              }),
+            ]);
+          }
+        })();
+        return;
+      }
       setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
       setWantsSubmit({
         kind: "pack_buy",

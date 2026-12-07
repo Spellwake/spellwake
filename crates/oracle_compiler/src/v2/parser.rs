@@ -249,6 +249,24 @@ impl<'a> TokenStream<'a> {
         }
     }
 
+    pub fn eat_percent(&mut self) -> bool {
+        if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Percent)) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn eat_blank_line(&mut self) -> bool {
+        if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::BlankLine)) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Consume a single mana symbol token.
     pub fn next_mana(&mut self) -> Option<ManaSymbol> {
         if let Some(Token {
@@ -310,6 +328,17 @@ impl<'a> TokenStream<'a> {
             let pair = (*p, *t);
             self.pos += 1;
             Some(pair)
+        } else {
+            None
+        }
+    }
+
+    /// Consume a half-integer literal (`½` -> `1`, `2½` -> `5`, `3½` -> `7`).
+    pub fn next_half_number(&mut self) -> Option<i32> {
+        if let Some(TokenKind::HalfNumber(h)) = self.peek().map(|t| &t.kind) {
+            let v = *h;
+            self.pos += 1;
+            Some(v)
         } else {
             None
         }

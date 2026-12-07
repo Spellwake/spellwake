@@ -13,6 +13,13 @@ use crate::{
 #[cfg(test)]
 mod occurrence_tests;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CombatDamageStage {
+    FirstStrike,
+    Regular,
+    LastStrike,
+}
+
 /// Validate the whole actor's sparse allocation before accepting any row.
 fn validate_assignments(
     domains: &[DamageAssignmentDomain],
@@ -95,27 +102,63 @@ impl EffectWindow {
             })
     }
 
+    fn combat_damage_stage(
+        combat: &crate::combat::CombatState,
+        position: crate::turn::TurnPosition,
+    ) -> CombatDamageStage {
+        if position.last_strike_damage {
+            CombatDamageStage::LastStrike
+        } else if !position.additional_damage && !combat.first_strike_participants().is_empty() {
+            CombatDamageStage::FirstStrike
+        } else {
+            CombatDamageStage::Regular
+        }
+    }
+
     fn combat_damage_domains(
         &self,
         evaluated: &EvaluatedCharacteristics,
         actor: SeatId,
-        additional: bool,
+        position: crate::turn::TurnPosition,
     ) -> Result<Vec<DamageAssignmentDomain>, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
+        let stage = Self::combat_damage_stage(combat, position);
         let eligible = |source: Combatant| {
             let early = combat.first_strike_participants();
+            let late = combat.last_strike_participants();
             // The second step uses the identity at the first step, even when an ability
             // was gained or lost during the intervening priority window.
             let had_first_strike = early.get(&source.object()) == Some(&source);
-            let assigns_this_step = if early.is_empty() {
-                true
-            } else if additional {
-                !had_first_strike
-                    || evaluated
+            let had_last_strike = late.get(&source.object()) == Some(&source);
+            let assigns_this_step = match stage {
+                CombatDamageStage::FirstStrike => had_first_strike,
+                CombatDamageStage::Regular => {
+                    let has_multi_regular = evaluated.get(source.object()).is_some_and(|view| {
+                        view.has_keyword(KeywordAbility::DoubleStrike)
+                            || view.has_keyword(KeywordAbility::TripleStrike)
+                    });
+                    let has_last_strike = evaluated
                         .get(source.object())
-                        .is_some_and(|view| view.has_keyword(KeywordAbility::DoubleStrike))
-            } else {
-                had_first_strike
+                        .is_some_and(|view| view.has_keyword(KeywordAbility::LastStrike));
+                    if early.is_empty() {
+                        !has_last_strike || has_multi_regular
+                    } else if had_first_strike {
+                        has_multi_regular
+                    } else {
+                        !has_last_strike || has_multi_regular
+                    }
+                }
+                CombatDamageStage::LastStrike => {
+                    let has_triple = evaluated.get(source.object()).is_some_and(|view| {
+                        view.has_keyword(KeywordAbility::TripleStrike)
+                            || (view.has_keyword(KeywordAbility::DoubleStrike)
+                                && view.has_keyword(KeywordAbility::LastStrike))
+                    });
+                    let has_last_strike = evaluated
+                        .get(source.object())
+                        .is_some_and(|view| view.has_keyword(KeywordAbility::LastStrike));
+                    has_triple || (had_last_strike && (!had_first_strike || has_last_strike))
+                }
             };
             self.current_damage_combatant(evaluated, source) && assigns_this_step
         };
@@ -134,7 +177,50 @@ impl EffectWindow {
                     .filter_map(|blocker| evaluated.get(blocker.combatant().object())),
                 &self.name_rules,
             );
-            let chooser = if blocked_by_banding {
+            let attacker_view = evaluated
+                .get(source.object())
+                .ok_or(CombatError::InvalidContext)?;
+            let mut override_chooser: Option<SeatId> = None;
+            let excluded = BTreeSet::new();
+            for rule_perm in evaluated.objects.values() {
+                if rule_perm.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(rule_ctrl) = rule_perm.controller else {
+                    continue;
+                };
+                for ab in rule_perm.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::AssignAttackerCombatDamage {
+                                filter,
+                                attacking_controller_only,
+                            },
+                        ..
+                    } = ab
+                    {
+                        if *attacking_controller_only
+                            && (attacker.defending_planeswalker().is_some()
+                                || attacker.defender() != rule_ctrl)
+                        {
+                            continue;
+                        }
+                        if self.matches_object_filter(
+                            **filter,
+                            attacker_view,
+                            rule_ctrl,
+                            Some(rule_perm.object),
+                            &excluded,
+                            evaluated,
+                        ) {
+                            override_chooser = Some(rule_ctrl);
+                        }
+                    }
+                }
+            }
+            let chooser = if let Some(seat) = override_chooser {
+                seat
+            } else if blocked_by_banding {
                 attacker.defender()
             } else {
                 source.controller()
@@ -142,9 +228,6 @@ impl EffectWindow {
             if chooser != actor || !eligible(source) {
                 continue;
             }
-            let attacker_view = evaluated
-                .get(source.object())
-                .ok_or(CombatError::InvalidContext)?;
             if attacker_view
                 .blocking_restrictions
                 .contains(&crate::characteristics::BlockingRestriction::AssignNoCombatDamage)
@@ -483,11 +566,19 @@ impl EffectWindow {
     }
 
     pub(super) fn require_damage_work(&self, turn: &TurnScheduler) -> Result<(), EffectError> {
-        let additional = turn.position().additional_damage;
+        let position = turn.position();
+        let additional = position.additional_damage;
         self.require_combat_work(turn, TurnWork::CombatDamage { additional })?;
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
-        if additional && combat.first_strike_participants().is_empty() {
-            return Err(CombatError::InvalidContext.into());
+        if additional {
+            let valid = if position.last_strike_damage {
+                !combat.last_strike_participants().is_empty()
+            } else {
+                !combat.first_strike_participants().is_empty()
+            };
+            if !valid {
+                return Err(CombatError::InvalidContext.into());
+            }
         }
         Ok(())
     }
@@ -505,25 +596,184 @@ impl EffectWindow {
         let actors = self.window.apnap_players()?.collect();
         let mut next = self.clone();
         next.revision = revision;
-        if !turn.position().additional_damage {
-            let evaluated = self.evaluated_characteristics()?;
-            let combat = next.combat.as_mut().ok_or(CombatError::InvalidContext)?;
-            let participants = combat
-                .attackers()
-                .map(|row| row.combatant())
-                .chain(combat.blockers().map(|row| row.combatant()))
-                .filter(|&source| {
-                    self.current_damage_combatant(&evaluated, source)
-                        && evaluated.get(source.object()).is_some_and(|view| {
-                            view.has_keyword(KeywordAbility::FirstStrike)
-                                || view.has_keyword(KeywordAbility::DoubleStrike)
-                        })
-                })
-                .map(|source| (source.object(), source))
-                .collect();
-            combat.begin_first_strike(participants);
+        let mut pre_append = RulesJournal::default();
+        if let Some(combat) = next.combat.as_ref() {
+            let evaluated_pre = next.evaluated_characteristics()?;
+            let is_first_strike_step = !turn.position().additional_damage;
+            let any_first_strike = is_first_strike_step
+                && combat
+                    .attackers()
+                    .map(|row| row.combatant())
+                    .chain(combat.blockers().map(|row| row.combatant()))
+                    .any(|source| {
+                        next.current_damage_combatant(&evaluated_pre, source)
+                            && evaluated_pre.get(source.object()).is_some_and(|view| {
+                                view.has_keyword(KeywordAbility::FirstStrike)
+                                    || view.has_keyword(KeywordAbility::DoubleStrike)
+                                    || view.has_keyword(KeywordAbility::TripleStrike)
+                            })
+                    });
+            let mut combatants = Vec::new();
+            for row in combat.attackers() {
+                let c = row.combatant();
+                if !next.current_damage_combatant(&evaluated_pre, c) {
+                    continue;
+                }
+                let Some(view) = evaluated_pre.get(c.object()) else {
+                    continue;
+                };
+                if any_first_strike
+                    && !view.has_keyword(KeywordAbility::FirstStrike)
+                    && !view.has_keyword(KeywordAbility::DoubleStrike)
+                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                {
+                    continue;
+                }
+                if !any_first_strike
+                    && !turn.position().last_strike_damage
+                    && view.has_keyword(KeywordAbility::LastStrike)
+                    && !view.has_keyword(KeywordAbility::DoubleStrike)
+                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                {
+                    continue;
+                }
+                if turn.position().last_strike_damage {
+                    let had_first_strike =
+                        combat.first_strike_participants().get(&c.object()) == Some(&c);
+                    let had_last_strike =
+                        combat.last_strike_participants().get(&c.object()) == Some(&c);
+                    let has_triple = view.has_keyword(KeywordAbility::TripleStrike)
+                        || (view.has_keyword(KeywordAbility::DoubleStrike)
+                            && view.has_keyword(KeywordAbility::LastStrike));
+                    let has_last_strike = view.has_keyword(KeywordAbility::LastStrike);
+                    if !has_triple && !(had_last_strike && (!had_first_strike || has_last_strike)) {
+                        continue;
+                    }
+                }
+                // CR 510.1a: Only creatures with power > 0 assign combat damage.
+                let power_pos = view
+                    .power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.derived.power.is_positive());
+                if !power_pos {
+                    continue;
+                }
+                // CR 510.1c: A blocked attacker with no remaining blockers assigns no damage unless it has trample.
+                let has_living_blocker = combat.blockers().any(|b| {
+                    b.attackers().contains(&c.object())
+                        && evaluated_pre
+                            .get(b.combatant().object())
+                            .is_some_and(|bv| bv.zone == ObjectZone::Battlefield)
+                });
+                if row.block_status() == crate::combat::BlockStatus::Blocked
+                    && !has_living_blocker
+                    && !view.has_keyword(KeywordAbility::Trample)
+                {
+                    continue;
+                }
+                combatants.push(c.object());
+            }
+            for row in combat.blockers() {
+                let c = row.combatant();
+                if !next.current_damage_combatant(&evaluated_pre, c) {
+                    continue;
+                }
+                let Some(view) = evaluated_pre.get(c.object()) else {
+                    continue;
+                };
+                if any_first_strike
+                    && !view.has_keyword(KeywordAbility::FirstStrike)
+                    && !view.has_keyword(KeywordAbility::DoubleStrike)
+                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                {
+                    continue;
+                }
+                if !any_first_strike
+                    && !turn.position().last_strike_damage
+                    && view.has_keyword(KeywordAbility::LastStrike)
+                    && !view.has_keyword(KeywordAbility::DoubleStrike)
+                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                {
+                    continue;
+                }
+                if turn.position().last_strike_damage {
+                    let had_first_strike =
+                        combat.first_strike_participants().get(&c.object()) == Some(&c);
+                    let had_last_strike =
+                        combat.last_strike_participants().get(&c.object()) == Some(&c);
+                    let has_triple = view.has_keyword(KeywordAbility::TripleStrike)
+                        || (view.has_keyword(KeywordAbility::DoubleStrike)
+                            && view.has_keyword(KeywordAbility::LastStrike));
+                    let has_last_strike = view.has_keyword(KeywordAbility::LastStrike);
+                    if !has_triple && !(had_last_strike && (!had_first_strike || has_last_strike)) {
+                        continue;
+                    }
+                }
+                let power_pos = view
+                    .power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.derived.power.is_positive());
+                if !power_pos {
+                    continue;
+                }
+                combatants.push(c.object());
+            }
+            let cause = EventCause::StepBegan {
+                position: turn.position(),
+            };
+            for id in combatants {
+                next.turn_face_up_if_pending_before_event(
+                    id,
+                    crate::face_down::TurnFaceUpBeforeEventKind::AssignOrDealDamage,
+                    cause.clone(),
+                    &mut pre_append,
+                )?;
+            }
         }
-        next.advance_damage_assignment_actors(turn, actors, vec![], vec![], RulesJournal::default())
+        if !turn.position().additional_damage {
+            let evaluated = next.evaluated_characteristics()?;
+            let first_participants: BTreeMap<ObjectId, crate::combat::Combatant> = {
+                let combat = next.combat.as_ref().ok_or(CombatError::InvalidContext)?;
+                combat
+                    .attackers()
+                    .map(|row| row.combatant())
+                    .chain(combat.blockers().map(|row| row.combatant()))
+                    .filter(|&source| {
+                        next.current_damage_combatant(&evaluated, source)
+                            && evaluated.get(source.object()).is_some_and(|view| {
+                                view.has_keyword(KeywordAbility::FirstStrike)
+                                    || view.has_keyword(KeywordAbility::DoubleStrike)
+                                    || view.has_keyword(KeywordAbility::TripleStrike)
+                            })
+                    })
+                    .map(|source| (source.object(), source))
+                    .collect()
+            };
+            let combat = next.combat.as_mut().ok_or(CombatError::InvalidContext)?;
+            combat.begin_first_strike(first_participants);
+        }
+        if !turn.position().last_strike_damage {
+            let evaluated = next.evaluated_characteristics()?;
+            let last_participants: BTreeMap<ObjectId, crate::combat::Combatant> = {
+                let combat = next.combat.as_ref().ok_or(CombatError::InvalidContext)?;
+                combat
+                    .attackers()
+                    .map(|row| row.combatant())
+                    .chain(combat.blockers().map(|row| row.combatant()))
+                    .filter(|&source| {
+                        next.current_damage_combatant(&evaluated, source)
+                            && evaluated.get(source.object()).is_some_and(|view| {
+                                view.has_keyword(KeywordAbility::LastStrike)
+                                    || view.has_keyword(KeywordAbility::TripleStrike)
+                            })
+                    })
+                    .map(|source| (source.object(), source))
+                    .collect()
+            };
+            let combat = next.combat.as_mut().ok_or(CombatError::InvalidContext)?;
+            combat.begin_last_strike(last_participants);
+        }
+        next.advance_damage_assignment_actors(turn, actors, vec![], vec![], pre_append)
     }
 
     fn advance_damage_assignment_actors(
@@ -539,8 +789,7 @@ impl EffectWindow {
         let evaluated = self.evaluated_characteristics()?;
         while !actors.is_empty() {
             let actor = actors.remove(0);
-            let domains =
-                self.combat_damage_domains(&evaluated, actor, turn.position().additional_damage)?;
+            let domains = self.combat_damage_domains(&evaluated, actor, position)?;
             if domains.is_empty() {
                 continue;
             }
@@ -594,14 +843,12 @@ impl EffectWindow {
             });
         }
         if selected.is_empty() {
-            let additional_step_required = self.additional_damage_required(position);
+            let completion = self.combat_damage_completion(position);
             return Ok(RuleProgress::new(
                 self,
                 RuleResult::Complete {
                     checks: CheckJournal::default(),
-                    completion: RuleCompletion::TurnWork(WorkCompleted::CombatDamage {
-                        additional_step_required,
-                    }),
+                    completion: RuleCompletion::TurnWork(completion),
                     journal: DamageJournal::default(),
                     declarations: vec![],
                     assignments: records,
@@ -631,12 +878,32 @@ impl EffectWindow {
         self.progress_rules(journal, vec![], records, DrawJournal::default(), append)
     }
 
-    pub(super) fn additional_damage_required(&self, position: crate::turn::TurnPosition) -> bool {
-        !position.additional_damage
-            && self
-                .combat
-                .as_ref()
-                .is_some_and(|combat| !combat.first_strike_participants().is_empty())
+    pub(super) fn combat_damage_completion(
+        &self,
+        position: crate::turn::TurnPosition,
+    ) -> WorkCompleted {
+        let Some(combat) = self.combat.as_ref() else {
+            return WorkCompleted::CombatDamage {
+                additional_step_required: false,
+            };
+        };
+        match Self::combat_damage_stage(combat, position) {
+            CombatDamageStage::FirstStrike => WorkCompleted::CombatDamage {
+                additional_step_required: true,
+            },
+            CombatDamageStage::Regular => {
+                if !combat.last_strike_participants().is_empty() {
+                    WorkCompleted::CombatDamageLastStrikeRequired
+                } else {
+                    WorkCompleted::CombatDamage {
+                        additional_step_required: false,
+                    }
+                }
+            }
+            CombatDamageStage::LastStrike => WorkCompleted::CombatDamage {
+                additional_step_required: false,
+            },
+        }
     }
 
     fn emit_combat_assignments(
@@ -704,7 +971,7 @@ impl EffectWindow {
             self.revision,
             actor,
             turn.position(),
-            self.combat_damage_domains(&evaluated, actor, turn.position().additional_damage)?,
+            self.combat_damage_domains(&evaluated, actor, turn.position())?,
         );
         if &reconstructed != frame {
             return Err(CombatError::WrongFrame.into());

@@ -48,7 +48,7 @@ pub enum EmblemDefinition {
         power_toughness: PowerToughness,
         keywords: BTreeSet<KeywordAbility>,
     },
-    /// General authored emblem with orthogonal static, triggered, and activated abilities.
+    /// General authored emblem with orthogonal static, triggered, activated, and mana abilities.
     Authored {
         label: String,
         continuous: Vec<crate::characteristics::StaticContinuousAbility>,
@@ -58,6 +58,7 @@ pub enum EmblemDefinition {
         >,
         triggered: Vec<crate::program::TriggeredAbility>,
         activated: Vec<EmblemActivatedAbility>,
+        mana: Vec<crate::mana::ManaAbility>,
     },
 }
 /// Retained emblem with an independent timestamp for continuous-effect ordering.

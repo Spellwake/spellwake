@@ -28,6 +28,7 @@ export function FoilCardCanvas({
   serialNumber,
   borderColor,
   squareCorners,
+  pointerTarget,
   onReady,
 }: {
   url: string;
@@ -37,14 +38,18 @@ export function FoilCardCanvas({
   serialNumber?: string | null;
   borderColor?: CardBorderColor | null;
   squareCorners?: boolean;
+  /** Optional enclosing tile container whose pointer movement drives live foil tilt. */
+  pointerTarget?: HTMLElement | null;
   onReady?: () => void;
 }): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<FoilCardHandle | null>(null);
+  const urlRef = useRef(url);
   const finishRef = useRef(finish);
   const neonRef = useRef(neonColor);
   const patternRef = useRef(patternKind);
   const onReadyRef = useRef(onReady);
+  urlRef.current = url;
   finishRef.current = finish;
   neonRef.current = neonColor;
   patternRef.current = patternKind;
@@ -58,9 +63,8 @@ export function FoilCardCanvas({
     let rafId: number | null = null;
     setReady(false);
 
-    // Defer WebGL2 context creation & GLSL compilation until after the click /
-    // dialog-open paint settles so switching cards or opening modals never
-    // blocks the main thread. Rapidly switching items cancels before WebGL runs.
+    // Defer WebGL2 context creation by one frame so the click/dialog paint
+    // commits immediately while the cached foil still holds the exact look.
     const timer = window.setTimeout(() => {
       rafId = window.requestAnimationFrame(() => {
         if (cancelled || !hostRef.current) return;
@@ -68,7 +72,7 @@ export function FoilCardCanvas({
           .then((mod) => {
             if (cancelled || !hostRef.current) return;
             handleRef.current = mod.mountFoilCardStage(hostRef.current, {
-              url,
+              url: urlRef.current,
               finish: finishRef.current,
               ...(neonRef.current ? { neonColor: neonRef.current } : {}),
               ...(patternRef.current ? { patternKind: patternRef.current } : {}),
@@ -85,10 +89,10 @@ export function FoilCardCanvas({
             });
           })
           .catch(() => {
-            // Keep CSS fallback visible if WebGL chunk fails to load.
+            // Keep foil still visible if WebGL chunk fails to load.
           });
       });
-    }, 120);
+    }, 16);
 
     return () => {
       cancelled = true;
@@ -98,7 +102,11 @@ export function FoilCardCanvas({
       handleRef.current = null;
       setReady(false);
     };
-  }, [url, serialNumber, borderColor, squareCorners]);
+  }, [serialNumber, borderColor, squareCorners]);
+
+  useEffect(() => {
+    handleRef.current?.setUrl(url);
+  }, [url]);
 
   useEffect(() => {
     handleRef.current?.setFinish(finish, {
@@ -107,7 +115,27 @@ export function FoilCardCanvas({
     });
   }, [finish, neonColor, patternKind]);
 
+  useEffect(() => {
+    if (!pointerTarget) return;
+    const handleMove = (event: globalThis.PointerEvent): void => {
+      const rect = pointerTarget.getBoundingClientRect();
+      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      handleRef.current?.setPointer(-ny * 0.85, nx * 0.85, true);
+    };
+    const handleLeave = (): void => {
+      handleRef.current?.setPointer(0, 0, false);
+    };
+    pointerTarget.addEventListener("pointermove", handleMove);
+    pointerTarget.addEventListener("pointerleave", handleLeave);
+    return () => {
+      pointerTarget.removeEventListener("pointermove", handleMove);
+      pointerTarget.removeEventListener("pointerleave", handleLeave);
+    };
+  }, [pointerTarget]);
+
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    if (pointerTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
@@ -115,6 +143,7 @@ export function FoilCardCanvas({
   };
 
   const onPointerLeave = (): void => {
+    if (pointerTarget) return;
     handleRef.current?.setPointer(0, 0, false);
   };
 

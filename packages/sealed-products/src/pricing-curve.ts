@@ -53,6 +53,14 @@ export function applyBulkDiscount(amount: number, line: SealedProductLine): numb
   return Math.max(1, Math.round((amount * (10_000 - bps)) / 10_000));
 }
 
+function parseSetOfNMultiplier(title: string | undefined): number {
+  if (!title) return 1;
+  const match = title.match(/\bset of (\d+)\b/i);
+  if (!match) return 1;
+  const parsed = Number.parseInt(match[1] ?? "1", 10);
+  return Number.isFinite(parsed) && parsed >= 2 ? Math.min(12, parsed) : 1;
+}
+
 /**
  * Default Smooth V2 pack-equivalent budget units for each of the 22 Magic product lines,
  * matching `services/application/src/sealed_products.rs`.
@@ -62,8 +70,10 @@ export function defaultPackEquivalentUnits(
   packCount?: number | null,
   opts: { isCollector?: boolean; title?: string } = {},
 ): number {
-  const isCollector =
-    opts.isCollector || (opts.title ?? "").toLowerCase().includes("collector");
+  const titleLower = (opts.title ?? "").toLowerCase();
+  if (titleLower.includes("sample pack")) return 1;
+  const setOfN = parseSetOfNMultiplier(opts.title);
+  const isCollector = opts.isCollector || titleLower.includes("collector");
   if (packCount && Number.isFinite(packCount) && packCount > 0) {
     const clean = Math.trunc(packCount);
     if (line === "booster_box") return isCollector ? clean * 5 : clean;
@@ -71,45 +81,63 @@ export function defaultPackEquivalentUnits(
       if (isCollector) return clean <= 12 ? clean * 12 * 5 : clean * 5;
       return clean <= 12 ? clean * 36 : clean;
     }
-    if (line === "prerelease_pack") return Math.max(6, clean);
+    if (line === "prerelease_pack") {
+      return setOfN > 1 ? 6 * setOfN : Math.max(6, clean);
+    }
     if (line === "bundle") return Math.max(8, clean);
     if (line === "gift_bundle") return Math.max(12, clean + 5);
   }
-  switch (line) {
-    case "draft_booster":
-    case "play_booster":
-    case "set_booster":
-    case "jumpstart_booster":
-    case "micro_booster":
-    case "promo_pack":
-      return 1;
-    case "theme_booster":
-      return 2;
-    case "precon_deck":
-      return 3;
-    case "tournament_pack":
-    case "starter_kit":
-    case "duel_deck":
-      return 4;
-    case "collector_booster":
-    case "multiplayer_box":
-      return 5;
-    case "prerelease_pack":
-    case "anthology_box":
-      return 6;
-    case "secret_lair":
-      return 8;
-    case "bundle":
-    case "commander_deck":
-    case "box_set":
-      return 9;
-    case "gift_bundle":
-      return 14;
-    case "booster_box":
-      return isCollector ? 60 : 36;
-    case "sealed_case":
-      return isCollector ? 360 : 216;
+  const singleUnits = (() => {
+    switch (line) {
+      case "draft_booster":
+      case "play_booster":
+      case "set_booster":
+      case "jumpstart_booster":
+      case "micro_booster":
+      case "promo_pack":
+        return 1;
+      case "theme_booster":
+        return 2;
+      case "precon_deck":
+        return 3;
+      case "tournament_pack":
+      case "starter_kit":
+      case "duel_deck":
+        return 4;
+      case "collector_booster":
+      case "multiplayer_box":
+        return 5;
+      case "prerelease_pack":
+      case "anthology_box":
+        return 6;
+      case "secret_lair":
+        return 8;
+      case "bundle":
+      case "commander_deck":
+      case "box_set":
+        return 9;
+      case "gift_bundle":
+        return 14;
+      case "booster_box":
+        return isCollector ? 60 : 36;
+      case "sealed_case":
+        return isCollector ? 360 : 216;
+    }
+  })();
+  if (
+    setOfN > 1 &&
+    (line === "commander_deck" ||
+      line === "precon_deck" ||
+      line === "duel_deck" ||
+      line === "starter_kit" ||
+      line === "theme_booster" ||
+      line === "box_set" ||
+      line === "secret_lair" ||
+      line === "prerelease_pack")
+  ) {
+    return singleUnits * setOfN;
   }
+  return singleUnits;
 }
 
 /**
@@ -127,6 +155,8 @@ export function estimateMsrpUsdCents(
   } = {},
 ): number {
   const titleLower = (opts.title ?? "").toLowerCase();
+  if (titleLower.includes("sample pack")) return 500;
+  const setOfN = parseSetOfNMultiplier(opts.title);
   const isCollector =
     line === "collector_booster" ||
     opts.isCollectorChild ||
@@ -153,16 +183,16 @@ export function estimateMsrpUsdCents(
     case "promo_pack":
       return 400;
     case "theme_booster":
-      return 700;
+      return 700 * setOfN;
     case "tournament_pack":
       return 2_000;
     case "precon_deck":
-      return 1_500;
+      return 1_500 * setOfN;
     case "starter_kit":
     case "duel_deck":
-      return 2_000;
+      return 2_000 * setOfN;
     case "prerelease_pack":
-      return (packCount ?? 6) * unitCents; // 6 boosters ($30 standard, parity with single packs)
+      return (setOfN > 1 ? 6 * setOfN : (packCount ?? 6)) * unitCents; // 6 boosters ($30 standard, parity with single packs)
     case "bundle":
       return applyBulkDiscount((packCount ?? 9) * unitCents, line); // 5% bulk discount ($42.75 -> 8,550 coins + 40 bonus basic lands)
     case "gift_bundle": {
@@ -171,9 +201,9 @@ export function estimateMsrpUsdCents(
       return applyBulkDiscount(regularPacks * 500 + 2_500, line); // 5% bulk discount ($66.50 -> 13,300 coins)
     }
     case "commander_deck":
-      return titleLower.includes("collector") ? 15_000 : 4_500;
+      return (titleLower.includes("collector") ? 15_000 : 4_500) * setOfN;
     case "secret_lair":
-      return titleLower.includes("foil") ? 4_000 : 3_000;
+      return (titleLower.includes("foil") ? 4_000 : 3_000) * setOfN;
     case "anthology_box":
       return 3_500;
     case "multiplayer_box":
@@ -182,8 +212,8 @@ export function estimateMsrpUsdCents(
       return titleLower.includes("redemption")
         ? 15_000
         : titleLower.includes("collector's edition")
-          ? 6_000
-          : 4_500;
+          ? 6_000 * setOfN
+          : 4_500 * setOfN;
     case "booster_box": {
       const packs = packCount ?? (isCollector ? 12 : isMastersOrHorizons ? 24 : 36);
       return applyBulkDiscount(packs * unitCents, line); // 10% bulk discount

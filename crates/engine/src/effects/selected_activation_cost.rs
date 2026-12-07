@@ -66,12 +66,27 @@ impl EffectWindow {
                 controller: *controller,
             },
         };
+        let modal_source = match &owner {
+            SelectedActivationOwner::Permanent(activation) => Some(activation.source.id()),
+            SelectedActivationOwner::Emblem { .. } => None,
+        };
+        let modal_choice = self
+            .window
+            .stack_entry_by_id(entry)
+            .map(|e| e.controller())
+            .and_then(|actor| self.record_modal_choice_if_any(entry, actor, modal_source));
         self.emit_from(
             EventCause::ActivatedAbilityCompleted { entry, ability },
             &complete,
             None,
             append,
-            |_, _, _| Ok(vec![occurrence]),
+            |_, _, _| {
+                let mut events = vec![occurrence];
+                if let Some(choice) = modal_choice {
+                    events.push(choice);
+                }
+                Ok(events)
+            },
         )?;
         self.completed_deferred_receipts = Some((
             receipt,
@@ -262,6 +277,22 @@ impl EffectWindow {
                 .pay_selected_activation_costs(entry, actor, work.action, &moves)?
         };
         self.window = window;
+        if work.action == ZoneActionKind::SacrificeCost
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+        {
+            for movement in &movements {
+                payload.sacrificed_cost_objects.push(movement.after.id());
+            }
+        }
+        if work.action == ZoneActionKind::DiscardCost
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+        {
+            for movement in &movements {
+                if let Some(obj) = before.view().evaluated.get(movement.before.id()) {
+                    payload.discarded_cost_names.push(obj.current_names.clone());
+                }
+            }
+        }
         if work.action == ZoneActionKind::ExileCost
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
         {

@@ -73,12 +73,19 @@ export const matchResultSchema = z
       resultWinners(r) &&
       (r.rankingFormatId !== null) === (r.rankSequence !== null),
   );
+export const matchRatingChangeSchema = z.strictObject({
+  before: amountSchema,
+  delta: z.string().regex(/^-?(0|[1-9][0-9]{0,77})$/),
+  after: amountSchema,
+});
 export const matchDetailSchema = z
   .strictObject({
     accountId: identifierSchema,
     match: matchSummarySchema,
     ownSeatId: identifierSchema,
     result: matchResultSchema.nullable(),
+    ownDeckName: z.string().min(1).max(120).nullable().optional(),
+    ownRating: matchRatingChangeSchema.nullable().optional(),
   })
   .refine((r) => {
     if (r.result === null) return true;

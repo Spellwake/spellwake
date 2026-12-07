@@ -12,8 +12,10 @@ import {
   playerSeatViewSchema,
   roomDetailSchema,
   roomSummarySchema,
+  saveCustomCardRequestSchema,
   saveDeckSchema,
   setAiDeckRequestSchema,
+  standardizeResultSchema,
   updateRoomOptionsSchema,
   validRoomDetail,
   visionImportRequestSchema,
@@ -426,5 +428,134 @@ describe("custom card wire contracts", () => {
       });
       expect(res.success).toBe(false);
     }
+  });
+
+  test("validates optional setPlugin on customCardCompileInputSchema", () => {
+    const valid = customCardCompileInputSchema.safeParse({
+      layout: "normal",
+      rarity: "rare",
+      faces: [
+        {
+          name: "Dave, Speculator",
+          manaCost: "{2}{R}{R}",
+          typeLine: "Legendary Creature \u2014 Human Investor",
+          oracleText: "Bolster {2}",
+          power: "1",
+          toughness: "1",
+          loyalty: null,
+          defense: null,
+        },
+      ],
+      setPlugin: {
+        creatureTypes: ["Investor", "Gamer"],
+        keywordMacros: [
+          {
+            keyword: "Bolster",
+            parameter: "cost",
+            expansion: "{param}: Draw a card.",
+          },
+        ],
+      },
+    });
+    expect(valid.success).toBe(true);
+
+    const invalidMacro = customCardCompileInputSchema.safeParse({
+      layout: "normal",
+      rarity: "common",
+      faces: [
+        {
+          name: "Bad Macro",
+          manaCost: "{R}",
+          typeLine: "Instant",
+          oracleText: "Draw a card.",
+          power: null,
+          toughness: null,
+          loyalty: null,
+          defense: null,
+        },
+      ],
+      setPlugin: {
+        creatureTypes: [],
+        keywordMacros: [
+          {
+            keyword: "   ",
+            expansion: "Haste",
+          },
+        ],
+      },
+    });
+    expect(invalidMacro.success).toBe(false);
+
+    const stdWithPlugin = standardizeResultSchema.safeParse({
+      faces: [
+        {
+          name: "Dave, Speculator",
+          manaCost: "{2}{R}{R}",
+          typeLine: "Legendary Creature \u2014 Human Investor",
+          oracleText: "Haste",
+          power: "1",
+          toughness: "1",
+          loyalty: null,
+          defense: null,
+        },
+      ],
+      changes: [],
+      changed: false,
+      status: "standardized",
+      playable: true,
+      attempts: 1,
+      failureReason: null,
+      usedAi: true,
+      suggestedSetPlugin: {
+        creatureTypes: ["Investor"],
+        keywordMacros: [],
+        engineHooks: [
+          {
+            kind: "spliceOntoActivatedAbility",
+            keyword: "Spice",
+            sourceSubtype: "Food",
+            excludeManaAbilities: true,
+          },
+          {
+            kind: "winGameReplacementFromHand",
+            clausePrefix: "If another player wins the game",
+            matchCardType: "Land",
+          },
+        ],
+      },
+      pluginSummary: "Added custom creature type Investor and Spice hook to set plugin.",
+    });
+    expect(stdWithPlugin.success).toBe(true);
+
+    const saveWithPlugin = saveCustomCardRequestSchema.safeParse({
+      requestId: U1,
+      layout: "normal",
+      rarity: "common",
+      faces: [
+        {
+          name: "Extra Serving",
+          manaCost: "{W}",
+          typeLine: "Instant",
+          oracleText: "You gain 3 life.\nSpice {2}",
+          power: null,
+          toughness: null,
+          loyalty: null,
+          defense: null,
+        },
+      ],
+      setPlugin: {
+        creatureTypes: [],
+        keywordMacros: [],
+        engineHooks: [
+          {
+            kind: "spliceOntoActivatedAbility",
+            keyword: "Spice",
+            sourceSubtype: "Food",
+            excludeManaAbilities: true,
+          },
+        ],
+      },
+    });
+    expect(saveWithPlugin.success).toBe(true);
   });
 });

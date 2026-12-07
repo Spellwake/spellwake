@@ -98,6 +98,13 @@ pub(crate) fn lower_v2_mana_cost(
             | v2::ManaSymbol::Energy
             | v2::ManaSymbol::Ticket
             | v2::ManaSymbol::Pawprint
+            | v2::ManaSymbol::Chaos
+            | v2::ManaSymbol::HalfGeneric
+            | v2::ManaSymbol::HalfRed
+            | v2::ManaSymbol::Infinity
+            | v2::ManaSymbol::LandDrop
+            | v2::ManaSymbol::MulticolorSource
+            | v2::ManaSymbol::Acorn
             | v2::ManaSymbol::AnyPhyrexian => {
                 return Err(LoweringError::Unsupported("v2:mana:special-symbol-in-cost"));
             }
@@ -161,11 +168,14 @@ pub(crate) fn lower_activated_ability(
     let mut inline_cost_reduction: Option<EngineValueExpr> = None;
     let mut inline_mana_cost_reduction: Option<(ManaCost, Option<ResolutionCondition>)> = None;
     let mut inline_cost_increase: Option<EngineValueExpr> = None;
-    let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
+    let mut inline_target_cost_reduction: Option<
+        spellwake_engine::program::ActivationTargetCostReduction,
+    > = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
     let mut x_cant_be_zero = false;
     let mut cant_be_copied = false;
     let mut x_equals_any_opponent_val: Option<EngineValueExpr> = None;
+    let mut x_equals_target_mv_multiplier: Option<u8> = None;
     let mut only_spend_entry_chosen_color = false;
     let mut max_per_turn_values: Vec<EngineValueExpr> = Vec::new();
     let mut tap_to_pay_mana_filters: Vec<ObjectFilter> = Vec::new();
@@ -250,22 +260,19 @@ pub(crate) fn lower_activated_ability(
                 None => inc,
             });
         } else if let Some((delta, scale, condition)) = extract_inline_self_cost_reduction(eff) {
-            if let Some(v2::ConditionExpr::TargetsFilter { subject, filter }) = condition
+            if let Some((target_filter, min_targets)) =
+                condition.and_then(extract_self_ability_target_filter)
                 && scale.is_none()
-                && matches!(
-                    subject.as_ref(),
-                    v2::SubjectRef::SelfObject
-                        | v2::SubjectRef::Anaphora(
-                            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSource
-                        )
-                )
             {
                 let discount = lower_pure_generic_discount_u8(delta)?;
-                let obj_filter = lower_object_filter(filter, ctx)?;
-                if inline_target_cost_reduction
-                    .replace((obj_filter, discount))
-                    .is_some()
-                {
+                let obj_filter = lower_object_filter(target_filter, ctx)?;
+                let tred =
+                    spellwake_engine::program::ActivationTargetCostReduction::with_min_targets(
+                        obj_filter,
+                        min_targets,
+                        discount,
+                    );
+                if inline_target_cost_reduction.replace(tred).is_some() {
                     return Err(LoweringError::Unsupported(
                         "v2:activated:duplicate-target-cost-reduction",
                     ));
@@ -474,6 +481,53 @@ pub(crate) fn lower_activated_ability(
         }
     }
 
+    if has_x_in_mana_cost
+        && x_equals_target_mv_multiplier.is_none()
+        && let [
+            v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                expr,
+                body: inner_body,
+            },
+        ] = exec_effects.as_slice()
+    {
+        let is_target_mv = |e: &v2::ValueExpr| -> bool {
+            matches!(
+                e,
+                v2::ValueExpr::ObjectStat {
+                    subject,
+                    stat: spellwake_oracle_compiler::ast::StatKind::ManaValue,
+                } if matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatSpell
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::It
+                    )
+                )
+            )
+        };
+        let mult = if is_target_mv(expr) {
+            Some(1u8)
+        } else if let v2::ValueExpr::Mul(lhs, rhs) = expr {
+            match (lhs.as_ref(), rhs.as_ref()) {
+                (v2::ValueExpr::Const(k), other) | (other, v2::ValueExpr::Const(k))
+                    if is_target_mv(other) =>
+                {
+                    u8::try_from(*k).ok().filter(|&m| m > 0)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(multiplier) = mult {
+            x_equals_target_mv_multiplier = Some(multiplier);
+            exec_effects = inner_body.clone();
+        }
+    }
+
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
         && inline_mana_cost_reduction.is_none()
@@ -482,6 +536,7 @@ pub(crate) fn lower_activated_ability(
         && spend_only_color_on_x.is_none()
         && !x_cant_be_zero
         && x_equals_any_opponent_val.is_none()
+        && x_equals_target_mv_multiplier.is_none()
         && let Some(mana_outputs) =
             try_lower_pure_mana_abilities(cost, &exec_effects, &all_restrictions, ctx)?
     {
@@ -499,10 +554,12 @@ pub(crate) fn lower_activated_ability(
     let prev_tapped_cost = ctx.last_tapped_cost;
     let prev_energy_paid = ctx.last_energy_paid;
     let prev_exiled_cost = ctx.last_exiled_cost;
+    let prev_sacrificed_cost = ctx.last_sacrificed_cost;
     ctx.last_counter_removed_cost = false;
     ctx.last_tapped_cost = false;
     ctx.last_energy_paid = false;
     ctx.last_exiled_cost = false;
+    ctx.last_sacrificed_cost = false;
 
     let res: LowerResult<()> = (|| {
         let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
@@ -573,6 +630,30 @@ pub(crate) fn lower_activated_ability(
                 choose_keyword_cost = Some(kws.clone());
                 continue;
             }
+            if let v2::Cost::PutSelfFromGraveyard { dest } = c {
+                let to_dest = match (dest.zone, dest.library_position) {
+                    (v2::ZoneKind::Library, Some(v2::LibraryPosition::Top)) => {
+                        spellwake_engine::object_identity::ObjectDestination::LibraryTop
+                    }
+                    (v2::ZoneKind::Library, Some(v2::LibraryPosition::Bottom)) => {
+                        spellwake_engine::object_identity::ObjectDestination::LibraryBottom
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:cost:put-self-from-graveyard",
+                        ));
+                    }
+                };
+                put_zone_costs.push(spellwake_engine::activated::PutZoneActivationCost {
+                    self_source: true,
+                    from_linked_exile: false,
+                    from_zone: spellwake_engine::activated::CostExileZone::Graveyard,
+                    to_dest,
+                    count: NonZeroU8::MIN,
+                    filter: None,
+                });
+                continue;
+            }
             if let v2::Cost::PutZone { subject, dest } = c
                 && !is_process_exiled_card_cost(subject, dest)
                 && let Some(pz) = try_lower_put_zone_activation_cost(subject, dest, ctx)?
@@ -586,6 +667,12 @@ pub(crate) fn lower_activated_ability(
             lower_activation_cost_parts(&filtered_costs, from_graveyard, ctx)?;
         if cost.iter().any(|c| matches!(c, v2::Cost::Exile { .. })) {
             ctx.last_exiled_cost = true;
+        }
+        if cost
+            .iter()
+            .any(|c| matches!(c, v2::Cost::Sacrifice { .. } | v2::Cost::SacrificeSelf))
+        {
+            ctx.last_sacrificed_cost = true;
         }
         if let Some(only_mt) = spend_only_color_on_x {
             let has_snow = extra_costs
@@ -620,6 +707,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::XEqualsAnyOpponentValue(Box::new(opp_val)),
+            ));
+        }
+        if let Some(multiplier) = x_equals_target_mv_multiplier {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::XEqualsTargetManaValue { multiplier },
             ));
         }
         if only_spend_entry_chosen_color {
@@ -1033,6 +1126,7 @@ pub(crate) fn lower_activated_ability(
     ctx.last_tapped_cost = prev_tapped_cost;
     ctx.last_energy_paid = prev_energy_paid;
     ctx.last_exiled_cost = prev_exiled_cost;
+    ctx.last_sacrificed_cost = prev_sacrificed_cost;
     res
 }
 
@@ -1044,6 +1138,12 @@ fn is_graveyard_activated_ability(
     body: &[v2::Effect],
     program: &Program,
 ) -> bool {
+    if cost
+        .iter()
+        .any(|c| matches!(c, v2::Cost::PutSelfFromGraveyard { .. }))
+    {
+        return true;
+    }
     if matches!(
         program.kind,
         spellwake_engine::program::ProgramKind::Spell(_)
@@ -1350,6 +1450,57 @@ fn extract_inline_self_cost_reduction(
     }
 }
 
+fn extract_self_ability_target_filter(
+    condition: &v2::ConditionExpr,
+) -> Option<(&v2::ObjectFilter, NonZeroU8)> {
+    let is_self_ability = |s: &v2::SubjectRef| {
+        matches!(
+            s,
+            v2::SubjectRef::SelfObject
+                | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSource)
+        )
+    };
+    match condition {
+        v2::ConditionExpr::TargetsFilter { subject, filter }
+            if is_self_ability(subject) && filter.zones.is_empty() =>
+        {
+            Some((filter, NonZeroU8::MIN))
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter } if is_self_ability(subject) => {
+            let [v2::FilterPredicate::TargetsSubject(tgt_subj)] = filter.predicates.as_slice()
+            else {
+                return None;
+            };
+            let mut bare = filter.as_ref().clone();
+            bare.predicates.clear();
+            if bare != v2::ObjectFilter::default() {
+                return None;
+            }
+            match tgt_subj.as_ref() {
+                v2::SubjectRef::Counted {
+                    filter: tf,
+                    count:
+                        v2::CountSpec {
+                            count: v2::ValueExpr::Const(n),
+                            up_to: false,
+                            any_number: false,
+                        },
+                } if tf.zones.is_empty() && *n >= 1 => {
+                    let min_targets = u8::try_from(*n).ok().and_then(NonZeroU8::new)?;
+                    Some((tf.as_ref(), min_targets))
+                }
+                v2::SubjectRef::Group(tf) | v2::SubjectRef::All(tf) | v2::SubjectRef::Each(tf)
+                    if tf.zones.is_empty() =>
+                {
+                    Some((tf.as_ref(), NonZeroU8::MIN))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 fn lower_pure_generic_discount_u8(delta: Option<&v2::ManaCost>) -> LowerResult<u8> {
     let Some(delta) = delta else {
         return Ok(1);
@@ -1416,6 +1567,11 @@ pub(crate) fn lower_extra_cost_atom(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExtraActivationCost> {
     match cost {
+        v2::Cost::PayAcorn(_)
+        | v2::Cost::ChooseLetterRange { .. }
+        | v2::Cost::UninstallDieResult { .. } => {
+            Err(LoweringError::Unsupported("v2:cost:pay-acorn"))
+        }
         v2::Cost::TapSelf => Ok(ExtraActivationCost::TapSource),
         v2::Cost::UntapSelf => Ok(ExtraActivationCost::SourceAction(
             SourceActivationCost::Untap,
@@ -1649,6 +1805,8 @@ pub(crate) fn lower_extra_cost_atom(
                     filter: obj_filter,
                     count: Some(NonZeroU8::MIN),
                     exclude_source,
+                    for_beam_me_up: false,
+                    for_granted_beam_me_up: false,
                 })
             }
             v2::SubjectRef::Counted { filter, count } => {
@@ -1662,6 +1820,8 @@ pub(crate) fn lower_extra_cost_atom(
                     filter: obj_filter,
                     count: opt_count,
                     exclude_source,
+                    for_beam_me_up: false,
+                    for_granted_beam_me_up: false,
                 })
             }
             _ => Err(LoweringError::Unsupported("v2:cost:return-subject")),
@@ -1817,7 +1977,10 @@ pub(crate) fn lower_extra_cost_atom(
                         filter: obj_filter,
                     })
                 }
-                Some(v2::SubjectRef::Compound(parts)) if parts.len() == 2 => {
+                Some(
+                    v2::SubjectRef::Compound(parts)
+                    | v2::SubjectRef::CompoundChoice { items: parts, .. },
+                ) if parts.len() == 2 => {
                     let (v2::SubjectRef::Group(f1), v2::SubjectRef::Group(f2)) =
                         (&parts[0], &parts[1])
                     else {
@@ -1936,6 +2099,9 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::DiscardSelf => Ok(ExtraActivationCost::SourceAction(
             SourceActivationCost::Discard,
         )),
+        v2::Cost::PutSelfFromGraveyard { .. } => Err(LoweringError::Unsupported(
+            "v2:cost:put-self-from-graveyard",
+        )),
         v2::Cost::PutZone { subject, dest } => {
             if is_process_exiled_card_cost(subject, dest) {
                 Ok(ExtraActivationCost::ProcessExiledCard)
@@ -2009,7 +2175,12 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::RevealChosenPlayer => Ok(ExtraActivationCost::RevealSource(
             RevealCostTarget::ChosenPlayer,
         )),
-        v2::Cost::PayAnyAmountMana => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
+        v2::Cost::PayAnyAmountMana
+        | v2::Cost::MarkUnmarkedNodeOfSelf
+        | v2::Cost::VocalAction(_)
+        | v2::Cost::ThrowIntoAir { .. } => {
+            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+        }
         v2::Cost::HavePlayerGainLife { player, amount } => {
             let recipient = match player {
                 v2::PlayerRef::AnyOpponent => {
@@ -2032,6 +2203,10 @@ pub(crate) fn lower_extra_cost_atom(
                 recipient,
                 amount: amt,
             })
+        }
+        v2::Cost::SkipNextTurn => Err(LoweringError::Unsupported("v2:cost:skip-next-turn")),
+        v2::Cost::PhysicalTabletopAction(_) | v2::Cost::Gobble(_) => {
+            Err(LoweringError::Unsupported("v2:cost:wave5-unsupported"))
         }
     }
 }
@@ -2116,7 +2291,13 @@ fn lower_choose_object_cost(
                     v2::ZoneKind::OutsideTheGame
                     | v2::ZoneKind::PlanarDeck
                     | v2::ZoneKind::DraftPool
-                    | v2::ZoneKind::BoosterPack => {
+                    | v2::ZoneKind::BoosterPack
+                    | v2::ZoneKind::Ante
+                    | v2::ZoneKind::Sideboard
+                    | v2::ZoneKind::Program
+                    | v2::ZoneKind::EnchantedZone
+                    | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
+                    | v2::ZoneKind::WhammyDeck => {
                         return Err(LoweringError::Unsupported("v2:cost:unsupported-atom"));
                     }
                 };
@@ -2133,7 +2314,9 @@ fn lower_choose_object_cost(
                 zones,
             })
         }
-        v2::SubjectRef::Compound(items) if !items.is_empty() => {
+        v2::SubjectRef::Compound(items) | v2::SubjectRef::CompoundChoice { items, .. }
+            if !items.is_empty() =>
+        {
             let mut iter = items.iter();
             let first = iter
                 .next()
@@ -2643,6 +2826,11 @@ pub(crate) fn lower_activation_restrictions(
     for r in restrictions {
         let lowered = match r {
             v2::ActivationRestriction::AsSorcery => EngineActivationRestriction::Sorcery,
+            v2::ActivationRestriction::AnywhereAnytime => {
+                return Err(LoweringError::Unsupported(
+                    "v2:activation-restriction:anywhere-anytime",
+                ));
+            }
             v2::ActivationRestriction::DuringYourTurn => {
                 EngineActivationRestriction::DuringYourTurn
             }
@@ -2689,6 +2877,7 @@ pub(crate) fn lower_activation_restrictions(
                 EngineActivationRestriction::MaxPerTurn(*n)
             }
             v2::ActivationRestriction::Once => EngineActivationRestriction::Exhaust,
+            v2::ActivationRestriction::PowerUp => EngineActivationRestriction::PowerUp,
             v2::ActivationRestriction::DuringCombatStep(step) => match step {
                 v2::CombatStepKind::DeclareAttackers => EngineActivationRestriction::condition(
                     spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareAttackers),
@@ -2750,6 +2939,9 @@ pub(crate) fn lower_activation_restrictions(
             }
             v2::ActivationRestriction::Or(_, _) => {
                 return Err(LoweringError::Unsupported("v2:stage4c:restriction:or"));
+            }
+            v2::ActivationRestriction::TimeOfDay { .. } | v2::ActivationRestriction::AnyZone => {
+                return Err(LoweringError::Unsupported("v2:restriction:time-of-day"));
             }
         };
         combined = Some(combine_restrictions(combined, lowered));
@@ -4400,6 +4592,7 @@ fn try_lower_mana_spec_outputs(
                     }
                     _ => Ok(None),
                 },
+                v2::ManaColorDomain::OnPlayerClothing { .. } => Ok(None),
             }
         }
         v2::ManaSpec::AnyCombination { amount, choices } => {
@@ -4951,7 +5144,9 @@ fn lower_mana_spend_purpose(
             )))
         }
         v2::ManaSpendPurpose::ActivateThisAbilityWithColor
-        | v2::ManaSpendPurpose::GenericManaCosts => None,
+        | v2::ManaSpendPurpose::GenericManaCosts
+        | v2::ManaSpendPurpose::CastNthSpellInTurn(_)
+        | v2::ManaSpendPurpose::PayUnCosts => None,
     }
 }
 
@@ -5086,7 +5281,9 @@ fn append_purpose_to_predicate(
         }
         v2::ManaSpendPurpose::CastLastExiledWithSelf
         | v2::ManaSpendPurpose::ActivateThisAbilityWithColor
-        | v2::ManaSpendPurpose::GenericManaCosts => None,
+        | v2::ManaSpendPurpose::GenericManaCosts
+        | v2::ManaSpendPurpose::CastNthSpellInTurn(_)
+        | v2::ManaSpendPurpose::PayUnCosts => None,
     }
 }
 
@@ -5467,7 +5664,9 @@ fn lower_spell_mana_clauses(
             continue;
         }
         let cm = match pred {
-            v2::FilterPredicate::FromOutsideHand => SpellCastMode::NotFromHand,
+            v2::FilterPredicate::FromOutsideHand | v2::FilterPredicate::NotCastFromHand => {
+                SpellCastMode::NotFromHand
+            }
             v2::FilterPredicate::NotOwnedByController => SpellCastMode::NotOwned,
             v2::FilterPredicate::NthSpellCastThisTurn(2) => SpellCastMode::SecondSpellThisTurn,
             _ => return None,
@@ -5935,6 +6134,48 @@ fn lower_condition_restriction(
                 },
         } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
             Ok(EngineActivationRestriction::OnlyFromStack)
+        }
+        v2::ConditionExpr::InZone {
+            subject,
+            zone:
+                v2::ZoneRef {
+                    zone: v2::ZoneKind::Exile,
+                    ..
+                },
+        } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
+            Ok(EngineActivationRestriction::OnlyFromExile)
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                && matches!(
+                    filter.zones.as_slice(),
+                    [v2::ZoneRef {
+                        zone: v2::ZoneKind::Exile,
+                        ..
+                    }]
+                )
+                && filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.required_supertypes.is_empty()
+                && filter.forbidden_supertypes.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.forbidden_subtypes.is_empty()
+                && filter.any_colors.is_empty()
+                && filter.forbidden_colors.is_empty()
+                && filter.color_arity.is_none()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.combat.is_none()
+                && filter.tapped.is_none()
+                && filter.token.is_none()
+                && filter.required_keywords.is_empty()
+                && filter.forbidden_keywords.is_empty()
+                && filter.stat_bounds.is_empty()
+                && filter.flags.is_empty()
+                && filter.predicates.is_empty() =>
+        {
+            Ok(EngineActivationRestriction::OnlyFromExile)
         }
         v2::ConditionExpr::SubjectState {
             subject,

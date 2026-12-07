@@ -316,9 +316,11 @@ impl EffectWindow {
                         own_step_only,
                         step_owner,
                         skip_current_turn: _,
+                        expires_end_of_turn,
                         body,
                     } => {
                         let resolved_owner = step_owner.map(|_| player);
+                        let max_turn = expires_end_of_turn.then_some(next.current_turn_number);
                         next.triggers.delay_step_body_with_owner(
                             appearance.clone(),
                             player,
@@ -326,24 +328,36 @@ impl EffectWindow {
                             *own_step_only,
                             resolved_owner,
                             None,
+                            max_turn,
                             body.clone(),
                         );
                     }
                     crate::program::Instruction::ScheduleDelayedEventTrigger {
                         trigger,
+                        extra_triggers,
                         body,
                         expires: _,
                         once,
                         bind_target: _,
+                        bind_player_target: _,
+                        bind_objects,
+                        bind_env_objects,
                     } => {
+                        if bind_objects.is_some() || !bind_env_objects.is_empty() {
+                            return Err(EffectError::InconsistentProgram);
+                        }
                         next.triggers.delay_event_trigger(
                             appearance.clone(),
                             player,
                             (**trigger).clone(),
+                            extra_triggers.clone(),
                             (**body).clone(),
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                             *once,
                             None,
+                            None,
+                            None,
+                            Vec::new(),
                         );
                     }
                     _ => return Err(EffectError::InconsistentProgram),

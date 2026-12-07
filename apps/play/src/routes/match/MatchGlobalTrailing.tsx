@@ -4,6 +4,7 @@ import {
   useOpenAccountSettings,
   useOpenCosmetics,
   useOpenPolicy,
+  useOpenReportBug,
 } from "../../account/AccountOverlays";
 import { GlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
 import { useHeaderAccount } from "../../components/shell/header-account";
@@ -30,8 +31,9 @@ export function MatchGlobalTrailing({
   const updates = useUpdates();
   const account = useHeaderAccount();
   const openAccountSettings = useOpenAccountSettings();
-  const { openCosmetics, openDefaults } = useOpenCosmetics();
+  const { openCosmetics } = useOpenCosmetics();
   const openPolicy = useOpenPolicy();
+  const openReportBug = useOpenReportBug();
 
   const newUpdates = useMessagingUnreadCount(updates);
   const isMessagesOpen = Boolean(messages);
@@ -53,8 +55,8 @@ export function MatchGlobalTrailing({
         onToggleMessages={() => void setMessages(isMessagesOpen ? null : "open")}
         onViewProfile={openAccountSettings}
         onOpenCosmetics={openCosmetics}
-        onOpenDefaults={openDefaults}
         onOpenPolicy={openPolicy}
+        onOpenReportBug={openReportBug}
         onLeaveTable={onLeaveTable ?? null}
       />
     </div>

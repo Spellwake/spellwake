@@ -94,7 +94,7 @@ describe("matching listings", () => {
     ).toEqual(["d"]);
   });
 
-  test("search matches names, set names and set codes; Only my listings shows your own", () => {
+  test("search matches names, set names and set codes", () => {
     expect(ids(matchListings(market, query({ search: "fdn" })))).toEqual(["c"]);
     expect(
       ids(
@@ -104,7 +104,6 @@ describe("matching listings", () => {
         ),
       ),
     ).toEqual(["b", "a", "d"]);
-    expect(ids(matchListings(market, query({ mine: true })))).toEqual(["d"]);
   });
 
   test("the price range is inclusive and applies to every kind", () => {
@@ -143,10 +142,11 @@ describe("ordering and selection", () => {
     expect(nextSelection([market[0]!], "a")).toBeNull();
   });
 
-  test("the Filters count includes card facets only while Cards is chosen", () => {
+  test("the Filters count includes card facets for All products and Cards, not sealed", () => {
     const filters = query({ sets: ["M11"], colors: ["R"], priceMax: 600 });
-    expect(listingFilterCount(filters)).toBe(2);
+    expect(listingFilterCount(filters)).toBe(3);
     expect(listingFilterCount({ ...filters, kind: "cards" })).toBe(3);
+    expect(listingFilterCount({ ...filters, kind: "play_booster" })).toBe(2);
   });
 });
 

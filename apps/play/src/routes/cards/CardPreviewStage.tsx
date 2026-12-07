@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
 import type {
   CardBorderColor,
   NeonInkColor,
   PatternFoilKind,
 } from "../../cosmetics/card-foils";
 import { CardFace, type ArtState } from "./CardFace";
+import {
+  CardZoomOverlay,
+  computeCardZoomOrigin,
+  type CardZoomOrigin,
+} from "./CardZoomOverlay";
 import * as s from "./card-preview-stage.css";
 
 export type CardPreviewSize = "default" | "compact" | "dialog" | "builder";
@@ -29,6 +40,8 @@ export function CardPreviewStage({
   rotation = 0,
   flipped = false,
   size = "default",
+  interactiveFoil = true,
+  zoomable,
   onStateChange,
 }: {
   url: string | null;
@@ -42,21 +55,30 @@ export function CardPreviewStage({
   squareCorners?: boolean | undefined;
   hideFinishTag?: boolean;
   reportStatus?: boolean;
-  rotation?: 0 | 90 | 180;
+  rotation?: 0 | 90 | 180 | 270;
   /** Toggle to trigger a 3D Y-axis card flip animation (front <-> back face). */
   flipped?: boolean;
   size?: CardPreviewSize;
+  /** Set false while an overlay flight animation is in progress to avoid WebGL setup stalls. */
+  interactiveFoil?: boolean;
+  /** Allow clicking the card to lift and zoom it to the center of the viewport. Defaults to true when interactive and not already in a dialog. */
+  zoomable?: boolean;
   onStateChange?: (state: ArtState) => void;
 }): ReactElement {
+  const frameRef = useRef<HTMLDivElement>(null);
   const [displayedUrl, setDisplayedUrl] = useState(url);
   const [displayedName, setDisplayedName] = useState(name);
   const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "prep" | "in">(
     "idle",
   );
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [isLifted, setIsLifted] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
   const prevFlippedRef = useRef(flipped);
   const flippingRef = useRef(false);
   const latestPropsRef = useRef({ url, name });
   latestPropsRef.current = { url, name };
+  const canZoom = (zoomable ?? (interactiveFoil && size !== "dialog")) && Boolean(displayedUrl);
 
   useEffect(() => {
     if (!flippingRef.current) {
@@ -64,6 +86,28 @@ export function CardPreviewStage({
       setDisplayedName(name);
     }
   }, [url, name]);
+
+  useEffect(() => {
+    if (!flippingRef.current) {
+      setIsZoomed(false);
+      setIsLifted(false);
+    }
+  }, [canZoom, url]);
+
+  const openZoom = (): void => {
+    if (!canZoom || !frameRef.current) return;
+    setZoomOrigin(computeCardZoomOrigin(frameRef.current.getBoundingClientRect()));
+    setIsLifted(true);
+    setIsZoomed(true);
+  };
+
+  const handleFrameKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!canZoom) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openZoom();
+    }
+  };
 
   useEffect(() => {
     if (prevFlippedRef.current === flipped) return;
@@ -134,9 +178,17 @@ export function CardPreviewStage({
       }
     >
       <div
+        ref={frameRef}
         className={s.frame}
         data-size={size !== "default" ? size : undefined}
         data-rotation={rotation || undefined}
+        data-zoomable={canZoom ? "true" : undefined}
+        data-lifted={isLifted ? "true" : undefined}
+        role={canZoom ? "button" : undefined}
+        tabIndex={canZoom ? 0 : undefined}
+        aria-label={canZoom ? `Inspect ${displayedName}` : undefined}
+        onClick={canZoom ? openZoom : undefined}
+        onKeyDown={canZoom ? handleFrameKeyDown : undefined}
         style={flipStyle}
       >
         <CardFace
@@ -149,13 +201,34 @@ export function CardPreviewStage({
           serialNumber={serialNumber}
           borderColor={borderColor}
           squareCorners={squareCorners}
-          interactiveFoil
+          interactiveFoil={interactiveFoil}
           hideFinishTag={hideFinishTag}
           reportStatus={reportStatus}
           loading="eager"
           {...(onStateChange ? { onStateChange } : {})}
         />
       </div>
+      <CardZoomOverlay
+        card={
+          isZoomed
+            ? {
+                url: displayedUrl,
+                name: displayedName,
+                finish,
+                promoTypes,
+                neonColor,
+                patternKind,
+                serialNumber,
+                borderColor,
+                squareCorners,
+                rotation,
+              }
+            : null
+        }
+        origin={zoomOrigin}
+        onClose={() => setIsZoomed(false)}
+        onExitComplete={() => setIsLifted(false)}
+      />
     </div>
   );
 }

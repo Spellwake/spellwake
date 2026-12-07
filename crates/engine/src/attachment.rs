@@ -96,7 +96,11 @@ impl EnchantRestriction {
                     | ControllerFilter::FirstTargetController
                     | ControllerFilter::EnchantedPlayer
                     | ControllerFilter::PlayerToLeft
-                    | ControllerFilter::PlayerToRight => false,
+                    | ControllerFilter::PlayerToRight
+                    | ControllerFilter::PlayerToLeftOfLoopPlayer
+                    | ControllerFilter::PlayerToRightOfLoopPlayer
+                    | ControllerFilter::NextPlayerInDirection(_)
+                    | ControllerFilter::YourTeam => false,
                 };
                 let mv = || Some(object.defined.mana_value.clone());
                 owner_ok && clause.matches_static_characteristics(object, &excluded, mv)
@@ -148,7 +152,11 @@ impl EnchantRestriction {
                             | ControllerFilter::FirstTargetController
                             | ControllerFilter::EnchantedPlayer
                             | ControllerFilter::PlayerToLeft
-                            | ControllerFilter::PlayerToRight => false,
+                            | ControllerFilter::PlayerToRight
+                            | ControllerFilter::PlayerToLeftOfLoopPlayer
+                            | ControllerFilter::PlayerToRightOfLoopPlayer
+                            | ControllerFilter::NextPlayerInDirection(_)
+                            | ControllerFilter::YourTeam => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -170,7 +178,11 @@ impl EnchantRestriction {
                             | ControllerFilter::FirstTargetController
                             | ControllerFilter::EnchantedPlayer
                             | ControllerFilter::PlayerToLeft
-                            | ControllerFilter::PlayerToRight => false,
+                            | ControllerFilter::PlayerToRight
+                            | ControllerFilter::PlayerToLeftOfLoopPlayer
+                            | ControllerFilter::PlayerToRightOfLoopPlayer
+                            | ControllerFilter::NextPlayerInDirection(_)
+                            | ControllerFilter::YourTeam => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok

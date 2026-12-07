@@ -46,6 +46,7 @@ export interface CollectionCalendarEvent {
   readonly setCode: string | null;
   readonly entryCoins: number;
   readonly burnCoins: number;
+  readonly houseBonusCoins: number;
   readonly requiredProductKind: string | null;
   readonly requiredProductQty: number;
   readonly trophyTitle: string;
@@ -68,22 +69,83 @@ const WEEKDAYS: readonly CalendarWeekday[] = [
   "sunday",
 ];
 
-/** Evenly spaced 8-hour global weekday flights (`01:00`, `09:00`, `17:00` UTC). */
+/**
+ * Every system-run scheduled event opens its table at `startsAtIso` and stays
+ * open for 30 minutes (matching player-hosted table infrastructure). No two
+ * system-run events may occupy overlapping 30-minute open windows.
+ */
+export const SYSTEM_EVENT_OPEN_WINDOW_MINUTES = 30;
+export const SYSTEM_EVENT_OPEN_WINDOW_MS =
+  SYSTEM_EVENT_OPEN_WINDOW_MINUTES * 60_000;
+
+/**
+ * System-run scheduled events are published 1 week in advance (every Monday at
+ * 00:00 UTC) so the scheduler stamps every Limited slot with a concrete set
+ * (or Chaos Draft).
+ */
+export const SYSTEM_EVENT_SCHEDULE_HORIZON_DAYS = 7;
+
+export const DEFAULT_LIMITED_SET_CODE = "FDN";
+export const DEFAULT_FLASHBACK_SET_CODE = "MH3";
+
+export const SET_DISPLAY_NAMES: Record<string, string> = {
+  FDN: "Foundations",
+  MH3: "Modern Horizons 3",
+  MH2: "Modern Horizons 2",
+  DSK: "Duskmourn: House of Horror",
+  BLB: "Bloomburrow",
+  OTJ: "Outlaws of Thunder Junction",
+  TDM: "Tarkir: Dragonstorm",
+  FIN: "Final Fantasy",
+  EOE: "Edge of Eternities",
+  ISD: "Innistrad",
+  KTK: "Khans of Tarkir",
+  DOM: "Dominaria",
+  RAV: "Ravnica: City of Guilds",
+  TSP: "Time Spiral",
+  LRW: "Lorwyn",
+  "2X2": "Double Masters 2022",
+  CMM: "Commander Masters",
+  CHAOS: "Chaos Draft",
+};
+
+export function setDisplayName(setCode: string | null): string | null {
+  if (!setCode) return null;
+  const upper = setCode.trim().toUpperCase();
+  return SET_DISPLAY_NAMES[upper] ?? upper;
+}
+
+export function openWindowsOverlap(
+  startsAtMsA: number,
+  startsAtMsB: number,
+  windowMs: number = SYSTEM_EVENT_OPEN_WINDOW_MS,
+): boolean {
+  return Math.abs(startsAtMsA - startsAtMsB) < windowMs;
+}
+
+/**
+ * Global weekday flights covering Americas Prime (01:00 UTC = 8 PM EST / 5 PM PST),
+ * Americas Late (03:00 UTC = 10 PM EST / 7 PM PST), West Coast Night
+ * (06:00 UTC = 1 AM EST / 10 PM PST), APAC Prime (09:00 UTC = 6 PM JST / 4 AM EST),
+ * and Europe Prime (17:00 UTC = 6 PM CET / 12 PM EST).
+ */
 export const WEEKDAY_FLIGHTS: readonly {
   readonly suffix: string;
   readonly utcHour: number;
   readonly label: string;
 }[] = [
   { suffix: "na", utcHour: 1, label: "Americas Prime" },
+  { suffix: "na-late", utcHour: 3, label: "Americas Late" },
+  { suffix: "west", utcHour: 6, label: "West Coast Night" },
   { suffix: "apac", utcHour: 9, label: "APAC Prime" },
   { suffix: "eu", utcHour: 17, label: "Europe Prime" },
 ];
 
 const SATURDAY_MAJORS: readonly { formatKey: string; title: string }[] = [
-  { formatKey: "legacy", title: "Saturday Legacy Major" },
-  { formatKey: "pioneer", title: "Saturday Pioneer Major" },
-  { formatKey: "premodern", title: "Saturday Premodern Major" },
-  { formatKey: "vintage", title: "Saturday Vintage Major" },
+  { formatKey: "legacy", title: "Legacy Major" },
+  { formatKey: "pioneer", title: "Pioneer Major" },
+  { formatKey: "premodern", title: "Premodern Major" },
+  { formatKey: "vintage", title: "Vintage Major" },
 ];
 
 function unixDayFromUtcDate(isoDate: string): number {
@@ -142,11 +204,20 @@ export function buildUpcomingCollectionCalendar(
       setCode: string | null,
       entryCoins: number,
       burnCoins: number,
+      houseBonusCoins: number,
       requiredProductKind: string | null,
       requiredProductQty: number,
       trophyTitle: string,
     ) => {
-      const startsAtIso = new Date((unixDay * 86_400 + utcHour * 3_600) * 1000).toISOString();
+      const startsAtMs = (unixDay * 86_400 + utcHour * 3_600) * 1000;
+      if (
+        events.some((existing) =>
+          openWindowsOverlap(Date.parse(existing.startsAtIso), startsAtMs),
+        )
+      ) {
+        return;
+      }
+      const startsAtIso = new Date(startsAtMs).toISOString();
       const dateIso = startsAtIso.slice(0, 10);
       const idempotencyKey = setCode
         ? `${slotKey}:${setCode.toLowerCase()}:${dateIso}`
@@ -163,6 +234,7 @@ export function buildUpcomingCollectionCalendar(
         setCode,
         entryCoins,
         burnCoins,
+        houseBonusCoins,
         requiredProductKind,
         requiredProductQty,
         trophyTitle,
@@ -176,9 +248,11 @@ export function buildUpcomingCollectionCalendar(
       formatKey: string,
       entryCoins: number,
       burnCoins: number,
+      houseBonusCoins: number,
       requiredProductKind: string | null,
       requiredProductQty: number,
       trophyTitle: string,
+      setCode: string | null = null,
     ) => {
       for (const flight of WEEKDAY_FLIGHTS) {
         push(
@@ -189,9 +263,10 @@ export function buildUpcomingCollectionCalendar(
           title,
           formatKey,
           null,
-          null,
+          setCode,
           entryCoins,
           burnCoins,
+          houseBonusCoins,
           requiredProductKind,
           requiredProductQty,
           trophyTitle,
@@ -200,26 +275,32 @@ export function buildUpcomingCollectionCalendar(
     };
 
     if (weekday === "monday") {
-      pushWeekdayFlights("mon-pauper", "weekly_swiss", "Monday Pauper Weekly Swiss", "pauper", 500, 75, null, 0, "Monday Pauper Champion");
+      pushWeekdayFlights("mon-pauper", "weekly_swiss", "Pauper Weekly Swiss", "pauper", 500, 0, 150, null, 0, "Pauper Champion");
     } else if (weekday === "tuesday") {
-      pushWeekdayFlights("tue-standard", "weekly_swiss", "Tuesday Standard Weekly Swiss", "standard", 500, 75, null, 0, "Tuesday Standard Champion");
+      pushWeekdayFlights("tue-standard", "weekly_swiss", "Standard Weekly Swiss", "standard", 500, 0, 150, null, 0, "Standard Champion");
     } else if (weekday === "wednesday") {
-      pushWeekdayFlights("wed-premodern", "weekly_swiss", "Wednesday Premodern Weekly Swiss", "premodern", 500, 75, null, 0, "Wednesday Premodern Champion");
+      pushWeekdayFlights("wed-premodern", "weekly_swiss", "Premodern Weekly Swiss", "premodern", 500, 0, 150, null, 0, "Premodern Champion");
     } else if (weekday === "thursday") {
-      pushWeekdayFlights("thu-modern", "weekly_swiss", "Thursday Modern Weekly Swiss", "modern", 500, 75, null, 0, "Thursday Modern Champion");
+      pushWeekdayFlights("thu-modern", "weekly_swiss", "Modern Weekly Swiss", "modern", 500, 0, 150, null, 0, "Modern Champion");
     } else if (weekday === "friday") {
-      pushWeekdayFlights("fri-draft", "friday_night_draft", "Friday Night Keeper Draft", "draft", 600, 200, "play_booster", 3, "FNM Draft 3-0 Trophy");
+      pushWeekdayFlights("fri-draft", "friday_night_draft", "Keeper Draft", "draft", 600, 0, 200, "play_booster", 3, "FNM Draft 3-0 Trophy", DEFAULT_LIMITED_SET_CODE);
     } else if (weekday === "saturday") {
       const major = SATURDAY_MAJORS[weekIdx]!;
-      push("sat-major-early", 16, "Weekend Early", "weekend_major_swiss", major.title, major.formatKey, null, null, 500, 75, null, 0, "Weekend Major Champion");
-      push("sat-flashback-draft", 18, "Weekend Prime", "spotlight_flashback_draft", "Saturday Spotlight Flashback Draft", "draft", null, null, 600, 200, "draft_booster", 3, "Flashback Draft 3-0 Trophy");
-      push("sat-major-late", 21, "Weekend Americas", "weekend_major_swiss", major.title, major.formatKey, null, null, 500, 75, null, 0, "Weekend Major Champion");
+      push("sat-fnm-na", 1, "Americas Prime", "friday_night_draft", "Keeper Draft", "draft", null, DEFAULT_LIMITED_SET_CODE, 600, 0, 200, "play_booster", 3, "FNM Draft 3-0 Trophy");
+      push("sat-fnm-na-late", 3, "Americas Late", "friday_night_draft", "Keeper Draft", "draft", null, DEFAULT_LIMITED_SET_CODE, 600, 0, 200, "play_booster", 3, "FNM Draft 3-0 Trophy");
+      push("sat-fnm-west", 6, "West Coast Night", "friday_night_draft", "Keeper Draft", "draft", null, DEFAULT_LIMITED_SET_CODE, 600, 0, 200, "play_booster", 3, "FNM Draft 3-0 Trophy");
+      push("sat-major-early", 16, "Weekend Early", "weekend_major_swiss", major.title, major.formatKey, null, null, 500, 0, 250, null, 0, "Weekend Major Champion");
+      push("sat-flashback-draft", 18, "Weekend Prime", "spotlight_flashback_draft", "Spotlight Flashback Draft", "draft", null, DEFAULT_FLASHBACK_SET_CODE, 600, 0, 200, "draft_booster", 3, "Flashback Draft 3-0 Trophy");
+      push("sat-major-late", 21, "Weekend Americas", "weekend_major_swiss", major.title, major.formatKey, null, null, 500, 0, 250, null, 0, "Weekend Major Champion");
     } else {
-      push("sun-commander-b3", 16, "Bracket 3", "commander_bracket_showcase", "Sunday Commander Bracket 3 Tournament", "commander", 3, null, 500, 75, null, 0, "Commander Bracket 3 Champion");
-      push("sun-sealed-challenge", 17, "Weekend Prime", "sealed_challenge", "Sunday Keeper Sealed Challenge", "sealed", null, null, 600, 200, "play_booster", 6, "Sunday Sealed Champion");
-      push("sun-canlander-eu", 18, "Europe Prime", "weekly_swiss", "Sunday Canadian Highlander Weekly", "canadian-highlander", null, null, 500, 75, null, 0, "Canadian Highlander Champion");
-      push("sun-commander-b4", 19, "Bracket 4", "commander_bracket_showcase", "Sunday Commander Bracket 4 Tournament", "commander", 4, null, 500, 75, null, 0, "Commander Bracket 4 Champion");
-      push("sun-commander-b5", 22, "Bracket 5 · cEDH", "commander_bracket_showcase", "Sunday cEDH (Bracket 5) Tournament", "commander", 5, null, 500, 75, null, 0, "cEDH Bracket 5 Champion");
+      const major = SATURDAY_MAJORS[weekIdx]!;
+      push("sun-major-night", 3, "Americas Late", "weekend_major_swiss", major.title, major.formatKey, null, null, 500, 0, 250, null, 0, "Weekend Major Champion");
+      push("sun-flashback-west", 6, "West Coast Night", "spotlight_flashback_draft", "Spotlight Flashback Draft", "draft", null, DEFAULT_FLASHBACK_SET_CODE, 600, 0, 200, "draft_booster", 3, "Flashback Draft 3-0 Trophy");
+      push("sun-commander-b3", 16, "Bracket 3", "commander_bracket_showcase", "Commander Bracket 3", "commander", 3, null, 500, 0, 150, null, 0, "Commander Bracket 3 Champion");
+      push("sun-sealed-challenge", 17, "Weekend Prime", "sealed_challenge", "Keeper Sealed Challenge", "sealed", null, DEFAULT_LIMITED_SET_CODE, 600, 0, 250, "play_booster", 6, "Sealed Champion");
+      push("sun-canlander-eu", 18, "Europe Prime", "weekly_swiss", "Canadian Highlander Weekly", "canadian-highlander", null, null, 500, 0, 150, null, 0, "Canadian Highlander Champion");
+      push("sun-commander-b4", 19, "Bracket 4", "commander_bracket_showcase", "Commander Bracket 4", "commander", 4, null, 500, 0, 150, null, 0, "Commander Bracket 4 Champion");
+      push("sun-commander-b5", 22, "Bracket 5 · cEDH", "commander_bracket_showcase", "cEDH (Bracket 5)", "commander", 5, null, 500, 0, 150, null, 0, "cEDH Bracket 5 Champion");
     }
 
     if (
@@ -240,7 +321,8 @@ export function buildUpcomingCollectionCalendar(
         null,
         setUpper,
         400,
-        100,
+        0,
+        150,
         null,
         0,
         `${setUpper} Preview Champion`,
@@ -265,7 +347,8 @@ export function buildUpcomingCollectionCalendar(
         null,
         setUpper,
         600,
-        200,
+        0,
+        250,
         "prerelease_pack",
         1,
         `${setUpper} Prerelease Champion`,
@@ -280,6 +363,7 @@ export function buildUpcomingCollectionCalendar(
         null,
         setUpper,
         600,
+        0,
         200,
         "play_booster",
         3,
@@ -295,7 +379,8 @@ export function buildUpcomingCollectionCalendar(
         null,
         setUpper,
         600,
-        200,
+        0,
+        250,
         "prerelease_pack",
         1,
         `${setUpper} 2HG Prerelease Champion`,

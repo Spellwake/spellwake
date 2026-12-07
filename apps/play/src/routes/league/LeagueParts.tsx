@@ -1,5 +1,6 @@
+// TODO(legacy-ui): Legacy UI — delete once HistoryPage is reworked onto shared stage primitives and Sonner toast (remove TitleTrail and FeedbackMessages).
 import { useEffect, type ReactElement } from "react";
-import { FeedbackMessages } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { LeagueSource } from "../../league/league-sources";
 import { TitleTrail } from "../market/PredictionParts";
 import * as s from "./league.css";
@@ -37,7 +38,7 @@ export function LeagueNotice({
   source,
 }: {
   source: LeagueSource;
-}): ReactElement {
+}): ReactElement | null {
   const notice = source.status === "ready" ? source.notice : null;
   const dismiss = source.status === "ready" ? source.dismissNotice : null;
   useEffect(() => {
@@ -45,13 +46,12 @@ export function LeagueNotice({
     const timer = window.setTimeout(dismiss, NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice, dismiss]);
-  return (
-    <FeedbackMessages
-      label="League messages"
-      presentation="toast"
-      items={notice ? [{ id: "read", text: notice }] : []}
-    />
+  useToastFeedback(
+    notice
+      ? [{ id: "league-read", tone: "error", text: notice, onDismiss: dismiss ?? undefined }]
+      : [],
   );
+  return null;
 }
 
 export const GAP_COPY = {

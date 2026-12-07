@@ -4,6 +4,8 @@ import * as s from "./set-badge.css";
 export type SetBadgeProps = {
   setCode: string | null | undefined;
   setName?: string | null | undefined;
+  /** Optional explicit icon URL (e.g. custom set SVG/data URL). */
+  iconUrl?: string | null | undefined;
   /**
    * "icon" (default): crisp Scryfall set symbol with full set name tooltip.
    * "full": set symbol paired with the full set name (inspectors & pickers).
@@ -20,44 +22,59 @@ export type SetBadgeProps = {
 export function SetBadge({
   setCode,
   setName,
+  iconUrl,
   variant = "icon",
   size = "md",
 }: SetBadgeProps): ReactElement | null {
   const normalizedCode = setCode?.trim().toLowerCase() ?? "";
   const fullName = setName?.trim() || null;
-  const fallbackLabel =
-    fullName ?? (normalizedCode ? normalizedCode.toUpperCase() : null);
+  const customIcon = iconUrl?.trim() || null;
+  const acronym = normalizedCode ? normalizedCode.toUpperCase() : null;
+  const displayLabel =
+    variant === "full" ? (fullName ?? acronym) : (acronym ?? fullName);
   const [iconFailed, setIconFailed] = useState(false);
 
   useEffect(() => {
     setIconFailed(false);
-  }, [normalizedCode]);
+  }, [normalizedCode, customIcon]);
 
-  if (!normalizedCode && !fullName) return null;
+  if (!normalizedCode && !fullName && !customIcon) return null;
 
-  const showIcon = normalizedCode.length > 0 && !iconFailed;
-  const showText = variant === "full" ? Boolean(fallbackLabel) : !showIcon;
+  const iconSrc =
+    customIcon ??
+    (normalizedCode.length > 0
+      ? `https://svgs.scryfall.io/sets/${encodeURIComponent(normalizedCode)}.svg`
+      : null);
+  const showIcon = Boolean(iconSrc) && !iconFailed;
+  const showText = variant === "full" ? Boolean(displayLabel) : !showIcon;
+  const tooltip = fullName ?? acronym ?? undefined;
 
   return (
     <span
       className={s.root}
-      title={fullName ?? (normalizedCode ? normalizedCode.toUpperCase() : undefined)}
+      title={!showText || (variant === "icon" && fullName) ? tooltip : undefined}
     >
-      {showIcon && (
+      {showIcon && iconSrc && (
         <img
           className={s.icon}
           data-size={size}
-          src={`https://svgs.scryfall.io/sets/${encodeURIComponent(normalizedCode)}.svg`}
-          alt={variant === "icon" && fallbackLabel ? fallbackLabel : ""}
+          src={iconSrc}
+          alt={variant === "icon" && tooltip ? tooltip : ""}
           aria-hidden={variant === "full" ? "true" : undefined}
           loading="lazy"
           decoding="async"
           onError={() => setIconFailed(true)}
         />
       )}
-      {showText && fallbackLabel && (
-        <span className={showIcon || fullName ? s.label : s.fallbackCode}>
-          {fallbackLabel}
+      {showText && displayLabel && (
+        <span
+          className={
+            showIcon || (variant === "full" && fullName)
+              ? s.label
+              : s.fallbackCode
+          }
+        >
+          {displayLabel}
         </span>
       )}
     </span>

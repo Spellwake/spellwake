@@ -207,6 +207,11 @@ export const tradeSessionSchema = z.object({
   initiatorItems: z.array(tradeSessionItemSchema),
   counterpartyItems: z.array(tradeSessionItemSchema),
   settlementOperationId: identifierSchema.nullable().optional(),
+  countdownEndsAt: instantSchema.nullable().optional(),
+  expiresAt: instantSchema.nullable().optional(),
+  unevenTrade: z.boolean().optional(),
+  initiatorRestricted: z.boolean().optional(),
+  counterpartyRestricted: z.boolean().optional(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
 });

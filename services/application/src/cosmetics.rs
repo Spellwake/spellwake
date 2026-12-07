@@ -10,8 +10,8 @@ use uuid::Uuid;
 pub struct AppearanceSelection {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub back_id: Uuid,
-    #[serde(deserialize_with = "crate::identifiers::uuid")]
-    pub sleeve_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub sleeve_id: Option<Uuid>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub dice_id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::nullable_uuid")]
@@ -22,10 +22,10 @@ impl AppearanceSelection {
     /// Validate catalogue identities before invoking a canonical writer.
     ///
     /// # Errors
-    /// Returns an error for a nil cosmetic identity, including an explicit playmat.
+    /// Returns an error for a nil cosmetic identity, including an explicit sleeve or playmat.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.back_id.is_nil()
-            || self.sleeve_id.is_nil()
+            || self.sleeve_id.is_some_and(|id| id.is_nil())
             || self.dice_id.is_nil()
             || self.playmat_id.is_some_and(|id| id.is_nil())
         {
@@ -84,6 +84,14 @@ mod tests {
         assert!(serde_json::from_value::<ChangeProfileDefaults>(defaults.clone()).is_ok());
         assert!(
             serde_json::from_value::<ChangeProfileDefaults>(defaults.clone())
+                .unwrap()
+                .validate()
+                .is_ok()
+        );
+        let mut sleeveless = defaults.clone();
+        sleeveless["appearance"]["sleeveId"] = json!(null);
+        assert!(
+            serde_json::from_value::<ChangeProfileDefaults>(sleeveless)
                 .unwrap()
                 .validate()
                 .is_ok()

@@ -31,6 +31,7 @@ impl TriggerCauseMember {
             | TriggerRelated::ManaSource(id)
             | TriggerRelated::MiracleRevealed(id)
             | TriggerRelated::LeftGame(id) => Some(*id),
+            TriggerRelated::CardDrawn { card, .. } => Some(*card),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
             TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),
@@ -241,6 +242,7 @@ mod tests {
                     step: Step::Upkeep,
                     cleanup_iteration: 0,
                     additional_damage: false,
+                    last_strike_damage: false,
                 },
                 active: SeatId(player),
             },

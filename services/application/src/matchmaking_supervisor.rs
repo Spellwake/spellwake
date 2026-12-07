@@ -6,9 +6,9 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-    time::Duration,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -17,6 +17,12 @@ const MAX_WORK_PAGES: usize = 8;
 const WORK_PAGE_LIMIT: i32 = 100;
 const SOURCE_CHUNK_LIMIT: i32 = 8;
 const MAX_SOURCE_BYTES: usize = 512 * 1024;
+const COMPETITIVE_REMATCH_COOLDOWN: Duration = Duration::from_secs(300);
+const MAX_RECENT_PAIR_ENTRIES: usize = 16_384;
+
+fn ordered_account_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
+    if a <= b { (a, b) } else { (b, a) }
+}
 
 /// Runtime configuration for the background matchmaking supervisor loop.
 #[derive(Clone)]
@@ -153,6 +159,17 @@ struct BucketKey {
 /// human-plus-AI claim is formed cleanly.
 #[must_use]
 pub fn select_matchmaking_claims(candidates: &[QueueCandidate]) -> Vec<ClaimSelection> {
+    select_matchmaking_claims_with_cooldown(candidates, &BTreeSet::new())
+}
+
+/// Like [`select_matchmaking_claims`], but avoids pairing any two accounts present in
+/// `blocked_competitive_pairs` (ordered `(min, max)`) within a competitive bucket to
+/// deter back-to-back win-trading.
+#[must_use]
+pub fn select_matchmaking_claims_with_cooldown(
+    candidates: &[QueueCandidate],
+    blocked_competitive_pairs: &BTreeSet<(Uuid, Uuid)>,
+) -> Vec<ClaimSelection> {
     let mut buckets: BTreeMap<BucketKey, Vec<&QueueCandidate>> = BTreeMap::new();
     for candidate in candidates {
         if !(2..=6).contains(&candidate.seat_count) {
@@ -183,11 +200,24 @@ pub fn select_matchmaking_claims(candidates: &[QueueCandidate]) -> Vec<ClaimSele
             for candidate in &entries {
                 if used_accounts.contains(&candidate.account_id)
                     || used_intents.contains(&candidate.intent_id)
-                    || !seen_accounts.insert(candidate.account_id)
-                    || !seen_intents.insert(candidate.intent_id)
+                    || seen_accounts.contains(&candidate.account_id)
+                    || seen_intents.contains(&candidate.intent_id)
                 {
                     continue;
                 }
+                if bucket.competitive
+                    && !blocked_competitive_pairs.is_empty()
+                    && chosen.iter().any(|existing| {
+                        blocked_competitive_pairs.contains(&ordered_account_pair(
+                            existing.account_id,
+                            candidate.account_id,
+                        ))
+                    })
+                {
+                    continue;
+                }
+                seen_accounts.insert(candidate.account_id);
+                seen_intents.insert(candidate.intent_id);
                 chosen.push(candidate);
                 if chosen.len() == bucket.seat_count {
                     break;
@@ -264,13 +294,39 @@ pub fn select_matchmaking_claims(candidates: &[QueueCandidate]) -> Vec<ClaimSele
 /// Shared background matchmaking supervisor spawned by `application_api`.
 pub struct MatchmakingSupervisor {
     config: MatchmakingSupervisorConfig,
+    recent_competitive_pairs: Mutex<HashMap<(Uuid, Uuid), Instant>>,
 }
 
 impl MatchmakingSupervisor {
     /// Construct a new matchmaking supervisor from verified Supabase backend config.
     #[must_use]
     pub fn new(config: MatchmakingSupervisorConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            recent_competitive_pairs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn active_competitive_cooldowns(&self, now: Instant) -> BTreeSet<(Uuid, Uuid)> {
+        let Ok(mut guard) = self.recent_competitive_pairs.lock() else {
+            return BTreeSet::new();
+        };
+        guard.retain(|_, ts| now.saturating_duration_since(*ts) < COMPETITIVE_REMATCH_COOLDOWN);
+        guard.keys().copied().collect()
+    }
+
+    fn record_competitive_pairs(&self, accounts: &[Uuid], now: Instant) {
+        let Ok(mut guard) = self.recent_competitive_pairs.lock() else {
+            return;
+        };
+        if guard.len() > MAX_RECENT_PAIR_ENTRIES {
+            guard.retain(|_, ts| now.saturating_duration_since(*ts) < COMPETITIVE_REMATCH_COOLDOWN);
+        }
+        for i in 0..accounts.len() {
+            for j in (i + 1)..accounts.len() {
+                guard.insert(ordered_account_pair(accounts[i], accounts[j]), now);
+            }
+        }
     }
 
     /// Poll waiting queue entries until `shutdown` signals `true`.
@@ -360,7 +416,13 @@ impl MatchmakingSupervisor {
             }
         }
 
-        let claims = select_matchmaking_claims(&candidates);
+        let now = Instant::now();
+        let entry_to_account: HashMap<Uuid, (Uuid, bool)> = candidates
+            .iter()
+            .map(|c| (c.queue_entry_id, (c.account_id, c.competitive)))
+            .collect();
+        let blocked_pairs = self.active_competitive_cooldowns(now);
+        let claims = select_matchmaking_claims_with_cooldown(&candidates, &blocked_pairs);
         for selection in claims {
             let request_id = Uuid::new_v4();
             let payload = json!({
@@ -371,6 +433,16 @@ impl MatchmakingSupervisor {
                 Ok(resp) => {
                     let status = resp.get("status").and_then(Value::as_str);
                     if status == Some("success") {
+                        let comp_accounts: Vec<Uuid> = selection
+                            .human_seats
+                            .iter()
+                            .filter_map(|seat| entry_to_account.get(&seat.queue_entry_id))
+                            .filter(|(_, competitive)| *competitive)
+                            .map(|(account_id, _)| *account_id)
+                            .collect();
+                        if comp_accounts.len() >= 2 {
+                            self.record_competitive_pairs(&comp_accounts, Instant::now());
+                        }
                         tracing::info!(
                             request_id = %request_id,
                             profile_id = %selection.profile_id,
@@ -509,5 +581,22 @@ mod tests {
         assert_eq!(claims[0].human_seats.len(), 1);
         assert_eq!(claims[0].ai_seats.len(), 1);
         assert_eq!(claims[0].ai_seats[0].sponsor_entry_id, Uuid::from_u128(101));
+    }
+
+    #[test]
+    fn respects_competitive_rematch_cooldown_pairs() {
+        let a = candidate(1, 10, 101, true, 2, 0);
+        let b = candidate(2, 20, 102, true, 2, 0);
+        let c = candidate(3, 30, 103, true, 2, 0);
+        let mut blocked = BTreeSet::new();
+        blocked.insert(ordered_account_pair(a.account_id, b.account_id));
+        let claims = select_matchmaking_claims_with_cooldown(&[a, b, c], &blocked);
+        assert_eq!(claims.len(), 1);
+        let entries: Vec<Uuid> = claims[0]
+            .human_seats
+            .iter()
+            .map(|s| s.queue_entry_id)
+            .collect();
+        assert_eq!(entries, vec![Uuid::from_u128(101), Uuid::from_u128(103)]);
     }
 }

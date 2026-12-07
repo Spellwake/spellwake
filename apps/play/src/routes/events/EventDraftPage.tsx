@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared CardFace/CardPreviewStage, TaskHeader, and obsidian-glass tokens (remove inline styles and hard-coded chrome).
 /**
  * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
  * User review: Direction is fine-ish, but must be completely cleaned up with real card faces,

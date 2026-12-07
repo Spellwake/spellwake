@@ -11,18 +11,21 @@ export function SortSelector<T extends string>({
   value,
   options,
   onValueChange,
+  variant = "toolbar",
   disabled = false,
 }: {
   label?: string;
   value: T;
   options: readonly SelectOption[];
   onValueChange: (value: T) => void;
+  variant?: "form" | "toolbar";
   disabled?: boolean;
 }): ReactElement {
   return (
     <SelectMenu
       label={label}
       leadingIcon={<ArrowUpDown />}
+      variant={variant}
       value={value}
       options={options}
       onValueChange={(next) => onValueChange(next as T)}

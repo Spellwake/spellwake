@@ -216,6 +216,7 @@ impl CommanderRelease {
                     layout: ce.layout.clone(),
                     rarity: ce.rarity.clone(),
                     faces: ce.faces_rules.clone(),
+                    set_plugin: None,
                 },
                 &source.vocabulary,
             );

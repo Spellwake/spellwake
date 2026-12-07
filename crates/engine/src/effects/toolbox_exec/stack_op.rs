@@ -9,6 +9,201 @@ use crate::{
 use std::collections::BTreeSet;
 
 impl EffectWindow {
+    #[inline(never)]
+    fn execute_delay_exile_spell(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        counter_kind: CounterKind,
+        count: &crate::program::ValueExpr,
+    ) -> Result<StepOutcome, EffectError> {
+        let target_entry_id =
+            entry
+                .targets()
+                .targets()
+                .iter()
+                .find_map(|b| match b.choice().target {
+                    TargetRef::Stack(id) => Some(id),
+                    TargetRef::Object(obj) => self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| self.window.spell_object(s) == Some(obj))
+                        .map(StackEntry::id),
+                    TargetRef::Player(_) => None,
+                });
+        let amount = self
+            .resolve_value_expr(entry.controller(), count)?
+            .max(RulesInteger::from(0));
+        if let Some(target_id) = target_entry_id
+            && let Some(target_entry) = self
+                .window
+                .entries()
+                .iter()
+                .find(|s| s.id() == target_id)
+                .cloned()
+        {
+            let target_controller = target_entry.controller();
+            let spell_obj_before = self.window.spell_object(&target_entry);
+            let before_game_obj = spell_obj_before
+                .and_then(|id| self.window.cards().get(id))
+                .cloned();
+            let snapshot = DelayedExiledSpell {
+                controller: target_controller,
+                counter_kind,
+                original_entry: Box::new(target_entry.clone()),
+                split_half: before_game_obj.as_ref().and_then(GameObject::split_half),
+                siege_back: before_game_obj
+                    .as_ref()
+                    .is_some_and(GameObject::transformed),
+                prototype: before_game_obj.as_ref().is_some_and(GameObject::prototype),
+                adventure: before_game_obj
+                    .as_ref()
+                    .is_some_and(GameObject::is_adventure),
+                payload: self.payloads.get(&target_id).cloned(),
+            };
+            let before_snap = self.rules_snapshot(None)?;
+            let (next_window, exit_opt) = self
+                .window
+                .counter_captured_entry_to(target_id, ObjectDestination::Exile)?;
+            self.window = next_window;
+            self.payloads.remove(&target_id);
+            if let Some(exit) = exit_opt {
+                if let crate::stack_window::StackExit::Object(movement) = &exit
+                    && movement.after.zone() == ObjectZone::Exile
+                {
+                    let exiled_id = movement.after.id();
+                    if amount.is_positive()
+                        && let Some(map) = self
+                            .characteristics
+                            .named_permanent_counters_mut(counter_kind)
+                    {
+                        let cur = map
+                            .entry(exiled_id)
+                            .or_insert_with(|| RulesInteger::from(0));
+                        *cur = cur.plus(&amount);
+                    }
+                    self.delayed_exiled_spells.insert(exiled_id, snapshot);
+                    let after_snap = self.rules_snapshot(None)?;
+                    if let Some(trigger_source) = after_snap.view().appearance(exiled_id) {
+                        // CR 603.7d: the delayed triggered ability is controlled by the
+                        // controller of the spell/ability that created it (`entry.controller()`),
+                        // while triggering on `target_controller`'s upkeeps.
+                        self.triggers.schedule_delay_spell_tick(
+                            trigger_source,
+                            entry.controller(),
+                            exiled_id,
+                            target_controller,
+                        );
+                    }
+                }
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before_snap,
+                    None,
+                    ctx.append,
+                    |before, after, controllers| {
+                        Ok(vec![super::super::occurrence_flow::exit_occurrence_at(
+                            before,
+                            after,
+                            exit.clone(),
+                            crate::occurrence::ZoneReason::ExiledByEffect,
+                            controllers,
+                        )?])
+                    },
+                )?;
+            }
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
+    }
+
+    #[inline(never)]
+    fn execute_tick_delayed_exiled_spell(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        exiled_id: ObjectId,
+    ) -> Result<StepOutcome, EffectError> {
+        let still_exiled = self
+            .window
+            .cards()
+            .get(exiled_id)
+            .is_some_and(|c| c.zone() == ObjectZone::Exile);
+        if let Some(record) = still_exiled
+            .then(|| self.delayed_exiled_spells.get(&exiled_id).cloned())
+            .flatten()
+        {
+            let before_count = self
+                .characteristics
+                .permanent_counter_count(exiled_id, record.counter_kind);
+            if before_count.is_positive()
+                && let Some(map) = self
+                    .characteristics
+                    .named_permanent_counters_mut(record.counter_kind)
+            {
+                let next_val = before_count.minus(&RulesInteger::from(1));
+                if next_val.is_positive() {
+                    map.insert(exiled_id, next_val);
+                } else {
+                    map.remove(&exiled_id);
+                }
+            }
+            let remaining = self
+                .characteristics
+                .permanent_counter_count(exiled_id, record.counter_kind);
+            if !remaining.is_positive() {
+                self.delayed_exiled_spells.remove(&exiled_id);
+                self.triggers.remove_delay_spell_tick(exiled_id);
+                let before_snap = self.rules_snapshot(None)?;
+                let (next_window, new_entry_id, movement) =
+                    self.window.put_exiled_card_on_stack_as_copy(
+                        self.window.revision(),
+                        record.controller,
+                        exiled_id,
+                        entry.id(),
+                        &record.original_entry,
+                        record.split_half,
+                        record.siege_back,
+                        record.prototype,
+                        record.adventure,
+                    )?;
+                self.window = next_window;
+                if let Some(payload) = record.payload {
+                    self.payloads.insert(new_entry_id, payload);
+                }
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before_snap,
+                    None,
+                    ctx.append,
+                    |before, after, controllers| {
+                        Ok(vec![super::super::occurrence_flow::zone_occurrence_at(
+                            before,
+                            after,
+                            &movement,
+                            crate::occurrence::ZoneReason::ResolutionExit,
+                            controllers,
+                        )?])
+                    },
+                )?;
+            }
+        } else {
+            self.delayed_exiled_spells.remove(&exiled_id);
+            self.triggers.remove_delay_spell_tick(exiled_id);
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
+    }
+
     pub(super) fn execute_non_targeted_stack_op(
         &mut self,
         ctx: &mut RuleStepContext<'_>,
@@ -17,6 +212,32 @@ impl EffectWindow {
         spec: &StackOpSpec,
     ) -> Result<StepOutcome, EffectError> {
         match (&spec.target, &spec.op) {
+            (
+                StackTargetSelector::Targeted,
+                StackOpKind::DelayExileSpell {
+                    counter_kind,
+                    count,
+                },
+            ) => self.execute_delay_exile_spell(ctx, entry, index, *counter_kind, count),
+            (StackTargetSelector::Source, StackOpKind::TickDelayedExiledSpell(exiled_id)) => {
+                self.execute_tick_delayed_exiled_spell(ctx, entry, index, *exiled_id)
+            }
+            (
+                StackTargetSelector::Source,
+                StackOpKind::RegisterTurnFaceUpBeforeEvents { flags },
+            ) => {
+                if !flags.is_empty()
+                    && let Some(cast_entry_id) = self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.cast_stack_entries_this_resolution.last().copied())
+                {
+                    self.characteristics
+                        .pending_turn_face_up_before_events
+                        .insert(cast_entry_id, *flags);
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
             (
                 StackTargetSelector::Triggering,
                 StackOpKind::Counter {
@@ -36,10 +257,15 @@ impl EffectWindow {
                 StackTargetSelector::Triggering,
                 StackOpKind::Retarget {
                     single_target_only,
-                    new_target: Some(query),
+                    new_target,
+                    new_target_player,
                     ..
                 },
-            ) if !matches!(query.as_ref(), crate::toolbox::ObjectQuery::ZoneScan { .. }) => {
+            ) if new_target
+                .as_deref()
+                .is_some_and(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }))
+                || new_target_player.is_some() =>
+            {
                 let target_id = self
                     .execution_bindings(entry.id())
                     .and_then(|b| b.trigger.as_ref())
@@ -50,14 +276,17 @@ impl EffectWindow {
                         TriggerRelated::SpellCast(cast) => Some(cast.entry()),
                         _ => None,
                     });
+                let fixed_obj = new_target
+                    .as_deref()
+                    .filter(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }));
                 let mut changed = false;
                 if let Some(original) = target_id
                     && let Some(changes) = self.resolve_fixed_retarget(
                         entry,
                         original,
                         *single_target_only,
-                        Some(query),
-                        None,
+                        fixed_obj,
+                        new_target_player.as_deref(),
                     )?
                 {
                     let before_targets: Vec<TargetChoice> = self
@@ -89,8 +318,10 @@ impl EffectWindow {
                                 Ok(vec![
                                     crate::occurrence::RulesOccurrence::StackTargetsChanged {
                                         entry: original,
+                                        actor: entry.controller(),
                                         before: before_targets.clone(),
                                         after: after_targets.clone(),
+                                        suppress_source_name: None,
                                     },
                                 ])
                             },
@@ -222,6 +453,7 @@ impl EffectWindow {
                 StackOpKind::Retarget {
                     single_target_only,
                     new_target,
+                    new_target_player,
                     ..
                 },
             ) => {
@@ -238,16 +470,18 @@ impl EffectWindow {
                         .find(|s| matches!(s.kind(), StackKind::CardSpell(cid) if *cid == obj_id))
                         .map(|s| s.id())
                 });
+                let fixed_obj = new_target
+                    .as_deref()
+                    .filter(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }));
                 let mut changed = false;
                 if let Some(original) = target_id
-                    && let Some(query) = new_target.as_deref()
-                    && !matches!(query, crate::toolbox::ObjectQuery::ZoneScan { .. })
+                    && (fixed_obj.is_some() || new_target_player.is_some())
                     && let Some(changes) = self.resolve_fixed_retarget(
                         entry,
                         original,
                         *single_target_only,
-                        Some(query),
-                        None,
+                        fixed_obj,
+                        new_target_player.as_deref(),
                     )?
                 {
                     let before_targets: Vec<TargetChoice> = self
@@ -280,8 +514,10 @@ impl EffectWindow {
                                 Ok(vec![
                                     crate::occurrence::RulesOccurrence::StackTargetsChanged {
                                         entry: original,
+                                        actor: entry.controller(),
                                         before: before_targets.clone(),
                                         after: after_targets.clone(),
+                                        suppress_source_name: None,
                                     },
                                 ])
                             },
@@ -297,17 +533,42 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
-                StackTargetSelector::Targeted,
+                StackTargetSelector::Targeted | StackTargetSelector::Triggering,
                 StackOpKind::RetargetAtRandom {
                     exclude_controller_and_controlled,
                     include_recent_copies,
+                    single_target_only,
                 },
             ) => {
                 let mut entry_ids: Vec<StackEntryId> = Vec::new();
-                if let Ok(bound) = self.instruction_target(entry)
-                    && let TargetRef::Stack(orig_id) = bound.choice().target
-                {
-                    entry_ids.push(orig_id);
+                match &spec.target {
+                    StackTargetSelector::Triggering => {
+                        if let Some(trig_id) = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::TargetingEntry(id)
+                                | crate::occurrence::TriggerRelated::SpellCopied {
+                                    entry: id,
+                                    ..
+                                } => Some(*id),
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    Some(cast.entry())
+                                }
+                                _ => None,
+                            })
+                        {
+                            entry_ids.push(trig_id);
+                        }
+                    }
+                    _ => {
+                        if let Ok(bound) = self.instruction_target(entry)
+                            && let TargetRef::Stack(orig_id) = bound.choice().target
+                        {
+                            entry_ids.push(orig_id);
+                        }
+                    }
                 }
                 if *include_recent_copies && let Some(cursor) = self.resolution_cursor() {
                     for &copy_id in &cursor.results.copied_stack_entries_this_resolution {
@@ -317,6 +578,7 @@ impl EffectWindow {
                     }
                 }
                 let mut changed_count = 0usize;
+                let mut selected_any_random_target = false;
                 for target_id in entry_ids {
                     let Some(target_entry) = self
                         .window
@@ -328,7 +590,8 @@ impl EffectWindow {
                         continue;
                     };
                     let bound_targets = target_entry.targets().targets();
-                    if bound_targets.is_empty() {
+                    if bound_targets.is_empty() || (*single_target_only && bound_targets.len() != 1)
+                    {
                         continue;
                     }
                     let evaluated = self.evaluated_characteristics()?;
@@ -389,6 +652,7 @@ impl EffectWindow {
                         }
                     }
                     if any_slot_chosen {
+                        selected_any_random_target = true;
                         let before_targets: Vec<TargetChoice> =
                             bound_targets.iter().map(|b| b.choice()).collect();
                         let before_snap = self.rules_snapshot(None)?;
@@ -414,14 +678,37 @@ impl EffectWindow {
                                     Ok(vec![
                                         crate::occurrence::RulesOccurrence::StackTargetsChanged {
                                             entry: target_id,
+                                            actor: entry.controller(),
                                             before: before_targets.clone(),
                                             after: after_targets.clone(),
+                                            suppress_source_name: None,
                                         },
                                     ])
                                 },
                             )?;
                         }
                     }
+                }
+                if selected_any_random_target {
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_snap,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![
+                                crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                                    player: entry.controller(),
+                                    action:
+                                        crate::program::PlayerTriggerAction::SelectedTargetsAtRandom,
+                                },
+                            ])
+                        },
+                    )?;
                 }
                 if let Some(cursor) = self.resolution_cursor_mut() {
                     cursor.results.last_action_succeeded = changed_count > 0;
@@ -866,6 +1153,8 @@ impl EffectWindow {
                 StackOpKind::CopyForEachOther {
                     filter,
                     include_players,
+                    include_stack_entries,
+                    include_non_battlefield_cards,
                     copy_controller,
                 },
             ) => {
@@ -959,6 +1248,23 @@ impl EffectWindow {
                         )?;
                         let mut candidates: Vec<TargetRef> =
                             obj_candidates.into_iter().map(TargetRef::Object).collect();
+                        if *include_stack_entries {
+                            for stack_entry in self.window.entries() {
+                                if stack_entry.id() != target_id && stack_entry.id() != entry.id() {
+                                    candidates.push(TargetRef::Stack(stack_entry.id()));
+                                }
+                            }
+                        }
+                        if *include_non_battlefield_cards {
+                            for obj in self.window.cards().iter() {
+                                if !matches!(
+                                    obj.zone(),
+                                    ObjectZone::Battlefield | ObjectZone::Stack
+                                ) {
+                                    candidates.push(TargetRef::Object(obj.id()));
+                                }
+                            }
+                        }
                         if *include_players {
                             for seat in self.window.apnap_players()? {
                                 candidates.push(TargetRef::Player(seat));
@@ -1203,7 +1509,12 @@ impl EffectWindow {
                 }
             }
         }
-        if self.allocate_mana_from_pool(caster, &price).is_none() {
+        if self.allocate_mana_from_pool(caster, &price).is_none()
+            && (!spec.land_mana_abilities_only
+                || self
+                    .plan_land_mana_for_cost(caster, &price, evaluated)
+                    .is_none())
+        {
             return Ok(false);
         }
         // Check target availability for targeted spells.
@@ -1288,6 +1599,11 @@ impl EffectWindow {
                         .env
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
                 }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1333,6 +1649,11 @@ impl EffectWindow {
                         .env
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
                 }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1348,12 +1669,11 @@ impl EffectWindow {
 
         if is_land && spec.allow_lands {
             let before = self.rules_snapshot(None)?;
-            let (window, record) = self.window.record_land_play_replaced(
+            let (window, record) = self.window.record_land_play_during_resolution(
                 self.window.revision(),
                 caster,
                 card_id,
                 ObjectDestination::Battlefield { controller: caster },
-                true,
             )?;
             self.window = window;
             let count = self
@@ -1391,6 +1711,11 @@ impl EffectWindow {
                 cursor.results.last_action_count = Some(1.into());
                 if let Some(slot) = spec.bind_succeeded {
                     cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
                 }
             }
             self.advance_instruction()?;
@@ -1432,18 +1757,66 @@ impl EffectWindow {
                 }
             }
         }
-        let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price) else {
-            if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.results.last_action_succeeded = false;
-                cursor.results.last_action_count = Some(0.into());
-                if let Some(slot) = spec.bind_succeeded {
-                    cursor
-                        .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                }
+        let mana_payment = match self.allocate_mana_from_pool(caster, &price) {
+            Some(payment) => payment,
+            None if spec.land_mana_abilities_only => {
+                let Some(plan) = self.plan_land_mana_for_cost(caster, &price, &evaluated) else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                self.activate_planned_land_mana(entry.id(), index, caster, &plan, ctx.append)?;
+                let Some(payment) = self.allocate_mana_from_pool(caster, &price) else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                payment
             }
-            self.advance_instruction()?;
-            return Ok(StepOutcome::Continue);
+            None => {
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = false;
+                    cursor.results.last_action_count = Some(0.into());
+                    if let Some(slot) = spec.bind_succeeded {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                    if let Some(slot) = spec.bind_cast_as_spell {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
         };
         let auto_target = match &program.kind {
             crate::program::ProgramKind::Spell(spell)
@@ -1553,6 +1926,9 @@ impl EffectWindow {
                 if let Some(slot) = spec.bind_succeeded {
                     cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
                 }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1565,8 +1941,30 @@ impl EffectWindow {
             pay_suspend_cost: spec.pay_suspend_cost,
             exile_if_would_go_to_graveyard: spec.exile_if_would_go_to_graveyard,
         };
-        let (cast_state, _, journal) = self
-            .cast_in_context(
+        let (cast_state, _, journal) = if spec.face_down_creature {
+            let mut announced = self.clone();
+            announced.window.set_orientation(
+                card_id,
+                Some(crate::face_down::FaceDownKind::FaceDownCreature),
+            )?;
+            announced
+                .cast_in_context(
+                    announced.revision,
+                    caster,
+                    card_id,
+                    None,
+                    payment,
+                    None,
+                    Some(suspend::ResolvingCast {
+                        parent: entry.id(),
+                        kind: suspend::ExileCastAbility::ImmediateCast,
+                        mana_abilities: &[],
+                        immediate_override: Some(&ov),
+                    }),
+                )?
+                .into_parts()
+        } else {
+            self.cast_in_context(
                 self.revision,
                 caster,
                 card_id,
@@ -1580,7 +1978,8 @@ impl EffectWindow {
                     immediate_override: Some(&ov),
                 }),
             )?
-            .into_parts();
+            .into_parts()
+        };
         let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
         *self = cast_state;
         ctx.append.append(journal);
@@ -1596,9 +1995,225 @@ impl EffectWindow {
             if let Some(slot) = spec.bind_succeeded {
                 cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
             }
+            if let Some(slot) = spec.bind_cast_as_spell {
+                cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+            }
         }
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)
+    }
+
+    /// Plan a minimal set of untapped lands controlled by `caster` whose tap mana abilities
+    /// (combined with `caster`'s existing floating mana pool) pay `price`.
+    /// Strictly excludes nonland mana sources and taps no excess lands (Word of Command).
+    fn plan_land_mana_for_cost(
+        &self,
+        caster: SeatId,
+        price: &crate::mana::ManaCost,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<Vec<(ObjectId, crate::mana::ManaType, RulesInteger)>> {
+        let mut pool: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for mt in crate::mana::ManaType::ALL {
+            let amt = self.mana(caster, mt);
+            if amt.is_positive() {
+                pool.insert(mt, amt);
+            }
+        }
+        let mut need_req: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for (&mt, req) in &price.required {
+            if !req.is_positive() {
+                continue;
+            }
+            let from_pool = pool.get(&mt).cloned().unwrap_or_else(|| 0.into());
+            if from_pool >= *req {
+                let rem = from_pool.minus(req);
+                if rem.is_positive() {
+                    pool.insert(mt, rem);
+                } else {
+                    pool.remove(&mt);
+                }
+            } else {
+                pool.remove(&mt);
+                need_req.insert(mt, req.minus(&from_pool));
+            }
+        }
+        let pool_total: RulesInteger = pool
+            .values()
+            .fold(RulesInteger::from(0), |acc, v| acc.plus(v));
+        let mut need_gen = price.generic.minus(&pool_total).max(0.into());
+        if need_req.is_empty() && !need_gen.is_positive() {
+            return Some(Vec::new());
+        }
+
+        // Collect untapped lands controlled by `caster` with simple tap mana abilities.
+        let mut land_sources: Vec<(ObjectId, Vec<(crate::mana::ManaType, RulesInteger)>)> =
+            Vec::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield
+                || perm.controller != Some(caster)
+                || perm.tapped != Some(false)
+                || !perm.has_type(CardType::Land)
+                || self.window.cards().phased_out_under(perm.object).is_some()
+            {
+                continue;
+            }
+            if perm.has_type(CardType::Creature)
+                && !perm.has_keyword(KeywordAbility::Haste)
+                && self
+                    .window
+                    .cards()
+                    .get(perm.object)
+                    .is_some_and(|c| c.has_continuous_control_since_turn_start() != Some(true))
+            {
+                continue;
+            }
+            let mut options: Vec<(crate::mana::ManaType, RulesInteger)> = Vec::new();
+            for ab_ref in perm.mana_abilities() {
+                match ab_ref {
+                    crate::mana::ManaAbilityRef::BasicLand(basic) => {
+                        let mt = match basic {
+                            crate::land::BasicLandType::Plains => crate::mana::ManaType::White,
+                            crate::land::BasicLandType::Island => crate::mana::ManaType::Blue,
+                            crate::land::BasicLandType::Swamp => crate::mana::ManaType::Black,
+                            crate::land::BasicLandType::Mountain => crate::mana::ManaType::Red,
+                            crate::land::BasicLandType::Forest => crate::mana::ManaType::Green,
+                        };
+                        if !options.iter().any(|(t, _)| *t == mt) {
+                            options.push((mt, 1.into()));
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::GrantedAnyColor(_) => {
+                        for mt in [
+                            crate::mana::ManaType::White,
+                            crate::mana::ManaType::Blue,
+                            crate::mana::ManaType::Black,
+                            crate::mana::ManaType::Red,
+                            crate::mana::ManaType::Green,
+                        ] {
+                            if !options.iter().any(|(t, _)| *t == mt) {
+                                options.push((mt, 1.into()));
+                            }
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::GrantedFixedColor(_, mt) => {
+                        if !options.iter().any(|(t, _)| *t == mt) {
+                            options.push((mt, 1.into()));
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::Printed(ab_id) => {
+                        if let Some(ab) = perm.printed_text.mana.iter().find(|a| a.id == ab_id) {
+                            match &ab.output {
+                                crate::mana::ManaOutput::Fixed(map) if map.len() == 1 => {
+                                    if let Some((&mt, amt)) = map.iter().next()
+                                        && amt.is_positive()
+                                    {
+                                        options.push((mt, amt.clone()));
+                                    }
+                                }
+                                crate::mana::ManaOutput::ChooseColor { amount, colors }
+                                    if amount.is_positive() =>
+                                {
+                                    for mt in colors {
+                                        options.push((*mt, amount.clone()));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::Inherited(_)
+                    | crate::mana::ManaAbilityRef::PayLifeRule(_)
+                    | crate::mana::ManaAbilityRef::Emblem(_, _) => {}
+                }
+            }
+            if !options.is_empty() {
+                land_sources.push((perm.object, options));
+            }
+        }
+        // Prefer single-option lands before multi-option lands so dual lands stay flexible.
+        land_sources.sort_by_key(|(id, opts)| (opts.len(), *id));
+
+        let mut used = BTreeSet::new();
+        let mut plan: Vec<(ObjectId, crate::mana::ManaType, RulesInteger)> = Vec::new();
+
+        // 1. Satisfy required colors first.
+        let req_colors: Vec<crate::mana::ManaType> = need_req.keys().copied().collect();
+        for mt in req_colors {
+            while let Some(rem) = need_req.get(&mt).cloned() {
+                if !rem.is_positive() {
+                    need_req.remove(&mt);
+                    break;
+                }
+                let picked = land_sources.iter().find_map(|(id, opts)| {
+                    if used.contains(id) {
+                        return None;
+                    }
+                    opts.iter()
+                        .find(|(t, _)| *t == mt)
+                        .map(|(_, amt)| (*id, amt.clone()))
+                });
+                let (land_id, amt) = picked?;
+                used.insert(land_id);
+                plan.push((land_id, mt, amt.clone()));
+                if amt >= rem {
+                    let overflow = amt.minus(&rem);
+                    need_req.remove(&mt);
+                    need_gen = need_gen.minus(&overflow).max(0.into());
+                } else {
+                    need_req.insert(mt, rem.minus(&amt));
+                }
+            }
+        }
+
+        // 2. Satisfy remaining generic mana.
+        while need_gen.is_positive() {
+            let picked = land_sources.iter().find_map(|(id, opts)| {
+                if used.contains(id) {
+                    return None;
+                }
+                opts.first().map(|(mt, amt)| (*id, *mt, amt.clone()))
+            });
+            let (land_id, mt, amt) = picked?;
+            used.insert(land_id);
+            plan.push((land_id, mt, amt.clone()));
+            need_gen = need_gen.minus(&amt).max(0.into());
+        }
+
+        Some(plan)
+    }
+
+    fn activate_planned_land_mana(
+        &mut self,
+        entry_id: crate::stack_window::StackEntryId,
+        index: usize,
+        caster: SeatId,
+        plan: &[(ObjectId, crate::mana::ManaType, RulesInteger)],
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        if plan.is_empty() {
+            return Ok(());
+        }
+        let before = self.rules_snapshot(None)?;
+        let land_ids: Vec<ObjectId> = plan.iter().map(|(id, _, _)| *id).collect();
+        let (window, changes) = self.window.tap_for_effect(entry_id, &land_ids)?;
+        self.window = window;
+        for (_, mt, amt) in plan {
+            let slot = self.mana.entry((caster, *mt)).or_insert_with(|| 0.into());
+            *slot = slot.plus(amt);
+        }
+        let occs =
+            occurrence_flow::status_occurrences(changes, crate::occurrence::StatusReason::Effect);
+        self.emit_from(
+            EventCause::Instruction {
+                entry: entry_id,
+                instruction: index,
+            },
+            &before,
+            None,
+            append,
+            |_, _, _| Ok(occs),
+        )?;
+        Ok(())
     }
 
     /// Execute [`StackOpKind::CreateNamedCardCopy`] (CR 707.13, e.g. Garth One-Eye).

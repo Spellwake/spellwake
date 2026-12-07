@@ -53,6 +53,8 @@ export function updates(items: readonly unknown[]): Update[] {
     const parsed = notificationSchema.safeParse(item);
     if (!parsed.success) return [];
     const { id, sourceKind, sourceRef, body, readAt } = parsed.data;
+    // Direct messages have their own threads & unread counters; never leak into Updates.
+    if (sourceKind === "dm_message") return [];
     const isNew = readAt === null;
     if (sourceKind === "room_invite") {
       // One that names no lobby is still shown, and leads nowhere.

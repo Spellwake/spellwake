@@ -104,7 +104,7 @@ pub(super) fn compile(
             Some((condition, minimum, maximum, distinct_targets))
         });
         if line=="Myriad" {
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::myriad())),Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) }])));
+            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::myriad())),Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, expires_end_of_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) }])));
         } else if line == "Whenever you cast a planeswalker spell, you may return this card from your graveyard to the battlefield." {
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(spellwake_engine::program::PlayerRelation::Controller, spellwake_engine::program::SpellFilter::of_type(spellwake_engine::program::CardType::Planeswalker)).in_zone(spellwake_engine::program::TriggerZone::Graveyard),ExecutableBody::new(BodyTarget::None,vec![
                 Instruction::OptionalSequence { chooser:ResolvingPlayer::Controller, instructions: 1 },crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_battlefield(false),
@@ -237,6 +237,10 @@ pub(super) fn compile(
                                 blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
                             },
                         ),
                         Instruction::BranchCondition {
@@ -324,6 +328,7 @@ pub(super) fn compile(
                 random: false,
                 dynamic_max: None,
                 optional: false,
+                conditional_maximum: None,
             })));
         } else if let Some(effect) = line.strip_prefix("Magecraft — Whenever you cast or copy an instant or sorcery spell, ") {
             triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::SpellCast { caster: spellwake_engine::program::TriggerPlayerScope::Relation(spellwake_engine::program::PlayerRelation::Controller), filter: spellwake_engine::program::SpellFilter::instant_or_sorcery(), self_cast: false, include_copy: true, min_mana_value: None }), body(effect, &card.name, vocabulary)?));
@@ -1626,6 +1631,7 @@ pub(super) fn body(
                     own_step_only: false,
                     step_owner: None,
                     skip_current_turn: false,
+                    expires_end_of_turn: false,
                     body: Box::new(ExecutableBody::new(
                         BodyTarget::None,
                         vec![Instruction::ZoneOp(Box::new(

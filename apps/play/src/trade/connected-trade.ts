@@ -11,6 +11,7 @@ import { useWholeInventory } from "../collection/connected-inventory";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { usePackProducts } from "../data/economy-queries";
 import { scryfallImage } from "../data/scryfall-images";
+import { formatPrintingTreatment } from "../cosmetics/card-foils";
 import {
   capQuantity,
   COINS_ID,
@@ -50,6 +51,7 @@ type ResolvedPrintingMeta = {
 
 type ResolvedPackMeta = {
   name: string;
+  setCode?: string | null | undefined;
   setName: string;
 };
 
@@ -67,6 +69,9 @@ function assetFromSessionItem(
       name: existing.name,
       detail: existing.detail,
       artUrl: existing.artUrl,
+      faceUrl: existing.faceUrl ?? null,
+      setCode: existing.setCode ?? null,
+      finish: existing.finish ?? null,
       setName: existing.setName,
       quantity: Number(item.quantity) || 0,
     };
@@ -88,6 +93,9 @@ function assetFromSessionItem(
           : "Booster pack"),
       detail: product?.setName ?? null,
       artUrl: null,
+      setCode:
+        product?.setCode ??
+        (typeof raw["setCode"] === "string" ? raw["setCode"] : null),
       setName:
         product?.setName ??
         (typeof raw["setName"] === "string" ? raw["setName"] : null),
@@ -122,6 +130,9 @@ function assetFromSessionItem(
     name,
     detail: [setCode, finish].filter(Boolean).join(" · ") || null,
     artUrl: extRef ? scryfallImage(extRef, "art_crop") : null,
+    faceUrl: extRef ? scryfallImage(extRef, "normal") : null,
+    setCode,
+    finish: resolved?.finish ?? (typeof raw["finish"] === "string" ? raw["finish"] : "nonfoil"),
     setName:
       resolved?.setName ??
       (typeof raw["setName"] === "string" ? raw["setName"] : null),
@@ -160,13 +171,19 @@ export function useConnectedTrade(partnerId: string): TradeSource {
   const summary = useAccountSummary();
   const inventory = useWholeInventory();
   const isValidPartner = identifierSchema.safeParse(partnerId).success;
-  const owner =
-    state.status === "ready" && state.session.accountId
-      ? { ...state.session, accountId: state.session.accountId }
-      : null;
+  const owner = useMemo(
+    () =>
+      state.status === "ready" && state.session.accountId
+        ? { ...state.session, accountId: state.session.accountId }
+        : null,
+    [state],
+  );
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [session, setSession] = useState<TradeSession | null>(null);
+  const sessionRef = useRef<TradeSession | null>(null);
+  sessionRef.current = session;
+  const offerQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [initState, setInitState] = useState<"idle" | "loading" | "failed">(
     "idle",
   );
@@ -174,13 +191,10 @@ export function useConnectedTrade(partnerId: string): TradeSource {
   const [unconfirmed, setUnconfirmed] = useState<boolean>(false);
   const [isChecking, setIsChecking] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const creatingRef = useRef(false);
 
   // Locate an existing active session with this partner, or create one.
   useEffect(() => {
-    if (!owner || !services || !isValidPartner || creatingRef.current) return;
-    if (sessionId) return;
-    creatingRef.current = true;
+    if (!owner || !services || !isValidPartner || sessionId) return;
     setInitState("loading");
     let cancelled = false;
     (async () => {
@@ -190,7 +204,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           state: "active",
           limit: 50,
         });
-        if (!cancelled && existing.status === "success") {
+        if (cancelled) return;
+        if (existing.status === "success") {
           const match = existing.data.items.find(
             (s) =>
               (s.initiator.id === owner.accountId &&
@@ -221,8 +236,6 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         }
       } catch {
         if (!cancelled) setInitState("failed");
-      } finally {
-        creatingRef.current = false;
       }
     })();
     return () => {
@@ -322,7 +335,12 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           definitionId: p.definitionId,
           setCode: p.set.code?.toUpperCase() ?? null,
           setName: p.set.name,
-          finish: p.finish,
+          finish: formatPrintingTreatment({
+            finish: p.finish,
+            promoTypes: p.promoTypes ?? null,
+            frameEffects: p.frameEffects ?? null,
+            borderColor: p.borderColor ?? null,
+          }),
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -357,6 +375,9 @@ export function useConnectedTrade(partnerId: string): TradeSource {
                 .filter(Boolean)
                 .join(" · ") || null,
             artUrl: scryfallImage(p.externalPrintingRef, "art_crop"),
+            faceUrl: scryfallImage(p.externalPrintingRef, "normal"),
+            setCode: p.setCode,
+            finish: p.finish,
             setName: p.setName,
             owned,
           });
@@ -368,6 +389,9 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             name: product?.name ?? "Booster pack",
             detail: product?.setName ?? null,
             artUrl: null,
+            faceUrl: null,
+            setCode: product?.setCode ?? null,
+            finish: null,
             setName: product?.setName ?? null,
             owned,
           });
@@ -417,36 +441,52 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     [session, isInitiator, holdingsMap, resolvedPrintings, packNames],
   );
 
-  const pushOffer = useCallback(
-    async (nextLines: OfferLine[]) => {
-      if (!owner || !services || !session || session.state !== "active") return;
-      const coins = nextLines.find((l) => l.kind === "coin")?.quantity ?? 0;
-      const items = nextLines
-        .filter((l) => l.kind !== "coin" && l.quantity > 0)
-        .map((l) => ({ assetId: l.id, quantity: l.quantity }));
-      try {
-        const bearer = await ownerBearer(services, owner);
-        const res = await services.api.updateTradeSessionOffer(
-          bearer,
-          session.id,
-          {
-            expectedRevision: Number(session.revision),
-            coins,
-            items,
-          },
-        );
-        if (res.status === "success") {
-          setSession(res.data.session);
-          setNotice(null);
-        } else {
-          setNotice("Couldn’t update offer.");
-          void detailQuery.refetch();
-        }
-      } catch {
-        setNotice("Couldn’t reach the server.");
-      }
+  const applyOfferMutation = useCallback(
+    (
+      computeNext: (
+        currentSession: TradeSession,
+      ) => { coins: number; items: { assetId: string; quantity: number }[] },
+    ) => {
+      if (!owner || !services) return;
+      offerQueueRef.current = offerQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          let active = sessionRef.current;
+          if (!active || active.state !== "active") return;
+          const sendOnce = async (target: TradeSession) => {
+            const payload = computeNext(target);
+            const bearer = await ownerBearer(services, owner);
+            return services.api.updateTradeSessionOffer(bearer, target.id, {
+              expectedRevision: Number(target.revision),
+              coins: payload.coins,
+              items: payload.items,
+            });
+          };
+          try {
+            let res = await sendOnce(active);
+            if (res.status !== "success") {
+              const fresh = await detailQuery.refetch();
+              if (fresh.data && fresh.data.state === "active") {
+                sessionRef.current = fresh.data;
+                setSession(fresh.data);
+                active = fresh.data;
+                res = await sendOnce(active);
+              }
+            }
+            if (res.status === "success") {
+              sessionRef.current = res.data.session;
+              setSession(res.data.session);
+              setNotice(null);
+            } else {
+              setNotice("Couldn’t update offer.");
+              void detailQuery.refetch();
+            }
+          } catch {
+            setNotice("Couldn’t reach the server.");
+          }
+        });
     },
-    [owner, services, session, detailQuery],
+    [owner, services, detailQuery],
   );
 
   const setQuantity = useCallback(
@@ -455,47 +495,152 @@ export function useConnectedTrade(partnerId: string): TradeSource {
       const capped = held
         ? capQuantity(quantity, held.owned)
         : Math.max(0, Math.floor(quantity));
-      const exists = ownLines.some((l) => l.id === assetId);
-      const next = exists
-        ? ownLines
-            .map((l) => (l.id === assetId ? { ...l, quantity: capped } : l))
-            .filter((l) => l.quantity > 0)
-        : capped > 0 && held
-          ? [...ownLines, { ...held, quantity: capped }]
-          : ownLines;
-      void pushOffer(next);
+      applyOfferMutation((currentSession) => {
+        const mineIsInitiator =
+          owner ? currentSession.initiator.id === owner.accountId : true;
+        const currentCoins = Number(
+          mineIsInitiator
+            ? currentSession.initiatorCoins
+            : currentSession.counterpartyCoins,
+        ) || 0;
+        const currentItems = (
+          mineIsInitiator
+            ? currentSession.initiatorItems
+            : currentSession.counterpartyItems
+        )
+          .map((item) => ({
+            assetId: item.assetId,
+            quantity: Number(item.quantity) || 0,
+          }))
+          .filter((item) => item.quantity > 0);
+
+        if (assetId === COINS_ID) {
+          return { coins: capped, items: currentItems };
+        }
+        const exists = currentItems.some((item) => item.assetId === assetId);
+        const nextItems = exists
+          ? currentItems
+              .map((item) =>
+                item.assetId === assetId ? { ...item, quantity: capped } : item,
+              )
+              .filter((item) => item.quantity > 0)
+          : capped > 0
+            ? [...currentItems, { assetId, quantity: capped }]
+            : currentItems;
+        return { coins: currentCoins, items: nextItems };
+      });
     },
-    [holdingsMap, ownLines, pushOffer],
+    [holdingsMap, owner, applyOfferMutation],
   );
 
   const add = useCallback(
     (assetId: string) => {
-      const current = ownLines.find((l) => l.id === assetId)?.quantity ?? 0;
-      setQuantity(assetId, current + 1);
+      const held = holdingsMap.get(assetId);
+      applyOfferMutation((currentSession) => {
+        const mineIsInitiator =
+          owner ? currentSession.initiator.id === owner.accountId : true;
+        const currentCoins = Number(
+          mineIsInitiator
+            ? currentSession.initiatorCoins
+            : currentSession.counterpartyCoins,
+        ) || 0;
+        const currentItems = (
+          mineIsInitiator
+            ? currentSession.initiatorItems
+            : currentSession.counterpartyItems
+        )
+          .map((item) => ({
+            assetId: item.assetId,
+            quantity: Number(item.quantity) || 0,
+          }))
+          .filter((item) => item.quantity > 0);
+
+        if (assetId === COINS_ID) {
+          const nextCoins = held
+            ? capQuantity(currentCoins + 1, held.owned)
+            : currentCoins + 1;
+          return { coins: nextCoins, items: currentItems };
+        }
+        const existing = currentItems.find((item) => item.assetId === assetId);
+        const nextQty = (existing?.quantity ?? 0) + 1;
+        const capped = held ? capQuantity(nextQty, held.owned) : nextQty;
+        const nextItems = existing
+          ? currentItems.map((item) =>
+              item.assetId === assetId ? { ...item, quantity: capped } : item,
+            )
+          : capped > 0
+            ? [...currentItems, { assetId, quantity: capped }]
+            : currentItems;
+        return { coins: currentCoins, items: nextItems };
+      });
     },
-    [ownLines, setQuantity],
+    [holdingsMap, owner, applyOfferMutation],
   );
 
   const setReadyFlag = useCallback(
     async (ready: boolean, kind: "ready" | "edit") => {
       if (!owner || !services || !session || pending) return;
       setPending(kind);
+      const offerFingerprint = (s: TradeSession) =>
+        JSON.stringify({
+          ic: s.initiatorCoins,
+          cc: s.counterpartyCoins,
+          ii: s.initiatorItems.map((i) => [i.assetId, i.quantity]),
+          ci: s.counterpartyItems.map((i) => [i.assetId, i.quantity]),
+        });
       try {
         const bearer = await ownerBearer(services, owner);
-        const res = await services.api.setTradeSessionReady(
+        let res = await services.api.setTradeSessionReady(
           bearer,
           session.id,
           Number(session.revision),
           ready,
         );
+        const isRevisionConflict =
+          res.status === "fail" &&
+          typeof res.data === "object" &&
+          res.data !== null &&
+          "revision" in res.data &&
+          res.data.revision === "conflict";
+        if (isRevisionConflict) {
+          const fresh = await services.api.tradeSessionDetail(
+            bearer,
+            session.id,
+          );
+          if (fresh.status === "success" && fresh.data.session.state === "active") {
+            const latest = fresh.data.session;
+            setSession(latest);
+            // If only readiness changed (e.g., both players clicked Ready within the
+            // same poll window) and offers are identical, safely retry once.
+            if (!ready || offerFingerprint(latest) === offerFingerprint(session)) {
+              res = await services.api.setTradeSessionReady(
+                bearer,
+                latest.id,
+                Number(latest.revision),
+                ready,
+              );
+            } else {
+              setNotice("Offers changed — review before readying.");
+              return;
+            }
+          }
+        }
         if (res.status === "success") {
           setSession(res.data.session);
           setNotice(null);
         } else {
+          const isUneven =
+            res.status === "fail" &&
+            typeof res.data === "object" &&
+            res.data !== null &&
+            "value" in res.data &&
+            res.data.value === "uneven_trade";
           setNotice(
-            ready
-              ? "Couldn’t mark ready. Check your items."
-              : "Couldn’t reopen items for editing.",
+            isUneven
+              ? "Uneven trade — balance offers before readying."
+              : ready
+                ? "Couldn’t mark ready. Check your items."
+                : "Couldn’t unready right now.",
           );
           void detailQuery.refetch();
         }
@@ -508,8 +653,10 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     [owner, services, session, pending, detailQuery],
   );
 
+  const settleInFlightRef = useRef(false);
   const trade = useCallback(async () => {
-    if (!owner || !services || !session || pending) return;
+    if (!owner || !services || !session || settleInFlightRef.current) return;
+    settleInFlightRef.current = true;
     setPending("trade");
     try {
       const bearer = await ownerBearer(services, owner);
@@ -532,7 +679,14 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           ]);
         }
       } else if (res.status === "fail") {
-        setNotice("Trade terms changed. Review and confirm again.");
+        const stillCounting =
+          typeof res.data === "object" &&
+          res.data !== null &&
+          "countdown" in res.data &&
+          res.data.countdown === "in_progress";
+        if (!stillCounting) {
+          setNotice("Trade terms changed. Review and try again.");
+        }
         void detailQuery.refetch();
       } else {
         setUnconfirmed(true);
@@ -540,9 +694,27 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     } catch {
       setUnconfirmed(true);
     } finally {
+      settleInFlightRef.current = false;
       setPending(null);
     }
-  }, [owner, services, session, pending, queries, detailQuery]);
+  }, [owner, services, session, queries, detailQuery]);
+
+  // Automatically settle when the 5-second server countdown reaches zero.
+  const countdownEndsAt = session?.countdownEndsAt ?? null;
+  const bothReady =
+    session?.state === "active" &&
+    session.initiatorReady &&
+    session.counterpartyReady;
+  useEffect(() => {
+    if (!bothReady || !countdownEndsAt || unconfirmed) return;
+    const endMs = Date.parse(countdownEndsAt);
+    if (!Number.isFinite(endMs)) return;
+    const delayMs = Math.max(0, endMs - Date.now() + 120);
+    const timer = window.setTimeout(() => {
+      void trade();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [bothReady, countdownEndsAt, unconfirmed, session?.revision, trade]);
 
   const cancel = useCallback(async () => {
     if (!owner || !services || !session || pending) return;
@@ -609,9 +781,13 @@ export function useConnectedTrade(partnerId: string): TradeSource {
       id: partner.id,
       name: partner.username,
       portrait: partnerIdentity.portrait,
+      sealId: partnerIdentity.sealId,
     },
     own: { status: ownStatus, lines: ownLines },
     other: { status: otherStatus, lines: otherLines },
+    countdownEndsAt: session.countdownEndsAt ?? null,
+    expiresAt: session.expiresAt ?? null,
+    unevenTrade: session.unevenTrade ?? false,
     holdings,
     holdingsState:
       inventory.isPending || labels.isPending

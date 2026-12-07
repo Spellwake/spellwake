@@ -48,6 +48,7 @@ import { EventDeckbuildPage } from "./events/EventDeckbuildPage";
 import { TournamentHubPage } from "./events/TournamentHubPage";
 import { OnboardingRoute } from "./onboarding/OnboardingRoute";
 import { MilestonesPage } from "./league/MilestonesPage";
+import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
 const gated = (element: ReactElement): ReactElement => (
@@ -91,6 +92,7 @@ const router = createBrowserRouter(
   [
     {
       element: <AppShell />,
+      errorElement: <RouteErrorBoundary />,
       children: [
         { index: true, element: <Navigate to="/collection/decks" replace /> },
         {
@@ -180,7 +182,11 @@ const router = createBrowserRouter(
         },
         { path: "collection/cards", element: gated(<CardsRoute />) },
         { path: "collection/packs", element: gated(<PacksRoute />) },
-        { path: "collection/trade/:personId", element: gated(<TradeRoute />) },
+        {
+          path: "collection/trade/:personId",
+          handle: entry,
+          element: gated(<TradeRoute />),
+        },
         { path: "market/listings", element: gated(<ListingsRoute />) },
         { path: "market/predictions", element: gated(<PredictionsRoute />) },
         { path: "market/supply", element: gated(<SupplyRoute />) },
@@ -259,7 +265,7 @@ const router = createBrowserRouter(
         },
         {
           path: "default-settings",
-          element: <Navigate to="/collection/decks?defaults=true" replace />,
+          element: <Navigate to="/collection/decks?cosmetics=owned" replace />,
         },
         {
           path: "account",

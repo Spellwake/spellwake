@@ -153,7 +153,7 @@ export type PublicProfileSource =
       portrait: Portrait | null;
       badge: BadgeChoice;
       sealId: PortraitSealId;
-      /** The season these ranks belong to, such as "Oct–Dec 2026". */
+      /** The season these ranks belong to, such as "26-Q4". */
       season: string | null;
       /**
        * This season's public ranks. An empty list is a player with no ranked
@@ -167,4 +167,19 @@ export type PublicProfileSource =
        * permitted, which includes while permission is still being checked.
        */
       message: (() => Promise<Outcome>) | null;
+      /** Social relationship & actions for another player's profile. */
+      social?: {
+        relationship: "friend" | "incoming" | "outgoing" | "none";
+        isBlocked: boolean;
+        act: (
+          action:
+            | "add"
+            | "accept"
+            | "decline"
+            | "cancel"
+            | "remove"
+            | "block"
+            | "unblock",
+        ) => Promise<Outcome>;
+      } | null;
     };

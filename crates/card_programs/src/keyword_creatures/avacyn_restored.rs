@@ -339,7 +339,7 @@ fn spell(name: &str, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Option
                         "three 1/1 red Human creature tokens with haste",
                         vocabulary,
                     )?,
-                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::End), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::End), own_step_only: false, step_owner: None, skip_current_turn: false, expires_end_of_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
                 ],
             )
         }
@@ -814,6 +814,7 @@ fn enchantment(
                     id: StaticAbilityId(0),
                     modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                         any_player: true,
+                        opponents_only: false,
                         matching: spellwake_engine::program::SpellFilter::instant_or_sorcery(),
                         amount: spellwake_engine::characteristics::SpellDiscount::Fixed(
                             std::num::NonZeroU8::new(2)?,
@@ -1700,7 +1701,7 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false, opponents_only: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } });
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::self_attacks(),

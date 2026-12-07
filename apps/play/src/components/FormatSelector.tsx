@@ -1,36 +1,46 @@
 import { useMemo, type ReactElement } from "react";
 import { SelectMenu } from "@spellwake/ui";
+import { filterFormatsByScope, type FormatScope } from "../data/formats";
 import type { FormatChoice } from "../decks/deck-sources";
 
 export const ALL_FORMATS_LABEL = "All formats";
 
 /**
  * Canonical alphabetically-sorted format selector shared across Deck Shelf,
- * Deck Builder, and any other surface that chooses a supported paper format.
+ * Deck Builder, Card Filters, and any other surface that chooses a format.
+ * Pass `scope="constructed"` to exclude Limited formats (Draft, Sealed).
  */
 export function FormatSelector({
   formats,
   value,
   onValueChange,
+  scope = "all",
   valueMode = "id",
   includeAll = false,
   allLabel = ALL_FORMATS_LABEL,
   label = "Format",
+  variant = "form",
+  size,
   disabled,
 }: {
   formats: readonly FormatChoice[];
   value: string;
   onValueChange: (value: string) => void;
-  /** Whether option values are format IDs (builder) or format names (URL-synced shelf). */
+  /** Restrict choices to constructed-only, limited-only, or all formats. */
+  scope?: FormatScope;
+  /** Whether option values are format IDs (builder) or format names (URL-synced shelf/filters). */
   valueMode?: "id" | "name";
   /** Prepend an "All formats" option at the top for filterable views. */
   includeAll?: boolean;
   allLabel?: string;
   label?: string;
+  variant?: "form" | "toolbar";
+  size?: "default" | "compact";
   disabled?: boolean;
 }): ReactElement {
   const options = useMemo(() => {
-    const sorted = [...formats].sort((a, b) => a.name.localeCompare(b.name));
+    const scoped = filterFormatsByScope(formats, scope);
+    const sorted = [...scoped].sort((a, b) => a.name.localeCompare(b.name));
     const items = sorted.map(({ id, name }) => ({
       value: valueMode === "id" ? id : name,
       label: name,
@@ -38,14 +48,16 @@ export function FormatSelector({
     return includeAll
       ? [{ value: allLabel, label: allLabel }, ...items]
       : items;
-  }, [formats, valueMode, includeAll, allLabel]);
+  }, [formats, scope, valueMode, includeAll, allLabel]);
 
   return (
     <SelectMenu
       label={label}
+      variant={variant}
       value={value}
       options={options}
       onValueChange={onValueChange}
+      {...(size !== undefined ? { size } : {})}
       {...(disabled !== undefined ? { disabled } : {})}
     />
   );

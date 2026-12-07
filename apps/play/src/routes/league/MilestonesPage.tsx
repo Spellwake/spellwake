@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -18,43 +18,92 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import {
+  Ankh,
+  Ban,
+  Bolt,
+  BoltLightning,
+  Bomb,
+  BookSkull,
+  BookSparkles,
+  BoxOpen,
+  Burst,
   Cards,
+  CardsBlank,
   ChevronLeft,
   ChevronRight,
+  ClawMarks,
+  Crown,
+  CrystalBall,
+  Cubes,
+  DiceD20,
+  Dove,
   Dragon,
+  Droplet,
+  Explosion,
   Fire,
+  FireFlameCurved,
+  FlagCheckered,
+  Gear,
+  Gears,
   Gem,
+  Ghost,
+  Hammer,
+  HammerWar,
+  HandSparkles,
+  HatWizard,
   Heart,
+  HeartCrack,
+  HeartPulse,
+  Hourglass,
+  HourglassHalf,
   Layers,
+  Medal,
   Meteor,
   Moon,
   MountainSun,
+  Paw,
+  Ring,
+  Scroll,
+  Seedling,
+  Shield,
   ShieldHalved,
   Skull,
+  SkullCrossbones,
   Sparkles,
+  Staff,
+  Sun,
+  Sword,
   Swords,
+  Tombstone,
+  Tornado,
   Trash2,
+  Tree,
+  Trees,
   Trophy,
   TrophyStar,
+  WandMagicSparkles,
   WandSparkles,
+  Wind,
   type IconComponent,
 } from "@spellwake/ui/icons";
-import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useAccountSummary } from "../../data/account";
+import { useAccountSummary } from "../../data/account";
+import type {
+  LeagueActiveMilestone,
+  LeagueMilestoneDailyOffer,
+} from "../../data/application-api";
 import { BurnUpDissolve } from "../../components/BurnUpDissolve";
 import { CountdownPill } from "../../components/CountdownPill";
 import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
-  dailyMilestoneOffersForAccount,
-  MILESTONE_CATALOG,
+  DEMO_MILESTONE_OFFERS,
+  DEMO_WELCOME_MILESTONE,
   totalMilestoneCoins,
   type MilestoneDefinition,
-  type MilestoneIconKey,
 } from "../../league/milestone-catalog";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import { useConnectedOnboarding } from "../../play/connected-onboarding";
+import { useConnectedMilestones } from "../../play/connected-milestones";
 import * as s from "./milestones.css";
 
 /* -------------------------------------------------------------------------- */
@@ -86,114 +135,81 @@ interface ActiveTrackView {
   readonly pathFraction: number;
 }
 
-interface PersistedActiveQuestline {
-  readonly defId: string;
-  readonly startedAtMs: number;
-  readonly expiresAtMs: number;
-  readonly activeStepIdx: number;
-  readonly activeStepProgress: number;
-}
-
-interface PersistedMilestoneState {
-  readonly welcomeAbandoned: boolean;
-  readonly welcomeExpiresAtMs: number;
-  readonly activeQuestlines: readonly PersistedActiveQuestline[];
-  readonly consumedByDay: Record<string, string[]>;
-}
-
 const MAX_ACTIVE_MILESTONES = 2;
-const WELCOME_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
-const WELCOME_ART_QUERY = "e:fdn t:planeswalker";
-const WELCOME_STEP_ICONS: readonly IconComponent[] = [
-  Swords,
-  Cards,
-  Fire,
-  Sparkles,
-  TrophyStar,
-];
 
-const ICON_MAP: Record<MilestoneIconKey, IconComponent> = {
-  sparkles: Sparkles,
-  skull: Skull,
-  dragon: Dragon,
-  gem: Gem,
-  wand: WandSparkles,
+const ICON_MAP: Record<string, IconComponent> = {
+  ankh: Ankh,
+  ban: Ban,
+  bolt: Bolt,
+  "bolt-lightning": BoltLightning,
+  bomb: Bomb,
+  "book-skull": BookSkull,
+  "book-sparkles": BookSparkles,
+  "box-open": BoxOpen,
+  burst: Burst,
   cards: Cards,
-  moon: Moon,
-  meteor: Meteor,
-  layers: Layers,
-  trophy: Trophy,
-  swords: Swords,
-  heart: Heart,
+  "cards-blank": CardsBlank,
+  "claw-marks": ClawMarks,
+  crown: Crown,
+  "crystal-ball": CrystalBall,
+  cubes: Cubes,
+  "dice-d20": DiceD20,
+  dove: Dove,
+  dragon: Dragon,
+  droplet: Droplet,
+  explosion: Explosion,
   fire: Fire,
-  shield: ShieldHalved,
+  "fire-flame-curved": FireFlameCurved,
+  "flag-checkered": FlagCheckered,
+  gear: Gear,
+  gears: Gears,
+  gem: Gem,
+  ghost: Ghost,
+  hammer: Hammer,
+  "hammer-war": HammerWar,
+  "hand-sparkles": HandSparkles,
+  "hat-wizard": HatWizard,
+  heart: Heart,
+  "heart-crack": HeartCrack,
+  "heart-pulse": HeartPulse,
+  hourglass: Hourglass,
+  "hourglass-half": HourglassHalf,
+  layers: Layers,
+  medal: Medal,
+  meteor: Meteor,
+  moon: Moon,
   mountain: MountainSun,
+  paw: Paw,
+  ring: Ring,
+  scroll: Scroll,
+  seedling: Seedling,
+  shield: Shield,
+  "shield-halved": ShieldHalved,
+  skull: Skull,
+  "skull-crossbones": SkullCrossbones,
+  sparkles: Sparkles,
+  staff: Staff,
+  sun: Sun,
+  sword: Sword,
+  swords: Swords,
+  tombstone: Tombstone,
+  tornado: Tornado,
+  tree: Tree,
+  trees: Trees,
+  trophy: Trophy,
+  "trophy-star": TrophyStar,
+  wand: WandSparkles,
+  "wand-magic-sparkles": WandMagicSparkles,
+  wind: Wind,
 };
 
-function utcDayKey(nowMs: number): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
+function resolveMilestoneIcon(iconKey: string): IconComponent {
+  return ICON_MAP[iconKey] ?? Sparkles;
 }
 
 function nextUtcMidnightMs(nowMs: number): number {
   const d = new Date(nowMs);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
-}
-
-function storageKeyFor(accountKey: string): string {
-  return `spellwake.milestones.v3:${accountKey}`;
-}
-
-function loadPersistedState(
-  accountKey: string,
-  nowMs: number,
-): PersistedMilestoneState {
-  const fallback: PersistedMilestoneState = {
-    welcomeAbandoned: false,
-    welcomeExpiresAtMs: nowMs + WELCOME_DURATION_MS,
-    activeQuestlines: [],
-    consumedByDay: {},
-  };
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = window.localStorage.getItem(storageKeyFor(accountKey));
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedMilestoneState>;
-    const activeQuestlines = Array.isArray(parsed.activeQuestlines)
-      ? parsed.activeQuestlines.filter(
-          (q) =>
-            q &&
-            typeof q.defId === "string" &&
-            typeof q.expiresAtMs === "number" &&
-            q.expiresAtMs > nowMs,
-        )
-      : [];
-    return {
-      welcomeAbandoned: Boolean(parsed.welcomeAbandoned),
-      welcomeExpiresAtMs:
-        typeof parsed.welcomeExpiresAtMs === "number"
-          ? parsed.welcomeExpiresAtMs
-          : fallback.welcomeExpiresAtMs,
-      activeQuestlines,
-      consumedByDay: parsed.consumedByDay ?? {},
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function savePersistedState(
-  accountKey: string,
-  value: PersistedMilestoneState,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      storageKeyFor(accountKey),
-      JSON.stringify(value),
-    );
-  } catch {
-    // Ignore storage quota errors.
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -807,25 +823,22 @@ function MilestoneTrackCard({
 
 function DailyOfferCard({
   offer,
-  consumed,
   insufficientCoins,
   starting,
   onStart,
 }: {
-  offer: MilestoneDefinition;
-  consumed: boolean;
+  offer: LeagueMilestoneDailyOffer;
   insufficientCoins: boolean;
   starting: boolean;
-  onStart: (offer: MilestoneDefinition) => void;
+  onStart: (offer: LeagueMilestoneDailyOffer) => void;
 }): ReactElement {
   const artUrl = useMilestoneArtUrl(offer.artQuery);
-  const Icon = ICON_MAP[offer.icon];
-  const maxCoins = totalMilestoneCoins(offer);
+  const Icon = resolveMilestoneIcon(offer.iconKey);
 
   return (
     <div
       className={s.offerCard}
-      data-consumed={consumed ? "true" : undefined}
+      data-consumed={offer.startedToday ? "true" : undefined}
     >
       {artUrl ? (
         <div
@@ -849,7 +862,7 @@ function DailyOfferCard({
         <div className={s.offerMetaChamber}>
           <div className={s.offerMetaRow}>
             <span>Steps</span>
-            <span className={s.offerMetaValue}>{offer.steps.length}</span>
+            <span className={s.offerMetaValue}>{offer.stepCount}</span>
           </div>
           <div className={s.offerMetaRow}>
             <span>Up to</span>
@@ -860,7 +873,7 @@ function DailyOfferCard({
                 className={s.coinIcon}
                 aria-hidden="true"
               />
-              <span>{maxCoins.toLocaleString()}</span>
+              <span>{offer.totalRewardCoins.toLocaleString()}</span>
             </span>
           </div>
         </div>
@@ -870,13 +883,11 @@ function DailyOfferCard({
         <button
           type="button"
           className={s.startButton}
-          disabled={consumed || insufficientCoins || starting}
+          disabled={offer.startedToday || insufficientCoins || starting}
           onClick={() => onStart(offer)}
         >
-          {consumed ? (
+          {offer.startedToday ? (
             <span>Started today</span>
-          ) : insufficientCoins ? (
-            <span>Not enough coins</span>
           ) : starting ? (
             <span>Starting…</span>
           ) : (
@@ -901,80 +912,127 @@ function DailyOfferCard({
 /* Helpers to Build Track Views                                               */
 /* -------------------------------------------------------------------------- */
 
-function buildQuestlineTrack(
-  def: MilestoneDefinition,
-  persisted: PersistedActiveQuestline,
-): ActiveTrackView {
-  const total = def.steps.length;
-  const clampedActive = Math.min(total - 1, Math.max(0, persisted.activeStepIdx));
-  const steps: TrackStep[] = def.steps.map((spec, idx) => {
-    const Icon = idx === total - 1 ? TrophyStar : ICON_MAP[spec.icon];
-    if (idx < persisted.activeStepIdx) {
-      return {
-        id: spec.id,
-        index: idx,
-        objective: spec.objective,
-        current: spec.target,
-        target: spec.target,
-        rewardCoins: spec.rewardCoins,
-        state: "completed",
-        activeFraction: 1,
-        icon: Icon,
-      };
-    }
-    if (idx === persisted.activeStepIdx) {
-      const current = Math.min(
-        spec.target,
-        Math.max(0, persisted.activeStepProgress),
-      );
-      const frac = spec.target > 0 ? current / spec.target : 0;
-      return {
-        id: spec.id,
-        index: idx,
-        objective: spec.objective,
-        current,
-        target: spec.target,
-        rewardCoins: spec.rewardCoins,
-        state: "active",
-        activeFraction: frac,
-        icon: Icon,
-      };
-    }
+function toActiveTrackView(milestone: LeagueActiveMilestone): ActiveTrackView {
+  const total = milestone.steps.length;
+  const clampedActive = Math.min(
+    Math.max(0, total - 1),
+    Math.max(0, milestone.currentStepIndex),
+  );
+  const steps: TrackStep[] = milestone.steps.map((st) => {
+    const frac =
+      st.state === "completed"
+        ? 1
+        : st.state === "active" && st.target > 0
+          ? Math.max(0, Math.min(1, st.current / st.target))
+          : 0;
     return {
-      id: spec.id,
-      index: idx,
-      objective: spec.objective,
-      current: 0,
-      target: spec.target,
-      rewardCoins: spec.rewardCoins,
-      state: "locked",
-      activeFraction: 0,
-      icon: Icon,
+      id: `${milestone.id}-${st.index}`,
+      index: st.index,
+      objective: st.objective,
+      current: st.current,
+      target: st.target,
+      rewardCoins: st.rewardCoins,
+      state: st.state,
+      activeFraction: frac,
+      icon: resolveMilestoneIcon(st.iconKey),
     };
   });
 
   const segments = Math.max(1, total - 1);
-  const activeStep = steps[clampedActive]!;
+  const activeStep = steps[clampedActive];
   let pathFraction = 1;
-  if (persisted.activeStepIdx < total) {
-    if (persisted.activeStepIdx === 0) {
+  if (milestone.currentStepIndex < total && activeStep) {
+    if (milestone.currentStepIndex === 0) {
       pathFraction = (activeStep.activeFraction * 0.45) / segments;
     } else {
       pathFraction =
-        (persisted.activeStepIdx - 1 + 0.35 + activeStep.activeFraction * 0.65) /
+        (milestone.currentStepIndex -
+          1 +
+          0.35 +
+          activeStep.activeFraction * 0.65) /
         segments;
     }
   }
 
   return {
-    id: def.id,
-    title: def.title,
-    artQuery: def.artQuery,
-    expiresAtMs: persisted.expiresAtMs,
-    buyInCoins: def.buyInCoins,
+    id: milestone.id,
+    title: milestone.title,
+    artQuery: milestone.artQuery,
+    expiresAtMs: Date.parse(milestone.expiresAt),
+    buyInCoins: milestone.buyInCoins,
     steps,
     activeStepIndex: clampedActive,
     pathFraction: Math.max(0, Math.min(1, pathFraction)),
+  };
+}
+
+function demoDefToActiveMilestone(
+  def: MilestoneDefinition,
+  activeStepIdx: number,
+  activeProgress: number,
+  expiresAtMs: number,
+): LeagueActiveMilestone {
+  return {
+    id: `demo-${def.id}`,
+    definitionKey: def.id,
+    title: def.title,
+    artQuery: def.artQuery,
+    iconKey: def.icon,
+    buyInCoins: def.buyInCoins,
+    status: "active",
+    currentStepIndex: activeStepIdx,
+    currentStepProgress: activeProgress,
+    startedAt: new Date().toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    steps: def.steps.map((st, idx) => ({
+      index: idx,
+      objective: st.objective,
+      factKind: "demo",
+      target: st.target,
+      rewardCoins: st.rewardCoins,
+      iconKey: st.icon,
+      state:
+        idx < activeStepIdx
+          ? "completed"
+          : idx === activeStepIdx
+            ? "active"
+            : "locked",
+      current:
+        idx < activeStepIdx
+          ? st.target
+          : idx === activeStepIdx
+            ? Math.min(st.target, activeProgress)
+            : 0,
+    })),
+  };
+}
+
+function buildInitialDemoState(nowMs: number): {
+  active: LeagueActiveMilestone[];
+  offers: LeagueMilestoneDailyOffer[];
+} {
+  return {
+    active: [
+      demoDefToActiveMilestone(
+        DEMO_WELCOME_MILESTONE,
+        3,
+        4,
+        nowMs + (11 * 86400 + 14 * 3600 + 22 * 60) * 1000,
+      ),
+    ],
+    offers: DEMO_MILESTONE_OFFERS.map((def, idx) => ({
+      offerId: `demo-offer-${def.id}`,
+      slotIndex: idx,
+      definitionKey: def.id,
+      title: def.title,
+      artQuery: def.artQuery,
+      iconKey: def.icon,
+      durationDays: def.durationDays,
+      buyInCoins: def.buyInCoins,
+      stepCount: def.steps.length,
+      totalRewardCoins: totalMilestoneCoins(def),
+      startedToday: false,
+    })),
   };
 }
 
@@ -983,25 +1041,19 @@ function buildQuestlineTrack(
 /* -------------------------------------------------------------------------- */
 
 /**
- * League · Milestones: 2-slot dynamic multi-step Milestone questlines and
- * per-player daily 3-option Milestone picker.
+ * League · Milestones: server-authoritative 2-slot multi-step Milestone
+ * questlines and per-player daily 3-option Milestone picker.
  */
 export function MilestonesPage(): ReactElement {
   const [searchParams] = useSearchParams();
   const isDemo = searchParams.get("preview") === "demo";
-  const { state: accountState, services } = useAccount();
-  const queries = useQueryClient();
   const summary = useAccountSummary();
-  const { state } = useConnectedOnboarding();
-  const owner =
-    accountState.status === "ready" && accountState.session.accountId
-      ? accountState.session
-      : null;
+  const connected = useConnectedMilestones();
+
   const availableCoinsRaw = Number(summary.data?.wallet.available);
   const availableCoins = Number.isSafeInteger(availableCoinsRaw)
     ? availableCoinsRaw
     : null;
-  const [startingOfferId, setStartingOfferId] = useState<string | null>(null);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -1009,20 +1061,12 @@ export function MilestonesPage(): ReactElement {
     return () => window.clearInterval(id);
   }, []);
 
-  const accountKey: string = isDemo
-    ? "demo-player"
-    : accountState.status === "ready"
-      ? (accountState.session.accountId ?? "guest")
-      : "guest";
-
-  const [persisted, setPersisted] = useState<PersistedMilestoneState>(() =>
-    loadPersistedState(accountKey, Date.now()),
+  // Pure in-memory demo state for `?preview=demo` visual verification only.
+  const [demoState, setDemoState] = useState(() =>
+    buildInitialDemoState(Date.now()),
   );
 
-  useEffect(() => {
-    setPersisted(loadPersistedState(accountKey, Date.now()));
-  }, [accountKey]);
-
+  const [startingOfferId, setStartingOfferId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [abandonTarget, setAbandonTarget] = useState<ActiveTrackView | null>(
     null,
@@ -1030,120 +1074,7 @@ export function MilestonesPage(): ReactElement {
   const [burningTrackId, setBurningTrackId] = useState<string | null>(null);
   const animate = useAllowsControlMotion();
 
-  const todayKey = utcDayKey(nowMs);
-  const consumedToday = useMemo(
-    () => new Set(persisted.consumedByDay[todayKey] ?? []),
-    [persisted.consumedByDay, todayKey],
-  );
-
-  const activeIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!persisted.welcomeAbandoned) ids.add("welcome");
-    for (const q of persisted.activeQuestlines) ids.add(q.defId);
-    return ids;
-  }, [persisted.welcomeAbandoned, persisted.activeQuestlines]);
-
-  const dailyOffers = useMemo(
-    () => dailyMilestoneOffersForAccount(accountKey, todayKey, activeIds),
-    [accountKey, todayKey, activeIds],
-  );
-
-  const availableCount = useMemo(
-    () => dailyOffers.filter((o) => !consumedToday.has(o.id)).length,
-    [dailyOffers, consumedToday],
-  );
-
-  const handleStartMilestone = async (offer: MilestoneDefinition) => {
-    if (consumedToday.has(offer.id) || startingOfferId !== null) return;
-    if (!isDemo) {
-      if (!owner || !services) {
-        toast.error("Sign in to start a milestone.");
-        return;
-      }
-      if (availableCoins !== null && offer.buyInCoins > availableCoins) {
-        toast.error("Not enough available coins.");
-        return;
-      }
-      setStartingOfferId(offer.id);
-      try {
-        const bearer = await ownerBearer(services, owner);
-        const res = await services.api.startMilestone(bearer, {
-          milestoneId: offer.id,
-          requestId: crypto.randomUUID(),
-        });
-        if (res.status !== "success") {
-          const msg =
-            res.status === "fail" && "coins" in res.data
-              ? "Not enough available coins."
-              : "Could not start milestone right now.";
-          toast.error(msg);
-          return;
-        }
-        await queries.invalidateQueries({ queryKey: ["account-summary"] });
-      } catch {
-        toast.error("Could not reach Spellwake to start this milestone.");
-        return;
-      } finally {
-        setStartingOfferId(null);
-      }
-    }
-    const now = Date.now();
-    const day = utcDayKey(now);
-    const nextConsumed = Array.from(
-      new Set([...(persisted.consumedByDay[day] ?? []), offer.id]),
-    );
-    const demoActiveIdx = isDemo ? Math.min(2, offer.steps.length - 1) : 0;
-    const demoStepTarget = offer.steps[demoActiveIdx]?.target ?? 1;
-    const newQuestline: PersistedActiveQuestline = {
-      defId: offer.id,
-      startedAtMs: now,
-      expiresAtMs: now + offer.durationDays * 24 * 60 * 60 * 1000,
-      activeStepIdx: demoActiveIdx,
-      activeStepProgress: isDemo
-        ? demoStepTarget > 1
-          ? Math.max(1, Math.floor(demoStepTarget * 0.6))
-          : 0
-        : 0,
-    };
-    const nextState: PersistedMilestoneState = {
-      ...persisted,
-      activeQuestlines: [...persisted.activeQuestlines, newQuestline],
-      consumedByDay: {
-        ...persisted.consumedByDay,
-        [day]: nextConsumed,
-      },
-    };
-    setPersisted(nextState);
-    savePersistedState(accountKey, nextState);
-    setPickerOpen(false);
-    toast.success(`Started ${offer.title}`);
-  };
-
-  const handleConfirmAbandon = () => {
-    if (!abandonTarget) return;
-    setBurningTrackId(abandonTarget.id);
-    setAbandonTarget(null);
-  };
-
-  const finishAbandon = (track: ActiveTrackView) => {
-    const nextState: PersistedMilestoneState =
-      track.id === "welcome"
-        ? {
-            ...persisted,
-            welcomeAbandoned: true,
-          }
-        : {
-            ...persisted,
-            activeQuestlines: persisted.activeQuestlines.filter(
-              (q) => q.defId !== track.id,
-            ),
-          };
-    setPersisted(nextState);
-    savePersistedState(accountKey, nextState);
-    setBurningTrackId(null);
-  };
-
-  if (!isDemo && (state.status === "idle" || state.status === "loading")) {
+  if (!isDemo && (connected.state.status === "idle" || connected.state.status === "loading")) {
     return (
       <section className={s.page} aria-label="Milestones" role="region">
         <StageEmpty>
@@ -1153,7 +1084,7 @@ export function MilestonesPage(): ReactElement {
     );
   }
 
-  if (!isDemo && state.status !== "ready") {
+  if (!isDemo && connected.state.status !== "ready") {
     return (
       <section className={s.page} aria-label="Milestones" role="region">
         <StageEmpty>
@@ -1163,120 +1094,23 @@ export function MilestonesPage(): ReactElement {
     );
   }
 
-  // Build active tracks (up to 2 slots)
-  const activeTracks: ActiveTrackView[] = [];
+  const rawActive = isDemo
+    ? demoState.active
+    : connected.state.status === "ready"
+      ? connected.state.data.activeMilestones
+      : [];
+  const dailyOffers = isDemo
+    ? demoState.offers
+    : connected.state.status === "ready"
+      ? connected.state.data.dailyOffers
+      : [];
+  const resetsAtMs =
+    !isDemo && connected.state.status === "ready"
+      ? Date.parse(connected.state.data.resetsAt)
+      : nextUtcMidnightMs(nowMs);
 
-  if (!persisted.welcomeAbandoned) {
-    const welcomeQualifyingGames = isDemo
-      ? 7
-      : state.status === "ready"
-        ? state.data.welcomeMilestones.qualifyingGames
-        : 0;
-    const welcomeRawSteps = isDemo
-      ? [
-          { gamesRequired: 1, rewardCoins: 1000, claimed: true },
-          { gamesRequired: 3, rewardCoins: 1500, claimed: true },
-          { gamesRequired: 6, rewardCoins: 2000, claimed: true },
-          { gamesRequired: 10, rewardCoins: 2500, claimed: false },
-          { gamesRequired: 15, rewardCoins: 3000, claimed: false },
-        ]
-      : state.status === "ready"
-        ? state.data.welcomeMilestones.steps
-        : [];
-
-    let activeIdx = -1;
-    const welcomeSteps: TrackStep[] = welcomeRawSteps.map((st, idx) => {
-      const done = st.claimed || welcomeQualifyingGames >= st.gamesRequired;
-      const objective =
-        st.gamesRequired === 1
-          ? "Play your first match"
-          : `Play ${st.gamesRequired} matches`;
-      const Icon = WELCOME_STEP_ICONS[idx] ?? Sparkles;
-      if (done) {
-        return {
-          id: `welcome-${st.gamesRequired}`,
-          index: idx,
-          objective,
-          current: st.gamesRequired,
-          target: st.gamesRequired,
-          rewardCoins: st.rewardCoins,
-          state: "completed",
-          activeFraction: 1,
-          icon: Icon,
-        };
-      }
-      if (activeIdx === -1) {
-        activeIdx = idx;
-        const frac = Math.max(
-          0,
-          Math.min(1, welcomeQualifyingGames / Math.max(1, st.gamesRequired)),
-        );
-        return {
-          id: `welcome-${st.gamesRequired}`,
-          index: idx,
-          objective,
-          current: Math.min(st.gamesRequired, welcomeQualifyingGames),
-          target: st.gamesRequired,
-          rewardCoins: st.rewardCoins,
-          state: "active",
-          activeFraction: frac,
-          icon: Icon,
-        };
-      }
-      return {
-        id: `welcome-${st.gamesRequired}`,
-        index: idx,
-        objective,
-        current: Math.min(st.gamesRequired, welcomeQualifyingGames),
-        target: st.gamesRequired,
-        rewardCoins: st.rewardCoins,
-        state: "locked",
-        activeFraction: 0,
-        icon: Icon,
-      };
-    });
-
-    const segments = Math.max(1, welcomeSteps.length - 1);
-    const resolvedActiveIdx =
-      activeIdx === -1 ? Math.max(0, welcomeSteps.length - 1) : activeIdx;
-    let pathFraction = 1;
-    if (activeIdx === 0) {
-      pathFraction = (welcomeSteps[0]!.activeFraction * 0.45) / segments;
-    } else if (activeIdx > 0) {
-      const prevTarget = welcomeRawSteps[activeIdx - 1]!.gamesRequired;
-      const curTarget = welcomeRawSteps[activeIdx]!.gamesRequired;
-      const segProgress = Math.max(
-        0,
-        Math.min(
-          1,
-          (welcomeQualifyingGames - prevTarget) /
-            Math.max(1, curTarget - prevTarget),
-        ),
-      );
-      pathFraction = (activeIdx - 1 + 0.35 + segProgress * 0.65) / segments;
-    }
-
-    activeTracks.push({
-      id: "welcome",
-      title: "Welcome",
-      artQuery: WELCOME_ART_QUERY,
-      expiresAtMs: isDemo
-        ? nowMs + (11 * 86400 + 14 * 3600 + 22 * 60) * 1000
-        : persisted.welcomeExpiresAtMs,
-      buyInCoins: 0,
-      steps: welcomeSteps,
-      activeStepIndex: resolvedActiveIdx,
-      pathFraction: Math.max(0, Math.min(1, pathFraction)),
-    });
-  }
-
-  for (const q of persisted.activeQuestlines) {
-    if (activeTracks.length >= MAX_ACTIVE_MILESTONES) break;
-    const def = MILESTONE_CATALOG.find((m) => m.id === q.defId);
-    if (!def) continue;
-    activeTracks.push(buildQuestlineTrack(def, q));
-  }
-
+  const activeTracks: ActiveTrackView[] = rawActive.map(toActiveTrackView);
+  const availableCount = dailyOffers.filter((o) => !o.startedToday).length;
   const hasOpenSlot = activeTracks.length < MAX_ACTIVE_MILESTONES;
   const availableLabel =
     availableCount === 0
@@ -1284,6 +1118,80 @@ export function MilestonesPage(): ReactElement {
       : availableCount === 1
         ? "1 option available"
         : `${availableCount} options available`;
+
+  const handleStartMilestone = async (offer: LeagueMilestoneDailyOffer) => {
+    if (offer.startedToday || startingOfferId !== null) return;
+    if (isDemo) {
+      const def = DEMO_MILESTONE_OFFERS.find(
+        (d) => d.id === offer.definitionKey,
+      );
+      if (!def) return;
+      const activeIdx = Math.min(2, def.steps.length - 1);
+      const stepTarget = def.steps[activeIdx]?.target ?? 1;
+      const progress = stepTarget > 1 ? Math.max(1, Math.floor(stepTarget * 0.6)) : 0;
+      setDemoState((prev) => ({
+        active: [
+          ...prev.active,
+          demoDefToActiveMilestone(
+            def,
+            activeIdx,
+            progress,
+            Date.now() + def.durationDays * 86400 * 1000,
+          ),
+        ],
+        offers: prev.offers.map((o) =>
+          o.offerId === offer.offerId ? { ...o, startedToday: true } : o,
+        ),
+      }));
+      setPickerOpen(false);
+      toast.success(`Started ${offer.title}`);
+      return;
+    }
+
+    if (availableCoins !== null && offer.buyInCoins > availableCoins) {
+      toast.error("Insufficient balance.");
+      return;
+    }
+
+    setStartingOfferId(offer.offerId);
+    try {
+      await connected.startMilestone(offer.offerId);
+      setPickerOpen(false);
+      toast.success(`Started ${offer.title}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not start milestone right now.",
+      );
+    } finally {
+      setStartingOfferId(null);
+    }
+  };
+
+  const handleConfirmAbandon = () => {
+    if (!abandonTarget) return;
+    setBurningTrackId(abandonTarget.id);
+    setAbandonTarget(null);
+  };
+
+  const finishAbandon = async (track: ActiveTrackView) => {
+    if (isDemo) {
+      setDemoState((prev) => ({
+        ...prev,
+        active: prev.active.filter((m) => m.id !== track.id),
+      }));
+      setBurningTrackId(null);
+      return;
+    }
+    try {
+      await connected.abandonMilestone(track.id);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not abandon milestone right now.",
+      );
+    } finally {
+      setBurningTrackId(null);
+    }
+  };
 
   return (
     <section className={s.page} aria-label="Milestones" role="region">
@@ -1297,7 +1205,7 @@ export function MilestonesPage(): ReactElement {
           >
             <BurnUpDissolve
               burning={burningTrackId === track.id}
-              onComplete={() => finishAbandon(track)}
+              onComplete={() => void finishAbandon(track)}
             >
               <MilestoneTrackCard
                 track={track}
@@ -1362,7 +1270,7 @@ export function MilestonesPage(): ReactElement {
             <h2 className={s.pickerTitle}>Add a Milestone</h2>
             <CountdownPill
               label="Refreshes in"
-              targetMs={nextUtcMidnightMs(nowMs)}
+              targetMs={resetsAtMs}
               nowMs={nowMs}
             />
           </div>
@@ -1370,15 +1278,14 @@ export function MilestonesPage(): ReactElement {
           <div className={s.offersGrid}>
             {dailyOffers.map((offer) => (
               <DailyOfferCard
-                key={offer.id}
+                key={offer.offerId}
                 offer={offer}
-                consumed={consumedToday.has(offer.id)}
                 insufficientCoins={
                   !isDemo &&
                   availableCoins !== null &&
                   offer.buyInCoins > availableCoins
                 }
-                starting={startingOfferId === offer.id}
+                starting={startingOfferId === offer.offerId}
                 onStart={(chosen) => void handleStartMilestone(chosen)}
               />
             ))}

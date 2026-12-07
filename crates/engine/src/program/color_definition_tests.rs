@@ -34,6 +34,7 @@ fn color_definition_roundtrips_program_and_printed_text_including_colorless() {
             entry_counter_abilities: vec![],
             conditional_cost: None,
             plot: None,
+            has_offspring: false,
             madness: None,
             miracle: None,
             exile_action: None,
@@ -67,6 +68,7 @@ fn color_definition_roundtrips_program_and_printed_text_including_colorless() {
             continuous: p.continuous.clone(),
             additional_battlefield_abilities: p.additional_battlefield_abilities.clone(),
             static_conditions: p.static_conditions.clone(),
+            continues_until_eot_if_leaves: p.continues_until_eot_if_leaves.clone(),
         };
         assert_eq!(
             codec::printed_text(&text)["continuous"],

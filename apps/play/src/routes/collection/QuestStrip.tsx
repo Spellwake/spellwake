@@ -1,23 +1,35 @@
-import { useEffect, useId, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
-  Check,
+  Cards,
+  Dragon,
+  Fire,
+  Gem,
+  HatWizard,
+  Heart,
+  LayerGroup,
+  Meteor,
+  Moon,
   Mountain,
-  RefreshCw,
+  MountainSun,
+  ShieldHalved,
+  Skull,
   Sparkles,
   Swords,
+  Trophy,
+  WandSparkles,
 } from "@spellwake/ui/icons";
-import NumberFlow from "@number-flow/react";
 import { AnimatePresence, motion } from "motion/react";
 import { sortMagicColors } from "@spellwake/application-contracts";
 import { toast, useAllowsControlMotion } from "@spellwake/ui";
+import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { questManaSymbols } from "../../play/quests";
 import type { DailyQuest, QuestsSource } from "../../play/quest-sources";
 import { PhoenixSwapCanvas, type PhoenixPhase } from "./PhoenixSwapCanvas";
+import { formatCoinText } from "../../lib/coin-text";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./quest-strip.css";
 
-const RING_RADIUS = 66;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const CELEBRATED_STORAGE_KEY = "spellwake:celebrated-quests:v1";
 const CELEBRATE_DURATION_MS = 1900;
 
@@ -63,27 +75,42 @@ function QuestCrest({ text }: { text: string }): ReactElement {
     );
   }
   const lower = text.toLowerCase();
-  if (lower.includes("land")) {
-    return (
-      <span className={s.crest} aria-hidden="true">
-        <Mountain className={s.crestGlyph} />
-      </span>
-    );
-  }
-  if (
-    lower.includes("win") ||
-    lower.includes("attack") ||
-    lower.includes("destroy")
-  ) {
-    return (
-      <span className={s.crest} aria-hidden="true">
-        <Swords className={s.crestGlyph} />
-      </span>
-    );
-  }
+  const Glyph = lower.includes("nonbasic land")
+    ? MountainSun
+    : lower.includes("land")
+      ? Mountain
+      : lower.includes("instant") || lower.includes("sorcery")
+        ? WandSparkles
+        : lower.includes("artifact") || lower.includes("enchantment")
+          ? Gem
+          : lower.includes("multicolor")
+            ? HatWizard
+            : lower.includes("opponent's turn")
+              ? Moon
+              : lower.includes("mana value")
+                ? Meteor
+                : lower.includes("draw")
+                  ? Cards
+                  : lower.includes("token")
+                    ? LayerGroup
+                    : lower.includes("life")
+                      ? Heart
+                      : lower.includes("combat damage")
+                        ? Fire
+                        : lower.includes("counter") || lower.includes("nonland")
+                          ? ShieldHalved
+                          : lower.includes("destroy") || lower.includes("exile")
+                            ? Skull
+                            : lower.includes("attack")
+                              ? Swords
+                              : lower.includes("creature")
+                                ? Dragon
+                                : lower.includes("win")
+                                  ? Trophy
+                                  : Sparkles;
   return (
     <span className={s.crest} aria-hidden="true">
-      <Sparkles className={s.crestGlyph} />
+      <Glyph className={s.crestGlyph} />
     </span>
   );
 }
@@ -107,9 +134,6 @@ function QuestMedallion({
   onPhoenixComplete?: (() => void) | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
-  const share = Math.min(1, quest.progress / Math.max(1, quest.target));
-  const targetOffset = RING_CIRCUMFERENCE * (1 - share);
-  const gradId = useId();
   const isHighTier = quest.rewardCoins >= 750;
 
   return (
@@ -142,106 +166,29 @@ function QuestMedallion({
         delay: phoenixPhase || quest.done ? 0 : index * 0.05,
       }}
     >
-      <div
-        className={s.dial}
-        role="progressbar"
-        aria-label={`${quest.text} (${quest.progress} of ${quest.target}, ${quest.rewardCoins} coins)`}
-        aria-valuemin={0}
-        aria-valuemax={quest.target}
-        aria-valuenow={quest.progress}
-      >
-        {phoenixPhase && animate && (
-          <PhoenixSwapCanvas
-            phase={phoenixPhase}
-            onBurnPeak={onPhoenixBurnPeak}
-            onComplete={onPhoenixComplete}
-          />
-        )}
-
-        <svg className={s.ringSvg} viewBox="0 0 148 148" aria-hidden="true">
-          <defs>
-            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fff4d0" />
-              <stop offset="50%" stopColor="#e8c274" />
-              <stop offset="100%" stopColor="#b98a3b" />
-            </linearGradient>
-          </defs>
-          <circle
-            className={s.ringTrack}
-            cx="74"
-            cy="74"
-            r={RING_RADIUS}
-            fill="none"
-          />
-          <motion.circle
-            className={s.ringFill}
-            cx="74"
-            cy="74"
-            r={RING_RADIUS}
-            fill="none"
-            stroke={`url(#${gradId})`}
-            strokeDasharray={RING_CIRCUMFERENCE}
-            initial={
-              animate ? { strokeDashoffset: RING_CIRCUMFERENCE } : false
-            }
-            animate={{ strokeDashoffset: targetOffset }}
-            transition={{
-              duration: animate ? 0.72 : 0,
-              ease: [0.22, 1, 0.36, 1],
-              delay: index * 0.06 + 0.08,
-            }}
-          />
-        </svg>
-
-        <div className={s.face}>
-          <QuestCrest text={quest.text} />
-
-          <span className={s.dialValue}>
-            {quest.done ? (
-              <motion.span
-                initial={animate ? { scale: 0.4, opacity: 0 } : false}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-                style={{ display: "inline-flex" }}
-              >
-                <Check aria-hidden="true" className={s.check} />
-              </motion.span>
-            ) : (
-              <>
-                <span className={s.dialNum}>
-                  <NumberFlow value={quest.progress} />
-                </span>
-                <span className={s.dialSlash}>/</span>
-                <span className={s.dialTarget}>{quest.target}</span>
-              </>
-            )}
-          </span>
-
-          <span className={s.text} title={quest.text}>
-            {quest.text}
-          </span>
-        </div>
-
-        <span
-          className={s.coinSeal}
-          aria-label={`${quest.rewardCoins} coins reward`}
-        >
-          {quest.done ? `+${quest.rewardCoins}` : quest.rewardCoins}
-        </span>
-
-        {onReroll && !quest.done && (
-          <button
-            type="button"
-            className={s.swap}
-            aria-label={`Swap "${quest.text}" for another quest`}
-            title="Swap quest"
-            disabled={rerolling}
-            onClick={onReroll}
-          >
-            <RefreshCw aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      <AstrolabeMedallion
+        crest={<QuestCrest text={quest.text} />}
+        objective={quest.text}
+        progress={quest.progress}
+        target={quest.target}
+        rewardCoins={quest.rewardCoins}
+        state={quest.done ? "completed" : "active"}
+        tier={isHighTier ? "high" : "standard"}
+        animationIndex={index}
+        celebrating={quest.done}
+        phoenixPhase={phoenixPhase}
+        overlay={
+          phoenixPhase && animate ? (
+            <PhoenixSwapCanvas
+              phase={phoenixPhase}
+              onBurnPeak={onPhoenixBurnPeak}
+              onComplete={onPhoenixComplete}
+            />
+          ) : undefined
+        }
+        onSwap={onReroll}
+        swapDisabled={rerolling}
+      />
     </motion.li>
   );
 }
@@ -371,7 +318,7 @@ export function QuestStrip({
     if (newlyDone.length === 0) return;
 
     for (const q of newlyDone) {
-      toast.success(`Quest complete · +${q.rewardCoins} coins`);
+      toast.success(formatCoinText(`Quest complete · + ${q.rewardCoins} ¤`));
     }
 
     const timer = window.setTimeout(() => {
@@ -385,6 +332,12 @@ export function QuestStrip({
 
     return () => window.clearTimeout(timer);
   }, [quests, celebratedIds]);
+
+  useToastFeedback(
+    source.status === "ready" && source.notice
+      ? [{ id: "quest-notice", tone: "error", text: source.notice }]
+      : [],
+  );
 
   if (source.status !== "ready") return null;
   if (slots.length === 0) return null;
@@ -462,12 +415,6 @@ export function QuestStrip({
           </AnimatePresence>
         </ul>
       </div>
-
-      {source.notice && (
-        <p className={s.notice} role="status">
-          {source.notice}
-        </p>
-      )}
     </section>
   );
 }

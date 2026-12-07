@@ -11,6 +11,7 @@ import type {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { useDebouncedValue } from "../lib/use-debounced-value";
+import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { usePredictionCommand } from "../data/prediction-commands";
 import type { PredictionJournal } from "../data/prediction-commands";
@@ -226,8 +227,13 @@ function usePriceCheck(printingId: string | null) {
           printingId,
           signal,
         );
-        if (prepared.status !== "success")
-          return { state: "unavailable" as const, probeId: null, currentUsd: null };
+        if (prepared.status === "error")
+          throw new Error("Couldn’t check the price.");
+        if (prepared.status === "fail") {
+          if ("printing" in prepared.data || "price" in prepared.data)
+            return { state: "unavailable" as const, probeId: null, currentUsd: null };
+          throw new Error("Couldn’t check the price.");
+        }
         if (prepared.data.state === "unavailable")
           return { state: "unavailable" as const, probeId: null, currentUsd: null };
         if (prepared.data.state === "completed") break;
@@ -242,7 +248,10 @@ function usePriceCheck(printingId: string | null) {
           probeId: result.data.source.probeId,
           currentUsd: result.data.source.currentUsd,
         };
-      if (result.status === "fail")
+      if (
+        result.status === "fail" &&
+        ("printing" in result.data || "price" in result.data)
+      )
         return { state: "unavailable" as const, probeId: null, currentUsd: null };
       throw new Error("Couldn’t check the price.");
     },
@@ -413,6 +422,7 @@ export function useConnectedPredictions(): PredictionsSource {
           marketId,
           signal,
         );
+          if (res.status === "error") throw new Error(LOAD_FAILED);
         return res.status === "success" ? res.data.market.book : [];
       },
     })),
@@ -660,7 +670,8 @@ export function useConnectedPredictions(): PredictionsSource {
         betTarget.predictionId,
         signal,
       );
-      return res.status === "success" ? res.data.market.book : [];
+        if (res.status === "error") throw new Error(LOAD_FAILED);
+        return res.status === "success" ? res.data.market.book : [];
     },
   });
 
@@ -791,16 +802,14 @@ export function useConnectedPredictions(): PredictionsSource {
             }),
           ]);
         } else {
-          const detail =
-            res.status === "fail" && res.data && typeof res.data === "object"
-              ? Object.values(res.data)
-                  .filter((v): v is string => typeof v === "string" && v.length > 0)
-                  .join(" · ")
-              : "";
-          setCommandFailure(detail || "Couldn’t place order.");
+          const message =
+            res.status === "fail"
+              ? friendlyFailMessage(res.data, "Couldn’t place bet.")
+              : friendlyErrorMessage(res.message, "Couldn’t place bet.");
+          setCommandFailure(message);
         }
       } catch {
-        setCommandFailure("Couldn’t reach the server.");
+        setCommandFailure("Couldn’t connect. Check your connection and try again.");
       } finally {
         setBetPending(false);
       }
@@ -809,7 +818,7 @@ export function useConnectedPredictions(): PredictionsSource {
   );
 
   if (gap) return { status: gap };
-  if (markets.isPending) return { status: "loading" };
+  if (markets.isPending || labels.isPending) return { status: "loading" };
   const exploreFailed = markets.isError && !markets.data;
   const anyFailed =
     markets.isError || positions.isError || details.isError || labels.isError;
@@ -854,7 +863,6 @@ export function useConnectedPredictions(): PredictionsSource {
               ? "ready"
               : "loading",
       },
-      created: { items: [], state: "unavailable" },
     },
     openOrders,
     cancelOrder: async (orderId) => {

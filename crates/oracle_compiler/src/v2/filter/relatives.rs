@@ -685,12 +685,16 @@ pub(super) fn try_parse_extended_post_modifier(
         ));
         return Ok(true);
     }
+    if ts.eat_phrase(&["revealed", "by", "the", "other", "player"]) {
+        flt.predicates
+            .push(FilterPredicate::RevealedBy(PlayerRef::OtherChosenPlayer));
+        return Ok(true);
+    }
     if ts.eat_any_phrase(&[
         &["they", "revealed", "this", "way"],
         &["you", "revealed", "this", "way"],
         &["they", "revealed"],
         &["you", "revealed"],
-        &["revealed", "by", "the", "other", "player"],
         &["revealed", "by", "an", "opponent"],
     ]) {
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
@@ -1052,7 +1056,7 @@ pub(super) fn try_parse_extended_post_modifier(
                 || src_flt.combat.is_some()
                 || !src_flt.required_keywords.is_empty()
                 || !src_flt.forbidden_keywords.is_empty()
-                || src_flt.any_permanent
+                || (src_flt.any_permanent && (flt.any_card || flt.any_spell || flt.is_ability))
                 || src_flt.any_card
                 || src_flt.any_spell
                 || src_flt.is_ability
@@ -1060,6 +1064,7 @@ pub(super) fn try_parse_extended_post_modifier(
                     && flt.controller.is_some()
                     && flt.controller != src_flt.controller)
                 || (src_flt.owner.is_some() && flt.owner.is_some() && flt.owner != src_flt.owner);
+            let is_permanent_pool = !has_uncopied && src_flt.any_permanent;
             if has_uncopied {
                 flt.predicates.push(FilterPredicate::AnyOf(vec![src_flt]));
             } else {
@@ -1074,7 +1079,9 @@ pub(super) fn try_parse_extended_post_modifier(
                 }
                 flt.predicates.extend(src_flt.predicates);
             }
-            flt.predicates.push(FilterPredicate::AmongPriorCards);
+            if !is_permanent_pool {
+                flt.predicates.push(FilterPredicate::AmongPriorCards);
+            }
             return Ok(true);
         }
         ts.restore(fa_cp);
@@ -1346,9 +1353,12 @@ pub(super) fn try_parse_extended_post_modifier(
     }
     {
         let wcp = ts.checkpoint();
+        let _ = ts.eat_comma();
         if ts.eat_any_phrase(&[
             &["which", "have", "the", "same", "name", "as"],
             &["which", "has", "the", "same", "name", "as"],
+            &["that", "have", "the", "same", "name", "as"],
+            &["that", "has", "the", "same", "name", "as"],
         ]) {
             if ts.eat_phrase(&["the", "chosen", "land"]) {
                 push_shares_property(
@@ -1888,27 +1898,30 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         if ts
             .peek_word()
             .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"))
-            && let Ok(att) = try_parse(ts, parse_object_filter)
-            && (att
-                .predicates
-                .iter()
-                .any(|p| matches!(p, FilterPredicate::AttachedTo(_)))
-                || ts.eat_any_phrase(&[&["attached", "to", "it"], &["attached", "to", "them"]]))
+            && let Ok(mut att) = try_parse(ts, parse_object_filter)
+            && (att.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    FilterPredicate::AttachedTo(subj)
+                        if matches!(
+                            subj.as_ref(),
+                            SubjectRef::Anaphora(AnaphoraRef::It | AnaphoraRef::Them)
+                        )
+                )
+            }) || ts.eat_any_phrase(&[&["attached", "to", "it"], &["attached", "to", "them"]]))
         {
-            let flag = if att
-                .subtypes
-                .iter()
-                .any(|s| s.eq_ignore_ascii_case("Equipment"))
-            {
-                FilterFlags::EQUIPPED
-            } else {
-                FilterFlags::ENCHANTED
-            };
-            flt.flags = flt.flags.union(flag);
+            att.predicates.retain(|p| {
+                !matches!(
+                    p,
+                    FilterPredicate::AttachedTo(subj)
+                        if matches!(
+                            subj.as_ref(),
+                            SubjectRef::Anaphora(AnaphoraRef::It | AnaphoraRef::Them)
+                        )
+                )
+            });
             flt.predicates
-                .push(FilterPredicate::AttachedTo(Box::new(SubjectRef::Group(
-                    Box::new(att),
-                ))));
+                .push(FilterPredicate::HasAttached(Box::new(att)));
             return Ok(true);
         }
         ts.restore(acp);
@@ -2428,6 +2441,16 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             );
             return Ok(true);
         }
+        if ts.eat_word("colorless") {
+            push_exclude_filter(
+                flt,
+                ObjectFilter {
+                    color_arity: Some(ColorArity::Colorless),
+                    ..Default::default()
+                },
+            );
+            return Ok(true);
+        }
         if ts.eat_any_phrase(&[&["a", "token"], &["tokens"]]) {
             flt.token = Some(false);
             return Ok(true);
@@ -2511,6 +2534,15 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             return Ok(true);
         }
         ts.restore(scp);
+        if ts.eat_any_phrase(&[&["share", "an", "artist"], &["shares", "an", "artist"]])
+            && !ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("with"))
+        {
+            flt.predicates.push(FilterPredicate::ShareAnArtist);
+            return Ok(true);
+        }
+        ts.restore(scp);
     }
     const THAT_SHARES_WITH: &[(&[&[&str]], SharedProperty)] = &[
         (
@@ -2533,6 +2565,20 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
                 &["share", "a", "permanent", "type", "with"],
             ],
             SharedProperty::PermanentType,
+        ),
+        (
+            &[
+                &["shares", "an", "artist", "with"],
+                &["share", "an", "artist", "with"],
+            ],
+            SharedProperty::Artist,
+        ),
+        (
+            &[
+                &["shares", "a", "watermark", "with"],
+                &["share", "a", "watermark", "with"],
+            ],
+            SharedProperty::Watermark,
         ),
     ];
     {
@@ -2971,15 +3017,34 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
     }
 
     // `that (wasn't | weren't) put (there | onto the battlefield) this combat`
+    // and `that (wasn't | weren't) put onto the battlefield with this ability this turn`
     {
         let ncp = ts.checkpoint();
-        if ts.eat_any_word(&["wasn't", "weren't"])
-            && ts.eat_word("put")
-            && (ts.eat_word("there") || ts.eat_phrase(&["onto", "the", "battlefield"]))
-            && ts.eat_phrase(&["this", "combat"])
-        {
-            flt.predicates.push(FilterPredicate::NotPutThereThisCombat);
-            return Ok(true);
+        if ts.eat_any_word(&["wasn't", "weren't"]) && ts.eat_word("put") {
+            if (ts.eat_word("there") || ts.eat_phrase(&["onto", "the", "battlefield"]))
+                && ts.eat_phrase(&["this", "combat"])
+            {
+                flt.predicates.push(FilterPredicate::NotPutThereThisCombat);
+                return Ok(true);
+            }
+            ts.restore(ncp);
+            if ts.eat_any_word(&["wasn't", "weren't"])
+                && ts.eat_phrase(&[
+                    "put",
+                    "onto",
+                    "the",
+                    "battlefield",
+                    "with",
+                    "this",
+                    "ability",
+                    "this",
+                    "turn",
+                ])
+            {
+                flt.predicates
+                    .push(FilterPredicate::NotPutOntoBattlefieldWithThisAbilityThisTurn);
+                return Ok(true);
+            }
         }
         ts.restore(ncp);
     }
@@ -3380,6 +3445,13 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
         return Ok(true);
     }
+    if ts.eat_any_phrase(&[
+        &["targets", "a", "single", "player"],
+        &["target", "a", "single", "player"],
+    ]) {
+        flt.predicates.push(FilterPredicate::TargetsSinglePlayer);
+        return Ok(true);
+    }
     if ts.eat_phrase(&["can", "target", "only"])
         && let Ok(tgt) = try_parse(ts, parse_object_filter)
     {
@@ -3621,6 +3693,17 @@ fn try_eat_caused_guess_or_pile(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         } else {
             try_parse(ts, parse_player_ref).ok()
         };
+        if let Some(actor) = actor
+            && ts.eat_any_phrase(&[
+                &["to", "roll", "that", "die"],
+                &["to", "roll", "a", "die"],
+                &["to", "roll", "one", "or", "more", "dice"],
+            ])
+        {
+            flt.predicates
+                .push(FilterPredicate::CausedDieRoll { roller: actor });
+            return true;
+        }
         if let Some(actor) = actor
             && matches!(
                 actor,

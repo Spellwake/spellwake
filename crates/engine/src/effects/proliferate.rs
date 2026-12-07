@@ -151,6 +151,9 @@ pub enum CounterKind {
     Trample,
     Vigilance,
     Decayed,
+    Defender,
+    Shroud,
+    Flash,
     /// CR 122.1d stun counter (replaces untapping with removing one stun counter).
     Stun,
     /// CR 122.1c shield counter (replaces destruction or prevents damage by removing one shield counter).
@@ -173,7 +176,7 @@ pub enum CounterKind {
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 110] = {
+    pub const PERMANENT: [Self; 113] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -283,6 +286,9 @@ impl CounterKind {
             Trample,
             Vigilance,
             Decayed,
+            Defender,
+            Shroud,
+            Flash,
             Stun,
             Shield,
             Finality,
@@ -308,6 +314,9 @@ impl CounterKind {
             Self::Trample => KeywordAbility::Trample,
             Self::Vigilance => KeywordAbility::Vigilance,
             Self::Decayed => KeywordAbility::Decayed,
+            Self::Defender => KeywordAbility::Defender,
+            Self::Shroud => KeywordAbility::Shroud,
+            Self::Flash => KeywordAbility::Flash,
             _ => return None,
         })
     }
@@ -449,6 +458,9 @@ impl CounterKind {
             Self::Trample => Cow::Borrowed("trample"),
             Self::Vigilance => Cow::Borrowed("vigilance"),
             Self::Decayed => Cow::Borrowed("decayed"),
+            Self::Defender => Cow::Borrowed("defender"),
+            Self::Shroud => Cow::Borrowed("shroud"),
+            Self::Flash => Cow::Borrowed("flash"),
             Self::Stun => Cow::Borrowed("stun"),
             Self::Shield => Cow::Borrowed("shield"),
             Self::Finality => Cow::Borrowed("finality"),
@@ -574,6 +586,9 @@ impl CounterKind {
             "trample" => Self::Trample,
             "vigilance" => Self::Vigilance,
             "decayed" => Self::Decayed,
+            "defender" => Self::Defender,
+            "shroud" => Self::Shroud,
+            "flash" => Self::Flash,
             "stun" => Self::Stun,
             "shield" => Self::Shield,
             "finality" => Self::Finality,
@@ -858,12 +873,18 @@ impl EffectWindow {
             }
             _ => return Err(EffectError::InconsistentProgram),
         };
-        if self
-            .window
-            .cards()
-            .get(source)
-            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+            && !payload.departed_source_counters.is_empty()
         {
+            return Ok(payload
+                .departed_source_counters
+                .get(&kind)
+                .cloned()
+                .unwrap_or_else(|| 0.into()));
+        }
+        if self.window.cards().get(source).is_some_and(|card| {
+            matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
+        }) {
             return Ok(self.counters_of_kind(source, kind));
         }
         let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id()) else {
@@ -1085,6 +1106,9 @@ impl EffectWindow {
                     ) => player == ctrl,
                     crate::program::AffectedPlayers::EachOpponent
                     | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::YourTeam => {
+                        crate::variants::are_teammates(&self.seat_teams, ctrl, player)
+                    }
                     crate::program::AffectedPlayers::EachPlayer
                     | crate::program::AffectedPlayers::One(_)
                     | crate::program::AffectedPlayers::OpponentsOf(_)

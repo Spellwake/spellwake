@@ -75,6 +75,9 @@ impl SupertypeMask {
     pub const SNOW: Self = Self(1 << 2);
     pub const WORLD: Self = Self(1 << 3);
     pub const HISTORIC: Self = Self(1 << 4);
+    pub const ELITE: Self = Self(1 << 5);
+    /// Unstable `Host` supertype (`Host Creature — Bird`).
+    pub const HOST: Self = Self(1 << 6);
 
     /// Combine two supertype masks.
     #[must_use]
@@ -176,6 +179,7 @@ pub enum Rounding {
 /// Turn step for `StepBegins`, `StepEnds`, and delayed step triggers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnStepAst {
+    StartOfTurn,
     UntapStep,
     Upkeep,
     DrawStep,
@@ -184,6 +188,8 @@ pub enum TurnStepAst {
     MainPhase,
     BeginningOfCombat,
     DeclareAttackers,
+    DeclareBlockers,
+    CombatDamage,
     EndOfCombat,
     EndStep,
     CleanupStep,

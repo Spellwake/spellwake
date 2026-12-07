@@ -21,15 +21,18 @@ export const PRODUCT_CATEGORIES: readonly ProductCategory[] = [
 export function ProductTypeSelector({
   value,
   onValueChange,
+  variant = "toolbar",
   disabled = false,
 }: {
   value: ProductCategory;
   onValueChange: (value: ProductCategory) => void;
+  variant?: "form" | "toolbar";
   disabled?: boolean;
 }): ReactElement {
   return (
     <SelectMenu
       label="Product type"
+      variant={variant}
       value={value}
       options={PRODUCT_CATEGORIES.map((category) => ({
         value: category,

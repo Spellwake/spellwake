@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -6,8 +7,9 @@ import {
   type ReactElement,
 } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   Check,
@@ -20,13 +22,20 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
+  QuantityStepper,
   SelectMenu,
   SplitStageDialog,
   toast,
+  useAllowsControlMotion,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { refreshEconomyQueries } from "../../data/economy-cache";
+import {
+  friendlyErrorMessage,
+  friendlyFailMessage,
+} from "../../lib/friendly-errors";
+import { formatCoinText } from "../../lib/coin-text";
 import {
   buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
@@ -35,12 +44,18 @@ import {
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
 import { SealedPreviewStage, stageStyles } from "../../components/stage";
+import { CardFace } from "../cards/CardFace";
 import { BannerCursorTrail } from "../market/BannerCursorTrail";
-import { COIN } from "../market/ListingDialogs";
-import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
+import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
+import {
+  useFormatShowcaseCard,
+  useSetShowcaseArt,
+} from "../packs/pack-assets";
 import * as s from "./events.css";
 
-type EventPhase = "open" | "full" | "upcoming" | "ended";
+const EMPTY_DECK_VALUE = "__no_eligible_deck__";
+
+type EventPhase = "open" | "running" | "full" | "upcoming" | "ended";
 
 type DisplayEvent = {
   id: string;
@@ -48,21 +63,31 @@ type DisplayEvent = {
   eventKind: string;
   formatKey: string;
   setCode: string | null;
+  setName: string | null;
+  spoilerPackMix: readonly string[] | null;
   flightLabel: string | null;
   commanderBracket: number | null;
   startsAt: string;
+  lobbyExpiresAt: string | null;
   state: string;
+  unifiedEventId: string | null;
   limitedEventId: string | null;
   swissTournamentId: string | null;
+  maxPlayers: number;
+  participantCount: number;
+  myParticipantId: string | null;
+  myOwnedPacks: number;
   entryCoins: number;
   burnCoins: number;
+  houseBonusCoins: number;
+  houseBonusMaxPlayers: number;
   requiredProductKind: string | null;
   requiredProductQty: number;
   entrySummary: string;
 };
 
 type ActiveHold = {
-  kind: "limited_enrollment" | "swiss_registration";
+  kind: "unified_event" | "limited_enrollment" | "swiss_registration";
   targetId: string;
   eventId: string;
 };
@@ -72,19 +97,66 @@ const FORMAT_FALLBACK_SET: Record<string, string> = {
   sealed: "FDN",
   standard: "FDN",
   modern: "MH3",
-  pauper: "CMR",
-  premodern: "ONS",
+  pauper: "ISD",
+  premodern: "ODY",
   legacy: "EMA",
   vintage: "VMA",
-  pioneer: "RTR",
+  pioneer: "THS",
   commander: "CMM",
   "canadian-highlander": "CMM",
   future: "FDN",
 };
 
+function scryfallFormatForKey(formatKey: string): string {
+  return formatKey.trim().toLowerCase();
+}
+
+type EventShowcaseMedia = {
+  readonly isSettled: boolean;
+  readonly artUrl: string | null;
+  readonly faceUrl: string | null;
+  readonly cardName: string | null;
+};
+
+function useEventShowcaseMedia(event: DisplayEvent | null): EventShowcaseMedia {
+  const isLimitedOrSet = Boolean(
+    event && (isLimitedEvent(event) || event.setCode),
+  );
+  const resolvedSetCode =
+    event && isLimitedOrSet ? effectiveSetCode(event) : null;
+  const scryfallSetCode =
+    resolvedSetCode === "CHAOS" ? "FDN" : resolvedSetCode;
+  const setShowcase = useSetShowcaseArt(scryfallSetCode, isLimitedOrSet);
+  const scryfallFormat =
+    event && !isLimitedOrSet ? scryfallFormatForKey(event.formatKey) : null;
+  const formatCard = useFormatShowcaseCard(
+    scryfallFormat,
+    Boolean(event && !isLimitedOrSet),
+  );
+
+  if (!event) {
+    return { isSettled: true, artUrl: null, faceUrl: null, cardName: null };
+  }
+  if (isLimitedOrSet) {
+    return {
+      isSettled: setShowcase.isSettled,
+      artUrl: setShowcase.artUrl,
+      faceUrl: setShowcase.commanderCardUrl ?? setShowcase.dropCardUrls[0] ?? null,
+      cardName: setDisplayName(resolvedSetCode),
+    };
+  }
+  return {
+    isSettled: formatCard.isSettled,
+    artUrl: formatCard.artUrl,
+    faceUrl: formatCard.faceUrl,
+    cardName: formatCard.name,
+  };
+}
+
 function defaultEntryForKind(kind: string): {
   entryCoins: number;
   burnCoins: number;
+  houseBonusCoins: number;
   requiredProductKind: string | null;
   requiredProductQty: number;
 } {
@@ -92,7 +164,8 @@ function defaultEntryForKind(kind: string): {
     case "spotlight_flashback_draft":
       return {
         entryCoins: 600,
-        burnCoins: 200,
+        burnCoins: 0,
+        houseBonusCoins: 200,
         requiredProductKind: "draft_booster",
         requiredProductQty: 3,
       };
@@ -100,14 +173,16 @@ function defaultEntryForKind(kind: string): {
     case "quarterly_prerelease_draft":
       return {
         entryCoins: 600,
-        burnCoins: 200,
+        burnCoins: 0,
+        houseBonusCoins: 200,
         requiredProductKind: "play_booster",
         requiredProductQty: 3,
       };
     case "sealed_challenge":
       return {
         entryCoins: 600,
-        burnCoins: 200,
+        burnCoins: 0,
+        houseBonusCoins: 250,
         requiredProductKind: "play_booster",
         requiredProductQty: 6,
       };
@@ -115,24 +190,34 @@ function defaultEntryForKind(kind: string): {
     case "quarterly_prerelease_two_headed_giant":
       return {
         entryCoins: 600,
-        burnCoins: 200,
+        burnCoins: 0,
+        houseBonusCoins: 250,
         requiredProductKind: "prerelease_pack",
         requiredProductQty: 1,
       };
     case "phantom_preview_constructed":
       return {
         entryCoins: 400,
-        burnCoins: 100,
+        burnCoins: 0,
+        houseBonusCoins: 150,
+        requiredProductKind: null,
+        requiredProductQty: 0,
+      };
+    case "weekend_major_swiss":
+      return {
+        entryCoins: 500,
+        burnCoins: 0,
+        houseBonusCoins: 250,
         requiredProductKind: null,
         requiredProductQty: 0,
       };
     case "weekly_swiss":
-    case "weekend_major_swiss":
     case "commander_bracket_showcase":
     default:
       return {
         entryCoins: 500,
-        burnCoins: 75,
+        burnCoins: 0,
+        houseBonusCoins: 150,
         requiredProductKind: null,
         requiredProductQty: 0,
       };
@@ -182,16 +267,6 @@ function formatDisplayName(formatKey: string): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
-}
-
-function compactCellTitle(title: string): string {
-  return title
-    .replace(
-      /^(Monday|Tuesday|Wednesday|Thursday|Saturday|Sunday)\s+/i,
-      "",
-    )
-    .replace(/\s+Tournament$/i, "")
-    .trim();
 }
 
 function productDisplayName(kind: string, qty: number): string {
@@ -245,16 +320,26 @@ function EventEntryDisplay({
 
 const DEFAULT_SUPPLY_PACK_COINS = 400;
 
+function eventExpiresIso(ev: DisplayEvent): string {
+  if (ev.lobbyExpiresAt) return ev.lobbyExpiresAt;
+  const startMs = Date.parse(ev.startsAt);
+  if (Number.isFinite(startMs)) {
+    return new Date(startMs + SYSTEM_EVENT_OPEN_WINDOW_MS).toISOString();
+  }
+  return ev.startsAt;
+}
+
 function eventPhase(ev: DisplayEvent, nowMs: number): EventPhase {
   const state = ev.state.toLowerCase();
   if (state === "full" || state === "filled" || state === "starting") {
     return "full";
   }
-  if (state === "open" || state === "registering") {
-    return "open";
+  if (state === "running" || state === "drafting" || state === "deckbuilding") {
+    return "running";
   }
   if (
     state === "completed" ||
+    state === "canceled" ||
     state === "cancelled" ||
     state === "finished" ||
     state === "expired"
@@ -262,11 +347,27 @@ function eventPhase(ev: DisplayEvent, nowMs: number): EventPhase {
     return "ended";
   }
   const startMs = Date.parse(ev.startsAt);
-  if (
-    Number.isFinite(startMs) &&
-    startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
-  ) {
+  const explicitExpiresMs = ev.lobbyExpiresAt
+    ? Date.parse(ev.lobbyExpiresAt)
+    : NaN;
+  const expiresMs = Number.isFinite(explicitExpiresMs)
+    ? explicitExpiresMs
+    : Number.isFinite(startMs)
+      ? startMs + SYSTEM_EVENT_OPEN_WINDOW_MS
+      : NaN;
+
+  if (state === "open" || state === "registering" || state === "lobby") {
+    if (Number.isFinite(expiresMs) && expiresMs <= nowMs) return "ended";
+    if (ev.maxPlayers > 0 && ev.participantCount >= ev.maxPlayers) {
+      return "full";
+    }
+    return "open";
+  }
+  if (Number.isFinite(expiresMs) && expiresMs <= nowMs) {
     return "ended";
+  }
+  if (Number.isFinite(startMs) && startMs <= nowMs) {
+    return "open";
   }
   return "upcoming";
 }
@@ -275,6 +376,8 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
   const defaults = defaultEntryForKind(o.eventKind);
   const entryCoins = o.entryCoins ?? defaults.entryCoins;
   const burnCoins = o.burnCoins ?? defaults.burnCoins;
+  const houseBonusCoins = o.houseBonusCoins ?? defaults.houseBonusCoins;
+  const houseBonusMaxPlayers = o.houseBonusMaxPlayers ?? 64;
   const requiredProductKind =
     o.requiredProductKind !== undefined
       ? o.requiredProductKind
@@ -287,14 +390,24 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
     eventKind: o.eventKind,
     formatKey: o.formatKey,
     setCode: o.setCode,
+    setName: o.setName ?? null,
+    spoilerPackMix: o.spoilerPackMix ?? null,
     flightLabel: o.flightLabel ?? null,
     commanderBracket: o.commanderBracket ?? null,
     startsAt: o.startsAt,
+    lobbyExpiresAt: o.lobbyExpiresAt ?? null,
     state: o.state,
+    unifiedEventId: o.unifiedEventId ?? null,
     limitedEventId: o.limitedEventId,
     swissTournamentId: o.swissTournamentId,
+    maxPlayers: o.maxPlayers ?? 64,
+    participantCount: o.participantCount ?? 0,
+    myParticipantId: o.myParticipantId ?? null,
+    myOwnedPacks: o.myOwnedPacks ?? 0,
     entryCoins,
     burnCoins,
+    houseBonusCoins,
+    houseBonusMaxPlayers,
     requiredProductKind,
     requiredProductQty,
     entrySummary: summarizeEntry({
@@ -309,25 +422,42 @@ function mapGeneratedEvent(
   ev: CollectionCalendarEvent,
   state: string,
   allowIds: boolean,
+  lobbyExpiresAt: string | null = null,
 ): DisplayEvent {
   const limited =
     ev.kind.includes("draft") ||
     ev.kind.includes("sealed") ||
     ev.kind.includes("two_headed_giant");
+  const startMs = Date.parse(ev.startsAtIso);
+  const resolvedExpires =
+    lobbyExpiresAt ??
+    (Number.isFinite(startMs)
+      ? new Date(startMs + SYSTEM_EVENT_OPEN_WINDOW_MS).toISOString()
+      : null);
   return {
     id: ev.idempotencyKey,
     title: ev.title,
     eventKind: ev.kind,
     formatKey: ev.formatKey,
     setCode: ev.setCode,
+    setName: setDisplayName(ev.setCode),
+    spoilerPackMix: null,
     flightLabel: ev.flightLabel,
     commanderBracket: ev.commanderBracket,
     startsAt: ev.startsAtIso,
+    lobbyExpiresAt: resolvedExpires,
     state,
+    unifiedEventId: allowIds ? ev.idempotencyKey : null,
     limitedEventId: allowIds && limited ? ev.idempotencyKey : null,
     swissTournamentId: allowIds && !limited ? ev.idempotencyKey : null,
+    maxPlayers: limited ? 8 : 64,
+    participantCount: 0,
+    myParticipantId: null,
+    myOwnedPacks: allowIds ? ev.requiredProductQty : 0,
     entryCoins: ev.entryCoins,
     burnCoins: ev.burnCoins,
+    houseBonusCoins: ev.houseBonusCoins,
+    houseBonusMaxPlayers: 64,
     requiredProductKind: ev.requiredProductKind,
     requiredProductQty: ev.requiredProductQty,
     entrySummary: formatEventEntrySummary(ev),
@@ -405,7 +535,7 @@ function localTimezoneLabel(): string {
 }
 
 function computeRemaining(targetMs: number, nowMs: number) {
-  const delta = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+  const delta = Math.ceil(Math.max(0, targetMs - nowMs) / 1000);
   const days = Math.floor(delta / 86400);
   const hours = Math.floor((delta % 86400) / 3600);
   const minutes = Math.floor((delta % 3600) / 60);
@@ -416,24 +546,42 @@ function computeRemaining(targetMs: number, nowMs: number) {
 function EventCountdown({
   startsAt,
   label = "Opens in",
+  hideZeroHours = false,
+  onZero,
 }: {
   startsAt: string;
   label?: string;
+  hideZeroHours?: boolean;
+  onZero?: () => void;
 }): ReactElement {
   const targetMs = useMemo(() => {
     const parsed = Date.parse(startsAt);
     return Number.isFinite(parsed) ? parsed : Date.now();
   }, [startsAt]);
 
+  const onZeroRef = useRef(onZero);
+  onZeroRef.current = onZero;
+  const firedZeroRef = useRef(false);
+
   const [rem, setRem] = useState(() => computeRemaining(targetMs, Date.now()));
 
   useEffect(() => {
-    setRem(computeRemaining(targetMs, Date.now()));
-    const timer = window.setInterval(() => {
-      setRem(computeRemaining(targetMs, Date.now()));
-    }, 1000);
+    firedZeroRef.current = false;
+    const tick = () => {
+      const now = Date.now();
+      const next = computeRemaining(targetMs, now);
+      setRem(next);
+      if (!firedZeroRef.current && now >= targetMs) {
+        firedZeroRef.current = true;
+        onZeroRef.current?.();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [targetMs]);
+
+  const showHours = !hideZeroHours || rem.days > 0 || rem.hours > 0;
 
   return (
     <div
@@ -454,17 +602,21 @@ function EventCountdown({
               </span>
             </>
           )}
-          <span className={s.countdownUnit}>
-            <NumberFlow
-              value={rem.hours}
-              trend={-1}
-              format={{ minimumIntegerDigits: 2 }}
-            />
-            <span className={s.countdownSuffix}>h</span>
-          </span>
-          <span className={s.countdownSep} aria-hidden="true">
-            :
-          </span>
+          {showHours && (
+            <>
+              <span className={s.countdownUnit}>
+                <NumberFlow
+                  value={rem.hours}
+                  trend={-1}
+                  format={{ minimumIntegerDigits: 2 }}
+                />
+                <span className={s.countdownSuffix}>h</span>
+              </span>
+              <span className={s.countdownSep} aria-hidden="true">
+                :
+              </span>
+            </>
+          )}
           <span className={s.countdownUnit}>
             <NumberFlow
               value={rem.minutes}
@@ -495,30 +647,41 @@ function EventHeroBanner({
   phase,
   entered,
   onOpenEvent,
+  onCountdownZero,
 }: {
   event: DisplayEvent;
   phase: EventPhase;
   entered: boolean;
   onOpenEvent: (ev: DisplayEvent) => void;
+  onCountdownZero: () => void;
 }): ReactElement {
   const bannerRef = useRef<HTMLDivElement>(null);
-  const showcase = useSetShowcaseArt(effectiveSetCode(event), true);
+  const bannerImgRef = useRef<HTMLImageElement>(null);
+  const bannerMedia = useEventShowcaseMedia(event);
+  const bannerArtUrl = bannerMedia.artUrl;
   const [artLoaded, setArtLoaded] = useState(false);
 
   useEffect(() => {
-    setArtLoaded(false);
-  }, [showcase.artUrl]);
+    const img = bannerImgRef.current;
+    if (bannerArtUrl && img && img.complete && img.naturalWidth > 0) {
+      setArtLoaded(true);
+    } else {
+      setArtLoaded(false);
+    }
+  }, [bannerArtUrl]);
 
   return (
     <div ref={bannerRef} className={s.banner}>
-      {showcase.artUrl && (
+      {bannerArtUrl && (
         <img
+          ref={bannerImgRef}
           className={s.bannerBackdropArt}
           data-loaded={artLoaded ? "true" : "false"}
-          src={showcase.artUrl}
+          src={bannerArtUrl}
           alt=""
           aria-hidden="true"
           onLoad={() => setArtLoaded(true)}
+          onError={() => setArtLoaded(false)}
         />
       )}
       <BannerCursorTrail hostRef={bannerRef} className={s.bannerTrailCanvas} />
@@ -530,16 +693,7 @@ function EventHeroBanner({
       </div>
 
       <div className={s.bannerCopy}>
-        <div className={s.bannerTitleRow}>
-          <h1 className={s.bannerTitle}>{event.title}</h1>
-          {phase === "open" ? (
-            <span className={s.livePill}>Open now</span>
-          ) : phase === "full" ? (
-            <span className={s.fullPill}>Table full</span>
-          ) : (
-            <span className={s.upcomingPill}>Next up</span>
-          )}
-        </div>
+        <h1 className={s.bannerTitle}>{event.title}</h1>
         <div className={s.bannerDetail}>
           <span>
             {formatDisplayName(event.formatKey)}
@@ -559,14 +713,39 @@ function EventHeroBanner({
       </div>
 
       <div className={s.bannerRight}>
-        {phase === "open" || phase === "full" ? (
+        {phase === "open" ? (
+          <>
+            <EventCountdown
+              startsAt={eventExpiresIso(event)}
+              label="Closes in"
+              hideZeroHours
+              onZero={onCountdownZero}
+            />
+            <button
+              type="button"
+              className={stageStyles.primaryPillAction}
+              onClick={() => onOpenEvent(event)}
+            >
+              {entered ? (
+                <>
+                  <Check size={16} strokeWidth={2.5} aria-hidden="true" />
+                  <span>Entered</span>
+                </>
+              ) : (
+                "Join event"
+              )}
+            </button>
+          </>
+        ) : phase === "full" || phase === "running" ? (
           <button
             type="button"
             className={stageStyles.primaryPillAction}
             disabled={phase === "full" && !entered}
             onClick={() => onOpenEvent(event)}
           >
-            {entered ? (
+            {phase === "running" ? (
+              "View event"
+            ) : entered ? (
               <>
                 <Check size={16} strokeWidth={2.5} aria-hidden="true" />
                 <span>Entered</span>
@@ -576,7 +755,10 @@ function EventHeroBanner({
             )}
           </button>
         ) : (
-          <EventCountdown startsAt={event.startsAt} />
+          <EventCountdown
+            startsAt={event.startsAt}
+            onZero={onCountdownZero}
+          />
         )}
       </div>
     </div>
@@ -585,22 +767,27 @@ function EventHeroBanner({
 
 function EventShowcaseChamber({
   event,
+  media,
 }: {
   event: DisplayEvent;
+  media: EventShowcaseMedia;
 }): ReactElement {
   const code = effectiveSetCode(event);
   const limited = isLimitedEvent(event);
-  const symbol = useSetSymbol(code, formatDisplayName(event.formatKey));
 
   if (limited) {
+    const packSetCode = code === "CHAOS" ? "FDN" : code;
+    const packSetName =
+      event.setName ?? setDisplayName(code) ?? formatDisplayName(event.formatKey);
     return (
       <div className={s.modalShowcase}>
         <SealedPreviewStage
-          setCode={code}
-          setName={formatDisplayName(event.formatKey)}
+          setCode={packSetCode}
+          setName={packSetName}
           title={event.title}
           productLine={productLineForEvent(event)}
-          size={232}
+          artUrl={media.artUrl}
+          size={280}
           framed={false}
         />
       </div>
@@ -609,17 +796,23 @@ function EventShowcaseChamber({
 
   return (
     <div className={s.modalShowcase}>
-      <div className={s.modalCrest} aria-hidden="true">
-        {symbol.url ? (
-          <span
-            className={s.modalSetSymbol}
-            style={{
-              maskImage: `url("${symbol.url}")`,
-              WebkitMaskImage: `url("${symbol.url}")`,
-            }}
+      <div className={s.modalCardFrame}>
+        {media.faceUrl ? (
+          <CardFace
+            url={media.faceUrl}
+            name={media.cardName ?? formatDisplayName(event.formatKey)}
+            interactiveFoil
+            hideFinishTag
+            loading="eager"
           />
+        ) : !media.isSettled ? (
+          <LoadingShape width={190} height={266} />
         ) : (
-          <Calendar size={42} strokeWidth={1.6} />
+          <CardFace
+            url={null}
+            name={formatDisplayName(event.formatKey)}
+            hideFinishTag
+          />
         )}
       </div>
     </div>
@@ -631,6 +824,7 @@ function EventShowcaseChamber({
  * full-width Mon-Sun weekly calendar and SplitStageDialog event inspection.
  */
 export function EventsPage(): ReactElement {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
   const demoBannerMode = isDemo ? searchParams.get("banner") : null;
@@ -657,29 +851,79 @@ export function EventsPage(): ReactElement {
     return () => window.clearInterval(timer);
   }, []);
 
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedEvent, setSelectedEvent] = useState<DisplayEvent | null>(null);
+  const allowsMotion = useAllowsControlMotion();
+  const [weekNav, setWeekNav] = useState<{ offset: number; direction: 1 | -1 }>({
+    offset: 0,
+    direction: 1,
+  });
+  const weekOffset = weekNav.offset;
+  const weekDirection = weekNav.direction;
+  const jumpWeek = useCallback((nextOffset: number) => {
+    setWeekNav((prev) => {
+      const clamped = Math.min(1, nextOffset);
+      if (clamped === prev.offset) return prev;
+      return {
+        offset: clamped,
+        direction: clamped > prev.offset ? 1 : -1,
+      };
+    });
+  }, []);
+  const [selectedEventSnapshot, setSelectedEventSnapshot] =
+    useState<DisplayEvent | null>(null);
   const [selectedDeckId, setSelectedDeckId] = useState<string>("");
   const [ownedPacksUsed, setOwnedPacksUsed] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     setOwnedPacksUsed(0);
-  }, [selectedEvent?.id]);
+  }, [selectedEventSnapshot?.id]);
   const [holdsByEvent, setHoldsByEvent] = useState<Record<string, ActiveHold>>(
     {},
   );
   const returnFocusRef = useRef<HTMLButtonElement | null>(null);
 
+  const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
+  const todayKey = useMemo(() => localDateKey(todayDate), [todayDate]);
+  const currentWeekMonday = useMemo(
+    () => startOfLocalWeek(todayDate, 0),
+    [todayDate],
+  );
+  const weekMonday = useMemo(
+    () => startOfLocalWeek(todayDate, weekOffset),
+    [todayDate, weekOffset],
+  );
+  const calendarWindow = useMemo(() => {
+    // Preload previous, current, and next week in one stable window so jumping
+    // between adjacent weeks never triggers a loading flicker.
+    const defaultFromMs = currentWeekMonday.getTime() - 8 * 86_400_000;
+    const fromMs = Math.min(defaultFromMs, weekMonday.getTime() - 86_400_000);
+    const rawUntilMs = Math.max(
+      currentWeekMonday.getTime() + 15 * 86_400_000,
+      weekMonday.getTime() + 8 * 86_400_000,
+    );
+    const maxUntilMs = fromMs + 58 * 86_400_000;
+    return {
+      from: new Date(fromMs).toISOString(),
+      until: new Date(Math.min(rawUntilMs, maxUntilMs)).toISOString(),
+    };
+  }, [currentWeekMonday, weekMonday]);
+
   const calendarQuery = useQuery({
-    queryKey: ["collection-event-calendar", owner?.accountId],
+    queryKey: [
+      "collection-event-calendar",
+      owner?.accountId,
+      calendarWindow.from,
+      calendarWindow.until,
+    ],
     enabled: !!owner && !!services,
-    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const res = await services.api.collectionEventCalendar(
         await ownerBearer(services, owner),
-        undefined,
+        calendarWindow,
         signal,
       );
       if (res.status !== "success") {
@@ -693,69 +937,17 @@ export function EventsPage(): ReactElement {
     },
   });
 
-  const selectedPhase = selectedEvent
-    ? eventPhase(selectedEvent, nowMs)
-    : "upcoming";
-  const selectedLimitedId =
-    selectedEvent &&
-    (selectedPhase === "open" || selectedPhase === "full") &&
-    selectedEvent.limitedEventId
-      ? selectedEvent.limitedEventId
-      : null;
+  const handleCountdownZero = useCallback(() => {
+    setNowMs(Date.now());
+    if (!owner) return;
+    void queries.invalidateQueries({
+      queryKey: ["collection-event-calendar", owner.accountId],
+    });
+    void queries.invalidateQueries({
+      queryKey: ["shell-active-system-event", owner.accountId],
+    });
+  }, [owner, queries]);
 
-  const rosterQuery = useQuery({
-    queryKey: [
-      "limited-pod-roster",
-      owner?.accountId,
-      selectedLimitedId,
-    ],
-    enabled: !!owner && !!services && !!selectedLimitedId,
-    staleTime: 10_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services || !selectedLimitedId) return null;
-      const res = await services.api.limitedPodRoster(
-        await ownerBearer(services, owner),
-        selectedLimitedId,
-        signal,
-      );
-      if (res.status !== "success") {
-        throw new Error(
-          res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Pod roster unavailable.")
-            : res.message,
-        );
-      }
-      return res.data;
-    },
-  });
-
-  useEffect(() => {
-    if (!selectedEvent || !selectedLimitedId || !rosterQuery.data) return;
-    const ownSeat = rosterQuery.data.seats.find(
-      (seat) => seat.isSelf && !seat.dropped && seat.enrollmentId,
-    );
-    if (!ownSeat?.enrollmentId) return;
-    const enrollmentId = ownSeat.enrollmentId;
-    setHoldsByEvent((prev) =>
-      prev[selectedEvent.id]
-        ? prev
-        : {
-            ...prev,
-            [selectedEvent.id]: {
-              kind: "limited_enrollment",
-              targetId: enrollmentId,
-              eventId: selectedEvent.id,
-            },
-          },
-    );
-  }, [selectedEvent, selectedLimitedId, rosterQuery.data]);
-
-  const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
-  const todayKey = useMemo(() => localDateKey(todayDate), [todayDate]);
-  const weekMonday = useMemo(
-    () => startOfLocalWeek(todayDate, weekOffset),
-    [todayDate, weekOffset],
-  );
   const weekDays = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
       const date = new Date(weekMonday);
@@ -808,7 +1000,12 @@ export function EventsPage(): ReactElement {
 
     // In demo mode on the current week, mark the single slot closest to now as open (or full).
     let demoActiveKey: string | null = null;
-    if (isDemo && demoBannerMode !== "next" && weekOffset === 0 && inWeek.length > 0) {
+    if (
+      isDemo &&
+      demoBannerMode !== "next" &&
+      weekOffset === 0 &&
+      inWeek.length > 0
+    ) {
       const todayEvents = inWeek.filter(
         (ev) => localDateKey(new Date(ev.startsAtIso)) === todayKey,
       );
@@ -824,17 +1021,35 @@ export function EventsPage(): ReactElement {
 
     return inWeek.map((ev) => {
       const startMs = Date.parse(ev.startsAtIso);
-      const state =
-        ev.idempotencyKey === demoActiveKey
-          ? demoBannerMode === "full"
-            ? "full"
-            : "open"
-          : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
-            ? "completed"
+      const isDemoActive = ev.idempotencyKey === demoActiveKey;
+      const state = isDemoActive
+        ? demoBannerMode === "full"
+          ? "full"
+          : "open"
+        : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
+          ? "completed"
+          : startMs <= nowMs
+            ? "open"
             : "scheduled";
-      return mapGeneratedEvent(ev, state, isDemo);
+      const inRealWindow =
+        startMs <= nowMs && nowMs < startMs + SYSTEM_EVENT_OPEN_WINDOW_MS;
+      const demoExpires =
+        isDemoActive && !inRealWindow
+          ? new Date(nowMs + 24 * 60_000).toISOString()
+          : null;
+      return mapGeneratedEvent(ev, state, isDemo, demoExpires);
     });
-  }, [weekMonday, weekDays, serverEvents, isDemo, demoBannerMode, weekOffset, todayKey, nowMs]);
+  }, [
+    weekMonday,
+    weekDays,
+    serverEvents,
+    isDemo,
+    demoBannerMode,
+    weekOffset,
+    todayDate,
+    todayKey,
+    nowMs,
+  ]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, DisplayEvent[]>();
@@ -846,7 +1061,7 @@ export function EventsPage(): ReactElement {
     return map;
   }, [weekDays, weekEvents]);
 
-  // Featured banner event: active open/full event first, otherwise next upcoming event.
+  // Featured banner event: active open/full event first, then running, otherwise next upcoming event.
   const featuredEvent = useMemo<{
     event: DisplayEvent;
     phase: EventPhase;
@@ -855,9 +1070,8 @@ export function EventsPage(): ReactElement {
       !isDemo && serverEvents.length > 0
         ? serverEvents
         : (() => {
-            const currentMonday = startOfLocalWeek(todayDate, 0);
             const raw = buildUpcomingCollectionCalendar(
-              utcDateKey(new Date(currentMonday.getTime() - 86_400_000)),
+              utcDateKey(new Date(currentWeekMonday.getTime() - 86_400_000)),
               14,
             );
             const sorted = [...raw].sort(
@@ -880,15 +1094,24 @@ export function EventsPage(): ReactElement {
             }
             return sorted.map((ev) => {
               const startMs = Date.parse(ev.startsAtIso);
-              const state =
-                ev.idempotencyKey === demoActiveKey
-                  ? demoBannerMode === "full"
-                    ? "full"
-                    : "open"
-                  : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
-                    ? "completed"
+              const isDemoActive = ev.idempotencyKey === demoActiveKey;
+              const state = isDemoActive
+                ? demoBannerMode === "full"
+                  ? "full"
+                  : "open"
+                : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
+                  ? "completed"
+                  : startMs <= nowMs
+                    ? "open"
                     : "scheduled";
-              return mapGeneratedEvent(ev, state, isDemo);
+              const inRealWindow =
+                startMs <= nowMs &&
+                nowMs < startMs + SYSTEM_EVENT_OPEN_WINDOW_MS;
+              const demoExpires =
+                isDemoActive && !inRealWindow
+                  ? new Date(nowMs + 24 * 60_000).toISOString()
+                  : null;
+              return mapGeneratedEvent(ev, state, isDemo, demoExpires);
             });
           })();
 
@@ -897,6 +1120,9 @@ export function EventsPage(): ReactElement {
       return p === "open" || p === "full";
     });
     if (active) return { event: active, phase: eventPhase(active, nowMs) };
+
+    const running = pool.find((ev) => eventPhase(ev, nowMs) === "running");
+    if (running) return { event: running, phase: "running" };
 
     const upcoming = pool
       .filter(
@@ -907,7 +1133,104 @@ export function EventsPage(): ReactElement {
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
 
     return upcoming ? { event: upcoming, phase: "upcoming" } : null;
-  }, [isDemo, demoBannerMode, serverEvents, todayDate, todayKey, nowMs]);
+  }, [
+    isDemo,
+    demoBannerMode,
+    serverEvents,
+    currentWeekMonday,
+    todayKey,
+    nowMs,
+  ]);
+
+  // Keep open modal synchronized with live server/week updates (countdown zero, join/leave).
+  const selectedEvent = useMemo<DisplayEvent | null>(() => {
+    if (!selectedEventSnapshot) return null;
+    return (
+      serverEvents.find((ev) => ev.id === selectedEventSnapshot.id) ??
+      weekEvents.find((ev) => ev.id === selectedEventSnapshot.id) ??
+      (featuredEvent?.event.id === selectedEventSnapshot.id
+        ? featuredEvent.event
+        : null) ??
+      selectedEventSnapshot
+    );
+  }, [selectedEventSnapshot, serverEvents, weekEvents, featuredEvent]);
+
+  const selectedPhase = selectedEvent
+    ? eventPhase(selectedEvent, nowMs)
+    : "upcoming";
+  const selectedLimitedId =
+    selectedEvent &&
+    (selectedPhase === "open" || selectedPhase === "full") &&
+    selectedEvent.limitedEventId
+      ? selectedEvent.limitedEventId
+      : null;
+
+  const rosterQuery = useQuery({
+    queryKey: [
+      "limited-pod-roster",
+      owner?.accountId,
+      selectedLimitedId,
+    ],
+    enabled: !!owner && !!services && !!selectedLimitedId,
+    staleTime: 10_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !selectedLimitedId) return null;
+      const res = await services.api.limitedPodRoster(
+        await ownerBearer(services, owner),
+        selectedLimitedId,
+        signal,
+      );
+      if (res.status !== "success") {
+        throw new Error(
+          res.status === "fail"
+            ? (Object.values(res.data)[0] ?? "Pod roster unavailable.")
+            : res.message,
+        );
+      }
+      return res.data;
+    },
+  });
+
+  useEffect(() => {
+    if (!selectedEvent || !selectedLimitedId || !rosterQuery.data) return;
+    if (selectedEvent.myParticipantId && selectedEvent.unifiedEventId) return;
+    const ownSeat = rosterQuery.data.seats.find(
+      (seat) => seat.isSelf && !seat.dropped && seat.enrollmentId,
+    );
+    if (!ownSeat?.enrollmentId) return;
+    const enrollmentId = ownSeat.enrollmentId;
+    setHoldsByEvent((prev) =>
+      prev[selectedEvent.id]
+        ? prev
+        : {
+            ...prev,
+            [selectedEvent.id]: {
+              kind: "limited_enrollment",
+              targetId: enrollmentId,
+              eventId: selectedEvent.id,
+            },
+          },
+    );
+  }, [selectedEvent, selectedLimitedId, rosterQuery.data]);
+
+  // Prune stale local unified holds whenever the server confirms the user is no longer seated.
+  useEffect(() => {
+    if (serverEvents.length === 0) return;
+    setHoldsByEvent((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const ev of serverEvents) {
+        const local = next[ev.id];
+        if (local?.kind === "unified_event" && !ev.myParticipantId) {
+          delete next[ev.id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [serverEvents]);
+
+  const ownedMatchingPacks = selectedEvent?.myOwnedPacks ?? 0;
 
   const eligibleDecks = useMemo(() => {
     if (!selectedEvent || isLimitedEvent(selectedEvent)) return [];
@@ -934,9 +1257,27 @@ export function EventsPage(): ReactElement {
     );
   }, [selectedEvent, eligibleDecks]);
 
-  const selectedShowcase = useSetShowcaseArt(
-    selectedEvent ? effectiveSetCode(selectedEvent) : null,
-    Boolean(selectedEvent),
+  const selectedMedia = useEventShowcaseMedia(selectedEvent);
+  const selectedArtUrl = selectedMedia.artUrl;
+
+  const effectiveHoldFor = useCallback(
+    (ev: DisplayEvent): ActiveHold | undefined => {
+      const phase = eventPhase(ev, nowMs);
+      if (phase !== "open" && phase !== "full") return undefined;
+      if (ev.unifiedEventId) {
+        if (ev.myParticipantId) {
+          return {
+            kind: "unified_event",
+            targetId: ev.unifiedEventId,
+            eventId: ev.id,
+          };
+        }
+        const local = holdsByEvent[ev.id];
+        return local?.kind === "unified_event" ? local : undefined;
+      }
+      return holdsByEvent[ev.id];
+    },
+    [holdsByEvent, nowMs],
   );
 
   const refreshAfterEventMutation = async (limitedId?: string | null) => {
@@ -945,6 +1286,9 @@ export function EventsPage(): ReactElement {
       refreshEconomyQueries(queries, owner.accountId, services.api.origin),
       queries.invalidateQueries({
         queryKey: ["collection-event-calendar", owner.accountId],
+      }),
+      queries.invalidateQueries({
+        queryKey: ["shell-active-system-event", owner.accountId],
       }),
       ...(limitedId
         ? [
@@ -958,6 +1302,55 @@ export function EventsPage(): ReactElement {
             }),
           ]),
     ]);
+  };
+
+  const joinUnifiedEvent = async (ev: DisplayEvent, packsToUse: number) => {
+    if (!owner || !services || !ev.unifiedEventId) return;
+    const limited = isLimitedEvent(ev);
+    if (!limited && (!selectedDeckId || selectedDeckId === EMPTY_DECK_VALUE)) {
+      return;
+    }
+    setBusyId(ev.id);
+    try {
+      const bearer = await ownerBearer(services, owner);
+      let deckRevisionId: string | null = null;
+      if (!limited) {
+        const detail = await services.api.deck(bearer, selectedDeckId);
+        if (detail.status !== "success" || !detail.data.revision) {
+          toast.error("Save your deck before registering.");
+          return;
+        }
+        deckRevisionId = detail.data.revision.id;
+      }
+      const res = await services.api.joinEventLobby(bearer, ev.unifiedEventId, {
+        ...(deckRevisionId ? { deckRevisionId } : {}),
+        ...(limited && packsToUse > 0 ? { ownedPacksToUse: packsToUse } : {}),
+      });
+      if (res.status === "success") {
+        setHoldsByEvent((prev) => ({
+          ...prev,
+          [ev.id]: {
+            kind: "unified_event",
+            targetId: ev.unifiedEventId!,
+            eventId: ev.id,
+          },
+        }));
+        toast.success(`Entered ${ev.title}.`);
+        await refreshAfterEventMutation(ev.limitedEventId);
+      } else {
+        toast.error(
+          formatCoinText(
+            res.status === "fail"
+              ? friendlyFailMessage(res.data, "Couldn’t join event.")
+              : friendlyErrorMessage(res.message, "Couldn’t join event."),
+          ),
+        );
+      }
+    } catch {
+      toast.error("Couldn’t connect. Check your connection and try again.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const enrollLimited = async (ev: DisplayEvent) => {
@@ -984,26 +1377,36 @@ export function EventsPage(): ReactElement {
         await refreshAfterEventMutation(ev.limitedEventId);
       } else {
         toast.error(
-          res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Couldn’t enroll in event.")
-            : res.message,
+          formatCoinText(
+            res.status === "fail"
+              ? friendlyFailMessage(res.data, "Couldn’t enroll in event.")
+              : friendlyErrorMessage(res.message, "Couldn’t enroll in event."),
+          ),
         );
       }
     } catch {
-      toast.error("Couldn’t reach the server to enroll.");
+      toast.error("Couldn’t connect. Check your connection and try again.");
     } finally {
       setBusyId(null);
     }
   };
 
   const registerSwiss = async (ev: DisplayEvent) => {
-    if (!owner || !services || !ev.swissTournamentId || !selectedDeckId) return;
+    if (
+      !owner ||
+      !services ||
+      !ev.swissTournamentId ||
+      !selectedDeckId ||
+      selectedDeckId === EMPTY_DECK_VALUE
+    ) {
+      return;
+    }
     setBusyId(ev.id);
     try {
       const bearer = await ownerBearer(services, owner);
       const detail = await services.api.deck(bearer, selectedDeckId);
       if (detail.status !== "success" || !detail.data.revision) {
-        toast.error("Save at least one deck revision before registering.");
+        toast.error("Save your deck before registering.");
         return;
       }
       const res = await services.api.registerSwissTournament(
@@ -1024,17 +1427,19 @@ export function EventsPage(): ReactElement {
           },
         }));
         toast.success(`Registered for ${ev.title}.`);
-        setSelectedEvent(null);
+        setSelectedEventSnapshot(null);
         await refreshAfterEventMutation();
       } else {
         toast.error(
-          res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Couldn’t register for event.")
-            : res.message,
+          formatCoinText(
+            res.status === "fail"
+              ? friendlyFailMessage(res.data, "Couldn’t register for event.")
+              : friendlyErrorMessage(res.message, "Couldn’t register for event."),
+          ),
         );
       }
     } catch {
-      toast.error("Couldn’t reach the server to register.");
+      toast.error("Couldn’t connect. Check your connection and try again.");
     } finally {
       setBusyId(null);
     }
@@ -1048,14 +1453,15 @@ export function EventsPage(): ReactElement {
     if (!owner || !services) return;
     setBusyId(hold.eventId);
     try {
-      const res = await services.api.cancelEventEntryHold(
-        await ownerBearer(services, owner),
-        {
-          kind: hold.kind,
-          targetId: hold.targetId,
-          requestId: crypto.randomUUID(),
-        },
-      );
+      const bearer = await ownerBearer(services, owner);
+      const res =
+        hold.kind === "unified_event"
+          ? await services.api.leaveEventLobby(bearer, hold.targetId)
+          : await services.api.cancelEventEntryHold(bearer, {
+              kind: hold.kind,
+              targetId: hold.targetId,
+              requestId: crypto.randomUUID(),
+            });
       if (res.status === "success") {
         setHoldsByEvent((prev) => {
           const next = { ...prev };
@@ -1066,20 +1472,22 @@ export function EventsPage(): ReactElement {
         await refreshAfterEventMutation(limitedEventId);
       } else {
         toast.error(
-          res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Couldn’t cancel entry.")
-            : res.message,
+          formatCoinText(
+            res.status === "fail"
+              ? friendlyFailMessage(res.data, "Couldn’t cancel entry.")
+              : friendlyErrorMessage(res.message, "Couldn’t cancel entry."),
+          ),
         );
       }
     } catch {
-      toast.error("Couldn’t reach the server to cancel entry.");
+      toast.error("Couldn’t connect. Check your connection and try again.");
     } finally {
       setBusyId(null);
     }
   };
 
   const tzLabel = useMemo(() => localTimezoneLabel(), []);
-  const selectedHold = selectedEvent ? holdsByEvent[selectedEvent.id] : undefined;
+  const selectedHold = selectedEvent ? effectiveHoldFor(selectedEvent) : undefined;
   const isModalBusy = Boolean(selectedEvent && busyId === selectedEvent.id);
 
   return (
@@ -1088,8 +1496,9 @@ export function EventsPage(): ReactElement {
         <EventHeroBanner
           event={featuredEvent.event}
           phase={featuredEvent.phase}
-          entered={Boolean(holdsByEvent[featuredEvent.event.id])}
-          onOpenEvent={(ev) => setSelectedEvent(ev)}
+          entered={Boolean(effectiveHoldFor(featuredEvent.event))}
+          onOpenEvent={(ev) => setSelectedEventSnapshot(ev)}
+          onCountdownZero={handleCountdownZero}
         />
       )}
 
@@ -1099,17 +1508,47 @@ export function EventsPage(): ReactElement {
             type="button"
             className={s.navIconBtn}
             aria-label="Previous week"
-            onClick={() => setWeekOffset((w) => w - 1)}
+            onClick={() => jumpWeek(weekOffset - 1)}
           >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
-          <h2 className={s.weekRangeLabel}>{formatWeekRange(weekMonday)}</h2>
+          <div className={s.weekRangeSlot}>
+            <AnimatePresence
+              mode="popLayout"
+              initial={false}
+              custom={weekDirection}
+            >
+              <motion.h2
+                key={weekMonday.getTime()}
+                custom={weekDirection}
+                className={s.weekRangeLabel}
+                initial={
+                  allowsMotion
+                    ? { opacity: 0, x: weekDirection * 14 }
+                    : false
+                }
+                animate={{ opacity: 1, x: 0 }}
+                exit={
+                  allowsMotion
+                    ? { opacity: 0, x: weekDirection * -14 }
+                    : { opacity: 0 }
+                }
+                transition={
+                  allowsMotion
+                    ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                    : { duration: 0 }
+                }
+              >
+                {formatWeekRange(weekMonday)}
+              </motion.h2>
+            </AnimatePresence>
+          </div>
           <button
             type="button"
             className={s.navIconBtn}
             aria-label="Next week"
             disabled={weekOffset >= 1}
-            onClick={() => setWeekOffset((w) => Math.min(1, w + 1))}
+            onClick={() => jumpWeek(weekOffset + 1)}
           >
             <ChevronRight size={16} aria-hidden="true" />
           </button>
@@ -1117,7 +1556,7 @@ export function EventsPage(): ReactElement {
             <button
               type="button"
               className={s.todayBtn}
-              onClick={() => setWeekOffset(0)}
+              onClick={() => jumpWeek(0)}
             >
               Today
             </button>
@@ -1133,95 +1572,119 @@ export function EventsPage(): ReactElement {
       ) : !isDemo && calendarQuery.isError ? (
         <EmptyState title="Schedule unavailable" />
       ) : (
-        <div className={s.calendarGrid} role="region" aria-label="Weekly event calendar">
-          {weekDays.map((day) => {
-            const list = eventsByDay.get(day.key) ?? [];
-            return (
-              <section
-                key={day.key}
-                className={s.dayColumn}
-                data-today={day.isToday ? "true" : "false"}
-                aria-label={`${day.weekdayShort} ${day.dayNum}`}
-              >
-                <header className={s.dayHeader}>
-                  <span className={s.dayName}>{day.weekdayShort}</span>
-                  <span className={s.dayDate}>{day.dayNum}</span>
-                </header>
-                <div className={s.dayEvents}>
-                  {list.length === 0 ? (
-                    <p className={s.dayEmpty}>No events</p>
-                  ) : (
-                    list.map((ev) => {
-                      const phase = eventPhase(ev, nowMs);
-                      const entered = Boolean(holdsByEvent[ev.id]);
-                      return (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          className={s.eventCell}
-                          data-state={phase}
-                          onClick={(e) => {
-                            returnFocusRef.current = e.currentTarget;
-                            setSelectedEvent(ev);
-                          }}
-                        >
-                          <span className={s.eventCellTop}>
-                            <span className={s.eventTime}>
-                              {formatLocalTime(ev.startsAt)}
-                            </span>
-                            {entered ? (
-                              <span className={s.eventEnteredTag}>Entered</span>
-                            ) : phase === "open" ? (
-                              <span
-                                className={s.eventLiveDot}
-                                aria-label="Open now"
-                              />
-                            ) : null}
-                          </span>
-                          <span className={s.eventTitle}>
-                            {compactCellTitle(ev.title)}
-                          </span>
-                          <span className={s.eventMeta}>
-                            {phase === "open" ? (
-                              "Open now"
-                            ) : phase === "full" ? (
-                              "Table full"
-                            ) : (
-                              <EventEntryDisplay event={ev} compact />
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-            );
-          })}
+        <div
+          className={s.calendarShell}
+          role="region"
+          aria-label="Weekly event calendar"
+        >
+          <AnimatePresence
+            mode="popLayout"
+            initial={false}
+            custom={weekDirection}
+          >
+            <motion.div
+              key={weekMonday.getTime()}
+              custom={weekDirection}
+              className={s.calendarGrid}
+              variants={{
+                enter: (dir: 1 | -1) =>
+                  allowsMotion ? { opacity: 0, x: dir * 36 } : { opacity: 1, x: 0 },
+                center: { opacity: 1, x: 0 },
+                exit: (dir: 1 | -1) =>
+                  allowsMotion ? { opacity: 0, x: dir * -36 } : { opacity: 0, x: 0 },
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={
+                allowsMotion
+                  ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0 }
+              }
+            >
+              {weekDays.map((day) => {
+                const list = eventsByDay.get(day.key) ?? [];
+                return (
+                  <section
+                    key={day.key}
+                    className={s.dayColumn}
+                    data-today={day.isToday ? "true" : "false"}
+                    aria-label={`${day.weekdayShort} ${day.dayNum}`}
+                  >
+                    <header className={s.dayHeader}>
+                      <span className={s.dayName}>{day.weekdayShort}</span>
+                      <span className={s.dayDate}>{day.dayNum}</span>
+                    </header>
+                    <div className={s.dayEvents}>
+                      {list.length === 0 ? (
+                        <p className={s.dayEmpty}>No events</p>
+                      ) : (
+                        list.map((ev) => {
+                          const phase = eventPhase(ev, nowMs);
+                          const entered = Boolean(effectiveHoldFor(ev));
+                          return (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              className={s.eventCell}
+                              data-state={phase}
+                              onClick={(e) => {
+                                returnFocusRef.current = e.currentTarget;
+                                setSelectedEventSnapshot(ev);
+                              }}
+                            >
+                              <span className={s.eventCellTop}>
+                                <span className={s.eventTime}>
+                                  {formatLocalTime(ev.startsAt)}
+                                </span>
+                                {entered ? (
+                                  <span className={s.eventEnteredTag}>Entered</span>
+                                ) : phase === "open" ? (
+                                  <span
+                                    className={s.eventLiveDot}
+                                    aria-label="Open now"
+                                  />
+                                ) : null}
+                              </span>
+                              <span className={s.eventTitle}>
+                                {ev.title}
+                              </span>
+                              <span className={s.eventMeta}>
+                                {phase === "open" ? (
+                                  "Open now"
+                                ) : phase === "running" ? (
+                                  "In progress"
+                                ) : phase === "full" ? (
+                                  "Table full"
+                                ) : (
+                                  <EventEntryDisplay event={ev} compact />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </motion.div>
+          </AnimatePresence>
         </div>
       )}
 
       <SplitStageDialog
         open={selectedEvent !== null}
         title={selectedEvent?.title ?? "Event"}
-        onClose={() => setSelectedEvent(null)}
+        onClose={() => setSelectedEventSnapshot(null)}
         busy={isModalBusy}
-        showCloseButton={false}
+        showCloseButton
         returnFocusRef={returnFocusRef}
-        backdropArtUrl={selectedShowcase.artUrl}
-        showcaseBadge={
-          selectedEvent && selectedPhase !== "open" ? (
-            selectedPhase === "full" ? (
-              <span className={s.fullPill}>Table full</span>
-            ) : selectedPhase === "upcoming" ? (
-              <span className={s.upcomingPill}>Upcoming</span>
-            ) : (
-              <span className={s.endedPill}>Completed</span>
-            )
-          ) : null
-        }
+        backdropArtUrl={selectedArtUrl}
         showcase={
-          selectedEvent ? <EventShowcaseChamber event={selectedEvent} /> : null
+          selectedEvent ? (
+            <EventShowcaseChamber event={selectedEvent} media={selectedMedia} />
+          ) : null
         }
       >
         {selectedEvent && (() => {
@@ -1231,30 +1694,36 @@ export function EventsPage(): ReactElement {
             selectedEvent.eventKind.includes("sealed");
           const requiredPacks = selectedEvent.requiredProductQty;
           const hasPackEntry = limited && requiredPacks > 0;
-          const clampedOwned = Math.min(ownedPacksUsed, requiredPacks);
+          const maxOwnedPacks = Math.min(requiredPacks, ownedMatchingPacks);
+          const clampedOwned = Math.min(ownedPacksUsed, maxOwnedPacks);
           const supplyPacksNeeded = Math.max(0, requiredPacks - clampedOwned);
           const supplyPacksCoins = supplyPacksNeeded * DEFAULT_SUPPLY_PACK_COINS;
           const totalCoinsDue = selectedEvent.entryCoins + supplyPacksCoins;
-          const setName = setDisplayName(selectedEvent.setCode);
-          const poolPerPlayer = Math.max(
-            0,
-            selectedEvent.entryCoins - selectedEvent.burnCoins,
-          );
+          const resolvedSetCode = effectiveSetCode(selectedEvent);
+          const setName =
+            selectedEvent.setName ??
+            setDisplayName(resolvedSetCode) ??
+            resolvedSetCode;
+          const poolPerPlayer =
+            Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
+            selectedEvent.houseBonusCoins;
           const podPool = poolPerPlayer * 8;
           const firstPrize = Math.round(podPool * 0.5);
           const secondPrize = Math.round(podPool * 0.25);
+          const canJoinSelected = Boolean(
+            selectedEvent.unifiedEventId ||
+              (limited
+                ? selectedEvent.limitedEventId
+                : selectedEvent.swissTournamentId),
+          );
 
           return (
             <div className={s.modalPane}>
               <div className={s.modalHead}>
                 <h2 className={s.modalTitle}>{selectedEvent.title}</h2>
                 <p className={s.modalSubtitle}>
-                  {hasPackEntry
-                    ? `${setName ? `${setName} · ` : ""}${
-                        isSealed
-                          ? "Keep every card you open"
-                          : "Keep every card you draft"
-                      }`
+                  {limited
+                    ? `${setName ? `${setName} · ` : ""}${formatFullLocalStart(selectedEvent.startsAt)}`
                     : `${formatDisplayName(selectedEvent.formatKey)}${
                         selectedEvent.commanderBracket !== null
                           ? ` · Bracket ${selectedEvent.commanderBracket}`
@@ -1270,69 +1739,86 @@ export function EventsPage(): ReactElement {
                       Use your own packs
                     </span>
                     <span className={s.packControlHint}>
-                      {setName
-                        ? `${setName} ${productDisplayName(
-                            selectedEvent.requiredProductKind ?? "play_booster",
-                            requiredPacks,
-                          )}`
-                        : productDisplayName(
-                            selectedEvent.requiredProductKind ?? "play_booster",
-                            requiredPacks,
-                          )}
+                      {`${
+                        setName
+                          ? `${setName} ${productDisplayName(
+                              selectedEvent.requiredProductKind ?? "play_booster",
+                              requiredPacks,
+                            )}`
+                          : productDisplayName(
+                              selectedEvent.requiredProductKind ?? "play_booster",
+                              requiredPacks,
+                            )
+                      }${
+                        !isDemo
+                          ? ` · ${ownedMatchingPacks} owned`
+                          : ""
+                      }`}
                     </span>
                   </div>
-                  <div className={s.pillStepper}>
-                    <button
-                      type="button"
-                      className={s.pillStepBtn}
-                      aria-label="Use fewer of your own packs"
-                      disabled={clampedOwned <= 0 || isModalBusy}
-                      onClick={() =>
-                        setOwnedPacksUsed((n) => Math.max(0, n - 1))
-                      }
-                    >
-                      −
-                    </button>
-                    <span className={s.pillStepVal}>
-                      {clampedOwned} / {requiredPacks}
-                    </span>
-                    <button
-                      type="button"
-                      className={s.pillStepBtn}
-                      aria-label="Use more of your own packs"
-                      disabled={clampedOwned >= requiredPacks || isModalBusy}
-                      onClick={() =>
-                        setOwnedPacksUsed((n) =>
-                          Math.min(requiredPacks, n + 1),
-                        )
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
+                  <QuantityStepper
+                    treatment="pill"
+                    value={clampedOwned}
+                    min={0}
+                    max={maxOwnedPacks}
+                    disabled={isModalBusy || maxOwnedPacks === 0}
+                    ariaLabel="Use your own packs"
+                    onChange={setOwnedPacksUsed}
+                  />
                 </div>
               )}
 
               <dl className={s.summaryCard}>
-                <div className={s.summaryRow}>
-                  <dt>Entry fee</dt>
-                  <dd className={s.summaryVal}>
-                    <InlineCoin amount={selectedEvent.entryCoins} />
-                  </dd>
-                </div>
-                {hasPackEntry && supplyPacksNeeded > 0 && (
+                {limited && (
                   <div className={s.summaryRow}>
-                    <dt>
-                      {supplyPacksNeeded}×{" "}
-                      {supplyPacksNeeded === 1
-                        ? "Pack from Supply"
-                        : "Packs from Supply"}
-                    </dt>
+                    <dt>{isSealed ? "Sealed pool" : "Drafting"}</dt>
                     <dd className={s.summaryVal}>
-                      <InlineCoin amount={supplyPacksCoins} />
+                      <span>
+                        {selectedEvent.spoilerPackMix &&
+                        selectedEvent.spoilerPackMix.length > 0
+                          ? (() => {
+                              const counts = new Map<string, number>();
+                              for (const code of selectedEvent.spoilerPackMix!) {
+                                counts.set(code, (counts.get(code) ?? 0) + 1);
+                              }
+                              return [...counts.entries()]
+                                .map(([code, n]) => `${n}× ${code}`)
+                                .join(" · ");
+                            })()
+                          : `${hasPackEntry ? `${requiredPacks}× ` : isSealed ? "6× " : "3× "}${setName ?? "Standard"}`}
+                      </span>
                     </dd>
                   </div>
                 )}
+                <div className={s.summaryRow}>
+                  <dt>Entry</dt>
+                  <dd className={s.summaryVal}>
+                    {hasPackEntry && supplyPacksNeeded > 0 ? (
+                      <>
+                        <InlineCoin amount={totalCoinsDue} />
+                        <span>
+                          ({selectedEvent.entryCoins.toLocaleString()} + {supplyPacksNeeded}× packs)
+                        </span>
+                      </>
+                    ) : (
+                      <InlineCoin amount={selectedEvent.entryCoins} />
+                    )}
+                  </dd>
+                </div>
+                {selectedPhase === "open" && (
+                  <div className={s.summaryRow}>
+                    <dt>Lobby</dt>
+                    <dd className={s.summaryVal}>
+                      Closes {formatLocalTime(eventExpiresIso(selectedEvent))}
+                      {selectedEvent.participantCount > 0
+                        ? ` · ${selectedEvent.participantCount} seated`
+                        : ""}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              <dl className={s.summaryCard}>
                 <div className={s.summaryRow}>
                   <dt>{limited ? "Prizes (3–0 / 2–1)" : "Prizes"}</dt>
                   <dd className={s.summaryVal}>
@@ -1354,11 +1840,13 @@ export function EventsPage(): ReactElement {
                     )}
                   </dd>
                 </div>
-                {selectedPhase === "open" && !selectedHold && (
-                  <div className={s.summaryTotalRow}>
-                    <dt>Total due</dt>
+                {selectedEvent.houseBonusCoins > 0 && (
+                  <div className={s.summaryRow}>
+                    <dt>Bonus</dt>
                     <dd className={s.summaryVal}>
-                      <InlineCoin amount={totalCoinsDue} />
+                      <span>+</span>
+                      <InlineCoin amount={selectedEvent.houseBonusCoins} />
+                      <span>/ player</span>
                     </dd>
                   </div>
                 )}
@@ -1367,6 +1855,7 @@ export function EventsPage(): ReactElement {
               {(selectedPhase === "open" || selectedPhase === "full") &&
                 limited &&
                 selectedLimitedId &&
+                !selectedEvent.unifiedEventId &&
                 !isDemo && (
                   <div className={s.summaryCard}>
                     <span className={s.modalSectionLabel}>
@@ -1402,7 +1891,11 @@ export function EventsPage(): ReactElement {
                 <div className={s.modalSection}>
                   <SelectMenu
                     label="Collection deck"
-                    value={selectedDeckId}
+                    value={
+                      eligibleDecks.length > 0
+                        ? selectedDeckId
+                        : EMPTY_DECK_VALUE
+                    }
                     options={
                       eligibleDecks.length > 0
                         ? eligibleDecks.map((d) => ({
@@ -1411,85 +1904,102 @@ export function EventsPage(): ReactElement {
                           }))
                         : [
                             {
-                              value: "",
+                              value: EMPTY_DECK_VALUE,
                               label: `No ${formatDisplayName(selectedEvent.formatKey)} collection decks`,
                             },
                           ]
                     }
                     disabled={eligibleDecks.length === 0}
-                    onValueChange={setSelectedDeckId}
+                    onValueChange={(value) => {
+                      if (value !== EMPTY_DECK_VALUE) setSelectedDeckId(value);
+                    }}
                   />
                 </div>
               )}
 
               <div className={s.modalFooter}>
-                {selectedHold ? (
-                  <ActionButton
-                    emphasis="neutral"
-                    pending={isModalBusy}
-                    onClick={() =>
-                      void cancelHold(
-                        selectedHold,
-                        selectedEvent.title,
-                        selectedEvent.limitedEventId,
-                      )
-                    }
-                  >
-                    Cancel entry
-                  </ActionButton>
-                ) : selectedPhase === "open" ? (
-                  limited ? (
+                {selectedPhase === "running" ? (
+                  selectedEvent.unifiedEventId && !isDemo ? (
                     <button
                       type="button"
                       className={s.modalPrimaryBtn}
-                      disabled={
-                        isModalBusy || isDemo || !selectedEvent.limitedEventId
-                      }
-                      onClick={() => void enrollLimited(selectedEvent)}
+                      onClick={() => {
+                        const target = selectedEvent.unifiedEventId;
+                        setSelectedEventSnapshot(null);
+                        if (target) navigate(`/events/${target}`);
+                      }}
                     >
-                      {isModalBusy ? (
-                        "Joining…"
-                      ) : (
-                        <>
-                          <span>
-                            Join for {totalCoinsDue.toLocaleString()}
-                          </span>
-                          <img
-                            src={COIN}
-                            alt=""
-                            className={s.inlineCoinImg}
-                          />
-                        </>
-                      )}
+                      Open event
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      className={s.modalPrimaryBtn}
-                      disabled={
-                        isModalBusy ||
-                        isDemo ||
-                        !selectedEvent.swissTournamentId ||
-                        !selectedDeckId
-                      }
-                      onClick={() => void registerSwiss(selectedEvent)}
-                    >
-                      {isModalBusy ? (
-                        "Joining…"
-                      ) : (
-                        <>
-                          <span>
-                            Join for {totalCoinsDue.toLocaleString()}
-                          </span>
-                          <img
-                            src={COIN}
-                            alt=""
-                            className={s.inlineCoinImg}
-                          />
-                        </>
-                      )}
-                    </button>
+                    <span className={s.tzLabel}>Event in progress</span>
                   )
+                ) : selectedPhase === "ended" ? (
+                  <span className={s.tzLabel}>Event has ended</span>
+                ) : selectedHold ? (
+                  <div className={s.modalFooterRow}>
+                    {selectedEvent.unifiedEventId && !isDemo && (
+                      <button
+                        type="button"
+                        className={s.modalPrimaryBtn}
+                        onClick={() => {
+                          const target = selectedEvent.unifiedEventId;
+                          setSelectedEventSnapshot(null);
+                          if (target) navigate(`/events/${target}`);
+                        }}
+                      >
+                        Open lobby
+                      </button>
+                    )}
+                    <ActionButton
+                      emphasis="neutral"
+                      pending={isModalBusy}
+                      onClick={() =>
+                        void cancelHold(
+                          selectedHold,
+                          selectedEvent.title,
+                          selectedEvent.limitedEventId,
+                        )
+                      }
+                    >
+                      Cancel entry
+                    </ActionButton>
+                  </div>
+                ) : selectedPhase === "open" ? (
+                  <button
+                    type="button"
+                    className={s.modalPrimaryBtn}
+                    disabled={
+                      isModalBusy ||
+                      isDemo ||
+                      !canJoinSelected ||
+                      (!limited &&
+                        (!selectedDeckId ||
+                          selectedDeckId === EMPTY_DECK_VALUE))
+                    }
+                    onClick={() =>
+                      void (selectedEvent.unifiedEventId
+                        ? joinUnifiedEvent(selectedEvent, clampedOwned)
+                        : limited
+                          ? enrollLimited(selectedEvent)
+                          : registerSwiss(selectedEvent))
+                    }
+                  >
+                    {isModalBusy ? (
+                      "Joining…"
+                    ) : (
+                      <>
+                        <span>
+                          Join for {totalCoinsDue.toLocaleString()}
+                        </span>
+                        <img
+                          src={COIN}
+                          alt=""
+                          className={s.inlineCoinImg}
+                        />
+                      </>
+                    )}
+                  </button>
                 ) : selectedPhase === "full" ? (
                   <button
                     type="button"
@@ -1498,21 +2008,12 @@ export function EventsPage(): ReactElement {
                   >
                     Table full
                   </button>
-                ) : selectedPhase === "upcoming" ? (
-                  <EventCountdown startsAt={selectedEvent.startsAt} />
                 ) : (
-                  <span className={s.tzLabel}>Event has ended</span>
+                  <EventCountdown
+                    startsAt={selectedEvent.startsAt}
+                    onZero={handleCountdownZero}
+                  />
                 )}
-                <button
-                  type="button"
-                  className={s.modalCancelLink}
-                  disabled={isModalBusy}
-                  onClick={() => setSelectedEvent(null)}
-                >
-                  {selectedPhase === "open" && !selectedHold
-                    ? "Cancel"
-                    : "Close"}
-                </button>
               </div>
             </div>
           );

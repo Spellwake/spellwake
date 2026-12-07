@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors, solid dividers, and non-glass fills with shared obsidian-glass modal tokens.
 import { style } from "@vanilla-extract/css";
 import {
   controlTokens as t,

@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "../controls.css";
+import { controlTokens as t, dividerTokens } from "../controls.css";
 import { feedbackTransition, standardMotion } from "../control-motion";
 
 const surface = style({
@@ -30,16 +30,16 @@ export const menu = style([
     zIndex: 1100,
     padding: "10px",
     width: "max-content",
-    minWidth: "min(276px, calc(100vw - 16px))",
+    minWidth: "min(220px, calc(100vw - 16px))",
     maxWidth: "calc(100vw - 16px)",
     outline: "none",
     borderRadius: "14px",
-    background: t.color.menu,
-    backdropFilter: "blur(24px) saturate(175%)",
-    WebkitBackdropFilter: "blur(24px) saturate(175%)",
-    border: `1px solid ${t.color.headerEdge}`,
+    background: t.glass.elevated,
+    backdropFilter: t.glass.blurPanel,
+    WebkitBackdropFilter: t.glass.blurPanel,
+    border: `1px solid ${t.glass.border}`,
     boxShadow:
-      "inset 0 1px 0 rgba(250, 238, 214, 0.18), 0 22px 54px rgba(0, 0, 0, 0.62)",
+      "0 28px 72px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
     selectors: {
       "&[data-side=top]": { vars: { "--sw-menu-entry": "3px" } },
       "&[data-state=closed]": { pointerEvents: "none" },
@@ -128,7 +128,7 @@ export const menuDot = style({
 export const divider = style({
   height: 1,
   border: 0,
-  backgroundColor: "rgba(246, 233, 211, 0.14)",
+  background: dividerTokens.cutX,
   margin: "7px 10px",
 });
 
@@ -170,12 +170,14 @@ export const tipBody = style([
     fontSize: "14.5px",
     lineHeight: "20px",
     borderRadius: "8px",
-    background: t.color.menu,
-    backdropFilter: "blur(20px) saturate(165%)",
-    WebkitBackdropFilter: "blur(20px) saturate(165%)",
+    background: t.glass.elevated,
+    backdropFilter: t.glass.blurPanel,
+    WebkitBackdropFilter: t.glass.blurPanel,
     border: `1px solid ${t.color.headerEdge}`,
     boxShadow:
       "inset 0 1px 0 rgba(250, 238, 214, 0.16), 0 12px 30px rgba(0, 0, 0, 0.54)",
     overflowWrap: "anywhere",
+    whiteSpace: "pre-line",
+    textAlign: "left",
   },
 ]);

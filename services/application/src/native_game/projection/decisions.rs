@@ -35,7 +35,8 @@ impl Projection<'_, '_> {
             | spellwake_engine::effects::ExileCastAbility::FoundSpell
             | spellwake_engine::effects::ExileCastAbility::MatchingHand
             | spellwake_engine::effects::ExileCastAbility::Impulse
-            | spellwake_engine::effects::ExileCastAbility::ImmediateCast => {
+            | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+            | spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary => {
                 let price = offer
                     .normal_price
                     .as_ref()
@@ -2278,7 +2279,9 @@ impl Projection<'_, '_> {
                 use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
                 use spellwake_engine::toolbox::{ChoiceCategory, ResolvedPromptDomain};
                 let category = match frame.category {
-                    ChoiceCategory::Generic => PlayerPromptCategory::Generic,
+                    ChoiceCategory::Generic
+                    | ChoiceCategory::SourceChosenPermanent
+                    | ChoiceCategory::Guess => PlayerPromptCategory::Generic,
                     ChoiceCategory::Modal => PlayerPromptCategory::Modal,
                     ChoiceCategory::VillainousChoice => PlayerPromptCategory::VillainousChoice,
                     ChoiceCategory::Dilemma => PlayerPromptCategory::Dilemma,

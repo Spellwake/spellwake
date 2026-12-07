@@ -3,10 +3,10 @@ import { controlTokens as t } from "../controls.css";
 import { settleTransition, standardMotion } from "../control-motion";
 
 const glassDialogSurface = {
-  background: "rgba(25, 29, 39, 0.96)",
-  backdropFilter: "blur(24px) saturate(145%)",
-  WebkitBackdropFilter: "blur(24px) saturate(145%)",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
+  background: t.glass.elevated,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  border: `1px solid ${t.glass.border}`,
   boxShadow: "0 28px 72px rgba(0, 0, 0, 0.68)",
   color: t.color.ink,
   fontFamily: t.font.face,
@@ -46,8 +46,8 @@ export const dialog = style({
 export const head = style({
   flexShrink: 0,
   display: "flex",
-  alignItems: "center",
-  flexWrap: "wrap",
+  alignItems: "flex-start",
+  flexWrap: "nowrap",
   gap: "12px 14px",
   padding: "20px 22px 16px",
   borderBottom: "1px solid rgba(246, 233, 211, 0.10)",
@@ -66,6 +66,7 @@ export const head = style({
 });
 
 export const headTitle = style({
+  flex: "1 1 0%",
   minWidth: 0,
 });
 

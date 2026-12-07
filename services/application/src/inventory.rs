@@ -20,6 +20,27 @@ pub enum AssetIdentity {
         #[serde(rename = "recipeId")]
         recipe_id: Uuid,
     },
+    SealedProduct {
+        #[serde(deserialize_with = "crate::identifiers::uuid")]
+        #[serde(rename = "sealedProductId")]
+        sealed_product_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", rename = "setCode")]
+        set_code: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            rename = "productLine"
+        )]
+        product_line: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            rename = "physicalModelKind"
+        )]
+        physical_model_kind: Option<String>,
+    },
 }
 impl AssetIdentity {
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
@@ -29,6 +50,9 @@ impl AssetIdentity {
             }
             Self::Card { printing_id } if printing_id.is_nil() => Err("printing identity required"),
             Self::Pack { recipe_id } if recipe_id.is_nil() => Err("recipe identity required"),
+            Self::SealedProduct {
+                sealed_product_id, ..
+            } if sealed_product_id.is_nil() => Err("sealed product identity required"),
             _ => Ok(()),
         }
     }

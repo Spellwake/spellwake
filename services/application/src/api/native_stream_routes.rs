@@ -46,9 +46,13 @@ struct StreamState {
     first: Option<Prepared>,
     previous: Option<IssuedNativeCursor>,
     updates: Option<tokio::sync::broadcast::Receiver<u64>>,
-    // This belongs to the body state, never to an uncancellable blocking closure.
+    started_at: std::time::Instant,
+    // These belong to the body state, never to an uncancellable blocking closure.
     _lifetime: OwnedSemaphorePermit,
+    _account_guard: super::AccountStreamGuard,
 }
+
+const MAX_STREAM_LIFETIME: Duration = Duration::from_secs(7_200);
 
 pub(super) async fn read(
     State(state): State<ApiState>,
@@ -89,6 +93,13 @@ pub(super) async fn read(
     if let Err(error) = first.actor.ensure_unexpired() {
         return actor_error(error);
     }
+    let owner = first
+        .actor
+        .account()
+        .unwrap_or_else(|| first.actor.subject());
+    let Some(account_guard) = state.account_streams.try_acquire(owner) else {
+        return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
+    };
     let updates = state
         .config
         .native_views
@@ -101,7 +112,9 @@ pub(super) async fn read(
         first: Some(first),
         previous: None,
         updates,
+        started_at: std::time::Instant::now(),
         _lifetime: lifetime,
+        _account_guard: account_guard,
     };
     (
         [
@@ -130,7 +143,7 @@ fn stale() -> Failure {
 fn free(config: &ApiConfig) -> AppearanceSelection {
     AppearanceSelection {
         back_id: config.defaults[0],
-        sleeve_id: config.defaults[1],
+        sleeve_id: Some(config.defaults[1]),
         dice_id: config.defaults[2],
         playmat_id: None,
     }
@@ -379,6 +392,10 @@ async fn next(
         }
         state.previous = Some(delivered.cursor);
         return Some((Ok(delivered.bytes), Some(state)));
+    }
+
+    if state.started_at.elapsed() >= MAX_STREAM_LIFETIME {
+        return None;
     }
 
     // Event-driven wait: wake immediately when a local command advances this game,

@@ -29,6 +29,7 @@ import {
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { Check, CheckToSlot, LoaderCircle } from "@spellwake/ui/icons";
+import { seasonCodeOf } from "../../league/league-sources";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
@@ -37,7 +38,6 @@ import {
   SUPPLY_SORT_LABELS,
   ballotDates,
   boughtMessage,
-  dropQuarterLabel,
   matchTiles,
   shortDate,
   sortTiles,
@@ -140,10 +140,12 @@ function SoldOutSetStage({
 function Tile({
   tile,
   selected,
+  eager = false,
   onSelect,
 }: {
   tile: SupplyTile;
   selected: boolean;
+  eager?: boolean;
   onSelect: () => void;
 }): ReactElement {
   const availability = tileAvailability(tile);
@@ -154,7 +156,7 @@ function Tile({
       <li className={s.tile} data-kind="set" data-sold-out="true">
         <SoldOutSetStage setCode={tile.setCode} setName={tile.setName} />
         <div className={s.copy}>
-          <h3 className={s.name} title={tile.setName}>
+          <h3 className={s.name}>
             {tile.setName}
           </h3>
           <div className={s.metaRow}>
@@ -201,15 +203,17 @@ function Tile({
             productLine={tile.productLine ?? "play_booster"}
             modelKind={tile.physicalModelKind ?? "booster_pack"}
             artUrl={tile.keyArtUrl ?? null}
+            packCount={tile.packEquivalentUnits ?? null}
             soldOut={isSoldOut}
+            eager={eager}
           />
         </span>
         <span className={s.copy}>
-          <span className={s.name} title={primary}>
+          <span className={s.name}>
             {primary}
           </span>
           <span className={s.metaRow}>
-            <span className={s.product} title={secondary}>
+            <span className={s.product}>
               {secondary}
             </span>
             <span className={s.remaining}>{countText}</span>
@@ -252,30 +256,16 @@ function SupplyInspector({
     setQty(purchase?.quantity ?? 1);
   }, [product.id, purchase?.quantity]);
 
-  const canDirectPackBuy = Boolean(product.recipeId);
   const { quoteFor } = source;
 
   useEffect(() => {
-    quoteFor(canDirectPackBuy ? product.id : null, qty);
-  }, [product.id, qty, quoteFor, canDirectPackBuy]);
+    quoteFor(product.id, qty);
+  }, [product.id, qty, quoteFor]);
 
   const quote =
-    canDirectPackBuy && source.quote && source.quote.tileId === product.id
-      ? source.quote
-      : null;
+    source.quote && source.quote.tileId === product.id ? source.quote : null;
   const fallbackPoolTerms: QuoteTerms | null =
-    !canDirectPackBuy && product.quote
-      ? {
-          ...product.quote,
-          quantity: qty,
-          total:
-            product.quote.total !== null ? product.quote.total * qty : null,
-          totalText:
-            product.quote.total !== null
-              ? String(product.quote.total * qty)
-              : null,
-        }
-      : null;
+    qty === 1 && product.quote ? product.quote : null;
   const terms: QuoteTerms | null = purchase
     ? purchase.terms
     : quote?.state === "ready" && quote.quantity === qty
@@ -327,19 +317,24 @@ function SupplyInspector({
       ? `/ ${totalCapacity.toLocaleString()} total`
       : null;
 
-  const reason = isUnconfirmed
-    ? "Purchase not confirmed."
-    : stage?.kind === "rejected"
-      ? stage.message
-      : failed
-        ? "Couldn’t load price."
-        : soldOut && isWaveGated
-          ? "This monthly wave is sold out; next wave unlocks soon."
-          : shortOfCoins
-            ? "Not enough available coins."
-            : !source.canBuy
-              ? "Buying is unavailable."
-              : null;
+  useToastFeedback(
+    failed
+      ? [
+          {
+            id: `supply-price-${product.id}`,
+            tone: "error",
+            text: "Couldn’t load price.",
+          },
+        ]
+      : [],
+  );
+
+  const reason =
+    soldOut && isWaveGated
+      ? "This monthly wave is sold out; next wave unlocks soon."
+      : !source.canBuy
+        ? "Buying is unavailable."
+        : null;
 
   const buyDisabled =
     !isUnconfirmed &&
@@ -361,6 +356,7 @@ function SupplyInspector({
         productLine={product.productLine ?? "play_booster"}
         modelKind={product.physicalModelKind ?? "booster_pack"}
         artUrl={product.keyArtUrl ?? null}
+        packCount={product.packEquivalentUnits ?? null}
       />
 
       <div className={m.inspectorHeader}>
@@ -470,12 +466,13 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const ready = source.status === "ready" ? source : null;
 
   const deferredSearch = useDeferredValue(params.q);
+  const readyTiles = ready?.tiles ?? null;
   const shown = useMemo(
     () =>
-      ready
+      readyTiles
         ? sortTiles(
             matchTiles(
-              ready.tiles,
+              readyTiles,
               deferredSearch,
               params.availability,
               params.category,
@@ -483,7 +480,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             params.sort,
           )
         : [],
-    [ready, deferredSearch, params.availability, params.category, params.sort],
+    [readyTiles, deferredSearch, params.availability, params.category, params.sort],
   );
   useEffect(() => {
     setVisibleLimit(24);
@@ -511,7 +508,10 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   );
 
   const selectedProduct: ProductTile | null = useMemo(() => {
-    const purchaseTileId = ready?.purchase?.tileId ?? null;
+    const purchaseTileId =
+      ready?.purchase && ready.purchase.stage.kind !== "rejected"
+        ? ready.purchase.tileId
+        : null;
     const targetId = purchaseTileId ?? params.product;
     if (targetId) {
       const exact = shown.find(
@@ -523,7 +523,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     return (
       shown.find((tile): tile is ProductTile => tile.kind === "product") ?? null
     );
-  }, [ready?.purchase?.tileId, params.product, shown]);
+  }, [ready?.purchase, params.product, shown]);
 
   const completed = ready?.completed ?? null;
   useEffect(() => {
@@ -539,7 +539,32 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   const messages = [
     ...(ready?.failure
-      ? [{ id: "read", text: ready.failure, onDismiss: ready.dismissFailure }]
+      ? [
+          {
+            id: "read",
+            tone: "error" as const,
+            text: ready.failure,
+            onDismiss: ready.dismissFailure,
+          },
+        ]
+      : []),
+    ...(ready?.purchase &&
+    (ready.purchase.stage.kind === "rejected" ||
+      ready.purchase.stage.kind === "unconfirmed")
+      ? [
+          {
+            id: `supply-buy-${ready.purchase.tileId}`,
+            tone: "error" as const,
+            text:
+              ready.purchase.stage.kind === "rejected"
+                ? ready.purchase.stage.message
+                : "Purchase not confirmed.",
+            onDismiss:
+              ready.purchase.stage.kind === "rejected"
+                ? ready.dismissPurchase
+                : undefined,
+          },
+        ]
       : []),
     ...(completed && ready
       ? [
@@ -570,6 +595,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     return {
       closes: shortDate(dates.closes),
       nextDrop: shortDate(dates.nextDrop),
+      seasonLabel: seasonCodeOf(dates.nextDrop),
     };
   }, []);
   const liveBallot = ballot?.status === "ready" ? ballot : null;
@@ -584,7 +610,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const [bannerArtLoaded, setBannerArtLoaded] = useState(false);
   const bannerNextDrop = liveBallot?.nextDrop ?? fallbackDates.nextDrop;
   const bannerCloses = liveBallot?.closes ?? fallbackDates.closes;
-  const bannerQuarter = dropQuarterLabel(bannerNextDrop);
+  const bannerSeason = liveBallot?.seasonLabel ?? fallbackDates.seasonLabel;
   const bannerBadgeText = liveBallot
     ? liveBallot.isOpen
       ? `Closes ${bannerCloses}`
@@ -621,8 +647,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <div className={s.bannerCopy}>
             <div className={s.bannerTitleRow}>
               <h2 className={s.bannerTitle}>
-                {bannerQuarter
-                  ? `${bannerQuarter} Supply Drop Vote`
+                {bannerSeason
+                  ? `${bannerSeason} Supply Drop Vote`
                   : "Supply Drop Vote"}
               </h2>
               <span className={s.bannerBadge}>{bannerBadgeText}</span>
@@ -708,6 +734,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <div className={s.filterSelect}>
             <SelectMenu
               label="Availability"
+              variant="toolbar"
               {...(params.availability === "all"
                 ? { valuePrefix: "Availability: " }
                 : {})}
@@ -736,10 +763,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                 className={s.gallery}
                 aria-label="Supply products"
               >
-                {pagedShown.map((tile) => (
+                {pagedShown.map((tile, index) => (
                   <Tile
                     key={tile.id}
                     tile={tile}
+                    eager={index < 12}
                     selected={
                       !isCompact &&
                       tile.kind === "product" &&
@@ -747,6 +775,12 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                     }
                     onSelect={() => {
                       if (tile.kind !== "product") return;
+                      if (
+                        ready?.purchase?.stage.kind === "rejected" &&
+                        ready.purchase.tileId !== tile.id
+                      ) {
+                        ready.dismissPurchase();
+                      }
                       void setParams(
                         { product: tile.id },
                         { history: "replace" },
@@ -772,7 +806,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" ||
                 ready?.isUnread ? null : ready && ready.tiles.length === 0 ? (
-                <EmptyState title="No products available" />
+                <EmptyState
+                  title="No products available"
+                />
               ) : (
                 <EmptyState
                   title="No matching products"

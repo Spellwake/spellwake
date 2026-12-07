@@ -73,6 +73,9 @@ impl MultiTargetSpec {
     pub(crate) fn with_ability_source(mut self, source: crate::object_identity::ObjectId) -> Self {
         for slot in &mut self.slots {
             slot.kind = slot.kind.with_ability_source(source);
+            if let Some(widened) = &mut slot.kicker_widened_kind {
+                **widened = widened.with_ability_source(source);
+            }
         }
         self
     }
@@ -80,6 +83,9 @@ impl MultiTargetSpec {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         for slot in &mut self.slots {
             slot.kind.rewrite_creature_type(from, to);
+            if let Some(widened) = &mut slot.kicker_widened_kind {
+                widened.rewrite_creature_type(from, to);
+            }
             slot.min.rewrite_creature_type(from, to);
             slot.max.rewrite_creature_type(from, to);
         }
@@ -547,6 +553,12 @@ pub enum TargetSlotRelation {
     DifferentControllerFromSlot(u8),
     SharesCardTypeWithSlot(u8),
     BlockedBySlotThisTurn(u8),
+    /// Candidate permanent is controlled by a player to whom the object in `slot` dealt damage
+    /// during the current combat phase (`combat_only` restricts to combat damage).
+    ControlledByPlayerDamagedBySlotThisCombat {
+        slot: u8,
+        combat_only: bool,
+    },
 }
 
 impl TargetSlotRelation {
@@ -560,7 +572,8 @@ impl TargetSlotRelation {
             | Self::OwnedByControllerOfSlot(j)
             | Self::DifferentControllerFromSlot(j)
             | Self::SharesCardTypeWithSlot(j)
-            | Self::BlockedBySlotThisTurn(j) => j,
+            | Self::BlockedBySlotThisTurn(j)
+            | Self::ControlledByPlayerDamagedBySlotThisCombat { slot: j, .. } => j,
         }
     }
 }
@@ -619,9 +632,15 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
             if let Some(p) = &spec.shuffle_library {
                 collect_player_selector_bindings(p, out);
             }
+            if let Some(p) = &spec.actor {
+                collect_player_selector_bindings(p, out);
+            }
         }
         Instruction::DrawCards(spec) => {
             collect_player_selector_bindings(&spec.players, out);
+            if let Some(owner) = &spec.library_owner {
+                collect_player_selector_bindings(owner, out);
+            }
             collect_value_expr_bindings(&spec.amount, out);
         }
         Instruction::MutateObject(spec) => {
@@ -737,8 +756,13 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                     collect_value_expr_bindings(min, out);
                     collect_value_expr_bindings(max, out);
                 }
-                PromptDomain::Partition { query, .. } => {
+                PromptDomain::Partition { query, .. } | PromptDomain::CounterKindOn { query } => {
                     collect_object_query_bindings(query, out);
+                }
+                PromptDomain::AttackedDefenders {
+                    attacker_controller,
+                } => {
+                    collect_player_selector_bindings(attacker_controller, out);
                 }
                 PromptDomain::ManaPayment {
                     extra_generic,
@@ -790,6 +814,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 }
                 crate::toolbox::StateTrackOp::SetSeat(p) => {
                     collect_player_selector_bindings(p, out);
+                }
+                crate::toolbox::StateTrackOp::SetObjects(q) => {
+                    collect_object_query_bindings(q, out);
                 }
                 _ => {}
             }
@@ -899,6 +926,12 @@ fn collect_object_clause_bindings(clause: &super::ObjectClause, out: &mut BTreeS
     if let Some(rel) = clause.bound_relation {
         out.insert(rel.binding);
     }
+    if let Some(slot) = clause
+        .name_rule
+        .and_then(super::NameRuleFilter::letter_binding)
+    {
+        out.insert(slot);
+    }
 }
 
 fn collect_object_filter_bindings(filter: &super::ObjectFilter, out: &mut BTreeSet<BindingId>) {
@@ -969,6 +1002,17 @@ fn collect_object_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<Binding
             collect_object_query_bindings(a, out);
             collect_object_query_bindings(b, out);
         }
+        ObjectQuery::NameExtremum { source, among, .. } => {
+            collect_object_query_bindings(source, out);
+            if let Some(a) = among {
+                collect_object_query_bindings(a, out);
+            }
+        }
+        ObjectQuery::StateTrackObjects { key, .. } => match &key.scope {
+            crate::toolbox::StateTrackScope::Global => {}
+            crate::toolbox::StateTrackScope::Player(p) => collect_player_selector_bindings(p, out),
+            crate::toolbox::StateTrackScope::Object(q) => collect_object_query_bindings(q, out),
+        },
         _ => {}
     }
 }
@@ -994,7 +1038,9 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         PlayerSelector::Bound(id) => {
             out.insert(*id);
         }
-        PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
+        PlayerSelector::OwnersOf(q)
+        | PlayerSelector::ControllersOf(q)
+        | PlayerSelector::ExilersOf(q) => {
             collect_object_query_bindings(q, out);
         }
         PlayerSelector::Filtered { base, condition } => {
@@ -1018,7 +1064,9 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         | PlayerSelector::SeatingNeighbor { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
-        PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => {}
+        PlayerSelector::AttackedByController
+        | PlayerSelector::VotersFor(_)
+        | PlayerSelector::TeamMembers { .. } => {}
         PlayerSelector::LastDamageSourceController {
             source_filter,
             recipient,
@@ -1095,6 +1143,13 @@ fn collect_object_mutation_bindings(
         | ObjectMutation::Counters(CounterOp::Remove { amount, .. }) => {
             collect_value_expr_bindings(amount, out);
         }
+        ObjectMutation::Counters(CounterOp::AddBoundKind {
+            kind_binding,
+            amount,
+        }) => {
+            out.insert(*kind_binding);
+            collect_value_expr_bindings(amount, out);
+        }
         ObjectMutation::Counters(CounterOp::Move { to, amount, .. }) => {
             collect_object_query_bindings(to, out);
             if let Some(v) = amount {
@@ -1115,6 +1170,11 @@ fn collect_object_mutation_bindings(
         }
         ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::PutBlockingTarget(attacker)) => {
             collect_object_query_bindings(attacker, out);
+        }
+        ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::SwapBlockersBetweenAttackers {
+            attackers,
+        }) => {
+            collect_object_query_bindings(attackers, out);
         }
         ObjectMutation::Control(ControlOp::Exchange { other }) => {
             collect_object_query_bindings(other, out);
@@ -1168,6 +1228,13 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
             collect_value_expr_bindings(left, out);
             collect_value_expr_bindings(right, out);
         }
+        ConditionExpr::ObjectHasBoundCounterKind {
+            query,
+            kind_binding,
+        } => {
+            collect_object_query_bindings(query, out);
+            out.insert(*kind_binding);
+        }
         ConditionExpr::NonEmpty(q)
         | ConditionExpr::AllMatch { query: q, .. }
         | ConditionExpr::AnyMatch { query: q, .. }
@@ -1194,6 +1261,11 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | ConditionExpr::TurnDamageSources { .. } => {}
+        ConditionExpr::EachCouldExchangeBlockers { subject, .. }
+        | ConditionExpr::SpellWouldDestroy { subject, .. }
+        | ConditionExpr::AllShareCardType { subject } => {
+            collect_object_query_bindings(subject, out);
+        }
         ConditionExpr::PlayerCount { selector, .. } => {
             collect_player_selector_bindings(selector, out);
         }
@@ -1233,6 +1305,7 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
             }
             crate::toolbox::StateTrackScope::Global => {}
         },
+        ValueExpr::LastCountersPlaced { .. } => {}
         ValueExpr::ChoiceHistoryCount {
             chooser: Some(p), ..
         } => collect_player_selector_bindings(p, out),
@@ -1294,6 +1367,7 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
         TemporaryRuleKind::PlayerCantGainLife { players }
         | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
         | TemporaryRuleKind::CantActivateAbilities { players, .. }
+        | TemporaryRuleKind::PayCostAnyTimeAsInstant { players, .. }
         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
         | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
             collect_affected_players_bindings(players, out);

@@ -39,64 +39,6 @@ export const body = style({
   gap: "16px",
 });
 
-/** Sliced bottom-line tabs matching the top-level navigation language. */
-export const tabBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "30px",
-  borderBottom: `1px solid ${stage.paneDivider}`,
-});
-
-export const tabButton = style({
-  appearance: "none",
-  position: "relative",
-  padding: "8px 2px 14px",
-  marginBottom: "-1px",
-  border: 0,
-  background: "transparent",
-  color: "#b8b2a6",
-  font: `500 20px/1.2 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: "2px",
-      background:
-        "linear-gradient(90deg, transparent 0%, rgba(232, 194, 118, 0.95) 20%, rgba(246, 224, 168, 1) 50%, rgba(232, 194, 118, 0.95) 80%, transparent 100%)",
-      opacity: 0,
-      transform: "scaleX(0.45)",
-    },
-    "&:hover:not([aria-selected=true]):not(:disabled)": {
-      color: "#bae6fd",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-      textShadow: "0 0 14px rgba(232, 192, 114, 0.32)",
-    },
-    '&[aria-selected="true"]::after': {
-      opacity: 1,
-      transform: "scaleX(1)",
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-  },
-  "@media": {
-    [standardMotion]: {
-      transition: "color 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-      selectors: {
-        "&::after": {
-          transition:
-            "opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
-        },
-      },
-    },
-  },
-});
-
 export const panel = style({
   display: "flex",
   flexDirection: "column",

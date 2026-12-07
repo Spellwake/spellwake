@@ -14,6 +14,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { AccountSession } from "@spellwake/application-contracts";
+import { clearBakedCardCache } from "../custom-cards/baked-card-cache";
 import { clearCustomArtCache } from "../data/custom-art-cache";
 import {
   defaultApplicationServices,
@@ -36,6 +37,33 @@ type AccountContextValue = {
 };
 const AccountContext = createContext<AccountContextValue | null>(null);
 
+/**
+ * Extract a non-authoritative `(sub, session_id)` key from a Supabase JWT
+ * solely to distinguish same-session access-token rotation (`TOKEN_REFRESHED`)
+ * from a sign-out or account/session switch. Never grants authority: `/v1/session`
+ * still revalidates every rotated token.
+ */
+function tokenSessionIdentity(bearer: string | null): string | null {
+  if (!bearer) return null;
+  const parts = bearer.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as {
+      sub?: unknown;
+      session_id?: unknown;
+    };
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    if (typeof payload.session_id !== "string" || !payload.session_id) {
+      return null;
+    }
+    return `${payload.sub}:${payload.session_id}`;
+  } catch {
+    return null;
+  }
+}
+
 function AccountSessionProvider({
   services,
   children,
@@ -46,6 +74,7 @@ function AccountSessionProvider({
   const queries = useQueryClient();
   const authorityGeneration = useRef(0);
   const credentialPending = useRef(false);
+  const bearerRef = useRef<string | null>(null);
   const [credential, setCredential] = useState<{
     initialized: boolean;
     bearer: string | null;
@@ -54,10 +83,12 @@ function AccountSessionProvider({
   useEffect(() => {
     let alive = true;
     let observed = 0;
-    let installed: { bearer: string | null } | null = null;
+    let installed: { bearer: string | null; identity: string | null } | null =
+      null;
     const apply = (bearer: string | null) => {
       if (!alive) return;
       credentialPending.current = false;
+      const identity = tokenSessionIdentity(bearer);
       if (installed?.bearer === bearer) {
         // The SDK repeats SIGNED_IN when another window recovers the same
         // credential. Recheck authority without unmounting unsaved drafts.
@@ -66,13 +97,32 @@ function AccountSessionProvider({
         });
         return;
       }
-      installed = { bearer };
+      if (
+        installed !== null &&
+        installed.identity !== null &&
+        identity !== null &&
+        installed.identity === identity
+      ) {
+        // Routine Supabase JWT rotation (TOKEN_REFRESHED) for the exact same
+        // user and auth session. Update the bearer and revalidate `/v1/session`
+        // in the background without wiping React Query caches or flashing the UI.
+        installed = { bearer, identity };
+        bearerRef.current = bearer;
+        setCredential((current) => ({ ...current, initialized: true, bearer }));
+        void queries.invalidateQueries({
+          queryKey: ["account-session", authorityGeneration.current],
+        });
+        return;
+      }
+      installed = { bearer, identity };
+      bearerRef.current = bearer;
       const generation = ++authorityGeneration.current;
       // Cancel before clearing so an old user's in-flight response cannot
       // repopulate an owner cache after a sign-out or session change.
       void queries.cancelQueries();
       queries.clear();
       clearCustomArtCache();
+      void clearBakedCardCache();
       setCredential({
         initialized: true,
         bearer,
@@ -135,7 +185,7 @@ function AccountSessionProvider({
     queryKey: ["account-session", credential.generation],
     enabled: credential.initialized && credential.bearer !== null,
     queryFn: ({ signal }) =>
-      services.api.session(credential.bearer ?? "", signal),
+      services.api.session(bearerRef.current ?? credential.bearer ?? "", signal),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,

@@ -1167,6 +1167,27 @@ fn parse_as_enters_stage4c_sentence(
 /// `If <event> would ..., <instead> instead`,
 /// `The next <flt> you cast this turn enters with ...`).
 pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
+    // `If enchanted graveyard would leave the battlefield, instead <effects>.` (`Animate Graveyard`)
+    {
+        let gcp = ts.checkpoint();
+        if ts.eat_phrase(&[
+            "if",
+            "enchanted",
+            "graveyard",
+            "would",
+            "leave",
+            "the",
+            "battlefield",
+        ]) && ts.eat_comma()
+            && ts.eat_word("instead")
+            && let Ok(instead) = try_parse(ts, parse_effect_sentence)
+            && !instead.is_empty()
+            && eat_period_eof(ts)
+        {
+            return Ok(Replacement::EnchantedGraveyardLeavesInstead { instead });
+        }
+        ts.restore(gcp);
+    }
     if let Some(rep) = parse_pillar5_replacements(ts) {
         return Ok(rep);
     }
@@ -1187,7 +1208,9 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 turned_face_up_only = true;
                 true
             } else {
-                ts.eat_word("enters") || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde())
+                ts.eat_phrase(&["enters", "the", "battlefield"])
+                    || ts.eat_word("enters")
+                    || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde())
             })
             && ts.eat_comma();
         if matched_as {
@@ -1340,6 +1363,40 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                     }
                 }
                 ts.restore(xcp);
+            }
+            // `As ~ enters, you become ~.` (`Abian, Luvion Usurper`)
+            {
+                let bcp = ts.checkpoint();
+                if ts.eat_phrase(&["you", "become"]) && ts.eat_tilde() && eat_period_eof(ts) {
+                    return Ok(Replacement::EntersYouBecomeSelf);
+                }
+                ts.restore(bcp);
+            }
+            // `As ~ enters, choose a word with <N> or more letters.` (`Nocturno of Myra's Marvels`)
+            {
+                let wcp = ts.checkpoint();
+                if ts.eat_phrase(&["choose", "a", "word", "with"])
+                    && let Some(n) = ts.next_number(false)
+                    && let Ok(min_letters) = u8::try_from(n.max(1))
+                    && ts.eat_phrase(&["or", "more", "letters"])
+                    && eat_period_eof(ts)
+                {
+                    return Ok(Replacement::EntersChooseWord { min_letters });
+                }
+                ts.restore(wcp);
+            }
+            // `As ~ enters, choose a sentence with <N> or fewer words.` (`Loose Lips`)
+            {
+                let scp = ts.checkpoint();
+                if ts.eat_phrase(&["choose", "a", "sentence", "with"])
+                    && let Some(n) = ts.next_number(false)
+                    && let Ok(max_words) = u8::try_from(n.max(1))
+                    && ts.eat_phrase(&["or", "fewer", "words"])
+                    && eat_period_eof(ts)
+                {
+                    return Ok(Replacement::EntersChooseSentence { max_words });
+                }
+                ts.restore(scp);
             }
             // `As ~ enters, choose <choice1> [and <choice2>]`
             {
@@ -1692,10 +1749,49 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                         && (ts.eat_phrase(&["if", "you", "do"])
                             || ts.eat_phrase(&["when", "you", "do"]))
                         && ts.eat_comma()
-                        && let Some(effs) = parse_effect_sentences_commit(ts)
-                        && !effs.is_empty()
                     {
-                        rider.extend(effs);
+                        let copy_counters_cp = ts.checkpoint();
+                        let copied_counters_clause = if (ts.eat_word("it") || ts.eat_tilde())
+                            && ts.eat_phrase(&["enters", "with", "additional", "counters"])
+                        {
+                            let _ = ts.eat_phrase(&["on", "it"]);
+                            let head_ok = ts.eat_phrase(&["equal", "to", "the"]) && {
+                                let _ = ts.eat_word("same");
+                                ts.eat_phrase(&["number", "and", "kinds", "of", "counters"])
+                            };
+                            let donor_ok = head_ok
+                                && match try_parse(ts, parse_subject_ref) {
+                                    Ok(SubjectRef::Anaphora(
+                                        crate::v2::ir::AnaphoraRef::ThatPermanent
+                                        | crate::v2::ir::AnaphoraRef::ThatCreature
+                                        | crate::v2::ir::AnaphoraRef::It,
+                                    )) => true,
+                                    _ => ts.eat_any_phrase(&[
+                                        &["the", "copied", "permanent"],
+                                        &["the", "copied", "creature"],
+                                    ]),
+                                };
+                            if donor_ok && ts.eat_word("has") {
+                                let _ = ts.eat_phrase(&["on", "it"]);
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if copied_counters_clause {
+                            exceptions.push(crate::v2::ir::CopyException::CopyCountersFromCopied);
+                        } else {
+                            ts.restore(copy_counters_cp);
+                            if let Some(effs) = parse_effect_sentences_commit(ts)
+                                && !effs.is_empty()
+                            {
+                                rider.extend(effs);
+                            } else {
+                                ts.restore(rcp);
+                            }
+                        }
                     } else {
                         ts.restore(rcp);
                     }
@@ -2388,6 +2484,39 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 }
                 ts.restore(ccp);
             }
+            // `~ escapes with a <kw> counter on (it|him|her) if an exiled creature card had <kw>. The same is true for <kw_list>.` (`Zagreus`)
+            {
+                let zcp = ts.checkpoint();
+                if ts.eat_any_word(&["a", "an"])
+                    && let Ok(first_kw) = try_parse(ts, crate::v2::keywords::parse_keyword_kind)
+                    && ts.eat_word("counter")
+                    && ts.eat_word("on")
+                    && ts.eat_any_word(&["it", "him", "her"])
+                    && ts.eat_phrase(&["if", "an", "exiled", "creature", "card", "had"])
+                    && let Ok(cond_kw) = try_parse(ts, crate::v2::keywords::parse_keyword_kind)
+                    && cond_kw == first_kw
+                {
+                    let mut kws = vec![first_kw];
+                    let _ = ts.eat_period();
+                    if ts.eat_phrase(&["the", "same", "is", "true", "for"])
+                        && let Ok((more, _)) =
+                            try_parse(ts, crate::v2::keywords::parse_keyword_list)
+                    {
+                        for spec in more {
+                            if !kws.contains(&spec.kind) {
+                                kws.push(spec.kind);
+                            }
+                        }
+                    }
+                    let _ = ts.eat_period();
+                    if ts.is_eof() {
+                        return Ok(Replacement::Rule(
+                            ReplacementRuleKind::EscapesWithKeywordCountersFromExiled(kws),
+                        ));
+                    }
+                }
+                ts.restore(zcp);
+            }
             let count = if ts.eat_any_word(&["a", "an"]) {
                 ValueExpr::Const(1)
             } else {
@@ -2428,7 +2557,59 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 ts.expect_eof()?;
             }
         }
-        if ts.eat_phrase(&["enters", "tapped"]) {
+        // `~ enters by being (flipped from a height of at least N foot/feet | thrown from a distance of at least N feet). [If <cond>, <body>.]` (`Trapeze Artist`, `Slaying Mantis`)
+        {
+            let pcp = ts.checkpoint();
+            if ts.eat_phrase(&["enters", "by", "being"]) {
+                let action_opt = if ts
+                    .eat_phrase(&["flipped", "from", "a", "height", "of", "at", "least"])
+                    && let Some(n) = ts.next_number(false)
+                    && let Ok(feet) = u32::try_from(n)
+                    && ts.eat_any_word(&["foot", "feet"])
+                {
+                    Some(crate::v2::ir::PhysicalEntryAction::FlippedFromHeightFeet(
+                        feet,
+                    ))
+                } else if ts.eat_phrase(&["thrown", "from", "a", "distance", "of", "at", "least"])
+                    && let Some(n) = ts.next_number(false)
+                    && let Ok(feet) = u32::try_from(n)
+                    && ts.eat_any_word(&["foot", "feet"])
+                {
+                    Some(crate::v2::ir::PhysicalEntryAction::ThrownFromDistanceFeet(
+                        feet,
+                    ))
+                } else {
+                    None
+                };
+                if let Some(action) = action_opt {
+                    let _ = ts.eat_period();
+                    if ts.is_eof() {
+                        return Ok(Replacement::EntersByPhysicalAction {
+                            action,
+                            fail_condition: None,
+                            fail_body: Vec::new(),
+                        });
+                    }
+                    if ts.eat_word("if")
+                        && let Ok(cond) = try_parse(ts, crate::v2::condition::parse_condition)
+                        && ts.eat_comma()
+                        && let Ok(body) = try_parse(ts, parse_effect_sentence)
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(Replacement::EntersByPhysicalAction {
+                            action,
+                            fail_condition: Some(cond),
+                            fail_body: body,
+                        });
+                    }
+                }
+            }
+            ts.restore(pcp);
+        }
+        if ts.eat_any_phrase(&[
+            &["enters", "the", "battlefield", "tapped"],
+            &["enters", "tapped"],
+        ]) {
             // Support `~ enters tapped [and] with N <kind> counters on it`
             let wcp = ts.checkpoint();
             if ts.eat_phrase(&["and", "with"]) || ts.eat_word("with") {
@@ -2475,7 +2656,23 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
             ts.expect_eof()?;
             return Ok(Replacement::EntersTapped { unless });
         }
-        if ts.eat_phrase(&["enters", "with"]) {
+        if ts.eat_any_phrase(&[
+            &["enters", "the", "battlefield", "with"],
+            &["enters", "with"],
+        ]) {
+            // `~ enters with a token copy of <CardName> attached to it` (`Domesticated Mammoth`)
+            {
+                let dcp = ts.checkpoint();
+                if ts.eat_phrase(&["a", "token", "copy", "of"])
+                    && let Some(card_name) =
+                        crate::v2::static_ability::cond_ext::parse_card_name_words(ts)
+                    && ts.eat_phrase(&["attached", "to", "it"])
+                    && eat_period_eof(ts)
+                {
+                    return Ok(Replacement::EntersWithAttachedTokenCopy { card_name });
+                }
+                ts.restore(dcp);
+            }
             // `~ enters with your choice of a/an <k1> counter or a/an <k2> counter on it`
             // `~ enters with your choice of a/an <k1>, <k2>, or <k3> counter on it` (`Denry Klin`)
             // `~ enters with your choice of two different counters on it from among <k1>, <k2>, and <k3>` (`Grimdancer`)
@@ -2951,6 +3148,24 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
     }
     if ts.eat_phrase(&["a", "card", "name"]) {
         return Some(vec![mk_char(CharacteristicKind::CardName)]);
+    }
+    if ts.eat_phrase(&["an", "artist"]) {
+        return Some(vec![mk_char(CharacteristicKind::Artist)]);
+    }
+    if ts.eat_phrase(&["a", "watermark"]) {
+        return Some(vec![mk_char(CharacteristicKind::Watermark)]);
+    }
+    if ts.eat_phrase(&["a", "rarity"]) {
+        return Some(vec![mk_char(CharacteristicKind::Rarity)]);
+    }
+    if ts.eat_phrase(&["white-bordered", "or", "silver-bordered"]) {
+        return Some(vec![Effect::PromptChoice {
+            chooser: PlayerRef::You,
+            kind: ChoiceKind::ChooseBorderFrom(vec![
+                crate::v2::ir::CardBorder::White,
+                crate::v2::ir::CardBorder::Silver,
+            ]),
+        }]);
     }
     if ts.eat_phrase(&["a", "number"]) {
         return Some(vec![mk_char(CharacteristicKind::Number)]);
