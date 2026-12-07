@@ -130,6 +130,7 @@ export function hasActiveSetRulesPlugin(
     plugin &&
       (plugin.creatureTypes.length > 0 ||
         (plugin.customSubtypes?.length ?? 0) > 0 ||
+        (plugin.customTokens?.length ?? 0) > 0 ||
         plugin.keywordMacros.length > 0 ||
         (plugin.engineHooks?.length ?? 0) > 0),
   );

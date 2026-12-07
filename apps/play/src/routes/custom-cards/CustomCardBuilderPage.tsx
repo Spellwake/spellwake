@@ -54,6 +54,7 @@ import {
   type CustomCardFrameAccent,
   type CustomCardLayout,
   type CustomCardRarity,
+  type CustomTokenRule,
   type EngineHookRule,
   type KeywordMacroRule,
   type SetRulesPlugin,
@@ -338,6 +339,9 @@ export function CustomCardBuilderPage({
   );
   const [newSetCreatureTypes, setNewSetCreatureTypes] = useState<string[]>([]);
   const [newSetCustomSubtypes, setNewSetCustomSubtypes] = useState<string[]>([]);
+  const [newSetCustomTokens, setNewSetCustomTokens] = useState<
+    CustomTokenRule[]
+  >([]);
   const [newSetCreatureTypeDraft, setNewSetCreatureTypeDraft] = useState("");
   const [newSetKeywordMacros, setNewSetKeywordMacros] = useState<
     KeywordMacroRule[]
@@ -594,6 +598,17 @@ export function CustomCardBuilderPage({
         customSubtypes.push(trimmed);
       }
     }
+    const customTokens = [...(existing?.customTokens ?? [])];
+    for (const tok of incoming.customTokens ?? []) {
+      if (customTokens.length >= 64) break;
+      const name = tok.name.trim();
+      if (
+        name.length >= 2 &&
+        !customTokens.some((t) => t.name.toLowerCase() === name.toLowerCase())
+      ) {
+        customTokens.push(tok);
+      }
+    }
     const keywordMacros = [...(existing?.keywordMacros ?? [])];
     for (const rule of incoming.keywordMacros) {
       if (keywordMacros.length >= 64) break;
@@ -640,7 +655,13 @@ export function CustomCardBuilderPage({
       });
       if (!exists) engineHooks.push(hook);
     }
-    return { creatureTypes, customSubtypes, keywordMacros, engineHooks };
+    return {
+      creatureTypes,
+      customSubtypes,
+      customTokens,
+      keywordMacros,
+      engineHooks,
+    };
   };
 
   const extractUsedPluginRulesForFaces = (
@@ -659,26 +680,52 @@ export function CustomCardBuilderPage({
         if (trimmed) oracleLines.push(trimmed);
       }
     }
-    const creatureTypes = plugin.creatureTypes.filter((ct) =>
-      typeWords.has(ct.trim().toLowerCase()),
-    );
-    const customSubtypes = (plugin.customSubtypes ?? []).filter((st) =>
-      typeWords.has(st.trim().toLowerCase()),
-    );
     const keywordMacros = plugin.keywordMacros.filter((m) => {
       const kw = m.keyword.trim().toLowerCase();
-      return (
-        kw.length > 0 &&
-        oracleLines.some(
-          (line) =>
-            line === kw ||
-            line.startsWith(`${kw} `) ||
-            line.startsWith(`${kw}(`) ||
-            line.startsWith(`${kw}-`) ||
-            line.startsWith(`${kw}\u2014`),
-        )
+      if (kw.length === 0) return false;
+      if (m.inline) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`(?<![a-z0-9'])${escaped}(?![a-z0-9'])`, "i");
+        return oracleLines.some((line) => re.test(line));
+      }
+      return oracleLines.some(
+        (line) =>
+          line === kw ||
+          line.startsWith(`${kw} `) ||
+          line.startsWith(`${kw}(`) ||
+          line.startsWith(`${kw}-`) ||
+          line.startsWith(`${kw}\u2014`),
       );
     });
+    const searchableTokenLines = [
+      ...oracleLines,
+      ...keywordMacros.map((m) => m.expansion.trim().toLowerCase()),
+    ];
+    const customTokens = (plugin.customTokens ?? []).filter((tok) => {
+      const name = tok.name.trim().toLowerCase();
+      if (name.length < 2) return false;
+      return searchableTokenLines.some(
+        (line) =>
+          line.includes(`${name} token`) || line.includes(`${name} tokens`),
+      );
+    });
+    // Include words from oracle text, carried macro expansions, and carried token definitions
+    // so custom creature types / subtypes referenced by created tokens also follow the card.
+    const referencedTypeWords = new Set(typeWords);
+    for (const line of [
+      ...searchableTokenLines,
+      ...customTokens.map((tok) => tok.definition.trim().toLowerCase()),
+    ]) {
+      for (const word of line.split(/[^a-z0-9']+/).filter(Boolean)) {
+        referencedTypeWords.add(word);
+      }
+    }
+    const creatureTypes = plugin.creatureTypes.filter((ct) =>
+      referencedTypeWords.has(ct.trim().toLowerCase()),
+    );
+    const customSubtypes = (plugin.customSubtypes ?? []).filter((st) =>
+      referencedTypeWords.has(st.trim().toLowerCase()),
+    );
     const engineHooks = (plugin.engineHooks ?? []).filter((hook) => {
       if (hook.kind === "spliceOntoActivatedAbility") {
         const kw = hook.keyword.trim().toLowerCase();
@@ -697,12 +744,19 @@ export function CustomCardBuilderPage({
     if (
       creatureTypes.length === 0 &&
       customSubtypes.length === 0 &&
+      customTokens.length === 0 &&
       keywordMacros.length === 0 &&
       engineHooks.length === 0
     ) {
       return null;
     }
-    return { creatureTypes, customSubtypes, keywordMacros, engineHooks };
+    return {
+      creatureTypes,
+      customSubtypes,
+      customTokens,
+      keywordMacros,
+      engineHooks,
+    };
   };
 
   const carryOverPluginRulesToSet = (targetSetId: string | null) => {
@@ -713,6 +767,7 @@ export function CustomCardBuilderPage({
     const mergedCount =
       used.creatureTypes.length +
       (used.customSubtypes?.length ?? 0) +
+      (used.customTokens?.length ?? 0) +
       used.keywordMacros.length +
       (used.engineHooks?.length ?? 0);
     setCustomSets((prev) => {
@@ -843,6 +898,7 @@ export function CustomCardBuilderPage({
     setNewSetUploadedIcon(null);
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);
+    setNewSetCustomTokens([]);
     setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros([]);
     setNewSetEngineHooks([]);
@@ -858,6 +914,7 @@ export function CustomCardBuilderPage({
     setNewSetUploadedIcon(target.uploadedIconDataUrl);
     setNewSetCreatureTypes(target.rulesPlugin?.creatureTypes ?? []);
     setNewSetCustomSubtypes(target.rulesPlugin?.customSubtypes ?? []);
+    setNewSetCustomTokens(target.rulesPlugin?.customTokens ?? []);
     setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros(target.rulesPlugin?.keywordMacros ?? []);
     setNewSetEngineHooks(target.rulesPlugin?.engineHooks ?? []);
@@ -912,11 +969,21 @@ export function CustomCardBuilderPage({
         creatureTypes.push(tok);
       }
     }
+    const customTokens = newSetCustomTokens
+      .map((tok) => ({
+        name: tok.name.trim(),
+        definition: tok.definition.trim(),
+        ...(tok.description?.trim()
+          ? { description: tok.description.trim() }
+          : {}),
+      }))
+      .filter((tok) => tok.name.length > 0 && tok.definition.length > 0);
     const keywordMacros = newSetKeywordMacros
       .map((m) => ({
         keyword: m.keyword.trim(),
         parameter: m.parameter?.trim() || null,
         expansion: m.expansion.trim(),
+        inline: Boolean(m.inline),
         ...(m.description?.trim() ? { description: m.description.trim() } : {}),
       }))
       .filter((m) => m.keyword.length > 0 && m.expansion.length > 0);
@@ -963,6 +1030,7 @@ export function CustomCardBuilderPage({
     if (
       creatureTypes.length === 0 &&
       customSubtypes.length === 0 &&
+      customTokens.length === 0 &&
       keywordMacros.length === 0 &&
       engineHooks.length === 0
     ) {
@@ -971,6 +1039,7 @@ export function CustomCardBuilderPage({
     const parsed = setRulesPluginSchema.safeParse({
       creatureTypes,
       customSubtypes,
+      customTokens,
       keywordMacros,
       engineHooks,
     });
@@ -1071,6 +1140,7 @@ export function CustomCardBuilderPage({
     setNewSetIconKind("builtin");
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);
+    setNewSetCustomTokens([]);
     setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros([]);
     setNewSetEngineHooks([]);
@@ -2916,6 +2986,7 @@ export function CustomCardBuilderPage({
               <span className={s.fieldLabel}>Rules Engine Plugin</span>
               {newSetCreatureTypes.length +
                 newSetCustomSubtypes.length +
+                newSetCustomTokens.length +
                 newSetKeywordMacros.length +
                 newSetEngineHooks.length >
                 0 && (
@@ -2923,10 +2994,12 @@ export function CustomCardBuilderPage({
                   <span className={s.pluginCount}>
                     {newSetCreatureTypes.length +
                       newSetCustomSubtypes.length +
+                      newSetCustomTokens.length +
                       newSetKeywordMacros.length +
                       newSetEngineHooks.length}{" "}
                     {newSetCreatureTypes.length +
                       newSetCustomSubtypes.length +
+                      newSetCustomTokens.length +
                       newSetKeywordMacros.length +
                       newSetEngineHooks.length ===
                     1
@@ -2939,6 +3012,7 @@ export function CustomCardBuilderPage({
                     onClick={() => {
                       setNewSetCreatureTypes([]);
                       setNewSetCustomSubtypes([]);
+                      setNewSetCustomTokens([]);
                       setNewSetCreatureTypeDraft("");
                       setNewSetKeywordMacros([]);
                       setNewSetEngineHooks([]);
@@ -3027,6 +3101,83 @@ export function CustomCardBuilderPage({
 
             <div className={s.pluginSubgroup}>
               <div className={s.pluginHeader}>
+                <span className={s.pluginSubLabel}>Predefined tokens</span>
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Plus />}
+                  disabled={newSetCustomTokens.length >= 64}
+                  onClick={() =>
+                    setNewSetCustomTokens((prev) =>
+                      prev.length >= 64
+                        ? prev
+                        : [...prev, { name: "", definition: "" }],
+                    )
+                  }
+                >
+                  Add token
+                </ActionButton>
+              </div>
+              {newSetCustomTokens.length === 0 ? (
+                <p className={s.pluginEmpty}>
+                  Define reusable set tokens (like Food or Treasure) so cards can
+                  write &ldquo;Create an Ammo token.&rdquo;
+                </p>
+              ) : (
+                <div className={s.pluginMacroList}>
+                  {newSetCustomTokens.map((tok, idx) => (
+                    <div key={idx} className={s.pluginMacroCard}>
+                      <div className={s.pluginMacroTopRow}>
+                        <TextField
+                          label="Token name"
+                          hideLabel
+                          treatment="compact-form"
+                          placeholder="Token name (e.g. Ammo)"
+                          value={tok.name}
+                          onValueChange={(v) =>
+                            setNewSetCustomTokens((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, name: v.slice(0, 48) }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <ActionButton
+                          treatment="compact-form"
+                          aria-label="Remove predefined token"
+                          icon={<Trash2 />}
+                          onClick={() =>
+                            setNewSetCustomTokens((prev) =>
+                              prev.filter((_, i) => i !== idx),
+                            )
+                          }
+                        />
+                      </div>
+                      <TextField
+                        label="Token definition"
+                        hideLabel
+                        treatment="compact-form"
+                        placeholder='Definition (e.g. colorless Ammo artifact token with "{2}, {T}, Sacrifice this artifact: Draw a card.")'
+                        value={tok.definition}
+                        onValueChange={(v) =>
+                          setNewSetCustomTokens((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, definition: v.slice(0, 512) }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className={s.pluginSubgroup}>
+              <div className={s.pluginHeader}>
                 <span className={s.pluginSubLabel}>Keyword macros</span>
                 <ActionButton
                   treatment="compact-form"
@@ -3038,7 +3189,12 @@ export function CustomCardBuilderPage({
                         ? prev
                         : [
                             ...prev,
-                            { keyword: "", parameter: null, expansion: "" },
+                            {
+                              keyword: "",
+                              parameter: null,
+                              expansion: "",
+                              inline: false,
+                            },
                           ],
                     )
                   }
@@ -3091,6 +3247,21 @@ export function CustomCardBuilderPage({
                             )
                           }
                         />
+                        <ActionButton
+                          treatment="compact-form"
+                          aria-label="Toggle inline keyword macro"
+                          onClick={() =>
+                            setNewSetKeywordMacros((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, inline: !item.inline }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          {macro.inline ? "Inline" : "Line"}
+                        </ActionButton>
                         <ActionButton
                           treatment="compact-form"
                           aria-label="Remove keyword macro"

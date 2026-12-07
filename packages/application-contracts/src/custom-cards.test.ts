@@ -15,6 +15,7 @@ import {
   saveCustomCardRequestSchema,
   saveDeckSchema,
   setAiDeckRequestSchema,
+  setRulesPluginSchema,
   standardizeResultSchema,
   updateRoomOptionsSchema,
   validRoomDetail,
@@ -557,5 +558,50 @@ describe("custom card wire contracts", () => {
       },
     });
     expect(saveWithPlugin.success).toBe(true);
+
+    const pluginWithTokensAndInline = setRulesPluginSchema.safeParse({
+      creatureTypes: [],
+      customSubtypes: ["Ammo"],
+      customTokens: [
+        {
+          name: "Ammo",
+          definition: 'colorless Ammo artifact token with "{2}, {T}, Sacrifice this artifact: Draw a card."',
+          description: "Predefined set token",
+        },
+      ],
+      keywordMacros: [
+        {
+          keyword: "reload",
+          parameter: null,
+          expansion: "create an Ammo token",
+          inline: true,
+          description: "Inline keyword action",
+        },
+      ],
+      engineHooks: [],
+    });
+    expect(pluginWithTokensAndInline.success).toBe(true);
+
+    const shortInlineKeyword = setRulesPluginSchema.safeParse({
+      keywordMacros: [
+        {
+          keyword: "go",
+          parameter: null,
+          expansion: "draw a card",
+          inline: true,
+        },
+      ],
+    });
+    expect(shortInlineKeyword.success).toBe(false);
+
+    const shortTokenName = setRulesPluginSchema.safeParse({
+      customTokens: [
+        {
+          name: "X",
+          definition: "1/1 colorless Creature token",
+        },
+      ],
+    });
+    expect(shortTokenName.success).toBe(false);
   });
 });

@@ -299,13 +299,33 @@ function matchesLayoutFaceCount(
     : faceCount === 1;
 }
 
-/** Layer 2 keyword macro rule in a Custom Set's Rules Engine Plugin. */
-export const keywordMacroRuleSchema = z.strictObject({
-  keyword: safeDisplayText(48).refine((s) => s.trim().length > 0, "Keyword required."),
-  parameter: safeDisplayText(32).nullable().optional(),
-  expansion: safeDisplayText(512).refine((s) => s.trim().length > 0, "Expansion required."),
+/** Layer 1 predefined custom token rule in a Custom Set's Rules Engine Plugin. */
+export const customTokenRuleSchema = z.strictObject({
+  name: safeDisplayText(48).refine(
+    (s) => s.trim().length >= 2,
+    "Token name must be at least 2 characters.",
+  ),
+  definition: safeDisplayText(512).refine(
+    (s) => s.trim().length > 0,
+    "Token definition required.",
+  ),
   description: safeDisplayText(160).nullable().optional(),
 });
+export type CustomTokenRule = z.infer<typeof customTokenRuleSchema>;
+
+/** Layer 2 keyword macro rule in a Custom Set's Rules Engine Plugin. */
+export const keywordMacroRuleSchema = z
+  .strictObject({
+    keyword: safeDisplayText(48).refine((s) => s.trim().length > 0, "Keyword required."),
+    parameter: safeDisplayText(32).nullable().optional(),
+    expansion: safeDisplayText(512).refine((s) => s.trim().length > 0, "Expansion required."),
+    inline: z.boolean().default(false),
+    description: safeDisplayText(160).nullable().optional(),
+  })
+  .refine(
+    (rule) => !rule.inline || rule.keyword.trim().length >= 3,
+    "Inline keyword macro must be at least 3 characters.",
+  );
 export type KeywordMacroRule = z.infer<typeof keywordMacroRuleSchema>;
 
 /** Layer 3 structured engine hook rule in a Custom Set's Rules Engine Plugin. */
@@ -339,10 +359,11 @@ export const engineHookRuleSchema = z.discriminatedUnion("kind", [
 ]);
 export type EngineHookRule = z.infer<typeof engineHookRuleSchema>;
 
-/** Set-level Rules Engine Plugin (Layer 1 custom creature types + Layer 2 keyword macros + Layer 3 engine hooks). */
+/** Set-level Rules Engine Plugin (Layer 1 custom types/tokens + Layer 2 keyword macros + Layer 3 engine hooks). */
 export const setRulesPluginSchema = z.strictObject({
   creatureTypes: z.array(safeDisplayText(48)).max(64).default([]),
   customSubtypes: z.array(safeDisplayText(48)).max(64).default([]),
+  customTokens: z.array(customTokenRuleSchema).max(64).default([]),
   keywordMacros: z.array(keywordMacroRuleSchema).max(64).default([]),
   engineHooks: z.array(engineHookRuleSchema).max(32).default([]),
 });

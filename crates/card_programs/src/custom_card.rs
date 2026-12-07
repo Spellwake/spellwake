@@ -45,6 +45,8 @@ pub struct CustomCardFaceRules {
 pub const MAX_SET_PLUGIN_CREATURE_TYPES: usize = 64;
 /// Maximum number of custom non-creature subtypes a single Set Rules Engine Plugin may declare.
 pub const MAX_SET_PLUGIN_CUSTOM_SUBTYPES: usize = 64;
+/// Maximum number of predefined custom tokens a single Set Rules Engine Plugin may declare.
+pub const MAX_SET_PLUGIN_CUSTOM_TOKENS: usize = 64;
 /// Maximum number of keyword macro rules a single Set Rules Engine Plugin may declare.
 pub const MAX_SET_PLUGIN_KEYWORD_MACROS: usize = 64;
 /// Maximum number of Layer 3 engine hook rules a single Set Rules Engine Plugin may declare.
@@ -89,12 +91,33 @@ pub enum EngineHookRule {
     },
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Layer 1 predefined custom token declared by a set's Rules Engine Plugin
+/// (analogous to official predefined tokens like Food, Treasure, Clue, or Map).
+///
+/// Matches token-creation clauses referencing `<article|count> <name> token[s]`
+/// (e.g. `"Create an Ammo token."`, `"Create two Scrap tokens."`) and expands them
+/// into standard MTG token creation text (`definition`) before Stage 1 parsing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CustomTokenRule {
+    pub name: String,
+    pub definition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 /// A custom keyword macro defined by a set's Rules Engine Plugin (Layer 2).
 ///
 /// Matches a keyword line on a card face (e.g. `keyword = "Spice"`,
-/// `parameter = Some("cost")` matching `Spice {2}` or `Spice {R}`) and
-/// desugars it before Stage 1 parsing into standard Oracle text (`expansion`)
-/// that `spellwake-oracle-compiler` and `spellwake-card-programs` compile natively.
+/// `parameter = Some("cost")` matching `Spice {2}` or `Spice {R}`), or when
+/// `inline = true` matches an inline keyword action inside a clause/sentence
+/// (e.g. `keyword = "upgrade this creature"`), and desugars it before Stage 1
+/// parsing into standard Oracle text (`expansion`) that `spellwake-oracle-compiler`
+/// and `spellwake-card-programs` compile natively.
 /// Any `{param}` placeholder in `expansion` is replaced with the matched argument.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -103,18 +126,23 @@ pub struct KeywordMacroRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameter: Option<String>,
     pub expansion: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inline: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
 /// Set-level Rules Engine Plugin attached to a Custom Set.
 ///
-/// - Layer 1 (`creature_types`): extends `CreatureTypeVocabulary` for cards in this set
-///   so custom creature subtypes validate and participate in tribal/Changeling rules natively.
-/// - Layer 2 (`keyword_macros`): desugars custom set keywords into standard Oracle clauses
-///   before Stage 1 AST parsing and Stage 2 lowering.
+/// - Layer 1 (`creature_types`, `custom_subtypes`, `custom_tokens`): extends
+///   `CreatureTypeVocabulary`, non-creature subtypes, and predefined set tokens
+///   so custom set vocabulary compiles natively.
+/// - Layer 2 (`keyword_macros`): desugars custom set keywords (standalone lines
+///   or `inline: true` keyword actions) into standard Oracle clauses before Stage 1
+///   AST parsing and Stage 2 lowering.
 /// - Layer 3 (`engine_hooks`): structured engine hook declarations (e.g. splice-onto-ability,
-///   win-game replacement from hand) for mechanics beyond standard Oracle desugaring.
+///   win-game replacement from hand, silver-border table-action triggers) for mechanics
+///   beyond standard Oracle desugaring.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetRulesPlugin {
@@ -123,17 +151,20 @@ pub struct SetRulesPlugin {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_subtypes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_tokens: Vec<CustomTokenRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyword_macros: Vec<KeywordMacroRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub engine_hooks: Vec<EngineHookRule>,
 }
 
 impl SetRulesPlugin {
-    /// Returns `true` when the plugin declares no vocabulary extensions, keyword macros, or engine hooks.
+    /// Returns `true` when the plugin declares no vocabulary extensions, custom tokens, keyword macros, or engine hooks.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.creature_types.is_empty()
             && self.custom_subtypes.is_empty()
+            && self.custom_tokens.is_empty()
             && self.keyword_macros.is_empty()
             && self.engine_hooks.is_empty()
     }
@@ -346,14 +377,15 @@ pub fn compile_custom_card(
         .and_then(|plugin| extend_vocabulary_with_plugin(vocabulary, plugin, &mut diagnostics));
     let effective_vocab: &CreatureTypeVocabulary = extended_vocab.as_ref().unwrap_or(vocabulary);
 
-    // Layer 2 + Layer 3: Expand set-level keyword macros and apply structured engine hooks
-    // on each face's oracle text before Stage 1 AST parse and Stage 2 lowering.
+    // Layer 1++ + Layer 2 + Layer 3: Expand predefined set tokens, keyword macros (standalone
+    // and inline), and structured engine hooks on each face's oracle text before Stage 1 AST
+    // parse and Stage 2 lowering.
+    // Order: keyword macros first (so a macro expansion can itself create a predefined set token),
+    // then predefined custom tokens, then Layer 3 engine hooks.
     let mut hook_ast_readings: Vec<AstReadingItem> = Vec::new();
-    let effective_faces: Vec<CustomCardFaceRules> = match input
-        .set_plugin
-        .as_ref()
-        .filter(|p| !p.keyword_macros.is_empty() || !p.engine_hooks.is_empty())
-    {
+    let effective_faces: Vec<CustomCardFaceRules> = match input.set_plugin.as_ref().filter(|p| {
+        !p.custom_tokens.is_empty() || !p.keyword_macros.is_empty() || !p.engine_hooks.is_empty()
+    }) {
         Some(plugin) => input
             .faces
             .iter()
@@ -364,6 +396,14 @@ pub fn compile_custom_card(
                     cloned.oracle_text = expand_keyword_macros(
                         &cloned.oracle_text,
                         &plugin.keyword_macros,
+                        idx,
+                        &mut diagnostics,
+                    );
+                }
+                if !plugin.custom_tokens.is_empty() {
+                    cloned.oracle_text = expand_custom_tokens(
+                        &cloned.oracle_text,
+                        &plugin.custom_tokens,
                         idx,
                         &mut diagnostics,
                     );
@@ -1573,12 +1613,23 @@ fn expand_keyword_macros(
         return oracle_text.to_owned();
     }
 
+    let line_macros: Vec<&KeywordMacroRule> = active_macros
+        .iter()
+        .copied()
+        .filter(|rule| !rule.inline)
+        .collect();
+    let inline_macros: Vec<&KeywordMacroRule> = active_macros
+        .iter()
+        .copied()
+        .filter(|rule| rule.inline && rule.keyword.trim().encode_utf16().count() >= 3)
+        .collect();
+
     let mut out_lines = Vec::new();
     for raw_line in oracle_text.lines() {
         let bare = strip_trailing_reminder_text(raw_line);
         let mut replaced: Option<(String, &str)> = None;
 
-        for rule in &active_macros {
+        for rule in &line_macros {
             let kw = rule.keyword.trim();
             let has_param = rule
                 .parameter
@@ -1613,7 +1664,7 @@ fn expand_keyword_macros(
             }
         }
 
-        if let Some((expanded, kw)) = replaced {
+        let mut working = if let Some((expanded, kw)) = replaced {
             diagnostics.push(CompileDiagnostic {
                 severity: DiagnosticSeverity::Info,
                 stage: DiagnosticStage::Stage1,
@@ -1622,10 +1673,449 @@ fn expand_keyword_macros(
                 message: format!("Expanded set keyword '{kw}' via Rules Engine Plugin."),
                 clause_text: Some(raw_line.trim().to_owned()),
             });
-            out_lines.push(expanded);
+            expanded
         } else {
-            out_lines.push(raw_line.to_owned());
+            raw_line.to_owned()
+        };
+
+        if !inline_macros.is_empty() {
+            working = expand_inline_macros_on_line(
+                &working,
+                &inline_macros,
+                face_index,
+                raw_line.trim(),
+                diagnostics,
+            );
         }
+
+        out_lines.push(working);
+    }
+
+    out_lines.join("\n")
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '\''
+}
+
+fn adjust_inline_capitalization(expansion: &str, at_sentence_start: bool) -> String {
+    let mut chars = expansion.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    if at_sentence_start {
+        if first.is_ascii_lowercase() {
+            let mut out = String::with_capacity(expansion.len());
+            out.push(first.to_ascii_uppercase());
+            out.push_str(chars.as_str());
+            return out;
+        }
+        return expansion.to_owned();
+    }
+    let second = chars.clone().next();
+    if first.is_ascii_uppercase() && second.is_some_and(|c| c.is_ascii_lowercase()) {
+        let mut out = String::with_capacity(expansion.len());
+        out.push(first.to_ascii_lowercase());
+        out.push_str(chars.as_str());
+        return out;
+    }
+    expansion.to_owned()
+}
+
+fn is_at_sentence_start(prefix: &str) -> bool {
+    let trimmed = prefix.trim_end();
+    if trimmed.is_empty() {
+        return true;
+    }
+    matches!(
+        trimmed.chars().last(),
+        Some('.' | ':' | '!' | '?' | '\u{2014}' | '\u{2022}' | '"' | '\u{201C}')
+    )
+}
+
+fn capture_inline_param(rest: &str) -> Option<(&str, usize)> {
+    let leading_ws = rest.len() - rest.trim_start().len();
+    if leading_ws == 0 {
+        return None;
+    }
+    let after_ws = &rest[leading_ws..];
+    if after_ws.is_empty() {
+        return None;
+    }
+    if after_ws.starts_with('{') {
+        // Capture contiguous `{...}` mana symbols (e.g. `{2}{R}`, `{X}`).
+        let mut end = 0usize;
+        while after_ws[end..].starts_with('{') {
+            let close = after_ws[end..].find('}')?;
+            end += close + 1;
+        }
+        if end > 0 {
+            return Some((&after_ws[..end], leading_ws + end));
+        }
+        return None;
+    }
+    // Capture a single number or word token (e.g. `2`, `X`, `+1/+1`).
+    let mut end = 0usize;
+    for (idx, ch) in after_ws.char_indices() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '/') {
+            end = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == 0 {
+        return None;
+    }
+    Some((&after_ws[..end], leading_ws + end))
+}
+
+fn expand_inline_macros_on_line(
+    line: &str,
+    inline_macros: &[&KeywordMacroRule],
+    face_index: usize,
+    raw_clause: &str,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+) -> String {
+    const MAX_INLINE_REPLACEMENTS_PER_LINE: usize = 16;
+    let mut current = line.to_owned();
+    let mut total_replacements = 0usize;
+
+    for rule in inline_macros {
+        if total_replacements >= MAX_INLINE_REPLACEMENTS_PER_LINE {
+            break;
+        }
+        let kw = rule.keyword.trim();
+        let has_param = rule
+            .parameter
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty());
+
+        let mut out = String::with_capacity(current.len());
+        let mut cursor = 0usize;
+        let mut paren_depth = 0usize;
+        let mut matched_this_rule = false;
+
+        while cursor < current.len() {
+            let ch = current[cursor..].chars().next().unwrap_or('\0');
+            if ch == '(' {
+                paren_depth += 1;
+                out.push(ch);
+                cursor += ch.len_utf8();
+                continue;
+            }
+            if ch == ')' {
+                paren_depth = paren_depth.saturating_sub(1);
+                out.push(ch);
+                cursor += ch.len_utf8();
+                continue;
+            }
+            if paren_depth == 0
+                && total_replacements < MAX_INLINE_REPLACEMENTS_PER_LINE
+                && current.len() >= cursor + kw.len()
+                && current.is_char_boundary(cursor + kw.len())
+                && current[cursor..cursor + kw.len()].eq_ignore_ascii_case(kw)
+            {
+                let prev_ok = current[..cursor]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !is_word_char(c));
+                let after_kw = cursor + kw.len();
+                let next_ok = current[after_kw..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !is_word_char(c));
+                if prev_ok && next_ok {
+                    let match_end_and_expansion = if !has_param {
+                        Some((after_kw, rule.expansion.trim().to_owned()))
+                    } else {
+                        capture_inline_param(&current[after_kw..]).map(|(arg, consumed)| {
+                            (
+                                after_kw + consumed,
+                                rule.expansion.trim().replace("{param}", arg),
+                            )
+                        })
+                    };
+                    if let Some((match_end, raw_expansion)) = match_end_and_expansion {
+                        let at_start = is_at_sentence_start(&out);
+                        out.push_str(&adjust_inline_capitalization(&raw_expansion, at_start));
+                        cursor = match_end;
+                        total_replacements += 1;
+                        matched_this_rule = true;
+                        continue;
+                    }
+                }
+            }
+            out.push(ch);
+            cursor += ch.len_utf8();
+        }
+
+        if matched_this_rule {
+            diagnostics.push(CompileDiagnostic {
+                severity: DiagnosticSeverity::Info,
+                stage: DiagnosticStage::Stage1,
+                face_index: Some(face_index),
+                code: "set-plugin-keyword-macro".to_owned(),
+                message: format!("Expanded inline set keyword '{kw}' via Rules Engine Plugin."),
+                clause_text: Some(raw_clause.to_owned()),
+            });
+            current = out;
+        }
+    }
+
+    current
+}
+
+fn pluralize_token_definition(definition: &str) -> String {
+    let trimmed = definition.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let mut search_start = 0usize;
+    while let Some(rel) = lower[search_start..].find("token") {
+        let idx = search_start + rel;
+        let end = idx + "token".len();
+        let prev_ok = trimmed[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_word_char(c));
+        let next_char = trimmed[end..].chars().next();
+        if prev_ok && next_char.is_none_or(|c| !is_word_char(c)) {
+            let mut out = String::with_capacity(trimmed.len() + 1);
+            out.push_str(&trimmed[..end]);
+            out.push('s');
+            out.push_str(&trimmed[end..]);
+            return out;
+        }
+        search_start = end;
+    }
+    trimmed.to_owned()
+}
+
+fn starts_with_vowel_sound(text: &str) -> bool {
+    matches!(
+        text.trim_start()
+            .chars()
+            .next()
+            .map(|c| c.to_ascii_lowercase()),
+        Some('a' | 'e' | 'i' | 'o' | 'u')
+    )
+}
+
+fn is_token_creation_context(clause_prefix: &str) -> bool {
+    let slice = clause_prefix
+        .rsplit(['.', ';', ':', '!', '?', ',', '\u{2014}', '\u{2022}'])
+        .next()
+        .unwrap_or(clause_prefix);
+    let words: Vec<String> = slice
+        .split_whitespace()
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/')
+                .to_ascii_lowercase()
+        })
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() {
+        return false;
+    }
+    // Never expand inside trigger headers or replacement conditions (e.g. "Whenever you create a Scrap token,").
+    if matches!(words[0].as_str(), "when" | "whenever" | "if" | "at") {
+        return false;
+    }
+    let Some(create_pos) = words
+        .iter()
+        .rposition(|w| matches!(w.as_str(), "create" | "creates"))
+    else {
+        return false;
+    };
+    let between = &words[create_pos + 1..];
+    if between.is_empty() {
+        return false;
+    }
+    // Every word between `create(s)` and `<Name> token(s)` must be a valid quantifier or entry modifier
+    // (no color words, P/T specs, or intervening verbs).
+    between.iter().all(|w| {
+        matches!(
+            w.as_str(),
+            "a" | "an"
+                | "one"
+                | "two"
+                | "three"
+                | "four"
+                | "five"
+                | "six"
+                | "seven"
+                | "eight"
+                | "nine"
+                | "ten"
+                | "x"
+                | "that"
+                | "many"
+                | "tapped"
+                | "and"
+                | "attacking"
+        ) || w.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+fn adjust_preceding_article(out: &mut String, definition: &str) {
+    let trimmed_len = out.trim_end_matches(' ').len();
+    let trailing_spaces = out.len() - trimmed_len;
+    if trailing_spaces == 0 {
+        return;
+    }
+    let before_space = &out[..trimmed_len];
+    let word_start = before_space
+        .rfind(|c: char| !is_word_char(c))
+        .map_or(0, |idx| {
+            idx + before_space[idx..].chars().next().map_or(1, char::len_utf8)
+        });
+    let article = &before_space[word_start..];
+    let lower = article.to_ascii_lowercase();
+    if lower != "a" && lower != "an" {
+        return;
+    }
+    let want_an = starts_with_vowel_sound(definition);
+    let capitalized = article
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase());
+    let replacement = match (want_an, capitalized) {
+        (true, true) => "An",
+        (true, false) => "an",
+        (false, true) => "A",
+        (false, false) => "a",
+    };
+    if article != replacement {
+        out.replace_range(word_start..trimmed_len, replacement);
+    }
+}
+
+/// Layer 1++: Expand set-defined predefined custom tokens (`Create a <Name> token.` /
+/// `Create two <Name> tokens.`) into standard MTG token creation text before Stage 1 parsing.
+fn expand_custom_tokens(
+    oracle_text: &str,
+    tokens: &[CustomTokenRule],
+    face_index: usize,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+) -> String {
+    if tokens.is_empty() || oracle_text.is_empty() {
+        return oracle_text.to_owned();
+    }
+
+    if tokens.len() > MAX_SET_PLUGIN_CUSTOM_TOKENS {
+        diagnostics.push(CompileDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            stage: DiagnosticStage::Stage1,
+            face_index: Some(face_index),
+            code: "set-plugin-custom-token-limit".to_owned(),
+            message: format!(
+                "Set rules plugin exceeds {MAX_SET_PLUGIN_CUSTOM_TOKENS} custom tokens; extra entries were ignored."
+            ),
+            clause_text: None,
+        });
+    }
+
+    let mut active: Vec<&CustomTokenRule> = tokens
+        .iter()
+        .take(MAX_SET_PLUGIN_CUSTOM_TOKENS)
+        .filter(|rule| {
+            rule.name.trim().encode_utf16().count() >= 2 && !rule.definition.trim().is_empty()
+        })
+        .collect();
+    active.sort_by_key(|a| std::cmp::Reverse(a.name.trim().len()));
+    if active.is_empty() {
+        return oracle_text.to_owned();
+    }
+
+    const MAX_CUSTOM_TOKEN_REPLACEMENTS_PER_LINE: usize = 16;
+    let mut out_lines = Vec::new();
+    for raw_line in oracle_text.lines() {
+        let mut current = raw_line.to_owned();
+        let mut total_replacements = 0usize;
+        for rule in &active {
+            if total_replacements >= MAX_CUSTOM_TOKEN_REPLACEMENTS_PER_LINE {
+                break;
+            }
+            let name = rule.name.trim();
+            let def = rule.definition.trim();
+            let singular_phrase = format!("{name} token");
+            let plural_phrase = format!("{name} tokens");
+
+            let mut out = String::with_capacity(current.len());
+            let mut cursor = 0usize;
+            let mut paren_depth = 0usize;
+            let mut matched = false;
+
+            while cursor < current.len() {
+                let ch = current[cursor..].chars().next().unwrap_or('\0');
+                if ch == '(' {
+                    paren_depth += 1;
+                    out.push(ch);
+                    cursor += ch.len_utf8();
+                    continue;
+                }
+                if ch == ')' {
+                    paren_depth = paren_depth.saturating_sub(1);
+                    out.push(ch);
+                    cursor += ch.len_utf8();
+                    continue;
+                }
+                if paren_depth == 0 && total_replacements < MAX_CUSTOM_TOKEN_REPLACEMENTS_PER_LINE {
+                    let prev_ok = current[..cursor]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !is_word_char(c));
+                    if prev_ok {
+                        let matched_plural = current.len() >= cursor + plural_phrase.len()
+                            && current.is_char_boundary(cursor + plural_phrase.len())
+                            && current[cursor..cursor + plural_phrase.len()]
+                                .eq_ignore_ascii_case(&plural_phrase)
+                            && current[cursor + plural_phrase.len()..]
+                                .chars()
+                                .next()
+                                .is_none_or(|c| !is_word_char(c));
+                        let matched_singular = !matched_plural
+                            && current.len() >= cursor + singular_phrase.len()
+                            && current.is_char_boundary(cursor + singular_phrase.len())
+                            && current[cursor..cursor + singular_phrase.len()]
+                                .eq_ignore_ascii_case(&singular_phrase)
+                            && current[cursor + singular_phrase.len()..]
+                                .chars()
+                                .next()
+                                .is_none_or(|c| !is_word_char(c));
+
+                        if (matched_plural || matched_singular) && is_token_creation_context(&out) {
+                            if matched_plural {
+                                out.push_str(&pluralize_token_definition(def));
+                                cursor += plural_phrase.len();
+                            } else {
+                                adjust_preceding_article(&mut out, def);
+                                out.push_str(def);
+                                cursor += singular_phrase.len();
+                            }
+                            total_replacements += 1;
+                            matched = true;
+                            continue;
+                        }
+                    }
+                }
+                out.push(ch);
+                cursor += ch.len_utf8();
+            }
+
+            if matched {
+                diagnostics.push(CompileDiagnostic {
+                    severity: DiagnosticSeverity::Info,
+                    stage: DiagnosticStage::Stage1,
+                    face_index: Some(face_index),
+                    code: "set-plugin-custom-token".to_owned(),
+                    message: format!(
+                        "Expanded predefined set token '{name}' via Rules Engine Plugin."
+                    ),
+                    clause_text: Some(raw_line.trim().to_owned()),
+                });
+                current = out;
+            }
+        }
+        out_lines.push(current);
     }
 
     out_lines.join("\n")
@@ -2205,12 +2695,14 @@ mod tests {
                                 keyword: "Swiftfoot".to_owned(),
                                 parameter: None,
                                 expansion: "Haste".to_owned(),
+                                inline: false,
                                 description: Some("Alias for haste".to_owned()),
                             },
                             KeywordMacroRule {
                                 keyword: "Bolster".to_owned(),
                                 parameter: Some("cost".to_owned()),
                                 expansion: "{param}: Draw a card.".to_owned(),
+                                inline: false,
                                 description: None,
                             },
                         ],
@@ -2722,6 +3214,87 @@ mod tests {
                     data_window.report.stage2_playable,
                     "damage marked on target Wall should compile playable: {:?}",
                     data_window.report.diagnostics
+                );
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn set_plugin_layer1_custom_tokens_and_layer2_inline_macros() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+
+                // 1. Predefined custom token expansion (singular with article fix, plural,
+                //    non-creation sacrifice cost preserved, trigger header preserved).
+                let ammo_token = CustomTokenRule {
+                    name: "Ammo".to_owned(),
+                    definition: "colorless Ammo artifact token with \"{2}, {T}, Sacrifice this artifact: Draw a card.\"".to_owned(),
+                    description: Some("Predefined set token".to_owned()),
+                };
+                let mut diags = Vec::new();
+                let expanded_text = expand_custom_tokens(
+                    "Create an Ammo token.\nCreate two Ammo tokens.\nWhenever you create an Ammo token, gain 1 life.\nSacrifice an Ammo token: Draw a card.",
+                    std::slice::from_ref(&ammo_token),
+                    0,
+                    &mut diags,
+                );
+                assert_eq!(
+                    expanded_text,
+                    "Create a colorless Ammo artifact token with \"{2}, {T}, Sacrifice this artifact: Draw a card.\".\nCreate two colorless Ammo artifact tokens with \"{2}, {T}, Sacrifice this artifact: Draw a card.\".\nWhenever you create an Ammo token, gain 1 life.\nSacrifice an Ammo token: Draw a card."
+                );
+
+                // Full compile of a card creating predefined custom tokens + using an inline keyword action
+                // whose expansion itself creates a predefined custom token.
+                let card = compile_custom_card(
+                    &CustomCardCompileInput {
+                        layout: "normal".to_owned(),
+                        rarity: "uncommon".to_owned(),
+                        faces: vec![CustomCardFaceRules {
+                            name: "Quartermaster".to_owned(),
+                            mana_cost: Some("{2}{R}".to_owned()),
+                            type_line: "Creature — Human Soldier".to_owned(),
+                            oracle_text: "When Quartermaster enters, reload.\n{T}: Charge 2. (Put two +1/+1 counters on this creature.)".to_owned(),
+                            power: Some("2".to_owned()),
+                            toughness: Some("2".to_owned()),
+                            loyalty: None,
+                            defense: None,
+                            color_indicator: None,
+                        }],
+                        set_plugin: Some(SetRulesPlugin {
+                            custom_subtypes: vec!["Ammo".to_owned()],
+                            custom_tokens: vec![CustomTokenRule {
+                                name: "Ammo".to_owned(),
+                                definition: "1/1 colorless Soldier creature token".to_owned(),
+                                description: None,
+                            }],
+                            keyword_macros: vec![
+                                KeywordMacroRule {
+                                    keyword: "reload".to_owned(),
+                                    parameter: None,
+                                    expansion: "create an Ammo token".to_owned(),
+                                    inline: true,
+                                    description: Some("Create an Ammo token".to_owned()),
+                                },
+                                KeywordMacroRule {
+                                    keyword: "charge".to_owned(),
+                                    parameter: Some("number".to_owned()),
+                                    expansion: "put {param} +1/+1 counters on Quartermaster".to_owned(),
+                                    inline: true,
+                                    description: Some("Put N +1/+1 counters on this creature".to_owned()),
+                                },
+                            ],
+                            ..SetRulesPlugin::default()
+                        }),
+                    },
+                    &vocab,
+                );
+                assert!(
+                    card.report.stage2_playable,
+                    "Inline keyword macros + predefined custom tokens should compose and compile playable: {:?}",
+                    card.report.diagnostics
                 );
             })
             .expect("spawn compiler thread");

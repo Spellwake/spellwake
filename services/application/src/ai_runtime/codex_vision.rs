@@ -14,9 +14,9 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use spellwake_card_programs::custom_card::{
-    CustomCardCompileReport, EngineHookRule, KeywordMacroRule, MAX_SET_PLUGIN_CREATURE_TYPES,
-    MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_ENGINE_HOOKS, MAX_SET_PLUGIN_KEYWORD_MACROS,
-    SetRulesPlugin,
+    CustomCardCompileReport, CustomTokenRule, EngineHookRule, KeywordMacroRule,
+    MAX_SET_PLUGIN_CREATURE_TYPES, MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_CUSTOM_TOKENS,
+    MAX_SET_PLUGIN_ENGINE_HOOKS, MAX_SET_PLUGIN_KEYWORD_MACROS, SetRulesPlugin,
 };
 use spellwake_oracle_compiler::standardize::{
     PhrasingChange, StandardizeFaceInput, standardize_faces,
@@ -130,7 +130,8 @@ Layer 2 keyword macros, and/or Layer 3 engine hooks) that makes the card compile
 Rules:\n\
 - Layer 1 (`creatureTypes`): add single-word custom creature subtypes (max 48 chars, no spaces) that appear on a Creature/Kindred type line.\n\
 - Layer 1 (`customSubtypes`): add single-word custom non-creature subtypes (max 48 chars, no spaces) that appear on an Instant, Sorcery, Artifact, Enchantment, Land, or Battle type line (e.g. `Fire`, `Software`).\n\
-- Layer 2 (`keywordMacros`): add keyword desugaring rules `{ keyword, parameter, expansion, description }` where `expansion` is valid modern Magic Oracle text accepted by Spellwake's compiler. Use `{param}` in `expansion` when `parameter` is non-null.\n\
+- Layer 1 (`customTokens`): add predefined set token rules `{ name, definition, description }` ONLY when the card explicitly defines the token's characteristics (e.g. in reminder text) and references `Create a <Name> token` / `Create two <Name> tokens`. NEVER invent stats or abilities for an undefined token.\n\
+- Layer 2 (`keywordMacros`): add keyword desugaring rules `{ keyword, parameter, expansion, inline, description }` where `expansion` is valid modern Magic Oracle text accepted by Spellwake's compiler. Use `{param}` in `expansion` when `parameter` is non-null. Set `inline: false` for standalone keyword lines, or `inline: true` (keyword >= 3 chars) for inline keyword actions inside a clause/sentence (e.g. `reload`, `charge 2`) ONLY when the card's reminder text or printed rules explicitly define what that action does.\n\
 - Layer 3 (`engineHooks`): structured engine hooks for mechanics beyond single-line desugaring:\n\
   * `{ kind: \"spliceOntoActivatedAbility\", keyword, sourceSubtype, excludeManaAbilities, description }` for splice-from-hand keywords like `Spice {cost}` onto Food activated abilities.\n\
   * `{ kind: \"winGameReplacementFromHand\", clausePrefix, matchCardType, description }` for win-the-game replacement clauses evaluated from hand.\n\
@@ -146,10 +147,11 @@ You have ZERO prior conversation with the plugin builder. Your job is to verify 
 the proposed Set Rules Engine Plugin additions faithfully match the card's printed rules and intent.\n\
 Approve ONLY if:\n\
 1. Every added custom creature type or custom non-creature subtype actually appears on the card's printed type line and is reasonable.\n\
-2. Every added keyword macro accurately reflects the printed keyword and reminder text without dropping effects, changing costs, or inventing unrelated mechanics.\n\
-3. Every added Layer 3 `spliceOntoActivatedAbility` or `winGameReplacementFromHand` hook uses a specific, non-overbroad keyword or clausePrefix matching the card's printed text and accurately reflects the mechanic.\n\
-4. If `tableActionTrigger` is proposed, REJECT (`approved: false`) unless the card is a permanent, `clausePrefix` is a specific multi-word prefix (>= 8 chars, single line), `effectOracle` is a single line with no extra invented abilities, and the matched clause genuinely describes an outside-the-game, verbal, physical, social, or meta-game Silver-Border/Un-set event (e.g. speaking a phrase, player agreement, real-world facts). NEVER approve `tableActionTrigger` as a lazy workaround for an ordinary black-border MTG mechanic or unsupported parser clause.\n\
-5. The resulting compiled AST reading matches what a player expects the card to do.\n\
+2. Every added predefined `customTokens` entry matches token characteristics explicitly stated on the card (never invented stats/abilities).\n\
+3. Every added keyword macro (standalone or `inline: true`) accurately reflects the printed keyword/action and reminder text without dropping effects, changing costs, or inventing unrelated mechanics.\n\
+4. Every added Layer 3 `spliceOntoActivatedAbility` or `winGameReplacementFromHand` hook uses a specific, non-overbroad keyword or clausePrefix matching the card's printed text and accurately reflects the mechanic.\n\
+5. If `tableActionTrigger` is proposed, REJECT (`approved: false`) unless the card is a permanent, `clausePrefix` is a specific multi-word prefix (>= 8 chars, single line), `effectOracle` is a single line with no extra invented abilities, and the matched clause genuinely describes an outside-the-game, verbal, physical, social, or meta-game Silver-Border/Un-set event (e.g. speaking a phrase, player agreement, real-world facts). NEVER approve `tableActionTrigger` as a lazy workaround for an ordinary black-border MTG mechanic or unsupported parser clause.\n\
+6. The resulting compiled AST reading matches what a player expects the card to do.\n\
 If the builder took a shortcut, used an overly broad prefix (e.g. \"If\"), dropped part of an ability, or misrepresented the mechanic, set approved=false and explain why concisely.\n\
 Return ONLY JSON matching the output schema.";
 
@@ -1996,6 +1998,49 @@ pub fn merge_set_rules_plugin(
         push_custom_subtype(entry);
     }
 
+    let mut custom_tokens: Vec<CustomTokenRule> = Vec::new();
+    let mut push_custom_token = |rule: &CustomTokenRule| {
+        if custom_tokens.len() >= MAX_SET_PLUGIN_CUSTOM_TOKENS {
+            return;
+        }
+        let name = rule.name.trim();
+        let def = rule.definition.trim();
+        if name.encode_utf16().count() < 2
+            || name.encode_utf16().count() > 48
+            || name.contains('\0')
+            || def.is_empty()
+            || def.encode_utf16().count() > 512
+            || def.contains('\0')
+        {
+            return;
+        }
+        if custom_tokens
+            .iter()
+            .any(|t| t.name.eq_ignore_ascii_case(name))
+        {
+            return;
+        }
+        let desc = rule
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains('\0'))
+            .map(|s| s.chars().take(160).collect::<String>());
+        custom_tokens.push(CustomTokenRule {
+            name: name.to_owned(),
+            definition: def.to_owned(),
+            description: desc,
+        });
+    };
+    if let Some(base) = existing {
+        for rule in &base.custom_tokens {
+            push_custom_token(rule);
+        }
+    }
+    for rule in &patch.custom_tokens {
+        push_custom_token(rule);
+    }
+
     let mut keyword_macros: Vec<KeywordMacroRule> = Vec::new();
     let mut push_macro = |rule: &KeywordMacroRule| {
         if keyword_macros.len() >= MAX_SET_PLUGIN_KEYWORD_MACROS {
@@ -2004,6 +2049,7 @@ pub fn merge_set_rules_plugin(
         let kw = rule.keyword.trim();
         let exp = rule.expansion.trim();
         if kw.is_empty()
+            || (rule.inline && kw.encode_utf16().count() < 3)
             || kw.encode_utf16().count() > 48
             || kw.contains('\0')
             || exp.is_empty()
@@ -2035,6 +2081,7 @@ pub fn merge_set_rules_plugin(
             keyword: kw.to_owned(),
             parameter: param,
             expansion: exp.to_owned(),
+            inline: rule.inline,
             description: desc,
         });
     };
@@ -2174,6 +2221,7 @@ pub fn merge_set_rules_plugin(
     SetRulesPlugin {
         creature_types,
         custom_subtypes,
+        custom_tokens,
         keyword_macros,
         engine_hooks,
     }
@@ -2187,6 +2235,8 @@ struct SetPluginBuilderTurnRaw {
     creature_types: Vec<String>,
     #[serde(default)]
     custom_subtypes: Vec<String>,
+    #[serde(default)]
+    custom_tokens: Vec<CustomTokenRule>,
     #[serde(default)]
     keyword_macros: Vec<KeywordMacroRule>,
     #[serde(default)]
@@ -2213,7 +2263,7 @@ pub(crate) fn set_plugin_builder_output_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["status", "creatureTypes", "customSubtypes", "keywordMacros", "engineHooks", "summary"],
+        "required": ["status", "creatureTypes", "customSubtypes", "customTokens", "keywordMacros", "engineHooks", "summary"],
         "properties": {
             "status": {
                 "type": "string",
@@ -2229,17 +2279,32 @@ pub(crate) fn set_plugin_builder_output_schema() -> Value {
                 "maxItems": 16,
                 "items": { "type": "string" }
             },
+            "customTokens": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "definition", "description"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "definition": { "type": "string" },
+                        "description": nullable_string
+                    }
+                }
+            },
             "keywordMacros": {
                 "type": "array",
                 "maxItems": 8,
                 "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["keyword", "parameter", "expansion", "description"],
+                    "required": ["keyword", "parameter", "expansion", "inline", "description"],
                     "properties": {
                         "keyword": { "type": "string" },
                         "parameter": nullable_string,
                         "expansion": { "type": "string" },
+                        "inline": { "type": "boolean" },
                         "description": nullable_string
                     }
                 }
@@ -2315,6 +2380,7 @@ fn parse_set_plugin_builder_turn(
         &SetRulesPlugin {
             creature_types: raw.creature_types,
             custom_subtypes: raw.custom_subtypes,
+            custom_tokens: raw.custom_tokens,
             keyword_macros: raw.keyword_macros,
             engine_hooks: raw.engine_hooks,
         },
@@ -2762,10 +2828,12 @@ mod tests {
         let base = SetRulesPlugin {
             creature_types: vec!["Investor".to_owned()],
             custom_subtypes: Vec::new(),
+            custom_tokens: Vec::new(),
             keyword_macros: vec![KeywordMacroRule {
                 keyword: "Bolster".to_owned(),
                 parameter: Some("cost".to_owned()),
                 expansion: "{param}: Draw a card.".to_owned(),
+                inline: false,
                 description: None,
             }],
             engine_hooks: Vec::new(),
@@ -2778,17 +2846,31 @@ mod tests {
                 "   ".to_owned(),
             ],
             custom_subtypes: vec!["Fire".to_owned(), "fire".to_owned(), "Software".to_owned()],
+            custom_tokens: vec![
+                CustomTokenRule {
+                    name: "Ammo".to_owned(),
+                    definition: "1/1 colorless Soldier creature token".to_owned(),
+                    description: None,
+                },
+                CustomTokenRule {
+                    name: "ammo".to_owned(),
+                    definition: "2/2 white Soldier creature token".to_owned(),
+                    description: Some("Duplicate should be ignored".to_owned()),
+                },
+            ],
             keyword_macros: vec![
                 KeywordMacroRule {
                     keyword: "bolster".to_owned(),
                     parameter: Some("cost".to_owned()),
                     expansion: "{param}: Draw two cards.".to_owned(),
+                    inline: false,
                     description: Some("Conflicting override".to_owned()),
                 },
                 KeywordMacroRule {
                     keyword: "Swiftfoot".to_owned(),
                     parameter: None,
                     expansion: "Haste".to_owned(),
+                    inline: false,
                     description: None,
                 },
             ],
@@ -2801,6 +2883,8 @@ mod tests {
         };
         let merged = merge_set_rules_plugin(Some(&base), &patch);
         assert_eq!(merged.creature_types, vec!["Investor", "Gamer"]);
+        assert_eq!(merged.custom_tokens.len(), 1);
+        assert_eq!(merged.custom_tokens[0].name, "Ammo");
         assert_eq!(merged.keyword_macros.len(), 2);
         // Existing macro must be preserved on case-insensitive keyword collision.
         assert_eq!(merged.keyword_macros[0].expansion, "{param}: Draw a card.");

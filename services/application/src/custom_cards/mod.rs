@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spellwake_card_programs::custom_card::{
     CustomCardCompileInput, CustomCardCompileReport, CustomCardFaceRules, EngineHookRule,
-    MAX_SET_PLUGIN_CREATURE_TYPES, MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_ENGINE_HOOKS,
-    MAX_SET_PLUGIN_KEYWORD_MACROS, SetRulesPlugin,
+    MAX_SET_PLUGIN_CREATURE_TYPES, MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_CUSTOM_TOKENS,
+    MAX_SET_PLUGIN_ENGINE_HOOKS, MAX_SET_PLUGIN_KEYWORD_MACROS, SetRulesPlugin,
 };
 use spellwake_oracle_compiler::standardize::StandardizeFaceInput;
 use uuid::Uuid;
@@ -50,11 +50,31 @@ pub fn validate_set_rules_plugin(plugin: &SetRulesPlugin) -> Result<(), &'static
             return Err("set_plugin_invalid_custom_subtype");
         }
     }
+    if plugin.custom_tokens.len() > MAX_SET_PLUGIN_CUSTOM_TOKENS {
+        return Err("set_plugin_too_many_custom_tokens");
+    }
+    for tok in &plugin.custom_tokens {
+        if tok.name.trim().encode_utf16().count() < 2
+            || tok.name.contains('\0')
+            || tok.name.encode_utf16().count() > 48
+            || tok.definition.trim().is_empty()
+            || tok.definition.contains('\0')
+            || tok.definition.encode_utf16().count() > 512
+        {
+            return Err("set_plugin_invalid_custom_token");
+        }
+        if let Some(desc) = tok.description.as_deref()
+            && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+        {
+            return Err("set_plugin_invalid_custom_token");
+        }
+    }
     if plugin.keyword_macros.len() > MAX_SET_PLUGIN_KEYWORD_MACROS {
         return Err("set_plugin_too_many_keyword_macros");
     }
     for m in &plugin.keyword_macros {
         if m.keyword.trim().is_empty()
+            || (m.inline && m.keyword.trim().encode_utf16().count() < 3)
             || m.keyword.contains('\0')
             || m.keyword.encode_utf16().count() > 48
             || m.expansion.trim().is_empty()
