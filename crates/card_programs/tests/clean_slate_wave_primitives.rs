@@ -437,7 +437,8 @@ fn reversible_card_accepts_identical_and_omen_rejects_mismatched() {
         compile_v2_with_reason(&rev_adv, &vocab).expect("reversible Adventure card must compile");
     assert!(adv_prog.adventure.is_some());
 
-    // 3. Reversible Omen card must fail closed until Omen shuffle-into-library resolution exists.
+    // 3. Reversible Omen card compiles with SpellSubtype::Omen (shuffles into library per CR 720.3d)
+    //    and must NOT be stamped with SpellSubtype::Adventure.
     let dragon = face(
         "Marang River Regent",
         "Creature — Dragon",
@@ -457,9 +458,23 @@ fn reversible_card_accepts_identical_and_omen_rejects_mismatched() {
         "Marang River Regent // Coil and Catch // Marang River Regent",
         vec![dragon, omen],
     );
+    let rev_omen_prog = compile_v2_with_reason(&rev_omen, &vocab)
+        .expect("reversible Omen card must compile now that Omen resolution exists");
+    let rev_omen_face = rev_omen_prog
+        .adventure
+        .as_ref()
+        .expect("reversible Omen card must carry Omen spell face");
     assert!(
-        compile_v2_with_reason(&rev_omen, &vocab).is_err(),
-        "reversible Omen card must fail closed rather than aliasing to Adventure"
+        rev_omen_face
+            .spell_subtypes
+            .contains(&spellwake_engine::program::SpellSubtype::Omen),
+        "reversible Omen card must preserve SpellSubtype::Omen"
+    );
+    assert!(
+        !rev_omen_face
+            .spell_subtypes
+            .contains(&spellwake_engine::program::SpellSubtype::Adventure),
+        "reversible Omen card must not alias to SpellSubtype::Adventure"
     );
 
     // 4. Mismatched non-Adventure reversible_card must fail closed.
@@ -24367,7 +24382,7 @@ fn double_faced_token_lowers_transforming_and_identical_tokens_and_rejects_unrel
         compile_v2_with_reason(&mowu, &vocab).expect("Identical Mowu // Mowu token must compile");
     assert!(mowu_prog.validate(&vocab).is_ok());
 
-    // 3. Fail-closed: non-token helper card `Punchcard // Punchcard` (`Card // Card`).
+    // 3. Identical helper card `Punchcard // Punchcard` (`Card // Card`) lowers as single HelperCard.
     let punchcard = make_card(
         "double_faced_token",
         "Punchcard // Punchcard",
@@ -24376,12 +24391,13 @@ fn double_faced_token_lowers_transforming_and_identical_tokens_and_rejects_unrel
             face("Punchcard", "Card", None, None, ""),
         ],
     );
-    assert!(
-        compile_v2_with_reason(&punchcard, &vocab).is_err(),
-        "Non-token Card // Card double_faced_token must fail closed"
-    );
+    let punchcard_prog = compile_v2_with_reason(&punchcard, &vocab)
+        .expect("Identical Card // Card double_faced_token must compile as HelperCard");
+    assert!(punchcard_prog.card_types.contains(&CardType::HelperCard));
+    assert!(punchcard_prog.reverse_face().is_none());
 
-    // 4. Fail-closed: unrelated dual-sided cardboard token `Goblin // Treasure`.
+    // 4. Dual-sided cardboard token `Goblin // Treasure` lowers both faces via `auxiliary_back`
+    //    (never `transform_back`, so transform effects cannot cross unrelated token faces).
     let unrelated = make_card(
         "double_faced_token",
         "Goblin // Treasure",
@@ -24402,9 +24418,38 @@ fn double_faced_token_lowers_transforming_and_identical_tokens_and_rejects_unrel
             ),
         ],
     );
+    let unrelated_prog = compile_v2_with_reason(&unrelated, &vocab)
+        .expect("Dual-sided cardboard double_faced_token must compile with auxiliary_back");
+    assert!(unrelated_prog.auxiliary_back.is_some());
     assert!(
-        compile_v2_with_reason(&unrelated, &vocab).is_err(),
-        "Unrelated dual-sided cardboard double_faced_token must fail closed"
+        unrelated_prog.reverse_face().is_none(),
+        "Unrelated dual-sided cardboard token must never expose transform_back"
+    );
+
+    // 5. Fail-closed: non-token / non-auxiliary `Creature // Creature` with `double_faced_token` layout.
+    let bogus = make_card(
+        "double_faced_token",
+        "Bear // Wolf",
+        vec![
+            face(
+                "Bear",
+                "Creature — Bear",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "",
+            ),
+            face(
+                "Wolf",
+                "Creature — Wolf",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "",
+            ),
+        ],
+    );
+    assert!(
+        compile_v2_with_reason(&bogus, &vocab).is_err(),
+        "Non-token/non-auxiliary Creature // Creature double_faced_token must fail closed"
     );
 }
 

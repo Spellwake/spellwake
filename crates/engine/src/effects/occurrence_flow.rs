@@ -189,7 +189,12 @@ impl EffectWindow {
             && self
                 .stack_copiable_spell_subtypes(entry.id())
                 .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Omen));
-        let destination = if rebound_source.is_some() || adventure {
+        let vengeance = completion == crate::occurrence::EntryCompletion::Resolved
+            && destination == Some(ObjectDestination::Graveyard)
+            && self
+                .stack_copiable_spell_subtypes(entry.id())
+                .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Vengeance));
+        let destination = if rebound_source.is_some() || adventure || vengeance {
             Some(ObjectDestination::Exile)
         } else if omen {
             Some(ObjectDestination::LibraryTop)

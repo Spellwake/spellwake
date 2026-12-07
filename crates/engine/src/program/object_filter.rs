@@ -145,6 +145,8 @@ impl SupertypeMask {
     pub const SNOW: Self = Self(1 << 3);
     pub const WORLD: Self = Self(1 << 4);
     pub const ELITE: Self = Self(1 << 5);
+    pub const HOST: Self = Self(1 << 6);
+    pub const POLY: Self = Self(1 << 7);
 
     /// Convert a single [`Supertype`] to its mask bit.
     #[must_use]
@@ -156,6 +158,8 @@ impl SupertypeMask {
             Supertype::Snow => Self::SNOW,
             Supertype::World => Self::WORLD,
             Supertype::Elite => Self::ELITE,
+            Supertype::Host => Self::HOST,
+            Supertype::Poly => Self::POLY,
         }
     }
 

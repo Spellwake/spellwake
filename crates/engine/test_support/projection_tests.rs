@@ -148,6 +148,10 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
     let program = Program {
         cannot_be_copied: false,
         planar_subtypes: std::collections::BTreeSet::new(),
+        supplemental_subtypes: std::collections::BTreeSet::new(),
+        auxiliary_back: None,
+        augment: None,
+        has_offspring: false,
         cast_while_searching_library: false,
         any_number_in_deck: false,
         conditional_flash: None,

@@ -26,13 +26,13 @@ use spellwake_engine::{
     land::EntryTap,
     mana::{HybridSymbol, ManaAbility, ManaCost, ManaOutput, ManaType},
     program::{
-        BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind, DieRollBand, Disturb,
-        DungeonDef, DungeonRoomDef, EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction,
-        ModalUniqueness, ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind,
-        ResolvingPlayer, SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
-        StatusTriggerKind, StickerAbilityRow, StickerPtRow, StickerSheetDef, TargetZone,
-        TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
-        ValueExpr as EngineValueExpr,
+        AugmentDef, AugmentHeader, BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind,
+        DieRollBand, Disturb, DungeonDef, DungeonRoomDef, EnchantmentSubtype, ExecutableBody,
+        GrowthKeyword, Instruction, ModalUniqueness, ObjectClause, ObjectFilter, PlayerRelation,
+        Program, ProgramKind, ResolvingPlayer, SelfFlashPermission, SourceRelation, SpellModes,
+        SpellSubtype, SplitCard, StatusTriggerKind, StickerAbilityRow, StickerPtRow,
+        StickerSheetDef, TargetZone, TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone,
+        TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, ChoiceCategory, CounterOp, MutateObjectSpec, ObjectMutation,
@@ -54,8 +54,8 @@ use crate::v2_lowering::{
     condition::lower_resolution_condition,
     cost::{
         combine_restrictions, extract_conditional_modal_choice, lower_activated_ability,
-        lower_activation_restrictions, lower_conditional_modal_choice_spec,
-        lower_v2_fixed_mana_cost, lower_v2_mana_cost,
+        lower_activation_cost_parts, lower_activation_restrictions,
+        lower_conditional_modal_choice_spec, lower_v2_fixed_mana_cost, lower_v2_mana_cost,
     },
     ctx::{BodyAcc, LowerCtx, cached_oracle_vocab},
     effect::{lower_effect_body, lower_effects_into},
@@ -63,7 +63,7 @@ use crate::v2_lowering::{
     keywords::{apply_face_keyword, lower_granted_keywords, simple_keyword_ability},
     replacement::lower_replacement_into_program,
     static_ability::{lower_static_into_program, push_static_ability},
-    trigger::{lower_triggered_ability, lower_triggered_body},
+    trigger::{lower_trigger_events, lower_triggered_ability, lower_triggered_body},
 };
 
 /// Lowered ability bundle extracted from a granted sub-face (e.g. token abilities, copy
@@ -3779,6 +3779,9 @@ fn lower_face_v2_inner(
     // 2. Lower face keywords, preserving context-dependent hooks (`ReadAhead`, `Prototype`, `Backup`, `Overload`).
     let mut has_read_ahead = false;
     let mut prototype_spec: Option<(ManaCost, u8, Vec<HybridSymbol>, PrintedPowerToughness)> = None;
+    let mut augment_cost: Option<ManaCost> = None;
+    let mut augment_header: Option<AugmentHeader> = None;
+    let mut augment_instant_speed = false;
 
     for (kw_idx, kw) in compiled.keywords.iter().enumerate() {
         if kw.kind == v2::KeywordKind::Overload && is_spell {
@@ -3894,6 +3897,22 @@ fn lower_face_v2_inner(
                 .is_some()
             {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-prototype"));
+            }
+            continue;
+        }
+        if kw.kind == v2::KeywordKind::Augment && card.layout == "augment" {
+            let Some(v2::KeywordParam::Cost(costs)) = &kw.param else {
+                return Err(LoweringError::Unsupported("v2:kw:augment-param"));
+            };
+            let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:kw:augment-cost"));
+            };
+            let (aug_mana, aug_x, aug_hybrids, aug_snow) = lower_v2_mana_cost(mc)?;
+            if aug_x != 0 || !aug_hybrids.is_empty() || aug_snow != 0 {
+                return Err(LoweringError::Unsupported("v2:kw:augment-cost"));
+            }
+            if augment_cost.replace(aug_mana).is_some() {
+                return Err(LoweringError::Unsupported("v2:kw:duplicate-augment"));
             }
             continue;
         }
@@ -4116,6 +4135,12 @@ fn lower_face_v2_inner(
                         .iter()
                         .any(|prev| matches!(prev, v2::StaticAbility::NextSpellModifier { .. })))
             {
+                last_battlefield_static_ids.clear();
+                continue;
+            }
+            if matches!(st, v2::StaticAbility::ActivateAugmentAsInstant) && card.layout == "augment"
+            {
+                augment_instant_speed = true;
                 last_battlefield_static_ids.clear();
                 continue;
             }
@@ -4726,8 +4751,34 @@ fn lower_face_v2_inner(
                 let exec_body = lower_triggered_body(&fused_body, None, &mut ctx)?;
                 raw_dungeon_rooms.push((name.clone(), leads_to.clone(), exec_body));
             }
-            v2::Ability::AugmentTriggerHeader(_) | v2::Ability::AugmentActivatedHeader(_) => {
-                return Err(LoweringError::Unsupported("v2:ability:augment-header"));
+            v2::Ability::AugmentTriggerHeader(trigger) => {
+                if card.layout != "augment" || augment_header.is_some() {
+                    return Err(LoweringError::Unsupported("v2:ability:augment-header"));
+                }
+                clear_ctx_body_state(&mut ctx);
+                let (specs, grouping, intervening_if) = lower_trigger_events(trigger, &mut ctx)?;
+                if specs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:ability:augment-header"));
+                }
+                augment_header = Some(AugmentHeader::Trigger {
+                    specs,
+                    grouping,
+                    intervening_if: intervening_if.map(Box::new),
+                });
+            }
+            v2::Ability::AugmentActivatedHeader(cost) => {
+                if card.layout != "augment" || augment_header.is_some() {
+                    return Err(LoweringError::Unsupported("v2:ability:augment-header"));
+                }
+                clear_ctx_body_state(&mut ctx);
+                let (mana_cost, source_cost, hybrid_symbols, extra_costs) =
+                    lower_activation_cost_parts(cost, false, &mut ctx)?;
+                augment_header = Some(AugmentHeader::Activated {
+                    mana_cost,
+                    source_cost: Box::new(source_cost),
+                    hybrid_symbols,
+                    extra_costs,
+                });
             }
         }
     }
@@ -4889,6 +4940,27 @@ fn lower_face_v2_inner(
         program.prototype = Some(Box::new(proto));
     }
 
+    if card.layout == "augment" {
+        let cost = augment_cost.ok_or(LoweringError::Unsupported("v2:ability:augment-missing"))?;
+        let header =
+            augment_header.ok_or(LoweringError::Unsupported("v2:ability:augment-header"))?;
+        let (power_delta, toughness_delta) =
+            match program.permanent().and_then(|def| def.printed_pt.as_ref()) {
+                Some(PrintedPowerToughness {
+                    power: PrintedStat::Number(p),
+                    toughness: PrintedStat::Number(t),
+                }) => (p.clone(), t.clone()),
+                _ => return Err(LoweringError::InvalidMetadata("v2:meta:bad-pt")),
+            };
+        program.augment = Some(Box::new(AugmentDef {
+            cost,
+            power_delta,
+            toughness_delta,
+            header,
+            instant_speed: augment_instant_speed,
+        }));
+    }
+
     Ok(program)
 }
 
@@ -4946,7 +5018,7 @@ pub fn compile_v2_with_inventory(
             compile_v2_double_faced_token(card, inventory, vocab, loyalty_source_verified)
         }
         "normal" | "saga" | "mutate" | "prototype" | "leveler" | "class" | "case" | "meld"
-        | "token" | "emblem" | "planar" | "scheme" => {
+        | "token" | "emblem" | "planar" | "scheme" | "host" | "augment" => {
             compile_v2_single_face(card, inventory, vocab, loyalty_source_verified)
         }
         _ => Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout")),
@@ -5246,7 +5318,9 @@ fn compile_v2_adventure(
     let mut adventure = lower_face_v2(card, adv_face, adv_ir, &FaceMetaOptions::default(), vocab)?;
     front.names = single_face_name(&front_face.name)?;
     adventure.names = single_face_name(&adv_face.name)?;
-    if !adventure.spell_subtypes.contains(&SpellSubtype::Omen) {
+    if !adventure.spell_subtypes.contains(&SpellSubtype::Omen)
+        && !adventure.spell_subtypes.contains(&SpellSubtype::Vengeance)
+    {
         adventure.spell_subtypes.insert(SpellSubtype::Adventure);
     }
     front.adventure = Some(Box::new(adventure));
@@ -5296,11 +5370,15 @@ fn face_ir_transforms_self(ir: &v2::CompiledFaceV2) -> bool {
 }
 
 /// Strictly fail-closed lowering for Scryfall `double_faced_token`:
-/// - Verified-identical dual-art tokens (same strict invariant as `compile_v2_reversible`) lower
-///   as the single underlying token.
+/// - Verified-identical dual-art tokens/helper cards (same strict invariant as
+///   `compile_v2_reversible`) lower as the single underlying face.
+/// - Art-only blank `"Token"` reverse faces (e.g. Unstable full-art tokens where face 1 has the
+///   same name, `type_line == "Token"`, and no rules text, mana cost, or P/T) lower as face 0.
 /// - True transforming double-faced tokens (CR 111.10i / CR 712, where face 0 explicitly
 ///   transforms itself, e.g. `Incubator // Phyrexian`) lower via `compile_v2_transforming_inner`.
-/// - Unrelated dual-sided cardboard tokens fail closed with `v2:meta:unsupported-layout`.
+/// - Dual-sided independent token/helper cardboard printings (e.g. `Vampire // Treasure`,
+///   `Undercity // The Initiative`) compile and lower BOTH faces strictly and attach face 1 to
+///   `Program::auxiliary_back` (never `transform_back`, so transform effects cannot cross faces).
 fn compile_v2_double_faced_token(
     card: &InventoryCard,
     inventory: Option<&Inventory>,
@@ -5310,19 +5388,61 @@ fn compile_v2_double_faced_token(
     let [front_face, back_face] = card.faces.as_slice() else {
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout"));
     };
-    let is_token_face = |f: &CatalogFace| {
-        f.type_line
-            .as_deref()
-            .is_some_and(|tl| tl.split_whitespace().any(|w| w == "Token"))
+    let is_token_or_auxiliary_face = |f: &CatalogFace| {
+        f.type_line.as_deref().is_some_and(|tl| {
+            tl.split_whitespace().any(|w| {
+                matches!(
+                    w,
+                    "Token" | "Card" | "Dungeon" | "Emblem" | "Plane" | "Phenomenon" | "Scheme"
+                )
+            })
+        })
     };
-    if !is_token_face(front_face) || !is_token_face(back_face) {
+    if !is_token_or_auxiliary_face(front_face) || !is_token_or_auxiliary_face(back_face) {
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout"));
     }
     if faces_have_identical_characteristics(front_face, back_face) {
         return compile_v2_reversible(card, inventory, vocab, loyalty_source_verified);
     }
+    let back_is_blank_token_art_back = back_face.name == front_face.name
+        && back_face.type_line.as_deref().map(str::trim) == Some("Token")
+        && back_face
+            .oracle_text
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+        && back_face
+            .mana_cost
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+        && back_face.power.is_none()
+        && back_face.toughness.is_none();
+    if back_is_blank_token_art_back {
+        let compiled_card = run_v2_compiler(card, &[front_face], vocab)?;
+        let [front_ir] = compiled_card.faces.as_slice() else {
+            return Err(LoweringError::InvalidMetadata(
+                "v2:meta:face-count-mismatch",
+            ));
+        };
+        let mut front = lower_face_v2(
+            card,
+            front_face,
+            front_ir,
+            &FaceMetaOptions {
+                allow_empty_mana_cost: true,
+                ..FaceMetaOptions::default()
+            },
+            vocab,
+        )?;
+        front.names = single_face_name(&front_face.name)?;
+        front.validate(vocab)?;
+        return Ok(front);
+    }
     let compiled_card = run_v2_compiler(card, &[front_face, back_face], vocab)?;
-    let [front_ir, _back_ir] = compiled_card.faces.as_slice() else {
+    let [front_ir, back_ir] = compiled_card.faces.as_slice() else {
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout"));
     };
     if face_ir_transforms_self(front_ir) {
@@ -5338,17 +5458,41 @@ fn compile_v2_double_faced_token(
             loyalty_source_verified,
         );
     }
-    Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout"))
+    let mut front = lower_face_v2(
+        card,
+        front_face,
+        front_ir,
+        &FaceMetaOptions {
+            allow_empty_mana_cost: true,
+            ..FaceMetaOptions::default()
+        },
+        vocab,
+    )?;
+    let mut back = lower_face_v2(
+        card,
+        back_face,
+        back_ir,
+        &FaceMetaOptions {
+            allow_empty_mana_cost: true,
+            ..FaceMetaOptions::default()
+        },
+        vocab,
+    )?;
+    front.names = single_face_name(&front_face.name)?;
+    back.names = single_face_name(&back_face.name)?;
+    front.auxiliary_back = Some(Box::new(back));
+    front.validate(vocab)?;
+    Ok(front)
 }
 
 /// Lower a Scryfall `reversible_card` (e.g. Secret Lair reversible alternate-art printings or
-/// reversible Adventure printings). Strictly fail-closed:
+/// reversible Adventure/Omen printings). Strictly fail-closed:
 /// - If both faces have verified-identical printed characteristics, loyalty, absent back color
 ///   indicator, and identical compiled IR, lowers as the single underlying card.
-/// - If face 1 is an Adventure spell face (reversible Adventure card), lowers via
-///   `compile_v2_adventure`.
-/// - Any other two-face reversible card (including Omen faces, which shuffle on resolution rather
-///   than exiling on an adventure) fails closed with `v2:meta:unsupported-layout`.
+/// - If face 1 is an Adventure or Omen spell face (reversible Adventure/Omen card), lowers via
+///   `compile_v2_adventure` (which preserves `SpellSubtype::Omen` so resolution shuffles into
+///   owner's library per CR 715/Omen rules).
+/// - Any other two-face reversible card fails closed with `v2:meta:unsupported-layout`.
 fn compile_v2_reversible(
     card: &InventoryCard,
     inventory: Option<&Inventory>,
@@ -5421,9 +5565,10 @@ fn compile_v2_reversible(
 
     if let Some(back_tl) = back_face.type_line.as_deref()
         && let Ok(back_parsed) = parse_type_line(back_tl, vocab)
-        && back_parsed
+        && (back_parsed
             .spell_subtypes
             .contains(&SpellSubtype::Adventure)
+            || back_parsed.spell_subtypes.contains(&SpellSubtype::Omen))
     {
         return compile_v2_adventure(card, vocab);
     }

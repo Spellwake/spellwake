@@ -581,10 +581,18 @@ impl EffectWindow {
         let aftermath = selected.is_some_and(|(split, half)| {
             split.aftermath && half == crate::program::SplitHalf::Right
         });
-        if aftermath && !matches!(source.zone(), ObjectZone::Graveyard(_)) {
+        let vengeance = payment.adventure
+            && printed
+                .and_then(|front| front.adventure.as_deref())
+                .is_some_and(|adv| {
+                    adv.spell_subtypes
+                        .contains(&crate::program::SpellSubtype::Vengeance)
+                });
+        if (aftermath || vengeance) && !matches!(source.zone(), ObjectZone::Graveyard(_)) {
             return Err(EffectError::InvalidCastResource);
         }
-        let own_aftermath = aftermath && self.in_own_or_shared_graveyard(source.zone(), actor);
+        let own_aftermath =
+            (aftermath || vengeance) && self.in_own_or_shared_graveyard(source.zone(), actor);
         let disturb = if payment.disturb {
             if !self.in_own_or_shared_graveyard(source.zone(), actor)
                 || payment.adventure
@@ -7921,6 +7929,8 @@ impl EffectWindow {
             crate::program::Supertype::Snow,
             crate::program::Supertype::World,
             crate::program::Supertype::Elite,
+            crate::program::Supertype::Host,
+            crate::program::Supertype::Poly,
         ] {
             let bit = crate::program::SupertypeMask::from_supertype(st);
             if rec.supertypes.union(bit) == rec.supertypes {

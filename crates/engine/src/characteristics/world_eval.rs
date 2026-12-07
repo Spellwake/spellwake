@@ -556,6 +556,8 @@ pub(crate) fn supertypes_from_mask(
             Supertype::Snow,
             Supertype::World,
             Supertype::Elite,
+            Supertype::Host,
+            Supertype::Poly,
         ] {
             let single = BTreeSet::from([kind]);
             if !mask.matches_none(&single) {
