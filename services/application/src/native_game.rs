@@ -329,10 +329,10 @@ pub use source_reader::{
     NativeHostInputKind, NativeHostOriginalFields, NativeHostOwner, NativeHumanAccess,
     NativeHumanAccessOutcome, NativeHumanCommit, NativeHumanHistory, NativeHumanPresentation,
     NativeOpeningArtifacts, NativeOpeningOriginalFields, NativeOpeningSource,
-    NativePresentationOutcome, NativeSourceError, NativeSourceRepository, NativeSystemAck,
-    NativeSystemDisposition, NativeSystemOriginal, NativeTransitionSources, NativeViewOutcome,
-    RecoveredNativeGame, ReleaseOpeningWorker, open_commander_game_from_env,
-    open_qualified_game_from_env,
+    NativePresentationOutcome, NativeProbeOutcome, NativeSourceError, NativeSourceRepository,
+    NativeSystemAck, NativeSystemDisposition, NativeSystemOriginal, NativeTransitionSources,
+    NativeViewOutcome, RecoveredNativeGame, ReleaseOpeningWorker, open_commander_game_from_env,
+    open_qualified_game_from_env, probe_candidates_on_scope,
 };
 
 /// One accepted application seat mapped to its actual local native participant.

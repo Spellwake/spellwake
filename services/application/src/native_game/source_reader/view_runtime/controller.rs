@@ -24,6 +24,55 @@ pub enum NativeControllerViewOutcome {
     Stale,
 }
 
+/// Outcome of a strictly read-only AI worker dry-run probe against `NativeGameRuntime`.
+pub enum NativeProbeOutcome {
+    Results(Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult>),
+    NotFound,
+    StaleBasis,
+}
+
+/// Dry-run each candidate `PlayerAction` against a read-only `NativeScope` without
+/// mutating game state, retaining artifacts, or writing to any journal.
+#[must_use]
+pub fn probe_candidates_on_scope(
+    scope: &NativeScope<'_>,
+    candidates: &[PlayerAction],
+) -> Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult> {
+    candidates
+        .iter()
+        .enumerate()
+        .map(|(index, candidate)| {
+            let index = u32::try_from(index).unwrap_or(u32::MAX);
+            let command = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: scope.basis().clone(),
+                action: candidate.clone(),
+            };
+            match scope.propose(&command) {
+                Ok(_prepared) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                    index,
+                    legal: true,
+                    reason: None,
+                },
+                Err(error) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                    index,
+                    legal: false,
+                    reason: Some(probe_rejection_reason(&error)),
+                },
+            }
+        })
+        .collect()
+}
+
+fn probe_rejection_reason(error: &NativeBridgeError) -> String {
+    if let Some(rejection) = super::super::rule_rejection::RuleRejection::from_bridge(error)
+        && let Some((field, reason)) = rejection.errors().iter().next()
+    {
+        return format!("{field}: {reason}");
+    }
+    error.to_string()
+}
+
 impl NativeGameRuntime {
     /// Compose a seat-filtered live player View using actual local possession and the
     /// shared verified checkpoint cache.
@@ -321,5 +370,65 @@ impl NativeGameRuntime {
                 "empty cast batch".to_owned(),
             )]),
         }))
+    }
+
+    /// Strictly read-only dry-run probe of candidate `PlayerAction`s for an AI seat
+    /// against the authoritative `NativeGameRuntime` rules engine.
+    ///
+    /// Performs zero state mutations, zero journal writes, zero view publication,
+    /// and never accesses or exposes controller secrets.
+    ///
+    /// # Errors
+    /// Returns `NativeSourceError` if authoritative source recovery or artifact loading fails.
+    pub fn probe_candidates(
+        &self,
+        repository: &NativeSourceRepository,
+        request: &crate::ai_runtime::worker_provider::AiWorkerProbeRequest,
+    ) -> Result<NativeProbeOutcome, NativeSourceError> {
+        request.validate().map_err(|_| invalid())?;
+        let Some(recovered) = repository.recover_cached(
+            request.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(NativeProbeOutcome::NotFound);
+        };
+        let is_ai_seat = recovered
+            .source()
+            .controllers()
+            .any(|(seat_id, _, kind)| seat_id == request.seat_id && kind == ControllerKind::Ai);
+        if !is_ai_seat {
+            return Ok(NativeProbeOutcome::NotFound);
+        }
+        let (game_phase, match_phase) = recovered.source().phases();
+        if game_phase != GamePhase::Active
+            || match_phase != MatchPhase::Active
+            || *recovered.checkpoint().basis() != request.basis
+        {
+            return Ok(NativeProbeOutcome::StaleBasis);
+        }
+        let binding = recovered
+            .checkpoint()
+            .binding(request.seat_id)
+            .map_err(|e| NativeSourceError(Failure::Checkpoint(e)))?;
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|e| NativeSourceError(Failure::Initial(e)))?;
+        let results = if let Some(view) = repository.read_existing_live_view(
+            &self.store,
+            binding.clone(),
+            &recovered,
+            &display,
+        )? {
+            probe_candidates_on_scope(view.scope(), &request.candidates)
+        } else {
+            let scope = NativeScope::new(recovered.checkpoint().state(), binding)
+                .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
+            probe_candidates_on_scope(&scope, &request.candidates)
+        };
+        Ok(NativeProbeOutcome::Results(results))
     }
 }

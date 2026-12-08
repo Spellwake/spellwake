@@ -46,6 +46,7 @@ mod history_routes;
 mod import_routes;
 mod invitation_routes;
 mod matchmaking_routes;
+mod native_ai_probe_routes;
 mod native_command_routes;
 mod native_delivery_routes;
 mod native_history_routes;
@@ -98,6 +99,7 @@ pub struct ApiConfig {
     native_views: Option<Arc<crate::native_game::NativeGameRuntime>>,
     native_host_owner: Option<crate::native_game::NativeHostOwner>,
     reconcile_secret: Option<String>,
+    ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
 }
@@ -155,6 +157,7 @@ impl ApiConfig {
             native_views: None,
             native_host_owner: None,
             reconcile_secret: None,
+            ai_worker_token: None,
             custom_compiler: Arc::new(
                 crate::custom_cards::CustomCardCompilerPool::from_env()
                     .map_err(|_| ActorError::Configuration)?,
@@ -246,6 +249,13 @@ impl ApiConfig {
             }
             config.reconcile_secret = Some(secret);
         }
+        if let Some(token) = std::env::var_os("SPELLWAKE_AI_WORKER_TOKEN") {
+            let token = token.into_string().map_err(|_| ActorError::Configuration)?;
+            let trimmed = token.trim();
+            if !trimmed.is_empty() {
+                config.ai_worker_token = Some(trimmed.to_owned());
+            }
+        }
         config.commander_admission =
             crate::native_game::CommanderRelease::from_env()?.map(Arc::new);
         config.admission = crate::native_game::AdmissionManifest::from_env()?.map(Arc::new);
@@ -292,6 +302,13 @@ impl ApiConfig {
     /// This does not acquire a lease or admit a game; original recovery needs none.
     pub fn with_native_host_owner(mut self, owner: crate::native_game::NativeHostOwner) -> Self {
         self.native_host_owner = Some(owner);
+        self
+    }
+
+    /// Install a dedicated bearer token for internal AI worker dry-run probe requests.
+    pub fn with_ai_worker_token(mut self, token: impl Into<String>) -> Self {
+        let trimmed = token.into().trim().to_owned();
+        self.ai_worker_token = (!trimmed.is_empty()).then_some(trimmed);
         self
     }
 
@@ -1336,6 +1353,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/internal/ops-health",
             post(reconcile_routes::ops_health),
+        )
+        .route(
+            crate::ai_runtime::worker_provider::AI_WORKER_PROBE_PATH,
+            post(native_ai_probe_routes::probe),
         )
         .fallback(|| async { fail(StatusCode::NOT_FOUND, "route", "not_found") })
         .method_not_allowed_fallback(|| async {
