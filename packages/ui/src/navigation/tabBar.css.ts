@@ -9,6 +9,7 @@ const focus = {
 } as const;
 
 export const listStretch = style({
+  position: "relative",
   display: "grid",
   gridAutoFlow: "column",
   gridAutoColumns: "minmax(0, 1fr)",
@@ -17,6 +18,7 @@ export const listStretch = style({
 });
 
 export const listInline = style({
+  position: "relative",
   display: "inline-flex",
   alignItems: "stretch",
   gap: "12px",
@@ -103,7 +105,7 @@ export const count = style({
 
 export const indicator = style({
   position: "absolute",
-  insetInline: "12px",
+  left: 0,
   bottom: "-1px",
   height: "2px",
   borderRadius: t.radius.pill,

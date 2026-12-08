@@ -6,6 +6,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
 import {
@@ -46,6 +47,7 @@ export function BuyOrderDialog({
   balance,
   lowestAsk,
   highestBid,
+  tradeRestricted = false,
   onPlace,
   onClose,
   returnFocusRef,
@@ -56,6 +58,7 @@ export function BuyOrderDialog({
   balance: number | null;
   lowestAsk?: number | null;
   highestBid?: number | null;
+  tradeRestricted?: boolean;
   onPlace: (input: {
     assetId: string;
     quantity: number;
@@ -135,6 +138,18 @@ export function BuyOrderDialog({
 
   const unit = readWhole(unitPrice);
   const unitInvalid = unit === "invalid" || unit === null || unit < 1;
+  const refPrice = effectiveAsk ?? effectiveBid;
+  const restrictedBand =
+    tradeRestricted && refPrice !== null && refPrice > 0
+      ? {
+          min: Math.max(1, Math.floor(refPrice * 0.6)),
+          max: Math.max(1, Math.ceil(refPrice * 1.4)),
+        }
+      : null;
+  const outOfBand =
+    !unitInvalid &&
+    restrictedBand !== null &&
+    (unit < restrictedBand.min || unit > restrictedBand.max);
   const totalCoins = quantity >= 1 && !unitInvalid ? quantity * unit : null;
   const shortOfCoins =
     totalCoins !== null && balance !== null && totalCoins > balance;
@@ -148,7 +163,7 @@ export function BuyOrderDialog({
     effectiveAsk !== null && (unitInvalid || unit < effectiveAsk);
 
   const submit = async () => {
-    if (!chosen || unitInvalid || shortOfCoins || !totalCoins) {
+    if (!chosen || unitInvalid || shortOfCoins || outOfBand || !totalCoins) {
       setTouched(true);
       return;
     }
@@ -162,7 +177,7 @@ export function BuyOrderDialog({
       if (result.ok) {
         onClose();
       } else {
-        toast.error(result.message);
+        toast.error(friendlyErrorMessage(result.message, "Couldn’t place bid."));
       }
     } finally {
       setPending(false);
@@ -346,16 +361,25 @@ export function BuyOrderDialog({
             />
 
             <div className={s.splitPriceField}>
-              <label
-                className={s.splitFieldLabel}
-                htmlFor="buy-order-unit-price"
-              >
-                Offer each
-              </label>
+              <div className={s.splitFieldLabelRow}>
+                <label
+                  className={s.splitFieldLabel}
+                  htmlFor="buy-order-unit-price"
+                >
+                  Offer each
+                </label>
+                {outOfBand && restrictedBand && (
+                  <span className={s.splitFieldRangeHint}>
+                    {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
+                  </span>
+                )}
+              </div>
               <div
                 className={s.splitPriceInputWrap}
                 data-invalid={
-                  touched && (unitInvalid || shortOfCoins) ? "true" : undefined
+                  outOfBand || (touched && (unitInvalid || shortOfCoins))
+                    ? "true"
+                    : undefined
                 }
               >
                 <input
@@ -366,7 +390,9 @@ export function BuyOrderDialog({
                   value={unitPrice}
                   disabled={pending}
                   aria-invalid={
-                    touched && (unitInvalid || shortOfCoins) ? true : undefined
+                    outOfBand || (touched && (unitInvalid || shortOfCoins))
+                      ? true
+                      : undefined
                   }
                   onChange={(event) => setUnitPrice(event.currentTarget.value)}
                   onBlur={() => setTouched(true)}
@@ -399,7 +425,7 @@ export function BuyOrderDialog({
                 </div>
               )}
 
-              {crossesAsk && effectiveAsk !== null && (
+              {!outOfBand && crossesAsk && effectiveAsk !== null && (
                 <div className={s.splitAutoCrossPill}>
                   {`Matches ask ${effectiveAsk.toLocaleString("en-US")}`}
                   <img className={s.inlineCoin} src={COIN} alt="" />
@@ -429,7 +455,11 @@ export function BuyOrderDialog({
               <button
                 type="button"
                 className={s.splitPrimaryBtn}
-                disabled={pending || (touched && (unitInvalid || shortOfCoins))}
+                disabled={
+                  pending ||
+                  outOfBand ||
+                  (touched && (unitInvalid || shortOfCoins))
+                }
                 onClick={() => void submit()}
               >
                 {totalCoins !== null ? (

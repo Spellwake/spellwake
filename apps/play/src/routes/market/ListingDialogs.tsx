@@ -15,6 +15,7 @@ import {
   toast,
   type ListingItem as SummaryItem,
 } from "@spellwake/ui";
+import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { SealedPreviewStage } from "../../components/stage";
 import {
   displayListingName,
@@ -328,7 +329,7 @@ export function SellToBuyOrderDialog({
       if (res.ok) {
         onClose();
       } else {
-        toast.error(res.message);
+        toast.error(friendlyErrorMessage(res.message, "Couldn’t complete sale."));
       }
     } finally {
       setPending(false);

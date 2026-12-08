@@ -19,14 +19,24 @@ export interface TableParticipantPreview {
   username: string;
   isSelf: boolean;
   deckSubmitted?: boolean;
+  deckRevisionId?: string | null;
+  isReady?: boolean;
 }
 
-export interface TablePrizeSlotSummary {
+export interface TableLentDeck {
   id: string;
-  targetRank: number;
-  sourceKind: string;
-  quantity: number;
-  disposition: string;
+  participantId: string;
+  deckId: string;
+  deckRevisionId: string;
+  deckName: string;
+}
+
+export interface TableChatMessage {
+  id: string;
+  senderAccountId: string | null;
+  kind: "message" | "system";
+  body: string;
+  createdAt: string;
 }
 
 export interface TableSummary {
@@ -70,6 +80,7 @@ export interface TableSummary {
   state: EventState;
   startsAt: string | null;
   lobbyExpiresAt: string | null;
+  countdownEndsAt?: string | null;
   createdAt: string;
   filledSeats: number;
   isHost: boolean;
@@ -127,6 +138,33 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
       typeof raw.deckSubmitted === "boolean"
         ? raw.deckSubmitted
         : raw.deck_revision_id != null,
+    deckRevisionId: nullableStr(raw.deck_revision_id),
+    isReady:
+      controllerKind === "ai" ? true : bool(raw.is_ready, false),
+  };
+}
+
+export function parseLentDeck(raw: Record<string, unknown>): TableLentDeck {
+  const deckObj =
+    raw.deck && typeof raw.deck === "object"
+      ? (raw.deck as Record<string, unknown>)
+      : null;
+  return {
+    id: str(raw.id),
+    participantId: str(raw.participant_id),
+    deckId: str(raw.deck_id),
+    deckRevisionId: str(raw.deck_revision_id),
+    deckName: str(deckObj?.name, str(raw.deck_name, "Lent deck")),
+  };
+}
+
+export function parseChatMessage(raw: Record<string, unknown>): TableChatMessage {
+  return {
+    id: str(raw.id),
+    senderAccountId: nullableStr(raw.sender_account_id),
+    kind: raw.kind === "system" ? "system" : "message",
+    body: str(raw.body),
+    createdAt: str(raw.created_at, new Date().toISOString()),
   };
 }
 
@@ -181,22 +219,13 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     state: (str(raw.state, "lobby") as EventState),
     startsAt: nullableStr(raw.starts_at),
     lobbyExpiresAt: nullableStr(raw.lobby_expires_at),
+    countdownEndsAt: nullableStr(raw.countdown_ends_at),
     createdAt: str(raw.created_at, new Date().toISOString()),
     filledSeats: num(raw.filled_seats, participantsPreview.length),
     isHost: bool(raw.is_host, false),
     isMember: bool(raw.is_member, false),
     hasFriendInLobby: bool(raw.has_friend_in_lobby, false),
     participantsPreview,
-  };
-}
-
-export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlotSummary {
-  return {
-    id: str(raw.id),
-    targetRank: num(raw.target_rank, 1),
-    sourceKind: str(raw.source_kind, "coins"),
-    quantity: num(raw.quantity, 1),
-    disposition: str(raw.disposition, "escrowed"),
   };
 }
 
@@ -291,8 +320,12 @@ export function totalPrizePoolCoins(table: TableSummary): number {
 
 export function totalEntryCoins(table: TableSummary): number {
   if (table.playMode === "open") return 0;
+  const packCoins =
+    table.packFundingMode === "host_funded"
+      ? 0
+      : table.entryProductUnitCoins * Math.max(0, table.requiredProductQty);
   return (
-    table.entryProductUnitCoins * Math.max(0, table.requiredProductQty) +
+    packCoins +
     table.prizeFeePerPlayerCoins +
     table.hostExtraFeeCoins +
     table.systemEntryCoins

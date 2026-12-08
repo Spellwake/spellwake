@@ -10,7 +10,7 @@ import { ownerBearer, useAccountSummary } from "../data/account";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
-import { friendlyFailMessage } from "../lib/friendly-errors";
+import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { useAllSets } from "./connected-supply";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
 import { CONSTRUCTED_FORMAT_NAMES } from "../data/formats";
@@ -35,7 +35,7 @@ import {
 const LOAD_FAILED = "Couldn’t load listings.";
 const UNAVAILABLE = "Listing no longer available.";
 const ACCOUNT_LIMIT = "This purchase exceeds your account limit.";
-const NO_COINS = "Not enough available coins.";
+const NO_COINS = "Insufficient balance.";
 const NOT_ENOUGH = "Not enough available to list.";
 const MARKET_CLOSED = "The market is unavailable for this account.";
 
@@ -701,7 +701,9 @@ export function useConnectedListings(): ListingsSource {
         const errors =
           res.status === "fail" ? (res.data as Record<string, unknown>) : {};
         const restriction =
-          typeof errors.restriction === "string" ? errors.restriction : null;
+          typeof errors.restriction === "string"
+            ? friendlyErrorMessage(errors.restriction, "Couldn’t place bid.")
+            : null;
         const message =
           restriction ??
           ("asset" in errors

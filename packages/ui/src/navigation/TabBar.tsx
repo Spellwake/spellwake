@@ -1,4 +1,11 @@
-import { useId, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
 import { motion } from "motion/react";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./tabBar.css";
@@ -8,6 +15,7 @@ const INDICATOR_SPRING = {
   stiffness: 480,
   damping: 36,
 };
+const INDICATOR_INSET_PX = 12;
 
 export interface TabBarItem<T extends string = string> {
   value: T;
@@ -54,12 +62,42 @@ export function TabBar<T extends string = string>({
   layout = "stretch",
   bordered = true,
   disabled = false,
-  layoutId,
   className,
 }: TabBarProps<T>): ReactElement {
-  const autoId = useId();
   const allowsMotion = useAllowsControlMotion();
-  const resolvedLayoutId = layoutId ?? `sw-tab-indicator-${autoId}`;
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Map<T, HTMLButtonElement>>(new Map());
+  const [indicator, setIndicator] = useState<{
+    x: number;
+    width: number;
+  } | null>(null);
+
+  const measureIndicator = useCallback(() => {
+    const activeEl = tabRefs.current.get(value);
+    if (!activeEl) {
+      setIndicator(null);
+      return;
+    }
+    const nextX = activeEl.offsetLeft + INDICATOR_INSET_PX;
+    const nextWidth = Math.max(0, activeEl.offsetWidth - INDICATOR_INSET_PX * 2);
+    setIndicator((prev) =>
+      prev && prev.x === nextX && prev.width === nextWidth
+        ? prev
+        : { x: nextX, width: nextWidth },
+    );
+  }, [value]);
+
+  useLayoutEffect(() => {
+    measureIndicator();
+    const listEl = listRef.current;
+    if (!listEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureIndicator);
+    observer.observe(listEl);
+    for (const el of tabRefs.current.values()) {
+      observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [measureIndicator, tabs]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
@@ -107,6 +145,7 @@ export function TabBar<T extends string = string>({
 
   return (
     <div
+      ref={listRef}
       className={listClass}
       role="tablist"
       aria-label={label}
@@ -118,6 +157,13 @@ export function TabBar<T extends string = string>({
         return (
           <button
             key={item.value}
+            ref={(el) => {
+              if (el) {
+                tabRefs.current.set(item.value, el);
+              } else {
+                tabRefs.current.delete(item.value);
+              }
+            }}
             type="button"
             role="tab"
             aria-selected={isActive}
@@ -139,17 +185,18 @@ export function TabBar<T extends string = string>({
                 aria-hidden={item.dotLabel ? undefined : true}
               />
             )}
-            {isActive && (
-              <motion.span
-                layoutId={resolvedLayoutId}
-                className={s.indicator}
-                transition={allowsMotion ? INDICATOR_SPRING : { duration: 0 }}
-                aria-hidden="true"
-              />
-            )}
           </button>
         );
       })}
+      {indicator && (
+        <motion.span
+          className={s.indicator}
+          initial={false}
+          animate={{ x: indicator.x, width: indicator.width }}
+          transition={allowsMotion ? INDICATOR_SPRING : { duration: 0 }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }

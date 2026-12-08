@@ -27,6 +27,10 @@ export interface SelectOption {
   label: string;
   /** Optional leading icon rendered in the option row and in the trigger when selected. */
   leading?: ReactNode;
+  /** Optional trailing content (e.g. coin price) rendered on the right of the option row and trigger. */
+  trailing?: ReactNode;
+  /** Optional extra search terms matched when `searchable` is enabled. */
+  keywords?: string;
   /** Optional hairline divider rendered immediately above this option in the menu. */
   dividerBefore?: boolean;
   disabled?: boolean;
@@ -84,7 +88,8 @@ function SearchableSelectMenu({
     return options.filter(
       (opt) =>
         opt.label.toLowerCase().includes(q) ||
-        opt.value.toLowerCase().includes(q),
+        opt.value.toLowerCase().includes(q) ||
+        (opt.keywords?.toLowerCase().includes(q) ?? false),
     );
   }, [options, query]);
 
@@ -248,6 +253,18 @@ function SearchableSelectMenu({
             {selectedOption?.label ?? value}
           </span>
         </span>
+        {selectedOption?.trailing && (
+          <span
+            style={{
+              flexShrink: 0,
+              display: "inline-flex",
+              alignItems: "center",
+              marginLeft: "8px",
+            }}
+          >
+            {selectedOption.trailing}
+          </span>
+        )}
         <span className={s.caret} aria-hidden="true">
           <ChevronDown
             size={isCompact ? designPixels(16) : designPixels(20)}
@@ -360,7 +377,29 @@ function SearchableSelectMenu({
                             </span>
                           </span>
                         ) : (
-                          <span>{option.label}</span>
+                          <span
+                            style={{
+                              minWidth: 0,
+                              flex: "1 1 auto",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {option.label}
+                          </span>
+                        )}
+                        {option.trailing && (
+                          <span
+                            style={{
+                              flexShrink: 0,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              marginLeft: "10px",
+                            }}
+                          >
+                            {option.trailing}
+                          </span>
                         )}
                         {isSelected && (
                           <Check

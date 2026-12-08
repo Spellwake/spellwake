@@ -55,6 +55,8 @@ export function CreateListingDialog({
   lowestAskByAsset,
   operation,
   canTrade,
+  tradeRestricted = false,
+  activeListingCount = 0,
   onCreate,
   onPlaceBuyOrder,
   onCheck,
@@ -71,6 +73,8 @@ export function CreateListingDialog({
   lowestAskByAsset?: ReadonlyMap<string, number>;
   operation: Operation | null;
   canTrade: boolean;
+  tradeRestricted?: boolean;
+  activeListingCount?: number;
   onCreate: (assetId: string, quantity: number, total: number) => void;
   onPlaceBuyOrder?: (input: {
     assetId: string;
@@ -273,6 +277,24 @@ export function CreateListingDialog({
     ? (lowestAskByAsset?.get(activeAssetId) ??
       (effectiveMode === "buy" ? (chosenBuy?.referenceUnitPrice ?? null) : null))
     : null;
+  const refPrice =
+    effectiveMode === "sell"
+      ? (topBid ?? lowestAsk)
+      : (lowestAsk ?? topBid);
+  const restrictedBand =
+    tradeRestricted && refPrice !== null && refPrice > 0
+      ? {
+          min: Math.max(1, Math.floor(refPrice * 0.6)),
+          max: Math.max(1, Math.ceil(refPrice * 1.4)),
+        }
+      : null;
+  const outOfBand =
+    !unitInvalid &&
+    restrictedBand !== null &&
+    (parsedUnit < restrictedBand.min || parsedUnit > restrictedBand.max);
+  const atListingCap = Boolean(
+    tradeRestricted && effectiveMode === "sell" && activeListingCount >= 5,
+  );
 
   const sellCrossesBid =
     effectiveMode === "sell" &&
@@ -707,16 +729,25 @@ export function CreateListingDialog({
             )}
 
             <div className={s.splitPriceField}>
-              <label
-                className={s.splitFieldLabel}
-                htmlFor="new-order-unit-price"
-              >
-                {effectiveMode === "sell" ? "Price each" : "Offer each"}
-              </label>
+              <div className={s.splitFieldLabelRow}>
+                <label
+                  className={s.splitFieldLabel}
+                  htmlFor="new-order-unit-price"
+                >
+                  {effectiveMode === "sell" ? "Price each" : "Offer each"}
+                </label>
+                {outOfBand && restrictedBand && (
+                  <span className={s.splitFieldRangeHint}>
+                    {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
+                  </span>
+                )}
+              </div>
               <div
                 className={s.splitPriceInputWrap}
                 data-invalid={
-                  touched && (unitInvalid || shortOfCoins) ? "true" : undefined
+                  outOfBand || (touched && (unitInvalid || shortOfCoins))
+                    ? "true"
+                    : undefined
                 }
               >
                 <input
@@ -733,7 +764,9 @@ export function CreateListingDialog({
                   }
                   disabled={isFrozen}
                   aria-invalid={
-                    touched && (unitInvalid || shortOfCoins) ? true : undefined
+                    outOfBand || (touched && (unitInvalid || shortOfCoins))
+                      ? true
+                      : undefined
                   }
                   onChange={(event) => setUnitPrice(event.currentTarget.value)}
                   onBlur={() => setTouched(true)}
@@ -741,7 +774,7 @@ export function CreateListingDialog({
                 <img className={s.inlineCoin} src={COIN} alt="" />
               </div>
 
-              {sellCrossesBid && topBid !== null && (
+              {!outOfBand && sellCrossesBid && topBid !== null && (
                 <div className={s.splitAutoCrossPill}>
                   {`Top bid ${topBid.toLocaleString("en-US")}`}
                   <img className={s.inlineCoin} src={COIN} alt="" />
@@ -749,7 +782,7 @@ export function CreateListingDialog({
                 </div>
               )}
 
-              {buyCrossesAsk && lowestAsk !== null && (
+              {!outOfBand && buyCrossesAsk && lowestAsk !== null && (
                 <div className={s.splitAutoCrossPill}>
                   {`Matches ask ${lowestAsk.toLocaleString("en-US")}`}
                   <img className={s.inlineCoin} src={COIN} alt="" />
@@ -799,6 +832,8 @@ export function CreateListingDialog({
                 disabled={
                   !isUnconfirmed &&
                   (isFrozen ||
+                    atListingCap ||
+                    outOfBand ||
                     (effectiveMode === "sell" && !canTrade) ||
                     (touched && (unitInvalid || shortOfCoins)))
                 }
@@ -815,6 +850,8 @@ export function CreateListingDialog({
               >
                 {isUnconfirmed ? (
                   "Check status"
+                ) : atListingCap ? (
+                  "5 / 5 active listings"
                 ) : effectiveMode === "sell" ? (
                   grossTotal !== null ? (
                     <>

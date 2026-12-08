@@ -1,25 +1,30 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { EventPlayMode } from "@spellwake/application-contracts";
+import type { EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
 import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer } from "../../data/account";
+import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { filterFormatsByScope } from "../../data/formats";
 import {
   HostTableDialog,
   type FormatOption,
+  type HostPrizeAssetOption,
   type HostTablePayload,
+  type LimitedCubeOption,
+  type LimitedPackOption,
   type TableProfileOption,
 } from "./HostTableDialog";
-import { TableLobbyView } from "./TableLobbyView";
+import { TableLobbyView, type LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 import {
+  parseChatMessage,
+  parseLentDeck,
   parseParticipant,
-  parsePrizeSlot,
   parseTableSummary,
+  type TableChatMessage,
+  type TableLentDeck,
   type TableParticipantPreview,
-  type TablePrizeSlotSummary,
   type TableSummary,
 } from "./tables-types";
 
@@ -76,7 +81,7 @@ function buildDemoTables(mode: EventPlayMode): {
       rangeOfInfluence: null,
       isTwoHeadedGiant: false,
       isRanked: false,
-      entryProductUnitCoins: mode === "collection" ? 50 : 0,
+      entryProductUnitCoins: mode === "collection" ? 1000 : 0,
       requiredProductQty: mode === "collection" ? 3 : 0,
       prizeFeePerPlayerCoins: 0,
       hostExtraFeeCoins: 0,
@@ -230,7 +235,7 @@ function buildDemoTables(mode: EventPlayMode): {
       requiredProductQty: 0,
       prizeFeePerPlayerCoins: 0,
       hostExtraFeeCoins: 0,
-      systemEntryCoins: mode === "collection" ? 200 : 0,
+      systemEntryCoins: mode === "collection" ? 500 : 0,
       state: "lobby",
       startsAt: null,
       lobbyExpiresAt: new Date(now + 14 * min).toISOString(),
@@ -277,7 +282,7 @@ function buildDemoTables(mode: EventPlayMode): {
       rangeOfInfluence: null,
       isTwoHeadedGiant: false,
       isRanked: false,
-      entryProductUnitCoins: mode === "collection" ? 250 : 0,
+      entryProductUnitCoins: mode === "collection" ? 6500 : 0,
       requiredProductQty: mode === "collection" ? 1 : 0,
       prizeFeePerPlayerCoins: mode === "collection" ? 100 : 0,
       hostExtraFeeCoins: 0,
@@ -413,11 +418,12 @@ export function UnifiedEventLobbyRoute({
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
 
-  const [hostOpen, setHostOpen] = useState(false);
+  const [hostDialogOpen, setHostDialogOpen] = useState(false);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
-  const [lobbyBusy, setLobbyBusy] = useState<"start" | "leave" | "cancel" | "bot" | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [sendingMessage, setSendingMessage] = useState(false);
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
@@ -445,7 +451,7 @@ export function UnifiedEventLobbyRoute({
 
   const profilesQuery = useQuery({
     queryKey: ["table-profiles", owner?.accountId ?? "anon"],
-    enabled: canQueryLive && !eventId,
+    enabled: canQueryLive,
     staleTime: 5 * 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !owner.accountId) return [];
@@ -460,6 +466,90 @@ export function UnifiedEventLobbyRoute({
       }));
     },
   });
+
+  const supplyPacksQuery = useQuery({
+    queryKey: ["host-table-packs", owner?.accountId ?? "anon"],
+    enabled: canQueryLive && hostDialogOpen,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) {
+        return { packs: [] as LimitedPackOption[], hostAssets: [] as HostPrizeAssetOption[] };
+      }
+      const token = await ownerBearer(services, owner);
+      const [shopRes, invRes] = await Promise.all([
+        services.api.supplyShop(token, undefined, signal),
+        services.api.inventory(token, null, signal),
+      ]);
+      if (shopRes.status !== "success") {
+        return { packs: [] as LimitedPackOption[], hostAssets: [] as HostPrizeAssetOption[] };
+      }
+      const ownedByProductId = new Map<string, number>();
+      const hostAssets: HostPrizeAssetOption[] = [];
+      if (invRes.status === "success") {
+        for (const item of invRes.data.items) {
+          const avail = Number(item.available) || 0;
+          if (avail <= 0) continue;
+          if (item.asset.kind === "sealed_product") {
+            ownedByProductId.set(item.asset.sealedProductId, avail);
+            hostAssets.push({
+              assetDefinitionId: item.assetId,
+              label: item.asset.title ?? "Sealed product",
+              availableQuantity: avail,
+              setCode: item.asset.setCode ?? null,
+            });
+          }
+        }
+      }
+      const items: LimitedPackOption[] = [];
+      for (const pool of shopRes.data.pools) {
+        for (const prod of pool.products) {
+          if (prod.physicalModelKind !== "booster_pack") continue;
+          const unitCoins = Number(prod.unitQuoteCoins ?? prod.basePriceCoins) || 0;
+          items.push({
+            id: prod.id,
+            poolId: pool.poolId,
+            setCode: pool.setCode,
+            setName: pool.setName ?? null,
+            title: prod.title,
+            unitCoins,
+            availableQuantity: prod.availableQuantity,
+            ownedQuantity: ownedByProductId.get(prod.id) ?? 0,
+          });
+        }
+      }
+      return {
+        packs: items.sort((a, b) => a.title.localeCompare(b.title)),
+        hostAssets: hostAssets.sort((a, b) => a.label.localeCompare(b.label)),
+      };
+    },
+  });
+
+  const cubesQuery = useQuery({
+    queryKey: ["host-table-cubes", activeMode, owner?.accountId ?? "anon"],
+    enabled: canQueryLive && hostDialogOpen,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return [];
+      const token = await ownerBearer(services, owner);
+      const res = await services.api.listCubes(token, activeMode, signal);
+      if (res.status !== "success") return [];
+      return res.data.cubes
+        .filter((c) => Boolean(c.currentRevisionId) && c.cardCount >= 180)
+        .map(
+          (c): LimitedCubeOption => ({
+            id: c.id,
+            revisionId: c.currentRevisionId ?? "",
+            name: c.name,
+            cardCount: c.cardCount,
+            isCommanderCube: c.isCommanderCube,
+          }),
+        );
+    },
+  });
+
+  const deckLibraryQuery = useDeckLibrary();
+  const { data: accountSummary } = useAccountSummary();
+  const tradeRestricted = !isDemo && accountSummary?.tradeRestricted === true;
 
   const activeSessionQuery = useQuery({
     queryKey: ["my-active-session", owner?.accountId ?? "anon"],
@@ -493,7 +583,7 @@ export function UnifiedEventLobbyRoute({
   const eventDetailQuery = useQuery({
     queryKey: ["event-detail", eventId ?? "none", owner?.accountId ?? "anon"],
     enabled: canQueryLive && Boolean(eventId),
-    refetchInterval: 8_000,
+    refetchInterval: 2_500,
     queryFn: async ({ signal }) => {
       if (!eventId || !owner || !services) return null;
       const token = await ownerBearer(services, owner);
@@ -507,6 +597,49 @@ export function UnifiedEventLobbyRoute({
   const formatOptions: FormatOption[] = isDemo
     ? Array.from(demoData.formats.entries()).map(([id, name]) => ({ id, name }))
     : (formatsQuery.data ?? []);
+
+  const resolvedProfiles: TableProfileOption[] = isDemo
+    ? [
+        { id: "prof-cmdr", key: "commander_ffa", minSeats: 4, maxSeats: 4 },
+        { id: "prof-duel", key: "duel_1v1", minSeats: 2, maxSeats: 2 },
+        { id: "prof-ffa", key: "free_for_all", minSeats: 3, maxSeats: 6 },
+        { id: "prof-2hg", key: "two_headed_giant", minSeats: 4, maxSeats: 4 },
+        { id: "prof-kingdoms", key: "kingdoms", minSeats: 5, maxSeats: 6 },
+        { id: "prof-emperor", key: "emperor", minSeats: 6, maxSeats: 6 },
+        { id: "prof-archenemy", key: "archenemy", minSeats: 4, maxSeats: 4 },
+      ]
+    : (profilesQuery.data ?? []);
+
+  const resolvedPacks: LimitedPackOption[] = isDemo
+    ? [
+        {
+          id: "demo-pack-fdn",
+          poolId: "demo-pool-fdn",
+          setCode: "FDN",
+          setName: "Foundations",
+          title: "Foundations Play Booster",
+          unitCoins: 400,
+          availableQuantity: 120,
+          ownedQuantity: 3,
+        },
+      ]
+    : (supplyPacksQuery.data?.packs ?? []);
+
+  const resolvedHostPrizeAssets: HostPrizeAssetOption[] = isDemo
+    ? []
+    : (supplyPacksQuery.data?.hostAssets ?? []);
+
+  const resolvedCubes: LimitedCubeOption[] = isDemo
+    ? [
+        {
+          id: "demo-cube-1",
+          revisionId: "demo-cube-rev-1",
+          name: "Vintage Powered Cube",
+          cardCount: 540,
+          isCommanderCube: false,
+        },
+      ]
+    : (cubesQuery.data ?? []);
 
   const formatNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -524,155 +657,58 @@ export function UnifiedEventLobbyRoute({
     }
   }
 
-  // Focused Table Lobby view (`/events/:eventId`)
-  if (eventId) {
-    const detail = eventDetailQuery.data;
-    const rawEvent = detail?.event as Record<string, unknown> | undefined;
-    const parsedTable: TableSummary | null = isDemo
-      ? (demoData.tables.find((t) => t.id === eventId) ?? demoData.tables[0] ?? null)
-      : rawEvent
-        ? parseTableSummary({
-            ...rawEvent,
-            is_host: owner?.accountId ? rawEvent.host_account_id === owner.accountId : false,
-            is_member: true,
-          })
-        : null;
-
-    const participants: TableParticipantPreview[] = isDemo
-      ? (parsedTable?.participantsPreview ?? [])
-      : (detail?.participants ?? []).map(parseParticipant);
-
-    const prizeSlots: TablePrizeSlotSummary[] = isDemo
-      ? []
-      : (detail?.prizeSlots ?? []).map(parsePrizeSlot);
-
-    if (!parsedTable) {
-      return (
-        <TablesBrowserPage
-          mode={activeMode}
-          tables={[]}
-          formatNameById={formatNameById}
-          activeLobbyId={null}
-          loading={eventDetailQuery.isLoading}
-          joiningId={null}
-          leavingId={null}
-          onOpenHostDialog={() => navigate(`/${activeMode === "open" ? "open-play" : "collection"}/tables`)}
-          onJoinTable={() => undefined}
-          onReturnToLobby={() => undefined}
-          onLeaveLobby={() => undefined}
-        />
-      );
+  const ownDecks: LobbyDeckOption[] = useMemo(() => {
+    if (isDemo) {
+      return [
+        {
+          id: "demo-deck-1",
+          revisionId: "demo-rev-1",
+          name: "Esper Lurrus Control",
+          formatId: "fmt-commander",
+          formatName: "Commander",
+        },
+        {
+          id: "demo-deck-2",
+          revisionId: "demo-rev-2",
+          name: "Yuriko Tempo",
+          formatId: "fmt-commander",
+          formatName: "Commander",
+        },
+        {
+          id: "demo-deck-3",
+          revisionId: "demo-rev-3",
+          name: "Atraxa Superfriends",
+          formatId: "fmt-commander",
+          formatName: "Commander",
+        },
+      ];
     }
-
-    const tablesReturnPath =
-      parsedTable.playMode === "open" ? "/open-play/tables" : "/collection/tables";
-
-    return (
-      <TableLobbyView
-        table={parsedTable}
-        participants={participants}
-        prizeSlots={prizeSlots}
-        formatName={
-          parsedTable.formatId ? (formatNameById.get(parsedTable.formatId) ?? null) : null
-        }
-        busyAction={lobbyBusy}
-        onBack={() => navigate(tablesReturnPath)}
-        onStart={async () => {
-          if (!owner || !services || isDemo) {
-            toast.info("Demo lobby cannot start a live match.");
-            return;
-          }
-          setLobbyBusy("start");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.startEventLobby(token, parsedTable.id);
-            if (res.status === "success") {
-              invalidateTables();
-              const nextState = String(res.data.state ?? "");
-              if (nextState === "drafting") navigate(`/events/${parsedTable.id}/draft`);
-              else if (nextState === "deckbuilding") navigate(`/events/${parsedTable.id}/deckbuild`);
-              else navigate(`/events/${parsedTable.id}/hub`);
-            } else {
-              toast.error(extractFailMessage(res, "Could not start table."));
-            }
-          } finally {
-            setLobbyBusy(null);
-          }
-        }}
-        onAddBot={async () => {
-          if (!owner || !services || isDemo) return;
-          setLobbyBusy("bot");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.addEventAiBotSeat(token, parsedTable.id, {
-              aiTier: "normal",
-            });
-            if (res.status === "success") {
-              toast.success("AI bot added to seat.");
-              invalidateTables();
-            } else {
-              toast.error(extractFailMessage(res, "Could not add AI bot."));
-            }
-          } finally {
-            setLobbyBusy(null);
-          }
-        }}
-        onLeave={async () => {
-          if (!owner || !services || isDemo) {
-            navigate(tablesReturnPath);
-            return;
-          }
-          setLobbyBusy("leave");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.leaveEventLobby(token, parsedTable.id);
-            if (res.status === "success") {
-              toast.success("Left table lobby.");
-              invalidateTables();
-              navigate(tablesReturnPath);
-            } else {
-              toast.error(extractFailMessage(res, "Could not leave lobby."));
-            }
-          } finally {
-            setLobbyBusy(null);
-          }
-        }}
-        onCancel={async () => {
-          if (!owner || !services || isDemo) {
-            navigate(tablesReturnPath);
-            return;
-          }
-          setLobbyBusy("cancel");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.cancelEventLobby(token, parsedTable.id);
-            if (res.status === "success") {
-              toast.success("Lobby canceled.");
-              invalidateTables();
-              navigate(tablesReturnPath);
-            } else {
-              toast.error(extractFailMessage(res, "Could not cancel lobby."));
-            }
-          } finally {
-            setLobbyBusy(null);
-          }
-        }}
-      />
+    const pages = deckLibraryQuery.data?.pages ?? [];
+    const filterMode = eventId
+      ? ((eventDetailQuery.data?.event as Record<string, unknown> | undefined)
+          ?.play_mode === "open"
+          ? "open"
+          : "collection")
+      : activeMode;
+    return pages.flatMap((page) =>
+      page.items
+        .filter((d) => d.mode === filterMode && Boolean(d.currentRevisionId))
+        .map(
+          (d): LobbyDeckOption => ({
+            id: d.id,
+            revisionId: d.currentRevisionId ?? d.id,
+            name: d.name,
+            formatId: d.format.id,
+            formatName: d.format.name,
+          }),
+        ),
     );
-  }
-
-  // Tables Browser view (`/open-play/tables` or `/collection/tables`)
-  const tables = isDemo ? demoData.tables : (tablesListQuery.data ?? []);
-  const activeLobbyId = isDemo
-    ? demoData.activeLobbyId
-    : (activeSessionQuery.data?.activeSyncEvent?.eventId ??
-      tables.find((t) => t.isMember)?.id ??
-      null);
+  }, [activeMode, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId, isDemo]);
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services || isDemo) {
-      toast.info("Sign in to host a live table.");
-      setHostOpen(false);
+      setHostDialogOpen(false);
+      navigate(`/events/demo-active${isDemo ? "?preview=demo" : ""}`);
       return;
     }
     setSubmittingHost(true);
@@ -688,28 +724,47 @@ export function UnifiedEventLobbyRoute({
         ...(payload.commanderBracket !== undefined
           ? { commanderBracket: payload.commanderBracket }
           : {}),
+        ...(payload.cubeRevisionId
+          ? { cubeRevisionId: payload.cubeRevisionId }
+          : {}),
         ...(payload.limitedOwnership
           ? { limitedOwnership: payload.limitedOwnership }
           : {}),
         ...(payload.packFundingMode
           ? { packFundingMode: payload.packFundingMode }
           : {}),
+        ...(payload.requiredSealedProductId
+          ? { requiredSealedProductId: payload.requiredSealedProductId }
+          : {}),
+        ...(payload.requiredProductQty !== undefined
+          ? { requiredProductQty: payload.requiredProductQty }
+          : {}),
+        ...(payload.hostOwnedPacksToUse !== undefined
+          ? { hostOwnedPacksToUse: payload.hostOwnedPacksToUse }
+          : {}),
+        ...(payload.poolId ? { poolId: payload.poolId } : {}),
+        ...(payload.entryProductUnitCoins !== undefined
+          ? { entryProductUnitCoins: payload.entryProductUnitCoins }
+          : {}),
+        ...(payload.packMix ? { packMix: payload.packMix } : {}),
         ...(payload.packMixLabel ? { packMixLabel: payload.packMixLabel } : {}),
+        ...(payload.prizeSlots && payload.prizeSlots.length > 0
+          ? { prizeSlots: payload.prizeSlots }
+          : {}),
         targetSeats: payload.targetSeats,
         totalRounds: payload.totalRounds,
         visibility: payload.visibility,
         allowAiBots: payload.allowAiBots,
-        allowCustomCards: payload.allowCustomCards,
-        shareHostDecks: payload.shareHostDecks,
+        hostIsSpectator: payload.hostIsSpectator,
         planechaseEnabled: payload.planechaseEnabled,
         conspiracyEnabled: payload.conspiracyEnabled,
         ...(payload.rangeOfInfluence !== undefined
           ? { rangeOfInfluence: payload.rangeOfInfluence }
           : {}),
-        prizeFeePerPlayerCoins: payload.prizeFeePerPlayerCoins,
+        hostExtraFeeCoins: payload.hostExtraFeeCoins,
       });
       if (res.status === "success") {
-        setHostOpen(false);
+        setHostDialogOpen(false);
         invalidateTables();
         navigate(`/events/${res.data.eventId}`);
       } else {
@@ -719,6 +774,301 @@ export function UnifiedEventLobbyRoute({
       setSubmittingHost(false);
     }
   }
+
+  // Live Table Lobby view (`/events/:eventId`)
+  if (eventId) {
+    const detail = eventDetailQuery.data;
+    const rawEvent = detail?.event as Record<string, unknown> | undefined;
+    const parsedTable: TableSummary | null = isDemo
+      ? (demoData.tables.find((t) => t.id === eventId) ?? demoData.tables[0] ?? null)
+      : rawEvent
+        ? parseTableSummary({
+            ...rawEvent,
+            is_host: owner?.accountId
+              ? rawEvent.host_account_id === owner.accountId
+              : false,
+            is_member: true,
+          })
+        : null;
+
+    const participants: TableParticipantPreview[] = isDemo
+      ? (parsedTable?.participantsPreview ?? [])
+      : (detail?.participants ?? []).map(parseParticipant);
+
+    const lentDecks: TableLentDeck[] = isDemo
+      ? []
+      : (detail?.lentDecks ?? []).map(parseLentDeck);
+
+    const messages: TableChatMessage[] = isDemo
+      ? [
+          {
+            id: "demo-m1",
+            senderAccountId: "u2",
+            kind: "message",
+            body: "Running bracket 3 tonight, good with that?",
+            createdAt: new Date(Date.now() - 120_000).toISOString(),
+          },
+          {
+            id: "demo-m2",
+            senderAccountId: "demo-self",
+            kind: "message",
+            body: "Yep, waiting on one more seat.",
+            createdAt: new Date(Date.now() - 60_000).toISOString(),
+          },
+        ]
+      : (detail?.messages ?? []).map(parseChatMessage);
+
+    if (!parsedTable) {
+      return (
+        <TablesBrowserPage
+          mode={activeMode}
+          tables={[]}
+          formatNameById={formatNameById}
+          activeLobbyId={null}
+          loading={eventDetailQuery.isLoading}
+          joiningId={null}
+          leavingId={null}
+          onOpenHostDialog={() => setHostDialogOpen(true)}
+          onJoinTable={() => undefined}
+          onReturnToLobby={() => undefined}
+          onLeaveLobby={() => undefined}
+        />
+      );
+    }
+
+    const liveReturnPath =
+      parsedTable.playMode === "open" ? "/open-play/tables" : "/collection/tables";
+
+    async function runLobbyAction(
+      actionKey: string,
+      fn: (token: string) => Promise<{ status: string; data?: unknown }>,
+      fallbackError: string,
+      successToast?: string,
+    ) {
+      if (!owner || !services || isDemo) {
+        if (successToast) toast.info(successToast);
+        return;
+      }
+      setBusyAction(actionKey);
+      try {
+        const token = await ownerBearer(services, owner);
+        const res = await fn(token);
+        if (res.status === "success") {
+          if (successToast) toast.success(successToast);
+          invalidateTables();
+        } else {
+          toast.error(extractFailMessage(res, fallbackError));
+        }
+      } finally {
+        setBusyAction(null);
+      }
+    }
+
+    return (
+      <TableLobbyView
+        table={parsedTable}
+        selfAccountId={isDemo ? "demo-self" : (owner?.accountId ?? null)}
+        participants={participants}
+        lentDecks={lentDecks}
+        messages={messages}
+        formatName={
+          parsedTable.formatId
+            ? (formatNameById.get(parsedTable.formatId) ?? null)
+            : null
+        }
+        ownDecks={ownDecks}
+        busyAction={busyAction}
+        sendingMessage={sendingMessage}
+        onUpdateVisibility={(nextVisibility: EventVisibility) =>
+          void runLobbyAction(
+            "visibility",
+            (token) =>
+              services!.api.updateEventVisibility(
+                token,
+                parsedTable.id,
+                nextVisibility,
+              ),
+            "Could not update visibility.",
+          )
+        }
+        onSelectDeck={(deckRevisionId) =>
+          void runLobbyAction(
+            "deck",
+            (token) =>
+              services!.api.selectEventDeck(
+                token,
+                parsedTable.id,
+                deckRevisionId,
+              ),
+            "Could not select deck.",
+          )
+        }
+        onToggleReady={(nextReady) =>
+          void runLobbyAction(
+            "ready",
+            (token) =>
+              services!.api.setEventReady(token, parsedTable.id, nextReady),
+            "Could not update ready state.",
+          )
+        }
+        onTriggerCountdown={() =>
+          void runLobbyAction(
+            "countdown",
+            (token) =>
+              services!.api.triggerEventCountdown(token, parsedTable.id, false),
+            "Could not start countdown.",
+          )
+        }
+        onCancelCountdown={() =>
+          void runLobbyAction(
+            "countdown",
+            (token) =>
+              services!.api.triggerEventCountdown(token, parsedTable.id, true),
+            "Could not cancel countdown.",
+          )
+        }
+        onStart={async () => {
+          if (!owner || !services || isDemo) return;
+          setBusyAction("start");
+          try {
+            const token = await ownerBearer(services, owner);
+            const res = await services.api.startEventLobby(token, parsedTable.id);
+            if (res.status === "success") {
+              invalidateTables();
+              const nextState = String(res.data.state ?? "");
+              if (nextState === "drafting")
+                navigate(`/events/${parsedTable.id}/draft`);
+              else if (nextState === "deckbuilding")
+                navigate(`/events/${parsedTable.id}/deckbuild`);
+              else navigate(`/events/${parsedTable.id}/hub`);
+            } else {
+              toast.error(extractFailMessage(res, "Could not start table."));
+            }
+          } finally {
+            setBusyAction(null);
+          }
+        }}
+        onAddBot={() =>
+          void runLobbyAction(
+            "bot",
+            (token) =>
+              services!.api.addEventAiBotSeat(token, parsedTable.id, {
+                aiTier: "normal",
+              }),
+            "Could not add AI bot.",
+            "AI bot added.",
+          )
+        }
+        onKickParticipant={(participantId) =>
+          void runLobbyAction(
+            `kick:${participantId}`,
+            (token) =>
+              services!.api.kickEventParticipant(
+                token,
+                parsedTable.id,
+                participantId,
+              ),
+            "Could not remove participant.",
+            "Removed from table.",
+          )
+        }
+        onSwitchTeam={(participantId, nextTeam) =>
+          void runLobbyAction(
+            `team:${participantId}`,
+            (token) =>
+              services!.api.switchEventTeam(
+                token,
+                parsedTable.id,
+                nextTeam,
+                participantId,
+              ),
+            "Could not switch team.",
+          )
+        }
+        onSetLentDecks={(participantId, deckIds) =>
+          void runLobbyAction(
+            "lend",
+            (token) =>
+              services!.api.setEventLentDecks(
+                token,
+                parsedTable.id,
+                participantId,
+                deckIds,
+              ),
+            "Could not update lent decks.",
+            "Updated lent decks.",
+          )
+        }
+        onSendMessage={async (body) => {
+          if (!owner || !services || isDemo) return;
+          setSendingMessage(true);
+          try {
+            const token = await ownerBearer(services, owner);
+            const res = await services.api.sendEventChatMessage(
+              token,
+              parsedTable.id,
+              body,
+            );
+            if (res.status === "success") {
+              invalidateTables();
+            } else {
+              toast.error(extractFailMessage(res, "Could not send message."));
+            }
+          } finally {
+            setSendingMessage(false);
+          }
+        }}
+        onLeave={async () => {
+          if (!owner || !services || isDemo) {
+            navigate(`${liveReturnPath}${isDemo ? "?preview=demo" : ""}`);
+            return;
+          }
+          setBusyAction("leave");
+          try {
+            const token = await ownerBearer(services, owner);
+            const res = await services.api.leaveEventLobby(token, parsedTable.id);
+            if (res.status === "success") {
+              toast.success("Left table.");
+              invalidateTables();
+              navigate(liveReturnPath);
+            } else {
+              toast.error(extractFailMessage(res, "Could not leave table."));
+            }
+          } finally {
+            setBusyAction(null);
+          }
+        }}
+        onCancel={async () => {
+          if (!owner || !services || isDemo) {
+            navigate(`${liveReturnPath}${isDemo ? "?preview=demo" : ""}`);
+            return;
+          }
+          setBusyAction("cancel");
+          try {
+            const token = await ownerBearer(services, owner);
+            const res = await services.api.cancelEventLobby(token, parsedTable.id);
+            if (res.status === "success") {
+              toast.success("Table canceled.");
+              invalidateTables();
+              navigate(liveReturnPath);
+            } else {
+              toast.error(extractFailMessage(res, "Could not cancel table."));
+            }
+          } finally {
+            setBusyAction(null);
+          }
+        }}
+      />
+    );
+  }
+
+  // Tables Browser view (`/open-play/tables` or `/collection/tables`)
+  const tables = isDemo ? demoData.tables : (tablesListQuery.data ?? []);
+  const activeLobbyId = isDemo
+    ? demoData.activeLobbyId
+    : (activeSessionQuery.data?.activeSyncEvent?.eventId ??
+      tables.find((t) => t.isMember)?.id ??
+      null);
 
   async function handleJoinTable(table: TableSummary) {
     if (!owner || !services || isDemo) {
@@ -749,10 +1099,10 @@ export function UnifiedEventLobbyRoute({
         ? await services.api.cancelEventLobby(token, table.id)
         : await services.api.leaveEventLobby(token, table.id);
       if (res.status === "success") {
-        toast.success(table.isHost ? "Lobby canceled." : "Left table lobby.");
+        toast.success(table.isHost ? "Table canceled." : "Left table.");
         invalidateTables();
       } else {
-        toast.error(extractFailMessage(res, "Could not update lobby."));
+        toast.error(extractFailMessage(res, "Could not update table."));
       }
     } finally {
       setLeavingId(null);
@@ -769,7 +1119,7 @@ export function UnifiedEventLobbyRoute({
         loading={!isDemo && tablesListQuery.isLoading}
         joiningId={joiningId}
         leavingId={leavingId}
-        onOpenHostDialog={() => setHostOpen(true)}
+        onOpenHostDialog={() => setHostDialogOpen(true)}
         onJoinTable={handleJoinTable}
         onReturnToLobby={(table) =>
           navigate(`/events/${table.id}${isDemo ? "?preview=demo" : ""}`)
@@ -778,25 +1128,17 @@ export function UnifiedEventLobbyRoute({
       />
 
       <HostTableDialog
-        open={hostOpen}
+        open={hostDialogOpen}
         mode={activeMode}
-        profiles={
-          isDemo
-            ? [
-                { id: "prof-duel", key: "duel_1v1", minSeats: 2, maxSeats: 2 },
-                { id: "prof-cmdr", key: "commander_ffa", minSeats: 4, maxSeats: 4 },
-                { id: "prof-ffa", key: "free_for_all", minSeats: 3, maxSeats: 6 },
-                { id: "prof-2hg", key: "two_headed_giant", minSeats: 4, maxSeats: 4 },
-                { id: "prof-kingdoms", key: "kingdoms", minSeats: 5, maxSeats: 6 },
-                { id: "prof-emperor", key: "emperor", minSeats: 6, maxSeats: 6 },
-                { id: "prof-archenemy", key: "archenemy", minSeats: 4, maxSeats: 4 },
-              ]
-            : (profilesQuery.data ?? [])
-        }
+        profiles={resolvedProfiles}
         formats={formatOptions}
+        packs={resolvedPacks}
+        cubes={resolvedCubes}
+        hostPrizeAssets={resolvedHostPrizeAssets}
+        tradeRestricted={tradeRestricted}
         submitting={submittingHost}
-        onClose={() => setHostOpen(false)}
-        onSubmit={handleCreateTable}
+        onClose={() => setHostDialogOpen(false)}
+        onCreate={(payload) => void handleCreateTable(payload)}
       />
     </>
   );

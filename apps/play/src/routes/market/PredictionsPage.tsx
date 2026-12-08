@@ -17,6 +17,7 @@ import {
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
@@ -183,8 +184,16 @@ function PredictionInspector({
 
   const activeQuote = sideQuote(selectedSide);
 
+  const { data: accountSummary } = useAccountSummary();
+  const atPredictionOrderCap =
+    accountSummary?.tradeRestricted === true &&
+    (source.openOrders?.length ?? 0) >= 5;
+
   const canSubmit =
-    !source.betPending && !shortOfCoins && activeQuote.kind === "ready";
+    !source.betPending &&
+    !shortOfCoins &&
+    !atPredictionOrderCap &&
+    activeQuote.kind === "ready";
 
   const handleSubmit = () => {
     if (!canSubmit || activeQuote.kind !== "ready") return;
@@ -306,6 +315,8 @@ function PredictionInspector({
               >
                 {source.betPending ? (
                   "Submitting…"
+                ) : atPredictionOrderCap ? (
+                  "5 open orders max"
                 ) : activeQuote.kind === "checking" ||
                   activeQuote.kind === "expired" ? (
                   "Checking…"

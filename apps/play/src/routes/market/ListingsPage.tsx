@@ -27,6 +27,7 @@ import {
   QuantityStepper,
   TextField,
 } from "@spellwake/ui";
+import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
 import {
@@ -846,6 +847,13 @@ export function ListingsPage({
   const isEmptyMarket = ready !== null && marketListings.length === 0;
   const showDesktopInspector = !isCompact && selected !== null;
 
+  const { data: accountSummary } = useAccountSummary();
+  const tradeRestricted = accountSummary?.tradeRestricted === true;
+  const activeListingCount = useMemo(
+    () => (ready ? ready.listings.filter((l) => l.isMine).length : 0),
+    [ready],
+  );
+
   return (
     <section className={s.ledgerPage} aria-label="Market">
       <div
@@ -1131,6 +1139,8 @@ export function ListingsPage({
             lowestAskByAsset={lowestAskByAsset}
             operation={operation}
             canTrade={ready.canTrade}
+            tradeRestricted={tradeRestricted}
+            activeListingCount={activeListingCount}
             onCreate={ready.create}
             {...(ready.placeBuyOrder
               ? {
@@ -1158,6 +1168,7 @@ export function ListingsPage({
               balance={ready.balance}
               lowestAsk={selectedUnitPrice}
               highestBid={highestBid?.unitPriceCoins ?? null}
+              tradeRestricted={tradeRestricted}
               onPlace={async (input) => {
                 const res = await ready.placeBuyOrder!(input);
                 if (res.ok) {

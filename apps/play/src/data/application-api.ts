@@ -4274,7 +4274,7 @@ export class ApplicationApi {
     return this.request("/v1/events", bearer, ackSchema, params, signal);
   }
 
-  /** Read one unified event with participants and placement-assigned prize slots. */
+  /** Read one unified event with participants, prize slots, lent decks, and chat messages. */
   readEventDetail(bearer: string, eventId: string, signal?: AbortSignal) {
     const detailSchema = z.strictObject({
       event: eventSummarySchema.or(z.record(z.string(), z.unknown())),
@@ -4284,6 +4284,14 @@ export class ApplicationApi {
       prizeSlots: z.array(
         eventPrizeSlotSchema.or(z.record(z.string(), z.unknown())),
       ),
+      lentDecks: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      messages: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
     });
     if (!identifierSchema.safeParse(eventId).success) {
       return Promise.resolve<ApiResponse<z.infer<typeof detailSchema>>>({
@@ -4486,6 +4494,229 @@ export class ApplicationApi {
     );
   }
 
+  /** Host updates table visibility while in lobby. */
+  updateEventVisibility(
+    bearer: string,
+    eventId: string,
+    visibility: "open" | "friends_only" | "invite_only",
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      visibility: z.enum(["open", "friends_only", "invite_only"]),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/visibility`,
+      bearer,
+      ackSchema,
+      { visibility },
+      signal,
+    );
+  }
+
+  /** Seated player selects their own or a host-lent deck revision in lobby. */
+  selectEventDeck(
+    bearer: string,
+    eventId: string,
+    deckRevisionId: string | null,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      deckRevisionId: identifierSchema.nullable(),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/deck`,
+      bearer,
+      ackSchema,
+      { deckRevisionId },
+      signal,
+    );
+  }
+
+  /** Seated player toggles Ready state (auto-starts 5s countdown when full & all ready). */
+  setEventReady(
+    bearer: string,
+    eventId: string,
+    ready: boolean,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      isReady: z.boolean(),
+      countdownEndsAt: z.string().nullable(),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/ready`,
+      bearer,
+      ackSchema,
+      { ready },
+      signal,
+    );
+  }
+
+  /** Host triggers or cancels the 5-second start countdown. */
+  triggerEventCountdown(
+    bearer: string,
+    eventId: string,
+    cancel = false,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      countdownEndsAt: z.string().nullable(),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/countdown`,
+      bearer,
+      ackSchema,
+      { cancel },
+      signal,
+    );
+  }
+
+  /** Host removes a seated player or AI bot and releases holds. */
+  kickEventParticipant(
+    bearer: string,
+    eventId: string,
+    participantId: string,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      removedParticipantId: identifierSchema,
+    });
+    if (
+      !identifierSchema.safeParse(eventId).success ||
+      !identifierSchema.safeParse(participantId).success
+    ) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { participant: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/kick`,
+      bearer,
+      ackSchema,
+      { participantId },
+      signal,
+    );
+  }
+
+  /** Switch a seated participant's team in lobby. */
+  switchEventTeam(
+    bearer: string,
+    eventId: string,
+    teamRef: string,
+    participantId?: string | null,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      participantId: identifierSchema,
+      teamRef: z.string(),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/team`,
+      bearer,
+      ackSchema,
+      { teamRef, ...(participantId ? { participantId } : {}) },
+      signal,
+    );
+  }
+
+  /** Host lends specific Open Play decks to a seated guest. */
+  setEventLentDecks(
+    bearer: string,
+    eventId: string,
+    participantId: string,
+    deckIds: readonly string[],
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      participantId: identifierSchema,
+      lentCount: z.number().int().nonnegative(),
+    });
+    if (
+      !identifierSchema.safeParse(eventId).success ||
+      !identifierSchema.safeParse(participantId).success
+    ) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { participant: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/lent-decks`,
+      bearer,
+      ackSchema,
+      { participantId, deckIds },
+      signal,
+    );
+  }
+
+  /** Send a persisted table lobby chat message. */
+  sendEventChatMessage(
+    bearer: string,
+    eventId: string,
+    body: string,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      id: identifierSchema,
+      eventId: identifierSchema,
+      senderAccountId: identifierSchema.nullable(),
+      kind: z.enum(["message", "system"]),
+      body: z.string(),
+      createdAt: z.string(),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/messages`,
+      bearer,
+      ackSchema,
+      { body },
+      signal,
+    );
+  }
+
   /** Drop from a running event. */
   dropFromEvent(bearer: string, eventId: string, signal?: AbortSignal) {
     const ackSchema = z.record(z.string(), z.unknown());
@@ -4566,12 +4797,22 @@ export const leagueMilestoneDailyOfferSchema = z.object({
   startedToday: z.boolean(),
 });
 
+export const leagueMilestoneWeeklyCooldownSchema = z.object({
+  onCooldown: z.boolean(),
+  bigProfitCount: z.number().int().nonnegative(),
+  bigProfitLimit: z.number().int().positive(),
+  profitableCount: z.number().int().nonnegative(),
+  profitableLimit: z.number().int().positive(),
+  resetsAt: z.string(),
+});
+
 export const leagueMilestonesPayloadSchema = z.object({
   activeMilestones: z.array(leagueActiveMilestoneSchema),
   dailyOffers: z.array(leagueMilestoneDailyOfferSchema),
   maxActiveSlots: z.number().int().positive(),
   utcDay: z.string(),
   resetsAt: z.string(),
+  weeklyCooldown: leagueMilestoneWeeklyCooldownSchema.optional(),
 });
 
 export const startMilestoneResponseSchema = z.object({

@@ -1142,6 +1142,26 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/events/{event}/bots", post(event_routes::add_bot))
         .route("/v1/events/{event}/start", post(event_routes::start))
         .route(
+            "/v1/events/{event}/visibility",
+            post(event_routes::update_visibility),
+        )
+        .route("/v1/events/{event}/deck", post(event_routes::select_deck))
+        .route("/v1/events/{event}/ready", post(event_routes::set_ready))
+        .route(
+            "/v1/events/{event}/countdown",
+            post(event_routes::countdown),
+        )
+        .route("/v1/events/{event}/kick", post(event_routes::kick))
+        .route("/v1/events/{event}/team", post(event_routes::switch_team))
+        .route(
+            "/v1/events/{event}/lent-decks",
+            post(event_routes::set_lent_decks),
+        )
+        .route(
+            "/v1/events/{event}/messages",
+            post(event_routes::send_message),
+        )
+        .route(
             "/v1/events/{event}/drop",
             post(event_routes::drop_participant),
         )

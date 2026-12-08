@@ -19,6 +19,7 @@ export interface TextFieldProps extends Omit<
   type?: "text" | "search" | "url" | "email" | "password" | "number";
   hideLabel?: boolean;
   treatment?: "default" | "header" | "compact-form";
+  leading?: ReactNode;
   trailing?: ReactNode;
   hint?: string;
   error?: string;
@@ -32,6 +33,7 @@ export function TextField({
   type = "text",
   hideLabel = false,
   treatment = "default",
+  leading,
   trailing,
   hint,
   error,
@@ -81,6 +83,7 @@ export function TextField({
             <Search />
           </span>
         )}
+        {leading}
         <input
           {...props}
           id={inputId}

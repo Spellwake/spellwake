@@ -233,7 +233,7 @@ pub(super) async fn detail(
             let events = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,trophy_title,created_at,started_at,completed_at"
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -245,7 +245,7 @@ pub(super) async fn detail(
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                    "/rest/v1/event_participant?event_id=eq.{event_id}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -309,10 +309,28 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
+            let lent_decks = client
+                .authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                    ),
+                )
+                .unwrap_or_else(|_| json!([]));
+            let messages = client
+                .authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.asc&limit=100&select=id,sender_account_id,kind,body,created_at"
+                    ),
+                )
+                .unwrap_or_else(|_| json!([]));
             success(json!({
                 "event": event_row,
                 "participants": participants,
                 "prizeSlots": prize_slots,
+                "lentDecks": lent_decks,
+                "messages": messages,
             }))
         })
         .await
@@ -574,6 +592,341 @@ pub(super) async fn active_session(State(state): State<ApiState>, request: Reque
                 }),
                 &[],
                 StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateVisibilityBody {
+    visibility: String,
+}
+
+/// `POST /v1/events/{event}/visibility`: host updates table visibility live in lobby.
+pub(super) async fn update_visibility(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, UpdateVisibilityBody) = match parse_event_body(request, 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if !matches!(
+        input.visibility.as_str(),
+        "open" | "friends_only" | "invite_only"
+    ) {
+        return fail(StatusCode::BAD_REQUEST, "visibility", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "update_event_visibility",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_visibility": input.visibility,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SelectDeckBody {
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    deck_revision_id: Option<Uuid>,
+}
+
+/// `POST /v1/events/{event}/deck`: seated player selects their own or a host-lent deck.
+pub(super) async fn select_deck(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SelectDeckBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "select_event_deck",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_deck_revision_id": input.deck_revision_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetReadyBody {
+    ready: bool,
+}
+
+/// `POST /v1/events/{event}/ready`: seated player toggles Ready state (triggers 5s countdown when full & all ready).
+pub(super) async fn set_ready(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetReadyBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "set_event_ready",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_ready": input.ready,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CountdownBody {
+    #[serde(default)]
+    cancel: bool,
+}
+
+/// `POST /v1/events/{event}/countdown`: host triggers or cancels the 5-second start countdown.
+pub(super) async fn countdown(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, CountdownBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "trigger_event_countdown",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_cancel": input.cancel,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct KickBody {
+    participant_id: Uuid,
+}
+
+/// `POST /v1/events/{event}/kick`: host removes a seated player or AI bot and releases holds.
+pub(super) async fn kick(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, KickBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "kick_event_participant",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SwitchTeamBody {
+    team_ref: String,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    participant_id: Option<Uuid>,
+}
+
+/// `POST /v1/events/{event}/team`: switch a participant's team in lobby.
+pub(super) async fn switch_team(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SwitchTeamBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "switch_event_team",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_team_ref": input.team_ref,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetLentDecksBody {
+    participant_id: Uuid,
+    deck_ids: Vec<Uuid>,
+}
+
+/// `POST /v1/events/{event}/lent-decks`: host lends specific Open Play decks to a seated guest.
+pub(super) async fn set_lent_decks(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetLentDecksBody) = match parse_event_body(request, 8 * 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "set_event_lent_decks",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                            "p_deck_ids": input.deck_ids,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SendMessageBody {
+    body: String,
+}
+
+/// `POST /v1/events/{event}/messages`: send a persisted table chat message.
+pub(super) async fn send_message(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SendMessageBody) = match parse_event_body(request, 4096).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "send_event_chat_message",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_body": input.body,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::CREATED,
             )
         })
         .await

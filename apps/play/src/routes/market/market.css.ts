@@ -1654,6 +1654,19 @@ export const splitFieldLabel = style({
   color: "#d4cfc2",
 });
 
+export const splitFieldLabelRow = style({
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "8px",
+});
+
+export const splitFieldRangeHint = style({
+  fontSize: t.type.xs,
+  fontWeight: 500,
+  color: t.status.dangerInk,
+});
+
 export const splitPriceInputWrap = style({
   display: "flex",
   alignItems: "center",

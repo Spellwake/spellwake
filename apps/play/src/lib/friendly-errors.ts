@@ -11,8 +11,8 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
     "New accounts can place up to 500 ¤ in predictions per day.",
   ],
   [
-    /new accounts may hold at most 3 open prediction orders/i,
-    "New accounts can have up to 3 open prediction orders at a time.",
+    /new accounts may hold at most [35] open prediction orders/i,
+    "New accounts can have up to 5 open prediction orders at a time.",
   ],
   [/invalid whole-contract bid/i, "Enter a valid amount."],
   [
@@ -44,19 +44,15 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   // Marketplace listings & buy orders
   [
     /new accounts may have at most 5 active listings/i,
-    "Trade restricted: up to 5 active listings allowed.",
+    "New accounts can have up to 5 active listings. Full market access unlocks after 7 days and 25 PvP matches.",
   ],
   [
-    /new accounts may list up to 2,500 coins per utc day/i,
-    "Trade restricted: up to 2,500 ¤ listed per day.",
-  ],
-  [
-    /listing price is outside the fair-market band for new accounts/i,
-    "Trade restricted: listing price is outside the allowed range.",
+    /price is outside the fair-market band for new accounts/i,
+    "Price must be within 60%–140% of fair value for new accounts.",
   ],
   [
     /listing price is below the minimum floor for new accounts/i,
-    "Trade restricted: listing price is below the minimum.",
+    "Listing price must be within 60%–140% of fair value for new accounts.",
   ],
   [
     /invalid whole-lot listing/i,
@@ -64,20 +60,12 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   ],
   [/invalid buy order parameters/i, "Enter a valid quantity and price."],
   [
-    /restricted accounts must purchase at the lowest available ask price/i,
-    "New accounts can only buy at the lowest listed price.",
+    /must purchase at the lowest available ask price/i,
+    "Purchases must match the lowest listed price.",
   ],
   [
-    /restricted purchase unit price is outside the 30-day rolling market median band/i,
-    "This price is outside the allowed range for new accounts.",
-  ],
-  [
-    /restricted accounts are capped at 1,000 coins per utc day/i,
-    "New accounts can spend up to 1,000 ¤ per day on buy orders and low-volume items.",
-  ],
-  [
-    /restricted purchase exceeds thin-market ceiling/i,
-    "This price exceeds the limit for new accounts.",
+    /^uneven_trade$/i,
+    "Trade value must be within 60%–140% for new accounts.",
   ],
   [
     /listing terms or state changed|listing quantity or revision changed/i,

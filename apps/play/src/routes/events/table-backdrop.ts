@@ -6,6 +6,8 @@ import type { TableSummary } from "./tables-types";
 
 const FORMAT_NAME_TO_SCRYFALL: Readonly<Record<string, string>> = {
   standard: "standard",
+  "future standard": "future",
+  future: "future",
   modern: "modern",
   "pre-fire modern": "pre-fire-modern",
   pioneer: "pioneer",
@@ -21,6 +23,9 @@ const FORMAT_NAME_TO_SCRYFALL: Readonly<Record<string, string>> = {
   oathbreaker: "oathbreaker",
   predh: "predh",
   "penny dreadful": "penny",
+  "tiny leaders reborn": "tlr",
+  "tiny leaders": "tlr",
+  tlr: "tlr",
 };
 
 const TITLE_SET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
