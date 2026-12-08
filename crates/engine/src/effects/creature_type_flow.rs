@@ -7832,6 +7832,19 @@ impl EffectWindow {
                                     SharedObjectProperty::PairedWith => {
                                         a.paired_with == Some(b.object)
                                     }
+                                    SharedObjectProperty::Artist => a
+                                        .printing_metadata
+                                        .as_deref()
+                                        .and_then(|m| m.artist.as_deref())
+                                        .zip(
+                                            b.printing_metadata
+                                                .as_deref()
+                                                .and_then(|m| m.artist.as_deref()),
+                                        )
+                                        .is_some_and(|(x, y)| {
+                                            !x.trim().is_empty()
+                                                && x.trim().eq_ignore_ascii_case(y.trim())
+                                        }),
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy
                                     | SharedObjectProperty::AttackedTarget

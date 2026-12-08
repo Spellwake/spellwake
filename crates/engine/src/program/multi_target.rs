@@ -1062,14 +1062,16 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         }
         PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
         | PlayerSelector::WithDesignation { base, .. }
-        | PlayerSelector::SeatingNeighbor { base, .. } => {
+        | PlayerSelector::SeatingNeighbor { base, .. }
+        | PlayerSelector::TeamMembersOf { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
         PlayerSelector::AttackedByController
         | PlayerSelector::SubgameWinners
         | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
-        | PlayerSelector::TeamMembers { .. } => {}
+        | PlayerSelector::TeamMembers { .. }
+        | PlayerSelector::TabletopUnGamePlayers => {}
         PlayerSelector::LastDamageSourceController {
             source_filter,
             recipient,

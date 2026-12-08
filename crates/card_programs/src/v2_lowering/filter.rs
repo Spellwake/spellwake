@@ -5155,20 +5155,74 @@ fn apply_predicates_to_clause(
                     return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
                 }
             }
+            v2::FilterPredicate::OrAttractionVisit => {
+                clause.extra_flags = clause
+                    .extra_flags
+                    .union(spellwake_engine::program::ExtraObjectFlags::OR_ATTRACTION_VISIT);
+            }
+            v2::FilterPredicate::CausedDieRoll { .. } => {
+                clause.extra_flags = clause
+                    .extra_flags
+                    .union(spellwake_engine::program::ExtraObjectFlags::CAUSED_DIE_ROLL);
+            }
+            v2::FilterPredicate::IsCombined => {
+                clause.extra_flags = clause
+                    .extra_flags
+                    .union(spellwake_engine::program::ExtraObjectFlags::IS_COMBINED);
+            }
+            v2::FilterPredicate::NotPutOntoBattlefieldWithThisAbilityThisTurn => {
+                clause.extra_flags = clause.extra_flags.union(
+                    spellwake_engine::program::ExtraObjectFlags::NOT_PUT_ONTO_BATTLEFIELD_WITH_SOURCE_THIS_TURN,
+                );
+            }
+            v2::FilterPredicate::HasFlavorText(expected) => {
+                let pf = spellwake_engine::program::PrintingFilter::HasFlavorText(*expected);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasHalfFraction => {
+                let pf = spellwake_engine::program::PrintingFilter::HasHalfFraction;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasArtBy(spec) => {
+                let pf = match spec {
+                    v2::ArtistSpec::Named(name) => {
+                        let Some(fp) =
+                            spellwake_engine::program::AsciiTagFingerprint::from_tag(name)
+                        else {
+                            return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                        };
+                        spellwake_engine::program::PrintingFilter::ArtistNamed(fp)
+                    }
+                    v2::ArtistSpec::Chosen | v2::ArtistSpec::OfYourChoice => {
+                        spellwake_engine::program::PrintingFilter::ArtistChosen(None)
+                    }
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::ShareAnArtist => {
+                let pf = spellwake_engine::program::PrintingFilter::SharesArtistInGroup;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::AnyOfFilters(subs) => {
+                deferred_any_of.push(subs);
+            }
             v2::FilterPredicate::ControlledByPlayerWhoLastChose(_)
-            | v2::FilterPredicate::AnyOfFilters(_)
             | v2::FilterPredicate::NotInZone(_)
             | v2::FilterPredicate::ExactCopyCount(_)
-            | v2::FilterPredicate::OrAttractionVisit
-            | v2::FilterPredicate::CausedDieRoll { .. }
-            | v2::FilterPredicate::IsCombined
-            | v2::FilterPredicate::NotPutOntoBattlefieldWithThisAbilityThisTurn
-            | v2::FilterPredicate::HasFlavorText(_)
             | v2::FilterPredicate::OnTopOfLibrary
-            | v2::FilterPredicate::HasChosenWordInText { .. }
-            | v2::FilterPredicate::HasHalfFraction
-            | v2::FilterPredicate::HasArtBy(_)
-            | v2::FilterPredicate::ShareAnArtist => {
+            | v2::FilterPredicate::HasChosenWordInText { .. } => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
             }
             v2::FilterPredicate::SharesCompleteWordInNameWith(subject)
@@ -5267,44 +5321,278 @@ fn apply_predicates_to_clause(
                 }
                 clause.creature_size = Some(size);
             }
-            v2::FilterPredicate::HasWatermark(_)
-            | v2::FilterPredicate::HasBorder(_)
-            | v2::FilterPredicate::HasChosenBorder
-            | v2::FilterPredicate::HasChosenRarity
-            | v2::FilterPredicate::IsWordy
-            | v2::FilterPredicate::HasInArt(_)
-            | v2::FilterPredicate::CollectorNumberEqualsChosenValue
-            | v2::FilterPredicate::IsHosted
+            v2::FilterPredicate::HasWatermark(spec) => {
+                let pf = match spec {
+                    v2::WatermarkSpec::Any => {
+                        spellwake_engine::program::PrintingFilter::HasAnyWatermark
+                    }
+                    v2::WatermarkSpec::Chosen => {
+                        spellwake_engine::program::PrintingFilter::HasChosenWatermark
+                    }
+                    v2::WatermarkSpec::Named(name) => {
+                        let Some(fp) =
+                            spellwake_engine::program::AsciiTagFingerprint::from_tag(name)
+                        else {
+                            return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                        };
+                        spellwake_engine::program::PrintingFilter::HasNamedWatermark(fp)
+                    }
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasBorder(border) => {
+                let bf = match border {
+                    v2::CardBorder::Black => spellwake_engine::program::CardBorderFilter::Black,
+                    v2::CardBorder::White => spellwake_engine::program::CardBorderFilter::White,
+                    v2::CardBorder::Silver => spellwake_engine::program::CardBorderFilter::Silver,
+                    v2::CardBorder::SilverOrAcorn => {
+                        spellwake_engine::program::CardBorderFilter::SilverOrAcorn
+                    }
+                };
+                let pf = spellwake_engine::program::PrintingFilter::Border(bf);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasChosenBorder => {
+                let pf = spellwake_engine::program::PrintingFilter::ChosenBorder;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasChosenRarity => {
+                let pf = spellwake_engine::program::PrintingFilter::ChosenRarity;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::IsWordy => {
+                let pf = spellwake_engine::program::PrintingFilter::IsWordy;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasInArt(tag) => {
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag(tag) else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::HasArtTag(fp);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::CollectorNumberEqualsChosenValue => {
+                let pf =
+                    spellwake_engine::program::PrintingFilter::CollectorNumberMatchesChosenValue;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::TargetsSinglePlayer => {
+                clause.extra_flags = clause
+                    .extra_flags
+                    .union(spellwake_engine::program::ExtraObjectFlags::TARGETS_SINGLE_PLAYER);
+            }
+            v2::FilterPredicate::IsTargeted => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::HAS_AT_LEAST_ONE_TARGET);
+            }
+            v2::FilterPredicate::HasReminderText => {
+                let pf = spellwake_engine::program::PrintingFilter::HasReminderText(true);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::WithoutReminderText => {
+                let pf = spellwake_engine::program::PrintingFilter::HasReminderText(false);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasRarity(rarities) => {
+                let mut mask = spellwake_engine::program::RarityMask::EMPTY;
+                for r in rarities {
+                    mask = mask.union(match r {
+                        v2::CardRarity::Common => spellwake_engine::program::RarityMask::COMMON,
+                        v2::CardRarity::Uncommon => spellwake_engine::program::RarityMask::UNCOMMON,
+                        v2::CardRarity::Rare => spellwake_engine::program::RarityMask::RARE,
+                        v2::CardRarity::MythicRare => {
+                            spellwake_engine::program::RarityMask::MYTHIC_RARE
+                        }
+                    });
+                }
+                if mask.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                let pf = spellwake_engine::program::PrintingFilter::Rarity(mask);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::MostLinesInTextBox => {
+                let pf = spellwake_engine::program::PrintingFilter::MostLinesInTextBox;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::LowestCollectorNumberAmong(_) => {
+                let pf = spellwake_engine::program::PrintingFilter::LowestCollectorNumber;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::FacingInArt(dir) => {
+                let d = match dir {
+                    v2::ArtFacingDirection::Left => {
+                        spellwake_engine::program::ArtFacingDirection::Left
+                    }
+                    v2::ArtFacingDirection::Right => {
+                        spellwake_engine::program::ArtFacingDirection::Right
+                    }
+                };
+                let pf = spellwake_engine::program::PrintingFilter::FacingInArt(d);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::OnOtherSideOfSource => {
+                clause.extra_flags = clause
+                    .extra_flags
+                    .union(spellwake_engine::program::ExtraObjectFlags::ON_OTHER_SIDE_OF_SOURCE);
+            }
+            v2::FilterPredicate::NameBeginsWithLetterInChosenRange => {
+                let rule = spellwake_engine::program::NameRuleFilter::StartsWithLetterInChosenRange(
+                    ctx.bindings.last_chosen_letter,
+                );
+                if clause.name_rule.is_some() && clause.name_rule != Some(rule) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.name_rule = Some(rule);
+            }
+            v2::FilterPredicate::Premium => {
+                let pf = spellwake_engine::program::PrintingFilter::Premium;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::NameBeginsWithSameLetterAsExiled => {
+                let rule = spellwake_engine::program::NameRuleFilter::StartsWithSameLetterAsBound(
+                    ctx.last_moved_binding,
+                );
+                if clause.name_rule.is_some() && clause.name_rule != Some(rule) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.name_rule = Some(rule);
+            }
+            v2::FilterPredicate::ChosenObjectInArt => {
+                let pf = spellwake_engine::program::PrintingFilter::ChosenArtTag;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::DoesNotShareArtWithControlledPermanent => {
+                let pf =
+                    spellwake_engine::program::PrintingFilter::DoesNotShareArtWithControlledPermanent;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HotArt => {
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag("hot")
+                else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::HasArtTag(fp);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasHat { negated } => {
+                let pf = spellwake_engine::program::PrintingFilter::HasHat { negated: *negated };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasLegsAtLeast(min_legs) => {
+                let Ok(n) = u8::try_from(*min_legs) else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::HasLegsAtLeast(n);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::NameBeginsWithEitherChosenLetter => {
+                let rule = spellwake_engine::program::NameRuleFilter::StartsWithEitherChosenLetter(
+                    ctx.bindings.last_chosen_letter,
+                    None,
+                );
+                if clause.name_rule.is_some() && clause.name_rule != Some(rule) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.name_rule = Some(rule);
+            }
+            v2::FilterPredicate::CurrentlyLegalInFormat(fmt) => {
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag(fmt) else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::CurrentlyLegalInFormat(fp);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::InWinningDeckOfEvent(event) => {
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag(event)
+                else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::InWinningDeckOfEvent(fp);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::InAnyGameVisibleFromSeat => {
+                ctx.require_tabletop_honor_system()?;
+                let tf = spellwake_engine::program::TabletopObjectFilter::InAnyGameVisibleFromSeat;
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::IsHosted
             | v2::FilterPredicate::IsHaunted
-            | v2::FilterPredicate::TargetsSinglePlayer
-            | v2::FilterPredicate::IsTargeted
-            | v2::FilterPredicate::HasReminderText
-            | v2::FilterPredicate::WithoutReminderText
-            | v2::FilterPredicate::HasRarity(_)
             | v2::FilterPredicate::FirstAlphabeticallyAmong(_)
-            | v2::FilterPredicate::MostLinesInTextBox
-            | v2::FilterPredicate::LowestCollectorNumberAmong(_)
             | v2::FilterPredicate::AdjacentTo(_)
-            | v2::FilterPredicate::FacingInArt(_)
-            | v2::FilterPredicate::OnOtherSideOfSource
-            | v2::FilterPredicate::NameBeginsWithLetterInChosenRange
-            | v2::FilterPredicate::Premium
-            | v2::FilterPredicate::NameBeginsWithSameLetterAsExiled
             | v2::FilterPredicate::HasChosenSetExpansionSymbol
-            | v2::FilterPredicate::ChosenObjectInArt
-            | v2::FilterPredicate::DoesNotShareArtWithControlledPermanent
-            | v2::FilterPredicate::HotArt
             | v2::FilterPredicate::ChosenCharacterInNameFlavorOrArt
-            | v2::FilterPredicate::HasHat { .. }
-            | v2::FilterPredicate::HasLegsAtLeast(_)
-            | v2::FilterPredicate::NameBeginsWithEitherChosenLetter
             | v2::FilterPredicate::IdenticalManaCostToAttached
-            | v2::FilterPredicate::CurrentlyLegalInFormat(_)
-            | v2::FilterPredicate::InWinningDeckOfEvent(_)
             | v2::FilterPredicate::IndicatedNumeralInCharacteristics
             | v2::FilterPredicate::OfTypeShowingOnSource
             | v2::FilterPredicate::StuckTogetherFormingSelf
-            | v2::FilterPredicate::InAnyGameVisibleFromSeat
             | v2::FilterPredicate::WithChosenKeywordOrAbilityWord => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
             }
@@ -5319,22 +5607,146 @@ fn apply_predicates_to_clause(
                     return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
                 }
             }
+            v2::FilterPredicate::HasArtFeature(feat) => {
+                if matches!(feat, v2::ArtFeature::HeadHigherThanBar) {
+                    ctx.require_tabletop_honor_system()?;
+                }
+                let tag = match feat {
+                    v2::ArtFeature::Tail => "tail",
+                    v2::ArtFeature::HeadHigherThanBar => "head_higher_than_bar",
+                    v2::ArtFeature::OpenMouthLooseLips => "open_mouth_loose_lips",
+                    v2::ArtFeature::Wings => "wings",
+                    v2::ArtFeature::Sword => "sword",
+                    v2::ArtFeature::Shield => "shield",
+                    v2::ArtFeature::MeanEyes => "mean_eyes",
+                    v2::ArtFeature::Horns => "horns",
+                    v2::ArtFeature::Claws => "claws",
+                    v2::ArtFeature::Fangs => "fangs",
+                    v2::ArtFeature::Footwear => "footwear",
+                };
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag(tag) else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::HasArtTag(fp);
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::DoesNotShareColorWithControllerClothing => {
+                ctx.require_tabletop_honor_system()?;
+                let tf = spellwake_engine::program::TabletopObjectFilter::DoesNotShareColorWithControllerClothing;
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::CastByPlayerWearing {
+                clothing,
+                min_items,
+            } => {
+                ctx.require_tabletop_honor_system()?;
+                let tag = format!("{clothing:?}").to_ascii_lowercase();
+                let (Some(fp), Ok(min)) = (
+                    spellwake_engine::program::AsciiTagFingerprint::from_tag(&tag),
+                    u8::try_from(*min_items),
+                ) else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                };
+                let tf = spellwake_engine::program::TabletopObjectFilter::CastByPlayerWearing {
+                    clothing_tag: fp,
+                    min_items: min,
+                };
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::TouchedByThrownCard => {
+                ctx.require_tabletop_honor_system()?;
+                let tf = spellwake_engine::program::TabletopObjectFilter::TouchedByThrownCard;
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::CompletelyCoveredByDroppedCards => {
+                ctx.require_tabletop_honor_system()?;
+                let tf =
+                    spellwake_engine::program::TabletopObjectFilter::CompletelyCoveredByDroppedCards;
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::NameLetterCountCompare { op, reference }
+                if matches!(reference.as_ref(), v2::SubjectRef::SelfObject) =>
+            {
+                let rule = spellwake_engine::program::NameRuleFilter::LetterCountCompareSource(
+                    lower_compare_op(*op),
+                );
+                if clause.name_rule.is_some() && clause.name_rule != Some(rule) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.name_rule = Some(rule);
+            }
+            v2::FilterPredicate::RefersToInRulesText(inner) => {
+                let (any_types, artifact_subtype) = collect_rules_text_ref(inner);
+                if any_types.is_empty() && artifact_subtype.is_none() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                let pf = spellwake_engine::program::PrintingFilter::RulesTextRefersTo {
+                    any_types,
+                    artifact_subtype,
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::OrEmblemOrGameplayTracker => {
+                clause.any_types = clause
+                    .any_types
+                    .union(spellwake_engine::program::CardTypeMask::EMBLEM)
+                    .union(spellwake_engine::program::CardTypeMask::DUNGEON);
+                clause.extra_flags = clause.extra_flags.union(
+                    spellwake_engine::program::ExtraObjectFlags::OR_EMBLEM_OR_GAMEPLAY_TRACKER,
+                );
+            }
+            v2::FilterPredicate::BannedOrRestrictedInConstructed => {
+                let pf = spellwake_engine::program::PrintingFilter::BannedOrRestrictedConstructed;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::FlavorTextLinesCount(val) => {
+                let pf = if let Some(n) = lower_value_const(val).and_then(|v| u8::try_from(v).ok())
+                {
+                    spellwake_engine::program::PrintingFilter::FlavorTextLinesExact(n)
+                } else if matches!(val.as_ref(), v2::ValueExpr::ChosenNumber)
+                    && (ctx.has_chosen_number
+                        || ctx.has_entry_chosen_number
+                        || ctx.bindings.last_chosen_number.is_some())
+                {
+                    spellwake_engine::program::PrintingFilter::FlavorTextLinesChosenNumber(
+                        ctx.bindings.last_chosen_number,
+                    )
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
             v2::FilterPredicate::TouchedBy { .. }
             | v2::FilterPredicate::WithChosenItemInArt
-            | v2::FilterPredicate::HasArtFeature(_)
-            | v2::FilterPredicate::DoesNotShareColorWithControllerClothing
-            | v2::FilterPredicate::CastByPlayerWearing { .. }
             | v2::FilterPredicate::TouchedByPhysicalDie
-            | v2::FilterPredicate::TouchedByThrownCard
-            | v2::FilterPredicate::CompletelyCoveredByDroppedCards
             | v2::FilterPredicate::NameLetterCountCompare { .. }
-            | v2::FilterPredicate::RefersToInRulesText(_)
-            | v2::FilterPredicate::OrEmblemOrGameplayTracker
-            | v2::FilterPredicate::BannedOrRestrictedInConstructed
             | v2::FilterPredicate::HasChosenWordInTextBox
             | v2::FilterPredicate::SharesCompleteWordInNameWith(_)
             | v2::FilterPredicate::LongestNameAmong
-            | v2::FilterPredicate::FlavorTextLinesCount(_)
             | v2::FilterPredicate::MatchesDeckChoiceSlot(_) => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
             }
@@ -8905,7 +9317,65 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.attached_host = Some(ah);
     }
+    if let Some(nr) = extra.name_rule {
+        if base.name_rule.is_some_and(|prev| prev != nr) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-name-rule"));
+        }
+        base.name_rule = Some(nr);
+    }
+    if let Some(cs) = extra.creature_size {
+        if base.creature_size.is_some_and(|prev| prev != cs) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-creature-size"));
+        }
+        base.creature_size = Some(cs);
+    }
+    if let Some(pf) = extra.printing {
+        if base.printing.is_some_and(|prev| prev != pf) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-printing"));
+        }
+        base.printing = Some(pf);
+    }
+    if let Some(tf) = extra.tabletop {
+        if base.tabletop.is_some_and(|prev| prev != tf) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-tabletop"));
+        }
+        base.tabletop = Some(tf);
+    }
+    base.extra_flags = base.extra_flags.union(extra.extra_flags);
     Ok(base)
+}
+
+fn collect_rules_text_ref(
+    inner: &v2::ObjectFilter,
+) -> (
+    spellwake_engine::program::CardTypeMask,
+    Option<spellwake_engine::program::ArtifactSubtype>,
+) {
+    let mut any_types =
+        lower_card_type_set(ast::CardTypeMask(inner.any_types.0 | inner.all_types.0))
+            .into_iter()
+            .fold(
+                spellwake_engine::program::CardTypeMask::EMPTY,
+                spellwake_engine::program::CardTypeMask::with,
+            );
+    let mut artifact_subtype = inner
+        .subtypes
+        .iter()
+        .find_map(|s| LowerCtx::lookup_artifact_subtype(s));
+    for pred in &inner.predicates {
+        if let v2::FilterPredicate::AnyOf(branches) | v2::FilterPredicate::AnyOfFilters(branches) =
+            pred
+        {
+            for branch in branches {
+                let (b_types, b_sub) = collect_rules_text_ref(branch);
+                any_types = any_types.union(b_types);
+                if artifact_subtype.is_none() {
+                    artifact_subtype = b_sub;
+                }
+            }
+        }
+    }
+    (any_types, artifact_subtype)
 }
 
 fn extract_conjunctive_subtypes(sf: SubtypeFilter) -> Option<Vec<SingleSubtype>> {
@@ -12048,6 +12518,106 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 }
                 df.colors_for = Some(card_name.clone());
             }
+            v2::FilterPredicate::LowestCollectorNumberAmong(_) => {
+                sel.lowest_collector_number_among_matching = true;
+            }
+            v2::FilterPredicate::HasHat { negated } => {
+                let pf = spellwake_engine::program::PrintingFilter::HasHat { negated: *negated };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::Premium => {
+                let pf = spellwake_engine::program::PrintingFilter::Premium;
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::IsCombined => {
+                sel.is_combined = true;
+            }
+            v2::FilterPredicate::HasFlavorText(expected) => {
+                let pf = spellwake_engine::program::PrintingFilter::HasFlavorText(*expected);
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::IsWordy => {
+                let pf = spellwake_engine::program::PrintingFilter::IsWordy;
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::InWinningDeckOfEvent(event) => {
+                let Some(fp) = spellwake_engine::program::AsciiTagFingerprint::from_tag(event)
+                else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                };
+                let pf = spellwake_engine::program::PrintingFilter::InWinningDeckOfEvent(fp);
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::RefersToInRulesText(inner) => {
+                let (any_types, artifact_subtype) = collect_rules_text_ref(inner);
+                if any_types.is_empty() && artifact_subtype.is_none() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                let pf = spellwake_engine::program::PrintingFilter::RulesTextRefersTo {
+                    any_types,
+                    artifact_subtype,
+                };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::CastByPlayerWearing {
+                clothing,
+                min_items,
+            } => {
+                ctx.require_tabletop_honor_system()?;
+                let tag = format!("{clothing:?}").to_ascii_lowercase();
+                let (Some(fp), Ok(min)) = (
+                    spellwake_engine::program::AsciiTagFingerprint::from_tag(&tag),
+                    u8::try_from(*min_items),
+                ) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                };
+                let tf = spellwake_engine::program::TabletopObjectFilter::CastByPlayerWearing {
+                    clothing_tag: fp,
+                    min_items: min,
+                };
+                if sel.tabletop.is_some() && sel.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.tabletop = Some(tf);
+            }
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:selector:unsupported-predicate",
@@ -12608,6 +13178,7 @@ fn lower_shared_property(
         v2::SharedProperty::LandType => Some(P::LandType),
         v2::SharedProperty::Name => Some(P::Name),
         v2::SharedProperty::ManaValue => Some(P::ManaValue),
+        v2::SharedProperty::Artist => Some(P::Artist),
         _ => None,
     }
 }

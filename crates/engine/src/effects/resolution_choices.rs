@@ -747,6 +747,10 @@ impl EffectWindow {
                 .characteristics
                 .challenge_deck_seat
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
+            ResolvingPlayer::PersonOutsideTheGame => self
+                .characteristics
+                .tabletop_external_chooser_seat
+                .unwrap_or_else(|| entry.controller()),
             ResolvingPlayer::EnchantedPlayer => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }

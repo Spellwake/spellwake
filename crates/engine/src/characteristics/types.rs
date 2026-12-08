@@ -1826,6 +1826,15 @@ pub struct PermanentSelector {
     /// Restrict the matched set to objects tying for the longest English name among all
     /// objects matching the rest of this selector (e.g. `Angelic Harold`).
     pub longest_name_among_matching: bool,
+    /// Restrict the matched set to objects tying for the lowest numeric collector number among
+    /// all objects matching the rest of this selector (e.g. `First Come, First Served`).
+    pub lowest_collector_number_among_matching: bool,
+    /// Optional printed/art/text/format metadata predicate on this selector (e.g. `Goblin Haberdasher`, `Super Secret Tech`).
+    pub printing: Option<crate::program::PrintingFilter>,
+    /// Optional strictly isolated Tabletop Honor System predicate on this selector.
+    pub tabletop: Option<crate::program::TabletopObjectFilter>,
+    /// Require this permanent to be a combined/augmented creature (`Grusilda, Monster Masher`).
+    pub is_combined: bool,
     /// Require this permanent not to have been cast from its controller's hand (including not cast at all).
     pub not_cast_from_hand: bool,
     /// Match token or nontoken permanents by their physical identity.
@@ -1998,6 +2007,10 @@ impl Default for PermanentSelector {
             requires_tapped: false,
             sole_controlled_creature: false,
             longest_name_among_matching: false,
+            lowest_collector_number_among_matching: false,
+            printing: None,
+            tabletop: None,
+            is_combined: false,
             not_cast_from_hand: false,
             token: None,
             required_supertypes: BTreeSet::new(),
@@ -3965,6 +3978,12 @@ pub struct ObjectCharacteristics {
     pub solved: bool,
     /// True if this permanent was exerted this turn (CR 701.39).
     pub exerted: bool,
+    /// True if this permanent is a combined/augmented creature (`Grusilda, Monster Masher`).
+    pub is_combined: bool,
+    /// Optional printed/physical metadata projected from this object's base program.
+    pub printing_metadata: Option<Box<crate::program::PrintingMetadata>>,
+    /// Optional extended printed/art/text/format metadata projected from this object's base program.
+    pub extended_printing_metadata: Option<Box<crate::program::ExtendedPrintingMetadata>>,
     pub object: ObjectId,
     /// Speed of the controller after applying control-changing effects.
     pub controller_speed: u8,

@@ -4964,6 +4964,10 @@ impl EffectWindow {
                 .characteristics
                 .challenge_deck_seat
                 .ok_or(EffectError::InvalidResolvingPlayer),
+            ResolvingPlayer::PersonOutsideTheGame => Ok(self
+                .characteristics
+                .tabletop_external_chooser_seat
+                .unwrap_or(rep.controller)),
             ResolvingPlayer::EnchantedPlayer => Ok(rep
                 .source
                 .and_then(|s| self.characteristics.attachments.get(&s).copied())

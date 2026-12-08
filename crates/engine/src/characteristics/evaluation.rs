@@ -404,6 +404,9 @@ pub(crate) fn evaluate(
                 .is_some_and(RulesInteger::is_positive),
             solved: world.state.solved_cases.contains(&physical_id),
             exerted: world.state.exerted_objects_this_turn.contains(&physical_id),
+            is_combined: world.state.combined_permanents.contains(&physical_id),
+            printing_metadata: program.printing_metadata.clone(),
+            extended_printing_metadata: program.extended_printing_metadata.clone(),
             attached_to: world.state.attachments.get(&physical.id()).copied(),
             object: physical.id(),
             zone: physical.zone(),
@@ -3356,6 +3359,36 @@ pub(super) fn select_affected(
                         })
                 })
                 && (!selector.not_cast_from_hand || !object.cast_from_hand)
+                && (!selector.is_combined || object.is_combined)
+                && selector.printing.is_none_or(|pf| {
+                    if let Some(st) = state {
+                        st.matches_printing_metadata_with_source(
+                            pf,
+                            object.printing_metadata.as_deref(),
+                            object.extended_printing_metadata.as_deref(),
+                            Some(*id),
+                            Some(source),
+                        )
+                        .unwrap_or(true)
+                    } else {
+                        crate::program::matches_static_printing_metadata(
+                            pf,
+                            object.printing_metadata.as_deref(),
+                            object.extended_printing_metadata.as_deref(),
+                        )
+                        .unwrap_or(false)
+                    }
+                })
+                && selector.tabletop.is_none_or(|tf| {
+                    state.is_some_and(|st| {
+                        st.matches_tabletop_filter(
+                            tf,
+                            Some(*id),
+                            object.controller.or(Some(object.owner)),
+                            &object.current_colors,
+                        )
+                    })
+                })
                 && (selector.extra_flags.is_empty()
                     || super::world_eval::matches_selector_extra_flags(
                         selector.extra_flags,
@@ -3387,6 +3420,30 @@ pub(super) fn select_affected(
                 })
         })
         .collect();
+    if selector.lowest_collector_number_among_matching {
+        let min_cn = matched
+            .iter()
+            .filter_map(|id| {
+                objects
+                    .get(id)
+                    .and_then(|o| o.printing_metadata.as_deref())
+                    .and_then(crate::program::PrintingMetadata::collector_number_value)
+            })
+            .min();
+        return match min_cn {
+            Some(min_val) => matched
+                .into_iter()
+                .filter(|id| {
+                    objects
+                        .get(id)
+                        .and_then(|o| o.printing_metadata.as_deref())
+                        .and_then(crate::program::PrintingMetadata::collector_number_value)
+                        == Some(min_val)
+                })
+                .collect(),
+            None => BTreeSet::new(),
+        };
+    }
     if selector.longest_name_among_matching {
         let ids: Vec<ObjectId> = matched.into_iter().collect();
         return crate::toolbox::query::filter_ids_by_name_extremum(

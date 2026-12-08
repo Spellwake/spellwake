@@ -1750,6 +1750,7 @@ impl ValueExpr {
                     | ResolvingPlayer::DefendingPlayer
                     | ResolvingPlayer::SourceOwner
                     | ResolvingPlayer::ChallengeDeck
+                    | ResolvingPlayer::PersonOutsideTheGame
             )
         };
         let world_filter =
@@ -2158,6 +2159,7 @@ impl ValueExpr {
                     | ResolvingPlayer::TargetOwner
                     | ResolvingPlayer::SourceOwner
                     | ResolvingPlayer::ChallengeDeck
+                    | ResolvingPlayer::PersonOutsideTheGame
             )
         };
         let world_filter = |f: &ObjectFilter| {

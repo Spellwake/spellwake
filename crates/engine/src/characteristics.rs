@@ -813,6 +813,35 @@ pub(crate) struct CharacteristicState {
     /// Mirror of object-scoped integer `StateTrack` entries for pure world evaluation
     /// (e.g. as-enters sacrificed count or convoked count read by static CDAs).
     pub(crate) object_state_track_ints: BTreeMap<(ObjectId, String), RulesInteger>,
+    /// Objects put onto the battlefield by a source object's ability during the current turn
+    /// (`Ordinary Pony`: `NOT_PUT_ONTO_BATTLEFIELD_WITH_SOURCE_THIS_TURN`).
+    pub(crate) put_onto_battlefield_by_source_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Combined/augmented permanents (`Grusilda, Monster Masher`: `IS_COMBINED`).
+    pub(crate) combined_permanents: BTreeSet<ObjectId>,
+    /// Side assignment (false = left, true = right) per `(source_id, creature_id)` (`Problematic Volcano`).
+    pub(crate) volcano_side_by_source: BTreeMap<(ObjectId, ObjectId), bool>,
+    /// Artist chosen for a source object (`Graphic Violence`, `Mana Flair`, etc.).
+    pub(crate) entry_chosen_artists: BTreeMap<ObjectId, String>,
+    /// Art tag/object chosen for a source object (`Ignacio of Myra's Marvels`).
+    pub(crate) entry_chosen_art_tags: BTreeMap<ObjectId, String>,
+    /// Watermark chosen for a source object.
+    pub(crate) entry_chosen_watermarks: BTreeMap<ObjectId, String>,
+    /// Border chosen for a source object.
+    pub(crate) entry_chosen_borders: BTreeMap<ObjectId, crate::program::CardBorderFilter>,
+    /// Rarity chosen for a source object.
+    pub(crate) entry_chosen_rarities: BTreeMap<ObjectId, crate::program::CardRarity>,
+    /// Tabletop Honor System: colors of clothing worn by each seat (`Prismatic Wardrobe`).
+    pub(crate) tabletop_player_clothing_colors: BTreeMap<SeatId, crate::program::ColorMask>,
+    /// Tabletop Honor System: count of worn clothing items per `(seat, category_lowercase)` (`Ladies' Knight`).
+    pub(crate) tabletop_player_attire_counts: BTreeMap<(SeatId, String), u8>,
+    /// Tabletop Honor System: permanents physically touched by a thrown card (`Knife and Death`).
+    pub(crate) tabletop_thrown_card_touched: BTreeSet<ObjectId>,
+    /// Tabletop Honor System: permanents completely covered by dropped cards (`Landfill`).
+    pub(crate) tabletop_dropped_card_covered: BTreeSet<ObjectId>,
+    /// Tabletop Honor System: optional seat acting as a person outside the game (`PersonOutsideTheGame`).
+    pub(crate) tabletop_external_chooser_seat: Option<SeatId>,
+    /// Tabletop Honor System: seats participating in visible/audible Un-games (`UnGamePlayer`).
+    pub(crate) tabletop_un_game_seats: BTreeSet<SeatId>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
@@ -1172,6 +1201,20 @@ impl Default for CharacteristicState {
             next_world_tenure: 1,
             world_tenures: BTreeMap::new(),
             object_state_track_ints: BTreeMap::new(),
+            put_onto_battlefield_by_source_this_turn: BTreeMap::new(),
+            combined_permanents: BTreeSet::new(),
+            volcano_side_by_source: BTreeMap::new(),
+            entry_chosen_artists: BTreeMap::new(),
+            entry_chosen_art_tags: BTreeMap::new(),
+            entry_chosen_watermarks: BTreeMap::new(),
+            entry_chosen_borders: BTreeMap::new(),
+            entry_chosen_rarities: BTreeMap::new(),
+            tabletop_player_clothing_colors: BTreeMap::new(),
+            tabletop_player_attire_counts: BTreeMap::new(),
+            tabletop_thrown_card_touched: BTreeSet::new(),
+            tabletop_dropped_card_covered: BTreeSet::new(),
+            tabletop_external_chooser_seat: None,
+            tabletop_un_game_seats: BTreeSet::new(),
         }
     }
 }
@@ -1182,6 +1225,174 @@ impl CharacteristicState {
             .get(&(object, name.to_owned()))
             .cloned()
             .unwrap_or_else(|| 0.into())
+    }
+
+    /// Evaluate a [`crate::program::PrintingFilter`] against optional printed & extended metadata,
+    /// taking into account source choices and hat stickers.
+    #[must_use]
+    pub(crate) fn matches_printing_metadata_with_source(
+        &self,
+        filter: crate::program::PrintingFilter,
+        pm: Option<&crate::program::PrintingMetadata>,
+        ext: Option<&crate::program::ExtendedPrintingMetadata>,
+        candidate_id: Option<ObjectId>,
+        source: Option<ObjectId>,
+    ) -> Option<bool> {
+        use crate::program::{BorderColor, CardBorderFilter, PrintingFilter};
+        if let PrintingFilter::HasHat { negated } = filter {
+            let art_hat = ext.is_some_and(|e| {
+                e.art_tags
+                    .iter()
+                    .any(|t| t.trim().eq_ignore_ascii_case("hat"))
+            });
+            let sticker_hat = candidate_id.is_some_and(|id| {
+                self.name_stickers
+                    .get(&id)
+                    .is_some_and(|v| v.iter().any(|s| s.to_ascii_lowercase().contains("hat")))
+                    || self
+                        .object_state_track_ints
+                        .get(&(id, "hat_sticker".to_owned()))
+                        .is_some_and(RulesInteger::is_positive)
+            });
+            let has_hat = art_hat || sticker_hat;
+            return Some(if negated { !has_hat } else { has_hat });
+        }
+        if let Some(static_ok) = crate::program::matches_static_printing_metadata(filter, pm, ext) {
+            return Some(static_ok);
+        }
+        match filter {
+            PrintingFilter::ChosenBorder => {
+                let chosen = source.and_then(|s| self.entry_chosen_borders.get(&s).copied())?;
+                let ok = match chosen {
+                    CardBorderFilter::Black => {
+                        pm.and_then(|m| m.border_color) == Some(BorderColor::Black)
+                    }
+                    CardBorderFilter::White => {
+                        pm.and_then(|m| m.border_color) == Some(BorderColor::White)
+                    }
+                    CardBorderFilter::Silver => {
+                        pm.and_then(|m| m.border_color) == Some(BorderColor::Silver)
+                    }
+                    CardBorderFilter::SilverOrAcorn => {
+                        pm.and_then(|m| m.border_color) == Some(BorderColor::Silver)
+                            || ext.is_some_and(|e| e.is_acorn)
+                    }
+                };
+                Some(ok)
+            }
+            PrintingFilter::HasChosenWatermark => {
+                let chosen = source.and_then(|s| self.entry_chosen_watermarks.get(&s))?;
+                Some(
+                    pm.and_then(|m| m.watermark.as_deref())
+                        .is_some_and(|w| w.trim().eq_ignore_ascii_case(chosen.trim())),
+                )
+            }
+            PrintingFilter::ChosenRarity => {
+                let chosen = source.and_then(|s| self.entry_chosen_rarities.get(&s).copied())?;
+                Some(ext.and_then(|e| e.rarity) == Some(chosen))
+            }
+            PrintingFilter::FlavorTextLinesChosenNumber(None) => {
+                let chosen = source.and_then(|s| self.entry_chosen_number(s))?;
+                Some(ext.is_some_and(|e| u32::from(e.flavor_text_lines) == chosen))
+            }
+            PrintingFilter::ChosenArtTag => {
+                let chosen = source.and_then(|s| self.entry_chosen_art_tags.get(&s))?;
+                Some(ext.is_some_and(|e| {
+                    e.art_tags
+                        .iter()
+                        .any(|t| t.trim().eq_ignore_ascii_case(chosen.trim()))
+                }))
+            }
+            PrintingFilter::ArtistChosen(None) => {
+                let chosen = source.and_then(|s| self.entry_chosen_artists.get(&s))?;
+                Some(
+                    pm.and_then(|m| m.artist.as_deref())
+                        .is_some_and(|a| a.trim().eq_ignore_ascii_case(chosen.trim())),
+                )
+            }
+            PrintingFilter::CollectorNumberMatchesChosenValue => {
+                let cn = pm.and_then(crate::program::PrintingMetadata::collector_number_value)?;
+                if let Some(opt) = source.and_then(|s| self.entry_option_choices.get(&s).copied()) {
+                    return Some(if opt == 0 {
+                        !cn.is_multiple_of(2)
+                    } else {
+                        cn.is_multiple_of(2)
+                    });
+                }
+                let chosen = source.and_then(|s| self.entry_chosen_number(s))?;
+                Some(cn == chosen)
+            }
+            PrintingFilter::FlavorTextLinesChosenNumber(Some(_))
+            | PrintingFilter::ArtistChosen(Some(_))
+            | PrintingFilter::SharesArtistInGroup
+            | PrintingFilter::DoesNotShareArtWithControlledPermanent
+            | PrintingFilter::MostLinesInTextBox
+            | PrintingFilter::LowestCollectorNumber => None,
+            _ => Some(false),
+        }
+    }
+
+    /// Evaluate a [`crate::program::PrintingFilter`] against a candidate object's [`crate::program::Program`],
+    /// taking into account source choices, hat stickers, and static printing metadata.
+    #[must_use]
+    pub(crate) fn matches_printing_filter_with_source(
+        &self,
+        filter: crate::program::PrintingFilter,
+        program: &crate::program::Program,
+        candidate_id: Option<ObjectId>,
+        source: Option<ObjectId>,
+    ) -> Option<bool> {
+        self.matches_printing_metadata_with_source(
+            filter,
+            program.printing_metadata.as_deref(),
+            program.extended_printing_metadata.as_deref(),
+            candidate_id,
+            source,
+        )
+    }
+
+    /// Evaluate a [`crate::program::TabletopObjectFilter`] against a candidate object.
+    #[must_use]
+    pub(crate) fn matches_tabletop_filter(
+        &self,
+        filter: crate::program::TabletopObjectFilter,
+        candidate_id: Option<ObjectId>,
+        controller_or_caster: Option<SeatId>,
+        colors: &BTreeSet<Color>,
+    ) -> bool {
+        use crate::program::TabletopObjectFilter;
+        match filter {
+            TabletopObjectFilter::CastByPlayerWearing {
+                clothing_tag,
+                min_items,
+            } => controller_or_caster.is_some_and(|seat| {
+                self.tabletop_player_attire_counts
+                    .iter()
+                    .any(|((s, tag), &count)| {
+                        *s == seat && clothing_tag.matches(tag) && count >= min_items
+                    })
+            }),
+            TabletopObjectFilter::DoesNotShareColorWithControllerClothing => {
+                let worn = controller_or_caster
+                    .and_then(|seat| self.tabletop_player_clothing_colors.get(&seat).copied())
+                    .unwrap_or(crate::program::ColorMask::EMPTY);
+                worn.matches_none(colors)
+            }
+            TabletopObjectFilter::TouchedByThrownCard => {
+                candidate_id.is_some_and(|id| self.tabletop_thrown_card_touched.contains(&id))
+            }
+            TabletopObjectFilter::CompletelyCoveredByDroppedCards => {
+                candidate_id.is_some_and(|id| self.tabletop_dropped_card_covered.contains(&id))
+            }
+            TabletopObjectFilter::InAnyGameVisibleFromSeat => {
+                if self.tabletop_un_game_seats.is_empty() {
+                    true
+                } else {
+                    controller_or_caster
+                        .is_some_and(|seat| self.tabletop_un_game_seats.contains(&seat))
+                }
+            }
+        }
     }
 
     pub(crate) fn set_object_state_track_int(

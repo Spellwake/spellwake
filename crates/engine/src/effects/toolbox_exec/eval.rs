@@ -901,6 +901,30 @@ impl EffectWindow {
                 }
                 return Ok(out);
             }
+            PlayerSelector::TeamMembersOf { base, include_self } => {
+                let anchors = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                for seat in self.window.apnap_players()? {
+                    let matches = anchors.iter().any(|&anchor| {
+                        (*include_self || seat != anchor)
+                            && crate::variants::are_teammates(&self.seat_teams, anchor, seat)
+                    });
+                    if matches && !out.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::TabletopUnGamePlayers => {
+                for seat in self.window.apnap_players()? {
+                    if (self.characteristics.tabletop_un_game_seats.is_empty()
+                        || self.characteristics.tabletop_un_game_seats.contains(&seat))
+                        && !out.contains(&seat)
+                    {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
             PlayerSelector::WithDesignation { base, designation } => {
                 let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
                 let holder = match designation {

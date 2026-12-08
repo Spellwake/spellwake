@@ -1037,6 +1037,17 @@ pub(super) fn matches_evaluated_permanent(
                     .and_then(RulesInteger::to_usize)
                     .and_then(crate::program::decode_chosen_letter)
                     .is_some_and(|ch| name_rule.matches_with_letter(&candidate.current_names, ch))
+            } else if let crate::program::NameRuleFilter::LetterCountCompareSource(op) = name_rule {
+                after.evaluated.get(source.object.id()).is_some_and(|src| {
+                    op.evaluate(
+                        &RulesInteger::from_usize(crate::program::count_letters_in_names(
+                            &candidate.current_names,
+                        )),
+                        &RulesInteger::from_usize(crate::program::count_letters_in_names(
+                            &src.current_names,
+                        )),
+                    )
+                })
             } else {
                 false
             };
@@ -1051,6 +1062,47 @@ pub(super) fn matches_evaluated_permanent(
             if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
                 return false;
             }
+        }
+        if let Some(pf) = c.printing {
+            let ok = after
+                .characteristics
+                .matches_printing_metadata_with_source(
+                    pf,
+                    candidate.printing_metadata.as_deref(),
+                    candidate.extended_printing_metadata.as_deref(),
+                    Some(candidate.object),
+                    Some(source.object.id()),
+                )
+                .unwrap_or(false);
+            if !ok {
+                return false;
+            }
+        }
+        if let Some(tf) = c.tabletop
+            && !after.characteristics.matches_tabletop_filter(
+                tf,
+                Some(candidate.object),
+                candidate.controller.or(Some(candidate.owner)),
+                &candidate.current_colors,
+            )
+        {
+            return false;
+        }
+        if c.extra_flags.contains(
+            crate::program::ExtraObjectFlags::NOT_PUT_ONTO_BATTLEFIELD_WITH_SOURCE_THIS_TURN,
+        ) && after
+            .characteristics
+            .put_onto_battlefield_by_source_this_turn
+            .get(&source.object.id())
+            .is_some_and(|set| set.contains(&candidate.object))
+        {
+            return false;
+        }
+        if c.extra_flags
+            .contains(crate::program::ExtraObjectFlags::IS_COMBINED)
+            && !candidate.is_combined
+        {
+            return false;
         }
         if let Some(kind) = c.required_counter_kind
             && !after
@@ -8654,6 +8706,38 @@ fn matches_cast_spell_filter(
                 return false;
             }
             c.name_rule = None;
+        }
+        if let Some(pf) = c.printing {
+            let spell_prog = after
+                .cards
+                .get(cast.spell().object.id())
+                .and_then(|obj| obj.base_program(after.programs));
+            let ok = spell_prog.is_some_and(|prog| {
+                after
+                    .characteristics
+                    .matches_printing_filter_with_source(
+                        pf,
+                        prog,
+                        Some(cast.spell().object.id()),
+                        Some(source.object.id()),
+                    )
+                    .unwrap_or(false)
+            });
+            if !ok {
+                return false;
+            }
+            c.printing = None;
+        }
+        if let Some(tf) = c.tabletop {
+            if !after.characteristics.matches_tabletop_filter(
+                tf,
+                Some(cast.spell().object.id()),
+                cast.spell().object.controller(),
+                &cast.spell().colors,
+            ) {
+                return false;
+            }
+            c.tabletop = None;
         }
         SpellFilter {
             object: ObjectFilter::Clause(c),

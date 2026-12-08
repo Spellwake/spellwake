@@ -40204,7 +40204,11 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::SubgameWinners
         | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
-        | PlayerSelector::TeamMembers { .. } => {}
+        | PlayerSelector::TeamMembers { .. }
+        | PlayerSelector::TabletopUnGamePlayers => {}
+        PlayerSelector::TeamMembersOf { base, .. } => {
+            rewrite_player_selector_target_refs(base, slot, is_player_slot);
+        }
         PlayerSelector::LastDamageSourceController { recipient, .. } => {
             rewrite_player_selector_target_refs(recipient, slot, is_player_slot);
         }

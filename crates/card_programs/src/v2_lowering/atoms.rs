@@ -2894,6 +2894,14 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::OtherChosenPlayer if ctx.in_trigger && ctx.trigger_has_participant => {
             Ok(ResolvingPlayer::UniqueRelatedPlayer)
         }
+        v2::PlayerRef::PersonOutsideTheGame | v2::PlayerRef::ChosenPersonOutsideTheGame => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(ResolvingPlayer::PersonOutsideTheGame)
+        }
+        v2::PlayerRef::UnGamePlayer { targeted: true, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            lower_resolving_player(v2::PlayerRef::TargetPlayer, acc, ctx)
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer
@@ -2914,9 +2922,9 @@ pub(crate) fn lower_resolving_player(
         | v2::PlayerRef::PlayerWithLowestDieResult
         | v2::PlayerRef::TargetPlayersTeam
         | v2::PlayerRef::ThatPlayersTeammates
-        | v2::PlayerRef::PersonOutsideTheGame
-        | v2::PlayerRef::ChosenPersonOutsideTheGame
-        | v2::PlayerRef::UnGamePlayer { .. }
+        | v2::PlayerRef::UnGamePlayer {
+            targeted: false, ..
+        }
         | v2::PlayerRef::StonedPlayers => Err(LoweringError::Unsupported("v2:stage4c:player-ref")),
     }
 }
@@ -3288,6 +3296,36 @@ pub(crate) fn lower_player_ref(
         }
         v2::PlayerRef::SubgameWinner => Ok(PlayerSelector::SubgameWinners),
         v2::PlayerRef::EachSubgameNonWinner => Ok(PlayerSelector::SubgameNonWinners),
+        v2::PlayerRef::ThatPlayersTeammates => {
+            let base = lower_player_ref(v2::PlayerRef::ThatPlayer, acc, ctx)?;
+            Ok(PlayerSelector::TeamMembersOf {
+                base: Box::new(base),
+                include_self: false,
+            })
+        }
+        v2::PlayerRef::TargetPlayersTeam => {
+            let base = lower_player_ref(v2::PlayerRef::TargetPlayer, acc, ctx)?;
+            Ok(PlayerSelector::TeamMembersOf {
+                base: Box::new(base),
+                include_self: true,
+            })
+        }
+        v2::PlayerRef::PersonOutsideTheGame | v2::PlayerRef::ChosenPersonOutsideTheGame => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(PlayerSelector::Resolving(
+                ResolvingPlayer::PersonOutsideTheGame,
+            ))
+        }
+        v2::PlayerRef::UnGamePlayer {
+            targeted: false, ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(PlayerSelector::TabletopUnGamePlayers)
+        }
+        v2::PlayerRef::UnGamePlayer { targeted: true, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            lower_player_ref(v2::PlayerRef::TargetPlayer, acc, ctx)
+        }
         v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
             if matches!(player, v2::PlayerRef::ThosePlayers)
                 && ctx.bindings.those_players_secret_min_tied
@@ -3602,6 +3640,10 @@ pub(crate) fn lower_world_resolving_player(
         v2::PlayerRef::OtherChosenPlayer if ctx.in_trigger && ctx.trigger_has_participant => {
             Ok(ResolvingPlayer::UniqueRelatedPlayer)
         }
+        v2::PlayerRef::PersonOutsideTheGame | v2::PlayerRef::ChosenPersonOutsideTheGame => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(ResolvingPlayer::PersonOutsideTheGame)
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer
@@ -3622,8 +3664,6 @@ pub(crate) fn lower_world_resolving_player(
         | v2::PlayerRef::PlayerWithLowestDieResult
         | v2::PlayerRef::TargetPlayersTeam
         | v2::PlayerRef::ThatPlayersTeammates
-        | v2::PlayerRef::PersonOutsideTheGame
-        | v2::PlayerRef::ChosenPersonOutsideTheGame
         | v2::PlayerRef::UnGamePlayer { .. }
         | v2::PlayerRef::StonedPlayers => Err(LoweringError::Unsupported("v2:stage4c:player-ref")),
     }
@@ -6301,9 +6341,46 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::LastDamageSourceController { .. } => Err(LoweringError::Unsupported(
             "v2:subject:last-damage-source-controller",
         )),
-        v2::SubjectRef::DroppedCards
-        | v2::SubjectRef::ClosestPermanentPointedTo
-        | v2::SubjectRef::CardFromOutsideGame => {
+        v2::SubjectRef::DroppedCards => {
+            ctx.require_tabletop_honor_system()?;
+            if let Some(binding) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(binding))
+            } else {
+                Ok(ObjectQuery::LastMoved)
+            }
+        }
+        v2::SubjectRef::ClosestPermanentPointedTo => {
+            ctx.require_tabletop_honor_system()?;
+            let slot = ctx.alloc_binding()?;
+            let mut domain_clause = spellwake_engine::program::ObjectClause::any();
+            domain_clause.source_relation =
+                spellwake_engine::program::SourceRelation::OtherThanAbilitySource;
+            let domain_filter = EngineObjectFilter::from_clause(domain_clause);
+            acc.push(Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                        query: ObjectQuery::zone(QueryZone::Battlefield, domain_filter),
+                        min: Box::new(EngineValueExpr::literal(1)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            )));
+            ctx.last_moved_binding = Some(slot);
+            Ok(ObjectQuery::Bound(slot))
+        }
+        v2::SubjectRef::CardFromOutsideGame => {
             Err(LoweringError::Unsupported("v2:subject:wave5-unsupported"))
         }
     }
@@ -6645,7 +6722,15 @@ pub(crate) fn lower_anaphora_to_query(
             }
             if ctx.link_exiles_to_source
                 && ctx.in_trigger
-                && matches!(anaph, v2::AnaphoraRef::Them | v2::AnaphoraRef::ThoseCards)
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::TheExiledCard
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::It
+                )
             {
                 return Ok(ObjectQuery::LinkedExile { group: None });
             }
