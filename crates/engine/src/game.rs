@@ -935,6 +935,89 @@ impl GameState {
             .configure_hidden_agenda(object, chosen_name)?;
         Ok(self)
     }
+    /// Place a Double Agenda Conspiracy face down in the command zone with two distinct secretly
+    /// chosen card names before the game begins (CR 702.105b).
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not a Double Agenda Conspiracy in the command zone or if
+    /// the two names are identical/empty.
+    pub fn with_double_agenda(
+        mut self,
+        object: ObjectId,
+        first_name: impl Into<String>,
+        second_name: impl Into<String>,
+    ) -> Result<Self, GameError> {
+        self.execution
+            .setup_double_agenda(object, first_name, second_name)?;
+        Ok(self)
+    }
+    /// Borrow the game's draft-phase and pre-game note store.
+    #[must_use]
+    pub fn draft_notes(&self) -> &crate::draft_notes::DraftNoteStore {
+        self.execution.draft_notes()
+    }
+    /// Mutably borrow the game's draft-phase and pre-game note store.
+    pub fn draft_notes_mut(&mut self) -> &mut crate::draft_notes::DraftNoteStore {
+        self.execution.draft_notes_mut()
+    }
+    /// Record a pre-game number choice for a Conspiracy with `BeforeOpeningHandNumberChoice`
+    /// (e.g. Emissary's Ploy).
+    ///
+    /// # Errors
+    /// Returns an error if the value is not in the Conspiracy's allowed choices.
+    pub fn choose_pregame_number(&mut self, object: ObjectId, value: u8) -> Result<(), GameError> {
+        self.execution.choose_pregame_number(object, value)?;
+        Ok(())
+    }
+    /// Opt this game into CR 407 ante rules.
+    pub fn enable_ante(&mut self) {
+        self.execution.set_playing_for_ante(true);
+    }
+    /// Whether CR 407 ante rules are enabled for this game.
+    #[must_use]
+    pub fn is_playing_for_ante(&self) -> bool {
+        self.execution.is_playing_for_ante()
+    }
+    /// Whether Camouflage's turn-scoped random blocker-pile replacement is active.
+    #[must_use]
+    pub fn camouflage_blockers_active(&self) -> bool {
+        self.execution.camouflage_blockers_active()
+    }
+    /// Resolve Camouflage's blocker-pile random assignment for `defender`.
+    ///
+    /// # Errors
+    /// Returns an error if Camouflage is not active, pile count mismatches attackers,
+    /// or a creature appears in more piles than it can block.
+    pub fn resolve_camouflage_blocker_piles(
+        &self,
+        defender: SeatId,
+        piles: &[Vec<ObjectId>],
+        seed: u64,
+    ) -> Result<Vec<(ObjectId, ObjectId)>, GameError> {
+        Ok(self
+            .execution
+            .resolve_camouflage_blocker_piles(defender, piles, seed)?)
+    }
+    /// Net minimum deck size delta for `seat` from face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn minimum_deck_size_delta(&self, seat: SeatId) -> i16 {
+        self.execution.minimum_deck_size_delta(seat)
+    }
+    /// Starting hand size override for `seat` from face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn starting_hand_size_override(&self, seat: SeatId) -> Option<u8> {
+        self.execution.starting_hand_size_override(seat)
+    }
+    /// Additional opening hands granted to `seat` by face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn additional_opening_hands(&self, seat: SeatId) -> Vec<u8> {
+        self.execution.additional_opening_hands(seat)
+    }
+    /// Seats owning a face-up `Power Play` (`YouAreStartingPlayer`) Conspiracy in the command zone.
+    #[must_use]
+    pub fn starting_player_conspiracy_seats(&self) -> Vec<SeatId> {
+        self.execution.starting_player_conspiracy_seats()
+    }
     /// Start a constructed Commander game with the declared command cards face up.
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
     ///

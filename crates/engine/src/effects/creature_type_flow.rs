@@ -4633,6 +4633,101 @@ impl EffectWindow {
                     let is_starting = self.characteristics.starting_player_seat == Some(seat);
                     Ok(i64::from(is_starting).into())
                 }
+                PlayerStatExpr::DraftNotedMaxNumber { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .highest_noted_number(seat, card_name),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::DraftRemovedCardCount { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(RulesInteger::from_usize(
+                        self.characteristics
+                            .draft_notes
+                            .removed_from_draft_count(seat, card_name),
+                    ))
+                }
+                PlayerStatExpr::DraftGuessedCorrectly { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .guessed_correctly(seat, card_name),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::DraftRemovedWithKeyword {
+                    player,
+                    card_name,
+                    keyword,
+                    creature_only,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .removed_from_draft_with_keyword(
+                                seat,
+                                card_name,
+                                *keyword,
+                                *creature_only,
+                            ),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::AllPoolCardsInLibraryOrCommand(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let ok = !self
+                        .characteristics
+                        .draft_notes
+                        .pool_has_excluded_cards(seat)
+                        && !self.window.cards().iter().any(|card| {
+                            card.zone() == crate::object_identity::ObjectZone::OutsideTheGame(seat)
+                        });
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::PhysicalFlipTurnedOver => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let ok = self
+                        .characteristics
+                        .last_physical_flip_turned_over
+                        .get(&src)
+                        .copied()
+                        .unwrap_or(false);
+                    Ok(i64::from(ok).into())
+                }
                 PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
                         crate::program::AffectedPlayers::BoundSlot(slot) => cursor

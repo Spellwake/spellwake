@@ -2606,7 +2606,7 @@ pub(super) fn select_affected(
                     ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
                     ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
                     ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
-                    ObjectZone::OutsideTheGame(_) => 0,
+                    ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
                 };
                 let seat = match o.zone {
                     ObjectZone::Battlefield | ObjectZone::Stack => o.controller.unwrap_or(o.owner),
@@ -3024,6 +3024,36 @@ pub(super) fn select_affected(
                         .get(&source)
                         .and_then(|src| src.entry_color)
                         .is_some_and(|c| object.current_colors.contains(&c)))
+                && selector.draft_filter.as_deref().is_none_or(|df| {
+                    df.noted_creature_type_for
+                        .as_deref()
+                        .is_none_or(|card_name| {
+                            state.is_some_and(|st| {
+                                st.draft_notes.has_noted_creature_type(
+                                    controller,
+                                    card_name,
+                                    &object.current_creature_subtypes,
+                                )
+                            })
+                        })
+                        && df.noted_name_for.as_deref().is_none_or(|card_name| {
+                            state.is_some_and(|st| {
+                                object.current_names.iter().any(|n| {
+                                    st.draft_notes.has_noted_card_name(
+                                        controller,
+                                        card_name,
+                                        n.as_str(),
+                                    )
+                                })
+                            })
+                        })
+                        && df.colors_for.as_deref().is_none_or(|card_name| {
+                            state.is_some_and(|st| {
+                                let mask = st.draft_notes.noted_colors(controller, card_name);
+                                object.current_colors.iter().any(|c| mask.contains(*c))
+                            })
+                        })
+                })
                 && (!selector.without_counters || !object.has_any_counter)
                 && (!selector.attached_to_source_permanent
                     || object.attached_to == Some(crate::targets::TargetRef::Object(source)))
@@ -5652,7 +5682,7 @@ fn generate(
                                                 ObjectZone::Command => {
                                                     SelectorZoneScope::ZONE_COMMAND
                                                 }
-                                                ObjectZone::OutsideTheGame(_) => 0,
+                                                ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
                                             };
                                             clauses.iter().any(|(filter, mask)| {
                                                 (*mask & zone_bit) != 0

@@ -1029,6 +1029,7 @@ fn collect_query_zone_bindings(zone: &QueryZone, out: &mut BTreeSet<BindingId>) 
         | QueryZone::Exile
         | QueryZone::Stack
         | QueryZone::Command
+        | QueryZone::Ante
         | QueryZone::AllZones => {}
     }
 }
@@ -1065,6 +1066,8 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_player_selector_bindings(base, out);
         }
         PlayerSelector::AttackedByController
+        | PlayerSelector::SubgameWinners
+        | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
         | PlayerSelector::TeamMembers { .. } => {}
         PlayerSelector::LastDamageSourceController {
@@ -1176,8 +1179,13 @@ fn collect_object_mutation_bindings(
         }) => {
             collect_object_query_bindings(attackers, out);
         }
-        ObjectMutation::Control(ControlOp::Exchange { other }) => {
+        ObjectMutation::Control(
+            ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
+        ) => {
             collect_object_query_bindings(other, out);
+        }
+        ObjectMutation::Control(ControlOp::ChangeOwnership { new_owner }) => {
+            collect_player_selector_bindings(new_owner, out);
         }
         ObjectMutation::TokenAttach(crate::toolbox::TokenAttachOp::CreateCopy(spec)) => {
             collect_value_expr_bindings(&spec.count, out);
@@ -1214,6 +1222,20 @@ fn collect_player_mutation_bindings(
             count: amount,
         }) => {
             collect_value_expr_bindings(amount, out);
+        }
+        PlayerMutation::CommitSubgameOutcome {
+            winners_binding, ..
+        } => {
+            out.insert(*winners_binding);
+        }
+        PlayerMutation::CommitPhysicalFlip {
+            turned_over_binding,
+            touched_binding,
+        } => {
+            out.insert(*turned_over_binding);
+            if let Some(tb) = touched_binding {
+                out.insert(*tb);
+            }
         }
         _ => {}
     }

@@ -196,6 +196,7 @@ fn permanent(
         attraction_lights: 0,
         compleated: false,
         draft_metadata: None,
+        requires_ante: false,
         opening_hand_action: crate::program::OpeningHandAction::None,
         nightbound_back: None,
         transform_back: None,

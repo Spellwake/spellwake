@@ -1358,6 +1358,38 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Control(ControlOp::ChangeOwnership { new_owner }) => {
+                let seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    new_owner,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&owner) = seats.first() {
+                    for &obj_id in &selected {
+                        if self.window.cards().get(obj_id).is_some() {
+                            self.window.set_owner(obj_id, owner)?;
+                            succeeded = true;
+                        }
+                    }
+                }
+            }
+            ObjectMutation::Control(ControlOp::ExchangeOwnership { other }) => {
+                let others = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    other,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&first_id) = selected.first()
+                    && let Some(&second_id) = others.first()
+                    && self.window.cards().get(first_id).is_some()
+                    && self.window.cards().get(second_id).is_some()
+                {
+                    self.window.exchange_ownership(first_id, second_id)?;
+                    succeeded = true;
+                }
+            }
             ObjectMutation::Control(ControlOp::Exchange { other }) => {
                 // CR 701.10a: support exchanging control of a bound spell on the stack and a
                 // permanent on the battlefield (e.g. Sudden Substitution).

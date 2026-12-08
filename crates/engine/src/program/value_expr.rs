@@ -664,6 +664,33 @@ pub enum PlayerStatExpr {
     },
     /// `1` if `player` was the starting player of the game (CR 103.2), else `0`.
     IsStartingPlayer(ResolvingPlayer),
+    /// Highest number noted during the draft by `player` for cards named `card_name` (0 if none).
+    DraftNotedMaxNumber {
+        player: ResolvingPlayer,
+        card_name: String,
+    },
+    /// Number of cards removed from the draft by `player` with cards named `card_name`.
+    DraftRemovedCardCount {
+        player: ResolvingPlayer,
+        card_name: String,
+    },
+    /// `1` if `player` guessed correctly during the draft for cards named `card_name`, else `0`.
+    DraftGuessedCorrectly {
+        player: ResolvingPlayer,
+        card_name: String,
+    },
+    /// `1` if `player` removed a card (optionally creature-only) with `keyword` from the draft
+    /// with cards named `card_name`, else `0`.
+    DraftRemovedWithKeyword {
+        player: ResolvingPlayer,
+        card_name: String,
+        keyword: crate::characteristics::KeywordAbility,
+        creature_only: bool,
+    },
+    /// `1` if every card in `player`'s card pool started the game in their library or command zone (Worldknit), else `0`.
+    AllPoolCardsInLibraryOrCommand(ResolvingPlayer),
+    /// `1` if the ability source's most recent physical dexterity flip turned over completely at least once, else `0`.
+    PhysicalFlipTurnedOver,
     /// Number of creatures matching `filter` that attacked under `players`' control this turn.
     AttackedMatchingThisTurn {
         players: super::AffectedPlayers,
@@ -1998,7 +2025,13 @@ impl ValueExpr {
                 }
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => player.is_none_or(world_player),
-                PlayerStatExpr::IsStartingPlayer(player) => world_player(*player),
+                PlayerStatExpr::IsStartingPlayer(player)
+                | PlayerStatExpr::DraftNotedMaxNumber { player, .. }
+                | PlayerStatExpr::DraftRemovedCardCount { player, .. }
+                | PlayerStatExpr::DraftGuessedCorrectly { player, .. }
+                | PlayerStatExpr::DraftRemovedWithKeyword { player, .. }
+                | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(player) => world_player(*player),
+                PlayerStatExpr::PhysicalFlipTurnedOver => true,
                 PlayerStatExpr::DamageDealtThisTurn { subject, .. }
                 | PlayerStatExpr::DamageReceivedThisTurn { subject, .. } => matches!(
                     subject,
@@ -2407,7 +2440,13 @@ impl ValueExpr {
                 }
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => player.is_none_or(trig_player),
-                PlayerStatExpr::IsStartingPlayer(player) => trig_player(*player),
+                PlayerStatExpr::IsStartingPlayer(player)
+                | PlayerStatExpr::DraftNotedMaxNumber { player, .. }
+                | PlayerStatExpr::DraftRemovedCardCount { player, .. }
+                | PlayerStatExpr::DraftGuessedCorrectly { player, .. }
+                | PlayerStatExpr::DraftRemovedWithKeyword { player, .. }
+                | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(player) => trig_player(*player),
+                PlayerStatExpr::PhysicalFlipTurnedOver => true,
                 PlayerStatExpr::DamageDealtThisTurn { subject, .. }
                 | PlayerStatExpr::DamageReceivedThisTurn { subject, .. } => matches!(
                     subject,
@@ -2876,7 +2915,13 @@ impl ValueExpr {
                     | PlayerStatExpr::IsInPhase {
                         player: Some(r), ..
                     }
-                    | PlayerStatExpr::IsStartingPlayer(r) => role_uses(*r),
+                    | PlayerStatExpr::IsStartingPlayer(r)
+                    | PlayerStatExpr::DraftNotedMaxNumber { player: r, .. }
+                    | PlayerStatExpr::DraftRemovedCardCount { player: r, .. }
+                    | PlayerStatExpr::DraftGuessedCorrectly { player: r, .. }
+                    | PlayerStatExpr::DraftRemovedWithKeyword { player: r, .. }
+                    | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(r) => role_uses(*r),
+                    PlayerStatExpr::PhysicalFlipTurnedOver => false,
                     PlayerStatExpr::SpellsCastMatchingThisTurn {
                         players, filter, ..
                     }
@@ -3023,7 +3068,7 @@ impl ValueExpr {
                         ..
                     } => Ok(Some(OperandFamily::GraveyardCard)),
                     BodyTarget::Object {
-                        zone: TargetZone::Exile { .. },
+                        zone: TargetZone::Exile { .. } | TargetZone::Ante,
                         ..
                     } => Ok(Some(OperandFamily::ExiledCard)),
                     BodyTarget::Spell {
@@ -3176,7 +3221,13 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(r)
                 | PlayerStatExpr::CommanderCastCount(r)
                 | PlayerStatExpr::PlayerHasMostLife { player: r, .. }
-                | PlayerStatExpr::IsStartingPlayer(r) => role_family(*r),
+                | PlayerStatExpr::IsStartingPlayer(r)
+                | PlayerStatExpr::DraftNotedMaxNumber { player: r, .. }
+                | PlayerStatExpr::DraftRemovedCardCount { player: r, .. }
+                | PlayerStatExpr::DraftGuessedCorrectly { player: r, .. }
+                | PlayerStatExpr::DraftRemovedWithKeyword { player: r, .. }
+                | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(r) => role_family(*r),
+                PlayerStatExpr::PhysicalFlipTurnedOver => Ok(None),
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => {
                     if let Some(r) = player {
@@ -4121,7 +4172,13 @@ impl ValueExpr {
                         Err(DefinitionError::UnboundResolvingPlayer)
                     }
                 }
-                PlayerStatExpr::IsStartingPlayer(role) => {
+                PlayerStatExpr::PhysicalFlipTurnedOver => Ok(()),
+                PlayerStatExpr::IsStartingPlayer(role)
+                | PlayerStatExpr::DraftNotedMaxNumber { player: role, .. }
+                | PlayerStatExpr::DraftRemovedCardCount { player: role, .. }
+                | PlayerStatExpr::DraftGuessedCorrectly { player: role, .. }
+                | PlayerStatExpr::DraftRemovedWithKeyword { player: role, .. }
+                | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(role) => {
                     if !matches!(
                         role,
                         ResolvingPlayer::Controller

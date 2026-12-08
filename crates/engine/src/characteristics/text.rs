@@ -686,6 +686,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::program::EffectManaYield::Choice { amount, .. }
                     | crate::program::EffectManaYield::LandProducible { amount, .. }
                     | crate::program::EffectManaYield::CommanderIdentity { amount }
+                    | crate::program::EffectManaYield::DraftColorsForCardsNamed { amount, .. }
+                    | crate::program::EffectManaYield::SourceCircledColors { amount }
                     | crate::program::EffectManaYield::SourceChosenColor { amount, .. }
                     | crate::program::EffectManaYield::DistinctColors { amount }
                     | crate::program::EffectManaYield::FilterProducible { amount, .. }
@@ -796,7 +798,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                         rewrite_object_query(change, host);
                     }
                     crate::toolbox::ObjectMutation::Control(
-                        crate::toolbox::ControlOp::Exchange { other },
+                        crate::toolbox::ControlOp::Exchange { other }
+                        | crate::toolbox::ControlOp::ExchangeOwnership { other },
                     ) => {
                         rewrite_object_query(change, other);
                     }

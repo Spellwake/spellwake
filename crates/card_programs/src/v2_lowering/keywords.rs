@@ -4951,6 +4951,22 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::HiddenAgenda => Err(LoweringError::Unsupported("v2:kw:hidden-agenda")),
+        v2::KeywordKind::DoubleAgenda if spec.param.is_none() => {
+            let ab =
+                spellwake_engine::characteristics::StaticContinuousAbility::CommandZoneActive {
+                    id: ctx.alloc_static_id(),
+                    agenda: spellwake_engine::characteristics::AgendaSpec {
+                        hidden: true,
+                        named_slots: 2,
+                    },
+                };
+            if program.continuous.is_none() {
+                program.continuous = Some(ab);
+            } else {
+                program.additional_battlefield_abilities.push(ab);
+            }
+            Ok(())
+        }
         v2::KeywordKind::DoubleAgenda => Err(LoweringError::Unsupported("v2:kw:double-agenda")),
         v2::KeywordKind::Meld => Err(LoweringError::Unsupported("v2:kw:meld")),
         v2::KeywordKind::MoreThanMeetsTheEye => {

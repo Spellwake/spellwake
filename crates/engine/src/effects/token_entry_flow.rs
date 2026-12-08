@@ -72,7 +72,7 @@ impl EffectWindow {
             {
                 return false;
             }
-            if let Some(exact) = c.exact_name
+            if let Some(exact) = c.exact_name()
                 && !exact.matches_exact_names(&program.names)
             {
                 return false;

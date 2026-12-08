@@ -593,7 +593,7 @@ pub(crate) fn matches_compact_clause(
     artifact_subtypes: Option<&BTreeSet<crate::program::ArtifactSubtype>>,
 ) -> bool {
     use crate::program::{SingleSubtype, SubtypeFilter, Supertype};
-    if clause.exact_name.is_some()
+    if clause.name_or_draft.is_some()
         || clause.name_contains.is_some()
         || clause.required_counter_kind.is_some()
         || clause.forbidden_counter_kind.is_some()
@@ -1631,7 +1631,7 @@ fn matches_world_clause_with_loop(
     if !combat_ok {
         return false;
     }
-    if let Some(exact) = clause.exact_name
+    if let Some(exact) = clause.exact_name()
         && !exact.matches_with_rules(&p.current_names, ctx.name_rules)
         && !graveyard_card_counts_as_named(p, exact, ctx.objects.get(&ctx.source), ctx.name_rules)
     {
@@ -3966,11 +3966,92 @@ fn matches_world_clause_with_loop(
             DynamicBoundValue::LastMovedStatOffset { .. }
             | DynamicBoundValue::CoinFlipsWon
             | DynamicBoundValue::CoinFlipsLost => None,
+            DynamicBoundValue::SourceDraftNotedMaxNumber => {
+                let max_val = ctx
+                    .objects
+                    .get(&ctx.source)
+                    .map(|src_obj| {
+                        src_obj
+                            .current_names
+                            .iter()
+                            .map(|n| {
+                                ctx.state
+                                    .draft_notes
+                                    .highest_noted_number(ctx.controller, n.as_str())
+                            })
+                            .max()
+                            .unwrap_or(0)
+                    })
+                    .unwrap_or(0);
+                Some(i64::from(max_val).into())
+            }
         };
         if !cand_val
             .zip(rhs_val)
             .is_some_and(|(lhs, rhs)| bound.op.evaluate(&lhs, &rhs))
         {
+            return false;
+        }
+    }
+    if let Some(da) = clause.draft_or_agenda() {
+        use crate::program::DraftOrAgendaFilter;
+        let matched = match da {
+            DraftOrAgendaFilter::NotedCardName(key) => p.current_names.iter().any(|n| {
+                ctx.state
+                    .draft_notes
+                    .has_noted_card_name(ctx.controller, key.as_str(), n.as_str())
+            }),
+            DraftOrAgendaFilter::NotedCreatureType(key) => {
+                ctx.state.draft_notes.has_noted_creature_type(
+                    ctx.controller,
+                    key.as_str(),
+                    &p.current_creature_subtypes,
+                )
+            }
+            DraftOrAgendaFilter::DraftColors(key) => {
+                let mask = ctx
+                    .state
+                    .draft_notes
+                    .noted_colors(ctx.controller, key.as_str());
+                p.current_colors.iter().any(|c| mask.contains(*c))
+            }
+            DraftOrAgendaFilter::ExiledWithCardsNamed(key) => ctx
+                .state
+                .draft_notes
+                .is_exiled_with_named(ctx.controller, key.as_str(), id),
+            DraftOrAgendaFilter::SourceDoubleAgendaAnyName => {
+                let first = ctx.state.named_cards.get(&ctx.source);
+                let second = ctx.state.second_named_cards.get(&ctx.source);
+                first.is_some_and(|n| {
+                    p.current_names
+                        .iter()
+                        .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                }) || second.is_some_and(|n| {
+                    p.current_names
+                        .iter()
+                        .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                })
+            }
+            DraftOrAgendaFilter::SourceDoubleAgendaOtherName => {
+                let first = ctx.state.named_cards.get(&ctx.source);
+                let second = ctx.state.second_named_cards.get(&ctx.source);
+                first.is_some_and(|n| {
+                    p.current_names
+                        .iter()
+                        .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                }) || second.is_some_and(|n| {
+                    p.current_names
+                        .iter()
+                        .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                })
+            }
+            DraftOrAgendaFilter::TouchedBySourceFlip => ctx
+                .state
+                .last_physical_flip_touched
+                .get(&ctx.source)
+                .is_some_and(|touched| touched.contains(&id)),
+        };
+        if !matched {
             return false;
         }
     }
@@ -4127,7 +4208,7 @@ fn matches_world_clause_with_loop(
     let excluded = BTreeSet::new();
     // Exact-name and name-substring matching already ran above with NameRules (interchangeable names).
     let mut static_clause = clause;
-    static_clause.exact_name = None;
+    static_clause.clear_exact_name();
     static_clause.name_contains = None;
     static_clause.name_rule = None;
     static_clause.matches_static_characteristics(p, &excluded, || object_mana_value(ctx, p))
@@ -6823,6 +6904,59 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|(seat, start)| seat == start);
                 i64::from(is_starting).into()
             }
+            PlayerStatExpr::DraftNotedMaxNumber { player, card_name } => {
+                let n = resolve_world_player(ctx, *player).map_or(0, |seat| {
+                    ctx.state.draft_notes.highest_noted_number(seat, card_name)
+                });
+                i64::from(n).into()
+            }
+            PlayerStatExpr::DraftRemovedCardCount { player, card_name } => {
+                let n = resolve_world_player(ctx, *player).map_or(0, |seat| {
+                    ctx.state
+                        .draft_notes
+                        .removed_from_draft_count(seat, card_name)
+                });
+                RulesInteger::from_usize(n)
+            }
+            PlayerStatExpr::DraftGuessedCorrectly { player, card_name } => {
+                let ok = resolve_world_player(ctx, *player)
+                    .is_some_and(|seat| ctx.state.draft_notes.guessed_correctly(seat, card_name));
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::DraftRemovedWithKeyword {
+                player,
+                card_name,
+                keyword,
+                creature_only,
+            } => {
+                let ok = resolve_world_player(ctx, *player).is_some_and(|seat| {
+                    ctx.state.draft_notes.removed_from_draft_with_keyword(
+                        seat,
+                        card_name,
+                        *keyword,
+                        *creature_only,
+                    )
+                });
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::AllPoolCardsInLibraryOrCommand(role) => {
+                let ok = resolve_world_player(ctx, *role).is_some_and(|seat| {
+                    !ctx.state.draft_notes.pool_has_excluded_cards(seat)
+                        && !ctx.objects.values().any(|o| {
+                            o.zone == crate::object_identity::ObjectZone::OutsideTheGame(seat)
+                        })
+                });
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::PhysicalFlipTurnedOver => {
+                let ok = ctx
+                    .state
+                    .last_physical_flip_turned_over
+                    .get(&ctx.source)
+                    .copied()
+                    .unwrap_or(false);
+                i64::from(ok).into()
+            }
             PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                 let seats = resolve_world_affected_players(ctx, *players);
                 let opp_vec: Vec<SeatId> = opponents().collect();
@@ -7580,6 +7714,7 @@ pub(crate) fn validate_granted_static_ability(
     match ability {
         super::StaticContinuousAbility::CharacteristicDefining { .. }
         | super::StaticContinuousAbility::CommandZoneActive { .. }
+        | super::StaticContinuousAbility::PregameRule { .. }
         | super::StaticContinuousAbility::Companion { .. }
         | super::StaticContinuousAbility::CommanderDeckRule { .. }
         | super::StaticContinuousAbility::DeckMaxCopies { .. }
@@ -7703,6 +7838,12 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::IsInStep { .. }
             | PlayerStatExpr::IsInPhase { .. }
             | PlayerStatExpr::IsStartingPlayer(_)
+            | PlayerStatExpr::DraftNotedMaxNumber { .. }
+            | PlayerStatExpr::DraftRemovedCardCount { .. }
+            | PlayerStatExpr::DraftGuessedCorrectly { .. }
+            | PlayerStatExpr::DraftRemovedWithKeyword { .. }
+            | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(_)
+            | PlayerStatExpr::PhysicalFlipTurnedOver
             | PlayerStatExpr::DistinctManaValuesMatching { .. } => false,
             PlayerStatExpr::FilteredCounterTotal { filter: f, .. }
             | PlayerStatExpr::DistinctCardTypesMatching { filter: f, .. }
@@ -8819,7 +8960,9 @@ fn eval_world_player_selector(
             }
             out
         }
-        PlayerSelector::AttackedByController => {
+        PlayerSelector::AttackedByController
+        | PlayerSelector::SubgameWinners
+        | PlayerSelector::SubgameNonWinners => {
             let mut out = Vec::new();
             if let Some(combat) = ctx.combat {
                 for attacker in combat.attackers() {
@@ -8974,6 +9117,7 @@ fn eval_world_object_query(
                     }
                     QueryZone::Stack => obj.zone == ObjectZone::Stack,
                     QueryZone::Command => obj.zone == ObjectZone::Command,
+                    QueryZone::Ante => obj.zone == ObjectZone::Ante,
                     _ => false,
                 };
                 if zone_ok && matches_world_object_filter(ctx, **filter, obj) {
@@ -10192,6 +10336,50 @@ pub(crate) fn matches_selector_extra_filter(
                 return false;
             }
         }
+        if let Some(da) = clause.draft_or_agenda() {
+            use crate::program::DraftOrAgendaFilter;
+            let matched = state.is_some_and(|st| match da {
+                DraftOrAgendaFilter::NotedCardName(key) => p.current_names.iter().any(|n| {
+                    st.draft_notes
+                        .has_noted_card_name(controller, key.as_str(), n.as_str())
+                }),
+                DraftOrAgendaFilter::NotedCreatureType(key) => {
+                    st.draft_notes.has_noted_creature_type(
+                        controller,
+                        key.as_str(),
+                        &p.current_creature_subtypes,
+                    )
+                }
+                DraftOrAgendaFilter::DraftColors(key) => {
+                    let mask = st.draft_notes.noted_colors(controller, key.as_str());
+                    p.current_colors.iter().any(|c| mask.contains(*c))
+                }
+                DraftOrAgendaFilter::ExiledWithCardsNamed(key) => st
+                    .draft_notes
+                    .is_exiled_with_named(controller, key.as_str(), id),
+                DraftOrAgendaFilter::SourceDoubleAgendaAnyName
+                | DraftOrAgendaFilter::SourceDoubleAgendaOtherName => {
+                    let first = st.named_cards.get(&source);
+                    let second = st.second_named_cards.get(&source);
+                    first.is_some_and(|n| {
+                        p.current_names
+                            .iter()
+                            .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                    }) || second.is_some_and(|n| {
+                        p.current_names
+                            .iter()
+                            .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                    })
+                }
+                DraftOrAgendaFilter::TouchedBySourceFlip => st
+                    .last_physical_flip_touched
+                    .get(&source)
+                    .is_some_and(|touched| touched.contains(&id)),
+            });
+            if !matched {
+                return false;
+            }
+        }
         if let Some(rel_pred) = clause.relation_predicate {
             let mut refs: Vec<&ObjectCharacteristics> = Vec::new();
             match rel_pred.reference {
@@ -10317,7 +10505,7 @@ pub(crate) fn matches_selector_extra_filter(
         }
         let excluded = BTreeSet::new();
         let mut static_clause = *clause;
-        static_clause.exact_name = None;
+        static_clause.clear_exact_name();
         static_clause.name_contains = None;
         static_clause
             .matches_static_characteristics(p, &excluded, || Some(p.defined.mana_value.clone()))
@@ -10384,7 +10572,7 @@ pub(crate) fn matches_turn_damage_record(
             return false;
         }
         let mut compact_clause = clause;
-        if let Some(exact) = compact_clause.exact_name.take()
+        if let Some(exact) = compact_clause.take_exact_name()
             && !source_names.is_some_and(|names| exact.matches_exact_names(names))
         {
             return false;

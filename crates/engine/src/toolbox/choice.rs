@@ -44,6 +44,10 @@ pub enum ChoiceCategory {
     /// Permanent choice that establishes the ability source's persistent `entry_chosen_permanent`
     /// for linked abilities (CR 607.2a, e.g. Zenos yae Galvus).
     SourceChosenPermanent,
+    /// CR 725: Subgame outcome prompt (`Shahrazad`).
+    Subgame,
+    /// Honor-system physical dexterity flip prompt (`Chaos Orb`, `Falling Star`).
+    PhysicalFlip,
     Custom(u16),
 }
 

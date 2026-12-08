@@ -106,6 +106,276 @@ impl EffectWindow {
         Ok(())
     }
 
+    /// Place a Conspiracy with Double Agenda face down in the command zone and secretly note
+    /// two distinct card names (CR 702.105b).
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not a Double Agenda conspiracy in the command zone or if
+    /// the two chosen card names are identical (case-insensitive).
+    pub fn setup_double_agenda(
+        &mut self,
+        object: ObjectId,
+        first_name: impl Into<String>,
+        second_name: impl Into<String>,
+    ) -> Result<(), EffectError> {
+        let first = first_name.into();
+        let second = second_name.into();
+        if first.trim().is_empty()
+            || second.trim().is_empty()
+            || first.trim().eq_ignore_ascii_case(second.trim())
+        {
+            return Err(EffectError::InconsistentProgram);
+        }
+        let card = self
+            .window
+            .cards()
+            .get(object)
+            .ok_or(EffectError::UnknownObject)?;
+        if card.zone() != ObjectZone::Command {
+            return Err(EffectError::NotAbilitySource);
+        }
+        let has_double_agenda = card
+            .card_id()
+            .and_then(|cid| self.programs.get(&cid))
+            .is_some_and(|prog| {
+                prog.continuous
+                    .iter()
+                    .chain(&prog.additional_battlefield_abilities)
+                    .any(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::CommandZoneActive {
+                                agenda,
+                                ..
+                            } if agenda.hidden && agenda.named_slots >= 2
+                        )
+                    })
+            });
+        if !has_double_agenda {
+            return Err(EffectError::UnknownActivatedAbility);
+        }
+        self.window
+            .set_orientation(object, Some(FaceDownKind::HiddenAgenda))?;
+        self.characteristics
+            .hidden_agenda_names
+            .insert(object, first);
+        self.characteristics
+            .hidden_agenda_second_names
+            .insert(object, second);
+        Ok(())
+    }
+
+    /// Borrow the game's draft-phase and pre-game note store.
+    #[must_use]
+    pub fn draft_notes(&self) -> &crate::draft_notes::DraftNoteStore {
+        &self.characteristics.draft_notes
+    }
+
+    /// Mutably borrow the game's draft-phase and pre-game note store.
+    pub fn draft_notes_mut(&mut self) -> &mut crate::draft_notes::DraftNoteStore {
+        &mut self.characteristics.draft_notes
+    }
+
+    /// Opt this game into CR 407 ante rules.
+    pub fn set_playing_for_ante(&mut self, enabled: bool) {
+        self.playing_for_ante = enabled;
+    }
+
+    /// Whether CR 407 ante rules are enabled for this game.
+    #[must_use]
+    pub fn is_playing_for_ante(&self) -> bool {
+        self.playing_for_ante
+    }
+
+    /// Whether Camouflage's turn-scoped random blocker-pile replacement is active.
+    #[must_use]
+    pub fn camouflage_blockers_active(&self) -> bool {
+        self.turn_camouflage_blockers
+    }
+
+    /// Record a pre-game number choice for a Conspiracy with `PregameRule::BeforeOpeningHandNumberChoice`
+    /// (e.g. Emissary's Ploy: choose 1, 2, or 3 before drawing opening hand).
+    ///
+    /// # Errors
+    /// Returns `EffectError::InvalidChoice` if `value` is not one of the allowed choices, or
+    /// `EffectError::UnknownActivatedAbility` if `object` has no such pregame rule.
+    pub fn choose_pregame_number(
+        &mut self,
+        object: ObjectId,
+        value: u8,
+    ) -> Result<(), EffectError> {
+        let card = self
+            .window
+            .cards()
+            .get(object)
+            .ok_or(EffectError::UnknownObject)?;
+        if card.zone() != ObjectZone::Command {
+            return Err(EffectError::NotAbilitySource);
+        }
+        let allowed = card
+            .card_id()
+            .and_then(|cid| self.programs.get(&cid))
+            .and_then(|prog| {
+                prog.continuous
+                    .iter()
+                    .chain(&prog.additional_battlefield_abilities)
+                    .find_map(|rule| match rule {
+                        crate::characteristics::StaticContinuousAbility::PregameRule {
+                            rule:
+                                crate::characteristics::PregameRule::BeforeOpeningHandNumberChoice {
+                                    choices,
+                                },
+                            ..
+                        } => Some(choices.clone()),
+                        _ => None,
+                    })
+            })
+            .ok_or(EffectError::UnknownActivatedAbility)?;
+        if !allowed.contains(&value) {
+            return Err(EffectError::InconsistentProgram);
+        }
+        self.characteristics
+            .entry_chosen_numbers
+            .insert(object, u32::from(value));
+        Ok(())
+    }
+
+    /// Net minimum deck size delta for `seat` from face-up Conspiracies in the command zone
+    /// (e.g. Advantageous Proclamation: -5).
+    #[must_use]
+    pub fn minimum_deck_size_delta(&self, seat: SeatId) -> i16 {
+        let mut total: i16 = 0;
+        for card in self.window.cards().iter() {
+            if card.zone() != ObjectZone::Command || card.face_down().is_some() {
+                continue;
+            }
+            let Some(prog) = card.card_id().and_then(|cid| self.programs.get(&cid)) else {
+                continue;
+            };
+            for ab in prog
+                .continuous
+                .iter()
+                .chain(&prog.additional_battlefield_abilities)
+            {
+                if let crate::characteristics::StaticContinuousAbility::PregameRule {
+                    rule:
+                        crate::characteristics::PregameRule::MinimumDeckSizeDelta { player, delta },
+                    ..
+                } = ab
+                {
+                    let applies = match player {
+                        crate::program::PlayerRelation::Controller => card.owner() == seat,
+                        crate::program::PlayerRelation::Opponent => card.owner() != seat,
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if applies {
+                        total = total.saturating_add(*delta);
+                    }
+                }
+            }
+        }
+        total
+    }
+
+    /// Starting hand size override for `seat` from face-up Conspiracies in the command zone
+    /// (e.g. Sovereign's Realm: 5).
+    #[must_use]
+    pub fn starting_hand_size_override(&self, seat: SeatId) -> Option<u8> {
+        let mut override_size: Option<u8> = None;
+        for card in self.window.cards().iter() {
+            if card.zone() != ObjectZone::Command
+                || card.face_down().is_some()
+                || card.owner() != seat
+            {
+                continue;
+            }
+            let Some(prog) = card.card_id().and_then(|cid| self.programs.get(&cid)) else {
+                continue;
+            };
+            for ab in prog
+                .continuous
+                .iter()
+                .chain(&prog.additional_battlefield_abilities)
+            {
+                if let crate::characteristics::StaticContinuousAbility::PregameRule {
+                    rule:
+                        crate::characteristics::PregameRule::StartingDeckRestriction {
+                            starting_hand_size: Some(sz),
+                            ..
+                        },
+                    ..
+                } = ab
+                {
+                    override_size = Some(override_size.map_or(*sz, |prev| prev.min(*sz)));
+                }
+            }
+        }
+        override_size
+    }
+
+    /// Additional opening hands granted to `seat` by face-up Conspiracies in the command zone
+    /// (e.g. Backup Plan: one extra hand of 7 cards).
+    #[must_use]
+    pub fn additional_opening_hands(&self, seat: SeatId) -> Vec<u8> {
+        let mut hands = Vec::new();
+        for card in self.window.cards().iter() {
+            if card.zone() != ObjectZone::Command
+                || card.face_down().is_some()
+                || card.owner() != seat
+            {
+                continue;
+            }
+            let Some(prog) = card.card_id().and_then(|cid| self.programs.get(&cid)) else {
+                continue;
+            };
+            for ab in prog
+                .continuous
+                .iter()
+                .chain(&prog.additional_battlefield_abilities)
+            {
+                if let crate::characteristics::StaticContinuousAbility::PregameRule {
+                    rule: crate::characteristics::PregameRule::AdditionalOpeningHand { cards, .. },
+                    ..
+                } = ab
+                {
+                    hands.push(*cards);
+                }
+            }
+        }
+        hands
+    }
+
+    /// Seats owning a face-up `Power Play` (or equivalent `YouAreStartingPlayer`) Conspiracy in the command zone.
+    #[must_use]
+    pub fn starting_player_conspiracy_seats(&self) -> Vec<SeatId> {
+        let mut seats = Vec::new();
+        for card in self.window.cards().iter() {
+            if card.zone() != ObjectZone::Command || card.face_down().is_some() {
+                continue;
+            }
+            let Some(prog) = card.card_id().and_then(|cid| self.programs.get(&cid)) else {
+                continue;
+            };
+            let has_rule = prog
+                .continuous
+                .iter()
+                .chain(&prog.additional_battlefield_abilities)
+                .any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::PregameRule {
+                            rule: crate::characteristics::PregameRule::YouAreStartingPlayer,
+                            ..
+                        }
+                    )
+                });
+            if has_rule && !seats.contains(&card.owner()) {
+                seats.push(card.owner());
+            }
+        }
+        seats
+    }
+
     /// Privileged view of the prospective face-up characteristics, including layers and copied text.
     /// Public callers must authorize looking at the underlying card separately.
     ///
@@ -250,6 +520,15 @@ impl EffectWindow {
             next.window = next.window.record_turn_face_up(actor, object)?;
             if let Some(secret_name) = next.characteristics.hidden_agenda_names.remove(&object) {
                 next.characteristics.named_cards.insert(object, secret_name);
+            }
+            if let Some(second_name) = next
+                .characteristics
+                .hidden_agenda_second_names
+                .remove(&object)
+            {
+                next.characteristics
+                    .second_named_cards
+                    .insert(object, second_name);
             }
             next.spend_mana_lots(
                 actor,

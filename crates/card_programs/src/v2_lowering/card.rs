@@ -3737,6 +3737,88 @@ fn lower_face_v2_inner(
                 }
                 program.triggered.extend(hoisted);
             }
+            spell_exec_effects.retain(|eff| {
+                if let v2::Effect::ApplyContinuous {
+                    effect,
+                    duration: v2::Duration::Permanent,
+                } = eff
+                    && matches!(
+                        effect.as_ref(),
+                        v2::StaticAbility::GlobalFlag(
+                            v2::StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte
+                        )
+                    )
+                {
+                    program.requires_ante = true;
+                    false
+                } else {
+                    true
+                }
+            });
+            // Fuse `[PromptChoice(Modal { count, modes: [TargetOnly(f)..] }), ZoneOp(Move, Group(zone_flt), to)]`
+            // (e.g. Call Damage Control: "Choose up to two. Return those cards from your graveyard to your hand.")
+            if let [
+                v2::Effect::PromptChoice {
+                    chooser,
+                    kind: v2::ChoiceKind::Modal { count, modes },
+                },
+                v2::Effect::ZoneOp {
+                    actor,
+                    op: v2::ZoneOpKind::Move,
+                    subject: v2::SubjectRef::Group(zone_flt),
+                    from,
+                    to: Some(dest),
+                    modifiers,
+                    except: None,
+                    count: None,
+                },
+            ] = spell_exec_effects.as_slice()
+                && !modes.is_empty()
+                && !zone_flt.zones.is_empty()
+                && zone_flt.any_types.is_empty()
+                && zone_flt.all_types.is_empty()
+                && zone_flt.subtypes.is_empty()
+                && zone_flt.predicates.is_empty()
+                && modes
+                    .iter()
+                    .all(|m| matches!(m.body.as_slice(), [v2::Effect::TargetOnly(_)]))
+            {
+                let fused_modes: Vec<v2::ModalMode> = modes
+                    .iter()
+                    .map(|m| {
+                        let [v2::Effect::TargetOnly(mode_flt)] = m.body.as_slice() else {
+                            unreachable!();
+                        };
+                        let mut merged = (**mode_flt).clone();
+                        if merged.zones.is_empty() {
+                            merged.zones.clone_from(&zone_flt.zones);
+                        }
+                        v2::ModalMode {
+                            body: vec![v2::Effect::ZoneOp {
+                                actor: *actor,
+                                op: v2::ZoneOpKind::Move,
+                                subject: v2::SubjectRef::TargetObject {
+                                    filter: Box::new(merged),
+                                    count: v2::TargetCount::Exact(1),
+                                    another: false,
+                                },
+                                from: from.clone(),
+                                to: Some(dest.clone()),
+                                modifiers: modifiers.clone(),
+                                except: None,
+                                count: None,
+                            }],
+                        }
+                    })
+                    .collect();
+                spell_exec_effects = vec![v2::Effect::PromptChoice {
+                    chooser: *chooser,
+                    kind: v2::ChoiceKind::Modal {
+                        count: *count,
+                        modes: fused_modes,
+                    },
+                }];
+            }
             let is_tiered = compiled
                 .keywords
                 .iter()

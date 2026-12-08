@@ -1155,6 +1155,7 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
         ObjectDestination::Stack { controller } => json!({"tag":"Stack","controller":controller.0}),
         ObjectDestination::Exile => json!({"tag":"Exile"}),
         ObjectDestination::Command => json!({"tag":"Command"}),
+        ObjectDestination::Ante => json!({"tag":"Ante"}),
         ObjectDestination::OutsideTheGame => json!({"tag":"OutsideTheGame"}),
     }
 }

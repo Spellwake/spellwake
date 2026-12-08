@@ -66,6 +66,8 @@ pub enum ObjectZone {
     Stack,
     Exile,
     Command,
+    /// CR 407: Ante zone holding cards anted during an ante game.
+    Ante,
     /// Unordered sideboard/wishboard cards owned by `SeatId` outside the game (CR 400.11).
     OutsideTheGame(SeatId),
 }
@@ -112,6 +114,8 @@ pub enum ObjectDestination {
     },
     Exile,
     Command,
+    /// CR 407: Move a card to the ante zone.
+    Ante,
     /// Place a card outside the game in its owner's sideboard/wishboard (CR 400.11).
     OutsideTheGame,
 }
@@ -128,6 +132,7 @@ impl ObjectDestination {
             Self::Stack { controller } => (ObjectZone::Stack, Some(controller)),
             Self::Exile => (ObjectZone::Exile, None),
             Self::Command => (ObjectZone::Command, None),
+            Self::Ante => (ObjectZone::Ante, None),
             Self::OutsideTheGame => (ObjectZone::OutsideTheGame(owner), None),
         }
     }
@@ -1602,6 +1607,50 @@ impl GameObjects {
             .get_mut(&object)
             .ok_or(ObjectIdentityError::UnknownObject)?
             .face_down = kind;
+        self.revision = revision;
+        Ok(())
+    }
+    /// CR 407.3: Permanently change the owner of an object (updating owned-zone location if needed).
+    pub(crate) fn set_owner(
+        &mut self,
+        object: ObjectId,
+        new_owner: SeatId,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        let entry = self
+            .current
+            .get_mut(&object)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        entry.owner = new_owner;
+        self.revision = revision;
+        Ok(())
+    }
+    /// CR 407.3: Permanently exchange ownership of two objects.
+    pub(crate) fn exchange_ownership(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+    ) -> Result<(), ObjectIdentityError> {
+        if first == second {
+            return Ok(());
+        }
+        let owner_a = self
+            .current
+            .get(&first)
+            .ok_or(ObjectIdentityError::UnknownObject)?
+            .owner;
+        let owner_b = self
+            .current
+            .get(&second)
+            .ok_or(ObjectIdentityError::UnknownObject)?
+            .owner;
+        let revision = self.next_revision(self.revision)?;
+        if let Some(a) = self.current.get_mut(&first) {
+            a.owner = owner_b;
+        }
+        if let Some(b) = self.current.get_mut(&second) {
+            b.owner = owner_a;
+        }
         self.revision = revision;
         Ok(())
     }

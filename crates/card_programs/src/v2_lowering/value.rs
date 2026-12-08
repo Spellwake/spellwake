@@ -2435,9 +2435,19 @@ pub(crate) fn lower_value_expr(
                 op: spellwake_engine::program::QueryAggregateOp::GreatestStoredDieResultModeCount,
             })
         }
-        v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
-        | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
-        | v2::ValueExpr::LifeTotalBeforeDamage(_)
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(card_name) => Ok(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::DraftNotedMaxNumber {
+                player: ResolvingPlayer::Controller,
+                card_name: card_name.clone(),
+            }),
+        ),
+        v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(card_name) => Ok(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::DraftRemovedCardCount {
+                player: ResolvingPlayer::Controller,
+                card_name: card_name.clone(),
+            }),
+        ),
+        v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::StickerCountOn { .. } => {

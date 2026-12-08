@@ -197,6 +197,8 @@ pub enum ZoneDest {
     Hand,
     /// Move selected object(s) to the command zone (e.g. Leadership Vacuum, Hellkite Courser).
     Command,
+    /// CR 407: Move to the ante zone (only when `playing_for_ante` is enabled).
+    Ante,
     Library {
         position: LibraryOrderPos,
     },
@@ -887,6 +889,7 @@ impl ZoneOpSpec {
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
             | ZoneDest::Command
+            | ZoneDest::Ante
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -998,6 +1001,7 @@ impl ZoneOpSpec {
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
             | ZoneDest::Command
+            | ZoneDest::Ante
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}

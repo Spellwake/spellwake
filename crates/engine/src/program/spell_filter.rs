@@ -69,7 +69,10 @@ impl SpellCastZoneFilter {
             ObjectZone::Exile => mask & Self::ZONE_EXILE != 0,
             ObjectZone::Library(_) => mask & Self::ZONE_LIBRARY != 0,
             ObjectZone::Command => mask & Self::ZONE_COMMAND != 0,
-            ObjectZone::Battlefield | ObjectZone::Stack | ObjectZone::OutsideTheGame(_) => false,
+            ObjectZone::Battlefield
+            | ObjectZone::Stack
+            | ObjectZone::Ante
+            | ObjectZone::OutsideTheGame(_) => false,
         }
     }
 }
@@ -107,7 +110,7 @@ impl SpellTargetObjectFilter {
             && !c.has_forbidden_keyword()
             && c.required_counter_kind.is_none()
             && c.forbidden_counter_kind.is_none()
-            && c.exact_name.is_none()
+            && c.name_or_draft.is_none()
             && c.name_contains.is_none()
             && c.bound_color_filter.is_none()
             && c.bound_relation.is_none()
@@ -618,7 +621,7 @@ impl SpellFilter {
             {
                 return false;
             }
-            if let Some(exact) = c.exact_name
+            if let Some(exact) = c.exact_name()
                 && !exact.matches_exact_names(&spell.current_names)
             {
                 return false;

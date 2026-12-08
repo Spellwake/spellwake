@@ -1493,6 +1493,12 @@ pub struct EffectWindow {
     turn_attacking_chooser: Option<SeatId>,
     /// Turn-scoped player override for choosing which creatures block and how (e.g. Master Warcraft, CR 509.1).
     turn_blocking_chooser: Option<SeatId>,
+    /// Turn-scoped blocker-pile random assignment replacement (Camouflage).
+    turn_camouflage_blockers: bool,
+    /// Opt-in ante rules flag (CR 407). False in deterministic non-ante formats.
+    playing_for_ante: bool,
+    /// Winner(s) of the most recent subgame resolved in this game (CR 725, Shahrazad).
+    last_subgame_winners: BTreeSet<SeatId>,
     /// Turn-scoped player override for choosing how each player votes (e.g. Illusion of Choice, CR 705.1).
     turn_vote_chooser: Option<SeatId>,
     flash_through_cleanup: BTreeSet<SeatId>,
@@ -3334,6 +3340,9 @@ impl EffectWindow {
             creatures_required_to_attack: BTreeMap::new(),
             turn_attacking_chooser: None,
             turn_blocking_chooser: None,
+            turn_camouflage_blockers: false,
+            playing_for_ante: false,
+            last_subgame_winners: BTreeSet::new(),
             turn_vote_chooser: None,
             flash_through_cleanup: BTreeSet::new(),
             ignored_statics_this_turn: BTreeSet::new(),
@@ -8895,6 +8904,7 @@ impl EffectWindow {
                 ObjectZone::Graveyard(_)
                 | ObjectZone::Battlefield
                 | ObjectZone::Stack
+                | ObjectZone::Ante
                 | ObjectZone::OutsideTheGame(_) => crate::program::PublicZoneDestination::Graveyard,
             })
             .unwrap_or(crate::program::PublicZoneDestination::Graveyard)
@@ -8913,7 +8923,7 @@ impl EffectWindow {
                 crate::program::PublicZoneDestination::Exile
             }
             Some(crate::toolbox::ZoneDest::Hand) => crate::program::PublicZoneDestination::Hand,
-            Some(crate::toolbox::ZoneDest::Command) => {
+            Some(crate::toolbox::ZoneDest::Command | crate::toolbox::ZoneDest::Ante) => {
                 crate::program::PublicZoneDestination::Command
             }
             Some(crate::toolbox::ZoneDest::Library { .. }) => {
@@ -8996,7 +9006,7 @@ impl EffectWindow {
                     ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
                     ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
                     ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
-                    ObjectZone::OutsideTheGame(_) => 0,
+                    ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
                 };
                 (zones & zone_bit) != 0 && matches_seat_selector(owner, card.owner())
             }
@@ -12986,7 +12996,7 @@ impl EffectWindow {
         {
             return false;
         }
-        if let Some(exact) = clause.exact_name
+        if let Some(exact) = clause.exact_name()
             && !exact.matches_with_rules(&p.current_names, &self.name_rules)
             && !self.graveyard_card_counts_as_named_for_resolving(p, exact, evaluated)
         {
@@ -16886,11 +16896,140 @@ impl EffectWindow {
                         .and_then(|c| c.results.last_coin_flips_lost.clone())
                         .unwrap_or_else(|| 0.into()),
                 ),
+                DynamicBoundValue::SourceDraftNotedMaxNumber => {
+                    let max_val = ability_source
+                        .and_then(|src| evaluated.get(src))
+                        .map(|src_obj| {
+                            src_obj
+                                .current_names
+                                .iter()
+                                .map(|n| {
+                                    self.characteristics
+                                        .draft_notes
+                                        .highest_noted_number(controller, n.as_str())
+                                })
+                                .max()
+                                .unwrap_or(0)
+                        })
+                        .unwrap_or(0);
+                    Some(i64::from(max_val).into())
+                }
             };
             if !cand_val
                 .zip(rhs_val)
                 .is_some_and(|(lhs, rhs)| bound.op.evaluate(&lhs, &rhs))
             {
+                return false;
+            }
+        }
+        if let Some(da) = clause.draft_or_agenda() {
+            use crate::program::DraftOrAgendaFilter;
+            let matched = match da {
+                DraftOrAgendaFilter::NotedCardName(key) => {
+                    let card_name = key.as_str();
+                    evaluated.get(id).is_some_and(|obj| {
+                        obj.current_names.iter().any(|n| {
+                            self.characteristics.draft_notes.has_noted_card_name(
+                                controller,
+                                card_name,
+                                n.as_str(),
+                            )
+                        })
+                    })
+                }
+                DraftOrAgendaFilter::NotedCreatureType(key) => {
+                    let card_name = key.as_str();
+                    evaluated.get(id).is_some_and(|obj| {
+                        self.characteristics.draft_notes.has_noted_creature_type(
+                            controller,
+                            card_name,
+                            &obj.current_creature_subtypes,
+                        )
+                    })
+                }
+                DraftOrAgendaFilter::DraftColors(key) => {
+                    let mask = self
+                        .characteristics
+                        .draft_notes
+                        .noted_colors(controller, key.as_str());
+                    evaluated
+                        .get(id)
+                        .is_some_and(|obj| obj.current_colors.iter().any(|c| mask.contains(*c)))
+                }
+                DraftOrAgendaFilter::ExiledWithCardsNamed(key) => self
+                    .characteristics
+                    .draft_notes
+                    .is_exiled_with_named(controller, key.as_str(), id),
+                DraftOrAgendaFilter::SourceDoubleAgendaAnyName => {
+                    ability_source.is_some_and(|src| {
+                        let first = self.characteristics.named_cards.get(&src);
+                        let second = self.characteristics.second_named_cards.get(&src);
+                        evaluated.get(id).is_some_and(|obj| {
+                            first.is_some_and(|n| {
+                                obj.current_names
+                                    .iter()
+                                    .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                            }) || second.is_some_and(|n| {
+                                obj.current_names
+                                    .iter()
+                                    .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                            })
+                        })
+                    })
+                }
+                DraftOrAgendaFilter::SourceDoubleAgendaOtherName => {
+                    ability_source.is_some_and(|src| {
+                        let Some(first) = self.characteristics.named_cards.get(&src) else {
+                            return false;
+                        };
+                        let Some(second) = self.characteristics.second_named_cards.get(&src) else {
+                            return false;
+                        };
+                        let trig_obj = self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.execution_bindings(e.id()))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|c| c.subject_object_id())
+                            .and_then(|tid| evaluated.get(tid));
+                        let trig_is_first = trig_obj.is_some_and(|to| {
+                            to.current_names
+                                .iter()
+                                .any(|cn| cn.as_str().eq_ignore_ascii_case(first))
+                        });
+                        let trig_is_second = trig_obj.is_some_and(|to| {
+                            to.current_names
+                                .iter()
+                                .any(|cn| cn.as_str().eq_ignore_ascii_case(second))
+                        });
+                        evaluated.get(id).is_some_and(|obj| {
+                            let matches_first = obj
+                                .current_names
+                                .iter()
+                                .any(|cn| cn.as_str().eq_ignore_ascii_case(first));
+                            let matches_second = obj
+                                .current_names
+                                .iter()
+                                .any(|cn| cn.as_str().eq_ignore_ascii_case(second));
+                            if trig_is_first && !trig_is_second {
+                                matches_second
+                            } else if trig_is_second && !trig_is_first {
+                                matches_first
+                            } else {
+                                matches_first || matches_second
+                            }
+                        })
+                    })
+                }
+                DraftOrAgendaFilter::TouchedBySourceFlip => ability_source.is_some_and(|src| {
+                    self.characteristics
+                        .last_physical_flip_touched
+                        .get(&src)
+                        .is_some_and(|touched| touched.contains(&id))
+                }),
+            };
+            if !matched {
                 return false;
             }
         }
@@ -17266,7 +17405,7 @@ impl EffectWindow {
             }
             static_clause.color = crate::program::ObjectColorFilter::Any;
         }
-        static_clause.exact_name = None;
+        static_clause.clear_exact_name();
         static_clause.name_contains = None;
         if static_clause
             .name_rule
@@ -17330,6 +17469,8 @@ impl EffectWindow {
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ColorsAmong(_)
                 | SpecialColorYield::ExiledWithSource
+                | SpecialColorYield::DraftColorsForCardsNamed(_)
+                | SpecialColorYield::SourceCircledColors
                 | SpecialColorYield::ChosenPlayerColor
                 | SpecialColorYield::EntryChosenColorOnly { .. }
                 | SpecialColorYield::SacrificedPermanentProducible
@@ -18070,6 +18211,29 @@ impl EffectWindow {
                         return false;
                     }
                     self.matches_graveyard_card(filter, p)
+                }
+                TargetZone::Ante => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    if !self.playing_for_ante {
+                        return false;
+                    }
+                    if !self.window.cards().get(id).is_some_and(|card| {
+                        card.card_id().is_some() && card.zone() == ObjectZone::Ante
+                    }) {
+                        return false;
+                    }
+                    if filter == crate::program::ObjectFilter::any() {
+                        return true;
+                    }
+                    let Some(p) = evaluated.get(id) else {
+                        return false;
+                    };
+                    let excluded = BTreeSet::new();
+                    self.matches_object_filter_with_source(
+                        filter, p, controller, source, &excluded, evaluated,
+                    )
                 }
                 TargetZone::Exile {
                     owned_flashback_only,

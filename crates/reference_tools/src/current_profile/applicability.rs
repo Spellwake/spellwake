@@ -265,6 +265,7 @@ native!(StaticContinuousAbility, self, {
         | Self::DynamicCardCopy { .. }
         | Self::AsYouCascade { .. }
         | Self::GraveyardCountAsNamed { .. }
+        | Self::PregameRule { .. }
         | Self::FlexibleCombatDamage { .. } => false,
     };
     if rejected {
@@ -317,7 +318,7 @@ native!(ExecutableBody, self, {
                     owned_flashback_only,
                 } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
-                TargetZone::BattlefieldOrAnyGraveyard => true,
+                TargetZone::BattlefieldOrAnyGraveyard | TargetZone::Ante => true,
             },
             BodyTarget::AnyTarget(kind) => matches!(
                 kind,

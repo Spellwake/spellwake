@@ -272,6 +272,12 @@ impl EffectWindow {
                                         | crate::program::EffectManaYield::CommanderIdentity {
                                             ..
                                         }
+                                        | crate::program::EffectManaYield::DraftColorsForCardsNamed {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::SourceCircledColors {
+                                            ..
+                                        }
                                         | crate::program::EffectManaYield::DistinctColors { .. }
                                         | crate::program::EffectManaYield::DistinctColorsEach {
                                             ..

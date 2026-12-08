@@ -607,6 +607,9 @@ impl EffectWindow {
                 ActivatedAbilityKindFilter::Any => true,
                 ActivatedAbilityKindFilter::Loyalty => loyalty_cost.is_some(),
                 ActivatedAbilityKindFilter::WithoutTapCost => !selected.source_cost.taps_source(),
+                ActivatedAbilityKindFilter::WithTapCost { .. } => {
+                    selected.source_cost.taps_source()
+                }
                 ActivatedAbilityKindFilter::Boast => restriction
                     .as_ref()
                     .is_some_and(crate::activated::ActivationRestriction::is_boast),

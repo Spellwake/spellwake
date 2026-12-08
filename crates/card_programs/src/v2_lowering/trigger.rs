@@ -5015,8 +5015,28 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::ActivateAbilityWithTap { .. }
-        | v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
+        v2::TriggerEvent::ActivateAbilityWithTap {
+            player,
+            subject,
+            non_mana_only,
+        } => {
+            let rel = lower_trigger_player_relation(*player)?;
+            let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+            let specs = filters
+                .into_iter()
+                .map(|source_filter| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::AbilityActivated {
+                        player: rel,
+                        source_filter,
+                        kind: ActivatedAbilityKindFilter::WithTapCost {
+                            non_mana_only: *non_mana_only,
+                        },
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
+        v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
         | v2::TriggerEvent::ThatManaIsSpent
         | v2::TriggerEvent::PlayerPaysTax { .. }
         | v2::TriggerEvent::AttackInBand { .. }

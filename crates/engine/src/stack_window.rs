@@ -1868,6 +1868,7 @@ impl StackWindow {
                         before.zone(),
                         ObjectZone::Hand(_)
                             | ObjectZone::Graveyard(_)
+                            | ObjectZone::Ante
                             | ObjectZone::OutsideTheGame(_)
                     )
                     || matches!(
@@ -2653,6 +2654,22 @@ impl StackWindow {
         kind: Option<crate::face_down::FaceDownKind>,
     ) -> Result<(), StackWindowError> {
         self.cards.set_orientation(object, kind)?;
+        Ok(())
+    }
+    pub(crate) fn set_owner(
+        &mut self,
+        object: ObjectId,
+        new_owner: SeatId,
+    ) -> Result<(), StackWindowError> {
+        self.cards.set_owner(object, new_owner)?;
+        Ok(())
+    }
+    pub(crate) fn exchange_ownership(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+    ) -> Result<(), StackWindowError> {
+        self.cards.exchange_ownership(first, second)?;
         Ok(())
     }
     /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets

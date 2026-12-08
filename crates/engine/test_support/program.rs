@@ -8428,6 +8428,8 @@ pub fn decode_for_owner(
         attraction_lights: 0,
         compleated: false,
         draft_metadata: None,
+        requires_ante: false,
+        has_offspring: false,
         dungeon: None,
         opening_hand_action: spellwake_engine::program::OpeningHandAction::None,
         entry_counter_abilities: raw
@@ -10713,6 +10715,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::AsYouCascade { id, body } => {
             return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
         }
+        StaticContinuousAbility::PregameRule { id, rule } => {
+            return json!({"tag":"PregameRule","id":id.0,"rule":format!("{rule:?}")});
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),
@@ -11525,6 +11530,9 @@ pub fn body(value: &ExecutableBody) -> Value {
                 }
                 TargetZone::BattlefieldOrAnyGraveyard => {
                     json!({"tag":"BattlefieldOrAnyGraveyard","filter":permanent_group_wire(filter)})
+                }
+                TargetZone::Ante => {
+                    json!({"tag":"Ante","filter":permanent_group_wire(filter)})
                 }
             },
             BodyTarget::Player { opponents_only } => {
@@ -14046,6 +14054,10 @@ fn mana_output_view(output: &ManaOutput) -> Value {
                 json!({"tag":"ColorsAmong","permanents":selector(permanents)})
             }
             SpecialColorYield::ExiledWithSource => json!({"tag":"ExiledWithSource"}),
+            SpecialColorYield::DraftColorsForCardsNamed(name) => {
+                json!({"tag":"DraftColorsForCardsNamed","card_name":name})
+            }
+            SpecialColorYield::SourceCircledColors => json!({"tag":"SourceCircledColors"}),
             SpecialColorYield::ColorCombination { amount, colors } => {
                 json!({"tag":"ColorCombination","amount":amount,"colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
             }
