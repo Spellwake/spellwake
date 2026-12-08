@@ -10,7 +10,7 @@ fn double_count(
     current: &crate::characteristics::EvaluatedCharacteristics,
     controller: SeatId,
 ) -> usize {
-    current.controlled_rules(controller, |ability| {
+    let base = current.controlled_rules(controller, |ability| {
         matches!(
             ability,
             crate::characteristics::StaticContinuousAbility::Modifier {
@@ -18,7 +18,29 @@ fn double_count(
                 ..
             }
         )
-    })
+    });
+    if base == 0 {
+        return 0;
+    }
+    let meta = current
+        .objects
+        .values()
+        .filter(|p| p.zone == ObjectZone::Battlefield)
+        .map(|p| {
+            p.active_battlefield_rules()
+                .filter(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                            ..
+                        }
+                    )
+                })
+                .count()
+        })
+        .sum::<usize>();
+    base.saturating_mul(meta.saturating_add(1))
 }
 
 fn doubling_factor(count: usize) -> RulesInteger {
@@ -253,11 +275,13 @@ impl EffectWindow {
                 }
             }
         }
+        let double_doublers = self.count_double_doubling_effects(&selector_eval);
         if total_add > 0 {
             amount = amount.plus(&RulesInteger::from(total_add));
         }
         for factor in factors {
-            amount = amount.times(&RulesInteger::from(i64::from(factor)));
+            let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
+            amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
         }
         for _ in 0..halve_count {
             amount = amount.nonnegative_half_rounded_down();

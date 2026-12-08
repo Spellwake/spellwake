@@ -346,6 +346,7 @@ pub(crate) fn evaluate(
                     .and_then(|permanent| permanent.attachment)
             },
             is_token: physical.is_token(),
+            has_all_card_names: false,
             attacking: world
                 .combat
                 .is_some_and(|c| c.attacker(physical.id()).is_some()),
@@ -1090,6 +1091,118 @@ pub(crate) fn evaluate(
                 {
                     obj.current_supertypes
                         .remove(&crate::program::Supertype::Legendary);
+                }
+            }
+        }
+        if bucket == CharacteristicBucket::Color {
+            // Apply StaticModifierRule::ObjectsAreTokens after Layer 4 type changes so
+            // animated creatures (e.g. lands turned into creatures) are also covered.
+            let mut tokenify_targets = BTreeSet::new();
+            for (&src_id, source) in &objects {
+                if source.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(src_ctrl) = source.controller else {
+                    continue;
+                };
+                for ab in source.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::ObjectsAreTokens(selector),
+                        ..
+                    } = ab
+                    {
+                        for id in select_affected(
+                            selector,
+                            src_id,
+                            src_ctrl,
+                            &objects,
+                            &battlefield,
+                            world.name_rules,
+                            None,
+                            Some(world.state),
+                            Some(world.cards),
+                        ) {
+                            tokenify_targets.insert(id);
+                        }
+                    }
+                }
+            }
+            for temp in world.state.temporary_statics.values() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::ObjectsAreTokens(selector),
+                    ..
+                } = &temp.ability
+                    && let Some(src_id) = temp
+                        .source_object
+                        .or_else(|| objects.keys().next().copied())
+                {
+                    for id in select_affected(
+                        selector,
+                        src_id,
+                        temp.controller,
+                        &objects,
+                        &battlefield,
+                        world.name_rules,
+                        None,
+                        Some(world.state),
+                        Some(world.cards),
+                    ) {
+                        tokenify_targets.insert(id);
+                    }
+                }
+            }
+            for id in tokenify_targets {
+                if let Some(obj) = objects.get_mut(&id) {
+                    obj.is_token = true;
+                }
+            }
+            // StaticModifierRule::HasAllCardNames (e.g. Omnipresent Impostor):
+            // Applies in all zones for self-selectors and on battlefield for general selectors.
+            let mut all_names_targets = BTreeSet::new();
+            for (&src_id, source) in &objects {
+                let Some(src_ctrl) = source.controller.or(Some(source.owner)) else {
+                    continue;
+                };
+                for ab in source
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&source.printed_text.additional_battlefield_abilities)
+                {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::HasAllCardNames(selector),
+                        ..
+                    } = ab
+                    {
+                        if selector.controller == ControllerSelector::SourceItself {
+                            all_names_targets.insert(src_id);
+                        } else if source.zone == ObjectZone::Battlefield
+                            && (source.abilities.continuous == Some(ab.id())
+                                || source
+                                    .abilities
+                                    .additional_battlefield_abilities
+                                    .contains(&ab.id()))
+                        {
+                            for id in select_affected(
+                                selector,
+                                src_id,
+                                src_ctrl,
+                                &objects,
+                                &battlefield,
+                                world.name_rules,
+                                None,
+                                Some(world.state),
+                                Some(world.cards),
+                            ) {
+                                all_names_targets.insert(id);
+                            }
+                        }
+                    }
+                }
+            }
+            for id in all_names_targets {
+                if let Some(obj) = objects.get_mut(&id) {
+                    obj.has_all_card_names = true;
                 }
             }
         }

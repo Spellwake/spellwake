@@ -301,6 +301,7 @@ impl EffectWindow {
         index: usize,
         spec: &ZoneOpSpec,
     ) -> Result<StepOutcome, EffectError> {
+        self.sync_persistent_token_owners();
         let controller = entry.controller();
         let source_id = self.entry_source_object(Some(entry));
         if matches!(spec.source, crate::toolbox::ObjectQuery::DestroyedThisWay)

@@ -43,22 +43,30 @@ impl EffectWindow {
                             .iter()
                             .chain(&source.printed_text.additional_battlefield_abilities)
                             .filter_map(move |rule| {
-                                let crate::characteristics::StaticContinuousAbility::Modifier {
-                                    id,
-                                    rule:
-                                        crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
-                                            selector,
-                                        ),
-                                } = rule
-                                else {
-                                    return None;
+                                let (id, selector) = match rule {
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        id,
+                                        rule:
+                                            crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                                                selector,
+                                            ),
+                                    } => (id, selector.as_ref()),
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        id,
+                                        rule:
+                                            crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                                selector: Some(selector),
+                                                ..
+                                            },
+                                    } => (id, selector.as_ref()),
+                                    _ => return None,
                                 };
                                 (source.abilities.continuous == Some(*id)
                                     || source
                                         .abilities
                                         .additional_battlefield_abilities
                                         .contains(id))
-                                .then_some((src_id, src_ctrl, selector.as_ref()))
+                                .then_some((src_id, src_ctrl, selector))
                             })
                     })
                     .collect();

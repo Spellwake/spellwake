@@ -521,7 +521,9 @@ impl EffectWindow {
                     })
                     .unwrap_or(6u16);
                 let (rolled, next_tape) = entropy.uniform_index(usize::from(stored_sides))?;
-                let value = u16::try_from(rolled + 1).unwrap_or(stored_sides);
+                let raw_value = u16::try_from(rolled + 1).unwrap_or(stored_sides);
+                let delta = self.die_roll_result_delta(work.chooser);
+                let value = Self::apply_die_roll_delta(raw_value, delta);
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if let Some(slot) = cur.results.last_die_rolls.get_mut(reroll_idx) {
                         *slot = value;
@@ -546,6 +548,7 @@ impl EffectWindow {
                     next_tape,
                 ));
             }
+            let delta = self.die_roll_result_delta(work.chooser);
             let mut rolls = Vec::with_capacity(indices.len());
             if let Some(&obj_id) = targets.first() {
                 let stored = self.characteristics.stored_die_results(obj_id).to_vec();
@@ -555,7 +558,8 @@ impl EffectWindow {
                         .map_or(6u16, |&(s, _)| s.max(1));
                     let (rolled, next) = entropy.uniform_index(usize::from(sides))?;
                     entropy = next;
-                    rolls.push(u16::try_from(rolled + 1).unwrap_or(sides));
+                    let raw = u16::try_from(rolled + 1).unwrap_or(sides);
+                    rolls.push(Self::apply_die_roll_delta(raw, delta));
                 }
             }
             let append = RulesJournal::default();
@@ -613,7 +617,9 @@ impl EffectWindow {
             let side_count = usize::from(sides.get());
             if let Some(reroll_idx) = cursor.results.die_roll_reroll_index {
                 let (idx, next_tape) = tape.clone().uniform_index(side_count)?;
-                let value = u16::try_from(idx + 1).unwrap_or(sides.get());
+                let raw_value = u16::try_from(idx + 1).unwrap_or(sides.get());
+                let delta = self.die_roll_result_delta(player);
+                let value = Self::apply_die_roll_delta(raw_value, delta);
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if let Some(slot) = cur.results.last_die_rolls.get_mut(reroll_idx) {
                         *slot = value;
@@ -660,13 +666,14 @@ impl EffectWindow {
                 .saturating_add(extra_ignore_highest)
                 .saturating_add(extra_ignore_chosen)
                 .min(64);
+            let delta = self.die_roll_result_delta(player);
             let mut entropy = tape.clone();
             let mut rolls = Vec::with_capacity(total_rolls);
             for _ in 0..total_rolls {
                 let (idx, next) = entropy.uniform_index(side_count)?;
                 entropy = next;
-                let value = u16::try_from(idx + 1).unwrap_or(sides.get());
-                rolls.push(value);
+                let raw = u16::try_from(idx + 1).unwrap_or(sides.get());
+                rolls.push(Self::apply_die_roll_delta(raw, delta));
             }
             // CR 706.6: Each active "roll that many dice plus one and ignore the lowest/highest roll"
             // replacement drops one roll before results are used or triggers fire.

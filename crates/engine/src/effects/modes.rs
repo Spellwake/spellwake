@@ -279,11 +279,21 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
         }
+        let (effective_bounds, effective_allow_repeat) = if !entwined
+            && let Some(no_repeat) = self.choose_any_number_of_modes_for(current, actor)
+        {
+            (
+                (1usize.min(bodies.len()), bodies.len()),
+                if no_repeat { false } else { spec.allow_repeat },
+            )
+        } else {
+            (bounds, spec.allow_repeat)
+        };
         let (body, modes, targets) = self.compose_modes_with_wrap(
             &bodies,
             effective_choices,
-            bounds,
-            spec.allow_repeat,
+            effective_bounds,
+            effective_allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
             |_, body, target| {

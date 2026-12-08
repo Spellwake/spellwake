@@ -589,6 +589,27 @@ impl EffectWindow {
                 eligible.push(id);
                 continue;
             };
+            if zone_owner == player
+                && current.zone == ObjectZone::Library(zone_owner)
+                && self.copiable_program(id).is_some_and(|program| {
+                    program
+                        .continuous
+                        .iter()
+                        .chain(&program.additional_battlefield_abilities)
+                        .any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: crate::characteristics::StaticModifierRule::MayChooseSelfWhileSearchingLibrary,
+                                    ..
+                                }
+                            )
+                        })
+                })
+            {
+                eligible.push(id);
+                continue;
+            }
             let base_match = if search.conjunctive_slots.is_empty() {
                 self.search_card_matches_matcher(
                     entry,

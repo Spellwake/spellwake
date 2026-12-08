@@ -8400,6 +8400,7 @@ pub fn decode_for_owner(
         .map(|ability| ability.native(vocabulary))
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
+        has_offspring: false,
         cannot_be_copied: false,
         planar_subtypes: BTreeSet::new(),
         cast_while_searching_library: false,
@@ -9695,6 +9696,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::SuspendFromHandAtManaValue { filter } => {
                     json!({"tag":"SuspendFromHandAtManaValue","id":id.0,"filter":format!("{filter:?}")})
                 }
+                CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers => {
+                    json!({"tag":"PlayWithTopOnForeheadRevealedToOthers","id":id.0})
+                }
             };
         }
         StaticContinuousAbility::CostModifier { id, modifier } => {
@@ -10551,6 +10555,45 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticModifierRule::MaximumLifeTotal { player, max } => {
                     json!({"tag":"MaximumLifeTotal","id":id.0,"player":format!("{player:?}"),"max":max})
+                }
+                StaticModifierRule::StateBasedActionsDontApply { player, selector } => {
+                    json!({"tag":"StateBasedActionsDontApply","id":id.0,"player":format!("{player:?}"),"selector":format!("{selector:?}")})
+                }
+                StaticModifierRule::UntilEndOfTurnEffectsDontEnd => {
+                    json!({"tag":"UntilEndOfTurnEffectsDontEnd","id":id.0})
+                }
+                StaticModifierRule::StackIsFifo => {
+                    json!({"tag":"StackIsFifo","id":id.0})
+                }
+                StaticModifierRule::ReverseTurnPhases => {
+                    json!({"tag":"ReverseTurnPhases","id":id.0})
+                }
+                StaticModifierRule::ReverseTurnOrder => {
+                    json!({"tag":"ReverseTurnOrder","id":id.0})
+                }
+                StaticModifierRule::TokensBecomeCards { owner } => {
+                    json!({"tag":"TokensBecomeCards","id":id.0,"owner":format!("{owner:?}")})
+                }
+                StaticModifierRule::ObjectsAreTokens(selector) => {
+                    json!({"tag":"ObjectsAreTokens","id":id.0,"selector":format!("{selector:?}")})
+                }
+                StaticModifierRule::ModifyDieRollResult { player, delta } => {
+                    json!({"tag":"ModifyDieRollResult","id":id.0,"player":format!("{player:?}"),"delta":delta})
+                }
+                StaticModifierRule::DoubleDoublingEffects => {
+                    json!({"tag":"DoubleDoublingEffects","id":id.0})
+                }
+                StaticModifierRule::YouAreStartingPlayer => {
+                    json!({"tag":"YouAreStartingPlayer","id":id.0})
+                }
+                StaticModifierRule::ChooseAnyNumberOfModes { no_repeat_modes } => {
+                    json!({"tag":"ChooseAnyNumberOfModes","id":id.0,"no_repeat_modes":no_repeat_modes})
+                }
+                StaticModifierRule::HasAllCardNames(selector) => {
+                    json!({"tag":"HasAllCardNames","id":id.0,"selector":format!("{selector:?}")})
+                }
+                StaticModifierRule::MayChooseSelfWhileSearchingLibrary => {
+                    json!({"tag":"MayChooseSelfWhileSearchingLibrary","id":id.0})
                 }
             };
         }

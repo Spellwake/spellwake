@@ -278,6 +278,15 @@ impl TurnScheduler {
     }
     /// Trusted continuation after actual mandatory work; rejection preserves self.
     pub fn complete_work(&self, result: WorkCompleted) -> Result<Self, TurnError> {
+        self.complete_work_with_reverse(result, false)
+    }
+
+    /// Trusted continuation after mandatory work, honoring `reverse_phases` (Topsy Turvy).
+    pub(crate) fn complete_work_with_reverse(
+        &self,
+        result: WorkCompleted,
+        reverse_phases: bool,
+    ) -> Result<Self, TurnError> {
         let TurnStage::Work(work) = self.stage else {
             return Err(TurnError::PriorityRequired);
         };
@@ -322,47 +331,71 @@ impl TurnScheduler {
                     priority_required: false,
                 },
             ) => {
-                next.position.number = self
-                    .position
-                    .number
-                    .checked_add(1)
-                    .ok_or(TurnError::TurnExhausted)?;
-                next.position.cleanup_iteration = 0;
-                next.position.additional_damage = false;
-                next.position.last_strike_damage = false;
-                next.lands_played = 0.into();
-                next.enter(Step::Untap);
+                if reverse_phases {
+                    next.position.cleanup_iteration = 0;
+                    next.enter(Step::PostcombatMain);
+                } else {
+                    next.position.number = self
+                        .position
+                        .number
+                        .checked_add(1)
+                        .ok_or(TurnError::TurnExhausted)?;
+                    next.position.cleanup_iteration = 0;
+                    next.position.additional_damage = false;
+                    next.position.last_strike_damage = false;
+                    next.lands_played = 0.into();
+                    next.enter(Step::Untap);
+                }
             }
             _ => return Err(TurnError::WrongWork),
         }
         Ok(next)
     }
-    /// Advance past priority, skipping any consecutive steps for which `should_skip` returns true.
-    pub(crate) fn complete_priority_with_step_skip(
+    /// Advance past priority, supporting both step skipping and reversed phase order (Topsy Turvy).
+    pub(crate) fn complete_priority_with_step_skip_and_reverse(
         &self,
         result: PriorityCompleted,
         skip_draw: bool,
+        reverse_phases: bool,
         mut should_skip: impl FnMut(Step) -> bool,
     ) -> Result<Self, TurnError> {
-        let mut next = self.complete_priority_with_draw_skip(result, skip_draw)?;
+        let mut next =
+            self.complete_priority_with_draw_skip_and_reverse(result, skip_draw, reverse_phases)?;
         for _ in 0..8 {
             let step = next.position.step;
             if matches!(step, Step::Cleanup) || !should_skip(step) {
                 break;
             }
-            let successor = match step {
-                Step::Untap => Step::Upkeep,
-                Step::Upkeep => Step::Draw,
-                Step::Draw => Step::PrecombatMain,
-                Step::PrecombatMain => Step::BeginningCombat,
-                Step::BeginningCombat
-                | Step::DeclareAttackers
-                | Step::DeclareBlockers
-                | Step::CombatDamage
-                | Step::EndCombat => Step::PostcombatMain,
-                Step::PostcombatMain => Step::End,
-                Step::End => Step::Cleanup,
-                Step::Cleanup => break,
+            let successor = if reverse_phases {
+                match step {
+                    Step::End => Step::Cleanup,
+                    Step::Cleanup => break,
+                    Step::PostcombatMain => Step::BeginningCombat,
+                    Step::BeginningCombat
+                    | Step::DeclareAttackers
+                    | Step::DeclareBlockers
+                    | Step::CombatDamage
+                    | Step::EndCombat => Step::PrecombatMain,
+                    Step::PrecombatMain => Step::Untap,
+                    Step::Untap => Step::Upkeep,
+                    Step::Upkeep => Step::Draw,
+                    Step::Draw => break,
+                }
+            } else {
+                match step {
+                    Step::Untap => Step::Upkeep,
+                    Step::Upkeep => Step::Draw,
+                    Step::Draw => Step::PrecombatMain,
+                    Step::PrecombatMain => Step::BeginningCombat,
+                    Step::BeginningCombat
+                    | Step::DeclareAttackers
+                    | Step::DeclareBlockers
+                    | Step::CombatDamage
+                    | Step::EndCombat => Step::PostcombatMain,
+                    Step::PostcombatMain => Step::End,
+                    Step::End => Step::Cleanup,
+                    Step::Cleanup => break,
+                }
             };
             next.enter(successor);
         }
@@ -372,12 +405,13 @@ impl TurnScheduler {
     /// Called only after an actual empty-stack consecutive-pass round. Resolving
     /// an entry never calls this method. The enclosing GameState enforces that gate.
     pub fn complete_priority(&self, result: PriorityCompleted) -> Result<Self, TurnError> {
-        self.complete_priority_with_draw_skip(result, false)
+        self.complete_priority_with_draw_skip_and_reverse(result, false, false)
     }
-    pub(crate) fn complete_priority_with_draw_skip(
+    pub(crate) fn complete_priority_with_draw_skip_and_reverse(
         &self,
         result: PriorityCompleted,
         skip_draw: bool,
+        reverse_phases: bool,
     ) -> Result<Self, TurnError> {
         if self.stage != TurnStage::Priority {
             return Err(TurnError::WorkRequired);
@@ -388,6 +422,69 @@ impl TurnScheduler {
             return Err(TurnError::WrongPriorityOutcome);
         }
         let mut next = self.clone();
+        if reverse_phases {
+            let finish_reversed_turn = |s: &mut Self| -> Result<(), TurnError> {
+                s.position.number = self
+                    .position
+                    .number
+                    .checked_add(1)
+                    .ok_or(TurnError::TurnExhausted)?;
+                s.position.cleanup_iteration = 0;
+                s.position.additional_damage = false;
+                s.position.last_strike_damage = false;
+                s.lands_played = 0.into();
+                s.enter(Step::End);
+                Ok(())
+            };
+            match self.position.step {
+                Step::End => next.enter(Step::Cleanup),
+                Step::Cleanup => {
+                    next.position.cleanup_iteration = self
+                        .position
+                        .cleanup_iteration
+                        .checked_add(1)
+                        .ok_or(TurnError::CleanupExhausted)?;
+                    next.enter(Step::Cleanup);
+                }
+                Step::PostcombatMain => next.enter(Step::BeginningCombat),
+                Step::BeginningCombat => next.enter(Step::DeclareAttackers),
+                Step::DeclareAttackers => match result {
+                    PriorityCompleted::Attackers {
+                        declared_or_put_attacking: true,
+                    } => next.enter(Step::DeclareBlockers),
+                    _ => next.enter(Step::EndCombat),
+                },
+                Step::DeclareBlockers => next.enter(Step::CombatDamage),
+                Step::CombatDamage if self.additional_damage_required => {
+                    next.position.additional_damage = true;
+                    next.position.last_strike_damage = false;
+                    next.additional_damage_required = false;
+                    next.enter(Step::CombatDamage);
+                }
+                Step::CombatDamage if self.last_strike_damage_required => {
+                    next.position.additional_damage = true;
+                    next.position.last_strike_damage = true;
+                    next.last_strike_damage_required = false;
+                    next.enter(Step::CombatDamage);
+                }
+                Step::CombatDamage => {
+                    next.position.additional_damage = false;
+                    next.position.last_strike_damage = false;
+                    next.enter(Step::EndCombat);
+                }
+                Step::EndCombat => next.enter(Step::PrecombatMain),
+                Step::PrecombatMain => next.enter(Step::Untap),
+                Step::Upkeep if skip_draw || self.position.number == 1 && self.skip_first_draw => {
+                    finish_reversed_turn(&mut next)?;
+                }
+                Step::Upkeep => next.enter(Step::Draw),
+                Step::Draw => {
+                    finish_reversed_turn(&mut next)?;
+                }
+                Step::Untap => return Err(TurnError::WrongPriorityOutcome),
+            }
+            return Ok(next);
+        }
         match self.position.step {
             Step::Upkeep if skip_draw || self.position.number == 1 && self.skip_first_draw => {
                 next.enter(Step::PrecombatMain)

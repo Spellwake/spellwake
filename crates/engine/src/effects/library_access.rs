@@ -160,6 +160,11 @@ impl EffectWindow {
                     ..
                 } => access.visible = true,
                 crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers,
+                    ..
+                } => access.visible |= viewer != owner,
+                crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission: crate::characteristics::CastPermissionRule::SeeLibraryTop { public },
                     ..
                 } if ctrl == Some(owner) => {

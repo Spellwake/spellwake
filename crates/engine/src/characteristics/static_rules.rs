@@ -559,6 +559,9 @@ pub enum CastPermissionRule {
     SeeLibraryTop { public: bool },
     /// Every player plays with the top card of their library revealed (Field of Dreams, Lantern of Insight).
     AllPlayersRevealLibraryTop,
+    /// Each player plays with the top card of their library revealed to all other players
+    /// (but not to themselves; Psychic Network).
+    PlayWithTopOnForeheadRevealedToOthers,
     /// Players matching `scope` play with their hands revealed (Telepathy, Revelation, Enduring Renewal).
     RevealHands {
         scope: crate::program::PlayerRelation,
@@ -1932,6 +1935,47 @@ pub enum StaticModifierRule {
     PlanarDieBlankIsChaos,
     /// Each planeswalk roll of the planar die is treated as a `{CHAOS}` roll instead (Planechase: Fixed Point in Time).
     PlanarDiePlaneswalkIsChaos,
+    /// CR 704 override: State-based actions don't apply to players matching `player`
+    /// and/or permanents matching `selector` (Rules Lawyer).
+    StateBasedActionsDontApply {
+        player: crate::program::PlayerRelation,
+        selector: Option<Box<PermanentSelector>>,
+    },
+    /// "Until end of turn" and "this turn" effects don't expire during cleanup (Staying Power).
+    UntilEndOfTurnEffectsDontEnd,
+    /// The stack resolves FIFO (oldest entry first) instead of LIFO (Queue of Beetles).
+    StackIsFifo,
+    /// Turn phases proceed in reverse order: Ending -> PostcombatMain -> Combat -> PrecombatMain -> Beginning (Topsy Turvy).
+    ReverseTurnPhases,
+    /// Turn order proceeds in reverse seat order (Topsy Turvy).
+    ReverseTurnOrder,
+    /// Tokens owned by players matching `owner` become cards that are still tokens and
+    /// do not cease to exist when leaving the battlefield (Claire D'Loon, Joy Sculptor).
+    TokensBecomeCards {
+        owner: crate::program::PlayerRelation,
+    },
+    /// Battlefield permanents matching `PermanentSelector` are treated as tokens (Intangible Vibes).
+    ObjectsAreTokens(Box<PermanentSelector>),
+    /// Modify the result of each die rolled by players matching `player` by signed `delta` (Squirrel-Powered Scheme).
+    ModifyDieRollResult {
+        player: crate::program::PlayerRelation,
+        delta: i16,
+    },
+    /// Double any effect that doubles (turning 2x into 4x per instance; Maro's Gone Nuts).
+    DoubleDoublingEffects,
+    /// Conspiracy (`Power Play`): controller is the starting player (if multiple players
+    /// have this rule, one of them is chosen at random).
+    YouAreStartingPlayer,
+    /// Rather than choosing the indicated number of modes for spells and abilities you control,
+    /// you may choose one or more modes (Far Out).
+    ChooseAnyNumberOfModes {
+        no_repeat_modes: bool,
+    },
+    /// Matching objects have all card names (Omnipresent Impostor).
+    HasAllCardNames(Box<PermanentSelector>),
+    /// While searching the owner's library for one or more cards, the searcher may choose
+    /// this card as one of those cards regardless of the search matcher (Omnipresent Impostor).
+    MayChooseSelfWhileSearchingLibrary,
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -2554,6 +2598,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::GraveyardSubtypeEncore(_)
                         | CastPermissionRule::SeeLibraryTop { .. }
                         | CastPermissionRule::AllPlayersRevealLibraryTop
+                        | CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers
                         | CastPermissionRule::RevealHands { .. }
                         | CastPermissionRule::PlayLibraryTop(_)
                         | CastPermissionRule::PlayLibraryTopMatching { .. }
@@ -2685,6 +2730,19 @@ impl StaticContinuousAbility {
                 | Self::Modifier {
                     rule: StaticModifierRule::IgnoreLegendForSelector(_)
                         | StaticModifierRule::IgnoreLegendRule
+                        | StaticModifierRule::StateBasedActionsDontApply { .. }
+                        | StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+                        | StaticModifierRule::StackIsFifo
+                        | StaticModifierRule::ReverseTurnPhases
+                        | StaticModifierRule::ReverseTurnOrder
+                        | StaticModifierRule::TokensBecomeCards { .. }
+                        | StaticModifierRule::ObjectsAreTokens(_)
+                        | StaticModifierRule::ModifyDieRollResult { .. }
+                        | StaticModifierRule::DoubleDoublingEffects
+                        | StaticModifierRule::YouAreStartingPlayer
+                        | StaticModifierRule::ChooseAnyNumberOfModes { .. }
+                        | StaticModifierRule::HasAllCardNames(_)
+                        | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
@@ -3238,6 +3296,7 @@ impl StaticContinuousAbility {
                 }
                 CastPermissionRule::SeeLibraryTop { .. }
                 | CastPermissionRule::AllPlayersRevealLibraryTop
+                | CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers
                 | CastPermissionRule::RevealHands { .. }
                 | CastPermissionRule::PlayLibraryTop(_)
                 | CastPermissionRule::GraveyardCreatureCast

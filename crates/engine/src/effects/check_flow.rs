@@ -776,43 +776,52 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         let active = self.window.active_player();
         let number = turn.position().number;
-        let expiring = self
-            .characteristics
-            .effects()
-            .any(|effect| effect.duration.expires_at_cleanup(active, number))
-            || self
+        let staying_power_active = self.has_static_modifier(|rule| {
+            matches!(
+                rule,
+                crate::characteristics::StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+            )
+        });
+        let expiring = !staying_power_active
+            && (self
                 .characteristics
-                .temporary_statics
-                .values()
-                .any(|temp| temp.duration.expires_at_cleanup(active, number));
-        self.floating_mana.end_turn_effects();
-        self.state_tracks
-            .clear_player_key_prefix("rolled_die_this_turn:");
-        self.state_tracks.clear_object_key("noted_number_this_turn");
-        self.characteristics
-            .clear_object_state_track_key("noted_number_this_turn");
-        self.damage_state.prevention_disallowed_this_turn = false;
-        self.damage_state.turn_preventions.clear();
-        self.damage_state.expire_reflecting_shields();
-        self.flash_through_cleanup.clear();
-        self.ignored_statics_this_turn.clear();
-        self.granted_flashback.clear();
-        self.granted_flashback_costs.clear();
-        self.creatures_required_to_attack.clear();
-        self.turn_attacking_chooser = None;
-        self.turn_blocking_chooser = None;
-        self.turn_vote_chooser = None;
-        self.damage_exile_until_cleanup.clear();
-        self.temporary_rules
-            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
-        self.timed_skip_steps
-            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
-        self.timed_goads
-            .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
-        self.forced_attack_targets
-            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
-        self.triggers.expire_end_of_turn_watches();
-        self.regeneration_shields.clear();
+                .effects()
+                .any(|effect| effect.duration.expires_at_cleanup(active, number))
+                || self
+                    .characteristics
+                    .temporary_statics
+                    .values()
+                    .any(|temp| temp.duration.expires_at_cleanup(active, number)));
+        if !staying_power_active {
+            self.floating_mana.end_turn_effects();
+            self.state_tracks
+                .clear_player_key_prefix("rolled_die_this_turn:");
+            self.state_tracks.clear_object_key("noted_number_this_turn");
+            self.characteristics
+                .clear_object_state_track_key("noted_number_this_turn");
+            self.damage_state.prevention_disallowed_this_turn = false;
+            self.damage_state.turn_preventions.clear();
+            self.damage_state.expire_reflecting_shields();
+            self.flash_through_cleanup.clear();
+            self.ignored_statics_this_turn.clear();
+            self.granted_flashback.clear();
+            self.granted_flashback_costs.clear();
+            self.creatures_required_to_attack.clear();
+            self.turn_attacking_chooser = None;
+            self.turn_blocking_chooser = None;
+            self.turn_vote_chooser = None;
+            self.damage_exile_until_cleanup.clear();
+            self.temporary_rules
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.timed_skip_steps
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.timed_goads
+                .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
+            self.forced_attack_targets
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.triggers.expire_end_of_turn_watches();
+            self.regeneration_shields.clear();
+        }
         let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty() {
             BTreeSet::new()
         } else {
@@ -837,14 +846,20 @@ impl EffectWindow {
                 .unwrap_or_default()
         };
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {
-            self.triggers
-                .expire_delayed_event_triggers_at_cleanup(active, number);
+            if !staying_power_active {
+                self.triggers
+                    .expire_delayed_event_triggers_at_cleanup(active, number);
+            }
             self.damage.retain(|id, _| retained_damage_ids.contains(id));
             return Ok(());
         }
         let before = self.rules_snapshot(Some(turn))?;
         self.characteristics.saddled.clear();
-        let expired_effects = self.characteristics.expire_at_cleanup(active, number);
+        let expired_effects = if staying_power_active {
+            Vec::new()
+        } else {
+            self.characteristics.expire_at_cleanup(active, number)
+        };
         self.damage.retain(|id, _| retained_damage_ids.contains(id));
         self.emit_from(
             EventCause::CleanupCharacteristics {
@@ -1409,16 +1424,29 @@ impl EffectWindow {
                 raw_max = raw_max.max(*cond_max);
             }
         }
-        let maximum = if spec.allow_repeat {
-            if modes.is_empty() { 0 } else { raw_max }
+        let far_out = self
+            .evaluated_characteristics()
+            .ok()
+            .and_then(|eval| self.choose_any_number_of_modes_for(&eval, controller));
+        let (effective_min, effective_max, effective_allow_repeat) = if let Some(no_repeat) =
+            far_out
+        {
+            let total = u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?;
+            (1u8.min(total), total, !no_repeat && spec.allow_repeat)
         } else {
-            raw_max.min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
+            let maximum = if spec.allow_repeat {
+                if modes.is_empty() { 0 } else { raw_max }
+            } else {
+                raw_max
+                    .min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
+            };
+            (spec.minimum, maximum, spec.allow_repeat)
         };
         Ok(crate::occurrence::TriggerModesChoice {
-            minimum: spec.minimum,
-            maximum,
+            minimum: effective_min,
+            maximum: effective_max,
             distinct_targets: spec.distinct_targets,
-            allow_repeat: spec.allow_repeat,
+            allow_repeat: effective_allow_repeat,
             optional: spec.optional,
             modes,
         })
@@ -2620,6 +2648,304 @@ impl EffectWindow {
                 && matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload))
                     if payload.bindings.trigger.as_ref().is_some_and(|binding| chapter(&binding.causes))))
     }
+    pub(crate) fn has_static_modifier(
+        &self,
+        predicate: impl Fn(&crate::characteristics::StaticModifierRule) -> bool,
+    ) -> bool {
+        let on_battlefield = self.evaluated_characteristics().ok().is_some_and(|eval| {
+            eval.objects.values().any(|p| {
+                p.zone == ObjectZone::Battlefield
+                    && p.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule,
+                                ..
+                            } if predicate(rule)
+                        )
+                    })
+            })
+        });
+        if on_battlefield {
+            return true;
+        }
+        self.characteristics.temporary_statics.values().any(|temp| {
+            matches!(
+                &temp.ability,
+                crate::characteristics::StaticContinuousAbility::Modifier { rule, .. }
+                    if predicate(rule)
+            )
+        })
+    }
+
+    fn player_relation_matches(
+        relation: crate::program::PlayerRelation,
+        source_controller: SeatId,
+        target: SeatId,
+    ) -> bool {
+        match relation {
+            crate::program::PlayerRelation::Controller => source_controller == target,
+            crate::program::PlayerRelation::Opponent => source_controller != target,
+            crate::program::PlayerRelation::AnyParticipant => true,
+        }
+    }
+
+    pub(crate) fn sba_exempt_player(
+        &self,
+        current: &EvaluatedCharacteristics,
+        target_player: SeatId,
+    ) -> bool {
+        current.objects.values().any(|source| {
+            source.zone == ObjectZone::Battlefield
+                && source.controller.is_some_and(|src_ctrl| {
+                    source.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                    player,
+                                    ..
+                                },
+                                ..
+                            } if Self::player_relation_matches(*player, src_ctrl, target_player)
+                        )
+                    })
+                })
+        })
+    }
+
+    pub(crate) fn sba_exempt_permanent(
+        &self,
+        current: &EvaluatedCharacteristics,
+        target_object: ObjectId,
+    ) -> bool {
+        current.objects.iter().any(|(&src_id, source)| {
+            source.zone == ObjectZone::Battlefield
+                && source.controller.is_some_and(|src_ctrl| {
+                    source.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                    selector: Some(selector),
+                                    ..
+                                },
+                                ..
+                            } if crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                current,
+                                src_id,
+                                src_ctrl,
+                                selector,
+                                target_object,
+                                &self.name_rules,
+                            )
+                        )
+                    })
+                })
+        })
+    }
+
+    pub(crate) fn tokens_persist_for_owner(
+        &self,
+        current: &EvaluatedCharacteristics,
+        token_owner: SeatId,
+    ) -> bool {
+        let on_battlefield = current.objects.values().any(|source| {
+            let Some(src_ctrl) = source.controller else {
+                return false;
+            };
+            source.zone == ObjectZone::Battlefield
+                && source.has_battlefield_rule(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::TokensBecomeCards {
+                                owner,
+                            },
+                            ..
+                        } if Self::player_relation_matches(*owner, src_ctrl, token_owner)
+                    )
+                })
+        });
+        if on_battlefield {
+            return true;
+        }
+        if self.characteristics.temporary_statics.values().any(|temp| {
+            matches!(
+                &temp.ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::TokensBecomeCards { owner },
+                    ..
+                } if Self::player_relation_matches(*owner, temp.controller, token_owner)
+            )
+        }) {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, current)
+                .is_some_and(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::TokensBecomeCards {
+                                owner,
+                            },
+                            ..
+                        } if Self::player_relation_matches(*owner, active.controller, token_owner)
+                    )
+                })
+        })
+    }
+
+    pub(crate) fn sync_persistent_token_owners(&mut self) {
+        let owners: BTreeSet<SeatId> = if let Ok(current) = self.evaluated_characteristics() {
+            self.window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&seat| self.tokens_persist_for_owner(&current, seat))
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        self.window.set_persistent_token_owners(owners);
+    }
+
+    pub(crate) fn die_roll_result_delta(&self, roller: SeatId) -> i32 {
+        let mut total: i32 = 0;
+        if let Ok(current) = self.evaluated_characteristics() {
+            for source in current
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield)
+            {
+                let Some(src_ctrl) = source.controller else {
+                    continue;
+                };
+                for ab in source.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::ModifyDieRollResult {
+                                player,
+                                delta,
+                            },
+                        ..
+                    } = ab
+                        && Self::player_relation_matches(*player, src_ctrl, roller)
+                    {
+                        total = total.saturating_add(i32::from(*delta));
+                    }
+                }
+            }
+        }
+        for temp in self.characteristics.temporary_statics.values() {
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ModifyDieRollResult { player, delta },
+                ..
+            } = &temp.ability
+                && Self::player_relation_matches(*player, temp.controller, roller)
+            {
+                total = total.saturating_add(i32::from(*delta));
+            }
+        }
+        total
+    }
+
+    pub(crate) fn apply_die_roll_delta(value: u16, delta: i32) -> u16 {
+        let adjusted = i32::from(value).saturating_add(delta);
+        u16::try_from(adjusted.clamp(0, i32::from(u16::MAX))).unwrap_or(u16::MAX)
+    }
+
+    pub(crate) fn count_double_doubling_effects(
+        &self,
+        current: &EvaluatedCharacteristics,
+    ) -> usize {
+        let bf = current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+            .map(|p| {
+                p.active_battlefield_rules()
+                    .filter(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                                ..
+                            }
+                        )
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        let temp = self
+            .characteristics
+            .temporary_statics
+            .values()
+            .filter(|t| {
+                matches!(
+                    t.ability,
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                        ..
+                    }
+                )
+            })
+            .count();
+        bf.saturating_add(temp)
+    }
+
+    pub(crate) fn adjust_doubling_factor(base_factor: usize, double_doublers: usize) -> usize {
+        if base_factor == 2 && double_doublers > 0 {
+            let shift = u32::try_from(double_doublers.min(10)).unwrap_or(10);
+            2usize.saturating_mul(1usize << shift)
+        } else {
+            base_factor
+        }
+    }
+
+    pub(crate) fn choose_any_number_of_modes_for(
+        &self,
+        current: &EvaluatedCharacteristics,
+        controller: SeatId,
+    ) -> Option<bool> {
+        let mut found: Option<bool> = None;
+        for source in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(controller))
+        {
+            for ab in source.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ChooseAnyNumberOfModes {
+                            no_repeat_modes,
+                        },
+                    ..
+                } = ab
+                {
+                    found = Some(found.unwrap_or(false) || *no_repeat_modes);
+                }
+            }
+        }
+        for temp in self.characteristics.temporary_statics.values() {
+            if temp.controller == controller
+                && let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ChooseAnyNumberOfModes {
+                            no_repeat_modes,
+                        },
+                    ..
+                } = &temp.ability
+            {
+                found = Some(found.unwrap_or(false) || *no_repeat_modes);
+            }
+        }
+        found
+    }
+
     fn collect_state_actions(&self, event: CheckEventId) -> Result<StateActions, EffectError> {
         let current = self.evaluated_characteristics()?;
         let mut dead: BTreeMap<_, _> = current
@@ -2852,7 +3178,11 @@ impl EffectWindow {
                 }
             }
         }
-        dead.retain(|id, _| !current.get(*id).is_some_and(|c| c.cant_leave_battlefield));
+        dead.retain(|id, _| {
+            !current.get(*id).is_some_and(|c| c.cant_leave_battlefield)
+                && !self.sba_exempt_permanent(&current, *id)
+        });
+        detach.retain(|id| !self.sba_exempt_permanent(&current, *id));
         let mut losses = BTreeSet::new();
         for &player in &self.failed_draws {
             if self.window.participants().contains(&player)
@@ -2885,6 +3215,7 @@ impl EffectWindow {
                 losses.insert(player);
             }
         }
+        losses.retain(|player| !self.sba_exempt_player(&current, *player));
         let mut by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
         for record in self.commanders.values() {
             if let Some(object) = record
@@ -2932,6 +3263,7 @@ impl EffectWindow {
                         .cards()
                         .get(*object)
                         .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                        && !self.sba_exempt_permanent(&current, *object)
                 })
                 .collect(),
             departed_copies: self
@@ -2946,7 +3278,9 @@ impl EffectWindow {
                 .cards()
                 .iter()
                 .filter(|object| {
-                    (object.is_token() && object.zone() != ObjectZone::Battlefield)
+                    (object.is_token()
+                        && object.zone() != ObjectZone::Battlefield
+                        && !self.tokens_persist_for_owner(&current, object.owner()))
                         || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
                 })
                 .map(GameObject::id)
@@ -2963,6 +3297,7 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
     ) -> Result<RuleProgress, EffectError> {
         loop {
+            self.sync_persistent_token_owners();
             if let Some(frame) = self.pending_scheme_choice_decision()? {
                 return Ok(RuleProgress::new(
                     self,

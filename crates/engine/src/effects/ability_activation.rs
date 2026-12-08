@@ -305,11 +305,23 @@ impl EffectWindow {
             let bodies = std::iter::once(&selected.body)
                 .chain(&spec.additional)
                 .collect::<Vec<_>>();
+            let (effective_bounds, effective_allow_repeat) =
+                if let Some(no_repeat) = self.choose_any_number_of_modes_for(&evaluated, actor) {
+                    (
+                        (1usize.min(bodies.len()), bodies.len()),
+                        if no_repeat { false } else { spec.allow_repeat },
+                    )
+                } else {
+                    (
+                        (usize::from(spec.minimum), usize::from(spec.maximum)),
+                        spec.allow_repeat,
+                    )
+                };
             let (body, segments, choices) = self.compose_modes_with_wrap(
                 &bodies,
                 chosen_modes,
-                (usize::from(spec.minimum), usize::from(spec.maximum)),
-                spec.allow_repeat,
+                effective_bounds,
+                effective_allow_repeat,
                 spec.prefix.as_deref(),
                 spec.suffix.as_deref(),
                 |_, mode_body, target| {
@@ -607,6 +619,7 @@ impl EffectWindow {
                 ActivatedAbilityKindFilter::Any => true,
                 ActivatedAbilityKindFilter::Loyalty => loyalty_cost.is_some(),
                 ActivatedAbilityKindFilter::WithoutTapCost => !selected.source_cost.taps_source(),
+                ActivatedAbilityKindFilter::WithTapCost => selected.source_cost.taps_source(),
                 ActivatedAbilityKindFilter::Boast => restriction
                     .as_ref()
                     .is_some_and(crate::activated::ActivationRestriction::is_boast),

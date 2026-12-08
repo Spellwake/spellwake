@@ -3785,6 +3785,8 @@ pub struct ObjectCharacteristics {
     pub attachment_kind: Option<crate::attachment::AttachmentKind>,
     /// A token keeps its physical token status through copy and type changes.
     pub is_token: bool,
+    /// Object has all card names (`StaticModifierRule::HasAllCardNames`, e.g. Omnipresent Impostor).
+    pub has_all_card_names: bool,
     /// Host of this exact permanent incarnation, if attached.
     pub attached_to: Option<crate::targets::TargetRef>,
     /// Charge counters currently on this exact incarnation.

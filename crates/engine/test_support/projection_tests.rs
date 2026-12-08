@@ -146,6 +146,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
     let first = vocabulary.resolve_label("Elf").unwrap();
     let second = vocabulary.resolve_label("Cat").unwrap();
     let program = Program {
+        has_offspring: false,
         cannot_be_copied: false,
         planar_subtypes: std::collections::BTreeSet::new(),
         cast_while_searching_library: false,

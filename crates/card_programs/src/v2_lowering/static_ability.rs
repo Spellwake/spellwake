@@ -5743,19 +5743,243 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
+        v2::StaticAbility::StateBasedActionsDontApply { player, filter } => {
+            let rel = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent => PlayerRelation::Opponent,
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:static:sba-exempt-player"));
+                }
+            };
+            let selector = match filter {
+                Some(f) => Some(Box::new(lower_filter_to_permanent_selector(f, false, ctx)?)),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::StateBasedActionsDontApply {
+                        player: rel,
+                        selector,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::UntilEndOfTurnEffectsDontEnd => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::UntilEndOfTurnEffectsDontEnd,
+            },
+            None,
+        ),
+        v2::StaticAbility::StackIsFifo => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::StackIsFifo,
+            },
+            None,
+        ),
+        v2::StaticAbility::ReverseTurnPhases => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ReverseTurnPhases,
+            },
+            None,
+        ),
+        v2::StaticAbility::ReverseTurnOrder => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ReverseTurnOrder,
+            },
+            None,
+        ),
+        v2::StaticAbility::ModifyDieRollResult { player, delta } => {
+            let rel = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent => PlayerRelation::Opponent,
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:modify-die-roll-player",
+                    ));
+                }
+            };
+            let d = i16::try_from(*delta)
+                .map_err(|_| LoweringError::Unsupported("v2:static:modify-die-roll-delta"))?;
+            if d == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:modify-die-roll-delta",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ModifyDieRollResult {
+                        player: rel,
+                        delta: d,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::TokensBecomeCards { owner } => {
+            let rel = match owner {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent => PlayerRelation::Opponent,
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:tokens-become-cards-owner",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TokensBecomeCards { owner: rel },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ObjectsAreTokens(subject) => {
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ObjectsAreTokens(Box::new(selector)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::CanBlock(subject) => {
+            let has_tapped = match subject {
+                v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
+                    f.tapped == Some(true)
+                }
+                _ => false,
+            };
+            if !has_tapped {
+                return Err(LoweringError::Unsupported("v2:static:can-block-non-tapped"));
+            }
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::DoubleDoublingEffects => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::DoubleDoublingEffects,
+            },
+            None,
+        ),
+        v2::StaticAbility::ChooseAnyNumberOfModes { no_repeat_modes } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ChooseAnyNumberOfModes {
+                    no_repeat_modes: *no_repeat_modes,
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::HasAllCardNames { subject } => {
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::HasAllCardNames(Box::new(selector)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::MayChooseSelfWhileSearchingLibrary {
+            library_owner,
+            search_subject,
+        } => {
+            if !matches!(library_owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:may-choose-self-search-owner",
+                ));
+            }
+            let unrestricted_cards = matches!(
+                search_subject.as_ref(),
+                v2::SubjectRef::All(f)
+                    if f.any_card
+                        && f.all_types.is_empty()
+                        && f.any_types.is_empty()
+                        && f.forbidden_types.is_empty()
+                        && f.required_supertypes.is_empty()
+                        && f.forbidden_supertypes.is_empty()
+                        && f.subtypes.is_empty()
+                        && f.forbidden_subtypes.is_empty()
+                        && f.any_colors.is_empty()
+                        && f.forbidden_colors.is_empty()
+                        && f.color_arity.is_none()
+                        && f.controller.is_none()
+                        && f.owner.is_none()
+                        && f.zones.is_empty()
+                        && f.combat.is_none()
+                        && f.tapped.is_none()
+                        && f.token.is_none()
+                        && f.required_keywords.is_empty()
+                        && f.forbidden_keywords.is_empty()
+                        && f.stat_bounds.is_empty()
+                        && f.flags.is_empty()
+                        && f.predicates.is_empty()
+                        && !f.any_permanent
+                        && !f.any_spell
+                        && !f.is_ability
+            );
+            if !unrestricted_cards {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:may-choose-self-search-subject",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::MayChooseSelfWhileSearchingLibrary,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::EnterDungeonOnlyVia(_)
         | v2::StaticAbility::MaxSpeed(_)
         | v2::StaticAbility::AdditionalCardPlayStatic { .. }
         | v2::StaticAbility::OnDayNightTransition { .. }
         | v2::StaticAbility::PermanentsEnterNightbound
         | v2::StaticAbility::DayNightShiftRule { .. }
-        | v2::StaticAbility::StateBasedActionsDontApply { .. }
         | v2::StaticAbility::ModifyMinimumDeckSize { .. }
         | v2::StaticAbility::BeforeOpeningHandChoice { .. }
         | v2::StaticAbility::StartingDeckRestriction { .. }
         | v2::StaticAbility::AdditionalOpeningHand { .. }
         | v2::StaticAbility::TapToRerollDie { .. }
-        | v2::StaticAbility::ModifyDieRollResult { .. }
         | v2::StaticAbility::TopOfLibraryIsFoodToken { .. }
         | v2::StaticAbility::ActivateAugmentAsInstant
         | v2::StaticAbility::AllGraveyardsAreAlsoYours
@@ -5766,16 +5990,11 @@ pub(crate) fn lower_static_into_program(
         | v2::StaticAbility::AnimateLibrary { .. }
         | v2::StaticAbility::MayActivateAbilitiesFromZone { .. }
         | v2::StaticAbility::CombatDamageUsesTheStack
-        | v2::StaticAbility::StackIsFifo
         | v2::StaticAbility::SequentialPhases
-        | v2::StaticAbility::ObjectsAreTokens(_)
         | v2::StaticAbility::TargetsChosenRandomly(_)
         | v2::StaticAbility::PregameStartInZone { .. }
         | v2::StaticAbility::CountsAsMultipleObjects { .. }
-        | v2::StaticAbility::TokensBecomeCards { .. }
-        | v2::StaticAbility::CanBlock(_)
         | v2::StaticAbility::TapToModifyDieRoll { .. }
-        | v2::StaticAbility::DoubleDoublingEffects
         | v2::StaticAbility::ObjectsAreMonoAndContinuous(_)
         | v2::StaticAbility::MakeAllChoicesFor { .. }
         | v2::StaticAbility::OpponentsMustTargetSubtypeIfAble { .. }
@@ -5783,16 +6002,12 @@ pub(crate) fn lower_static_into_program(
         | v2::StaticAbility::MulliganRevealAction { .. }
         | v2::StaticAbility::SelfNameCantBeChosen
         | v2::StaticAbility::SubtypeCountsAsSubtype { .. }
-        | v2::StaticAbility::UntilEndOfTurnEffectsDontEnd
         | v2::StaticAbility::YouChooseAllTargets
-        | v2::StaticAbility::ChooseAnyNumberOfModes { .. }
         | v2::StaticAbility::PlayCardsAsWrittenIgnoreErrata
         | v2::StaticAbility::CanAttackDuringOpponentsTurns { .. }
         | v2::StaticAbility::CountersAreAlsoPredefinedTokens { .. }
         | v2::StaticAbility::GrantBonusPerOutsideCard { .. }
         | v2::StaticAbility::CastPermissionOnlyLifeLossMana
-        | v2::StaticAbility::HasAllCardNames { .. }
-        | v2::StaticAbility::MayChooseSelfWhileSearchingLibrary { .. }
         | v2::StaticAbility::LoseChosenKeywordOrAbilityWordAllZones { .. }
         | v2::StaticAbility::MayPlayCardsAsOtherCardsWithSameManaCost { .. }
         | v2::StaticAbility::SwapCoinFlipWithD20
@@ -5806,8 +6021,6 @@ pub(crate) fn lower_static_into_program(
         | v2::StaticAbility::SecretMission { .. }
         | v2::StaticAbility::MayCastDuringOpponentsCombat { .. }
         | v2::StaticAbility::AdditionalCombatAfterOpponentsFirstCombat { .. }
-        | v2::StaticAbility::ReverseTurnPhases
-        | v2::StaticAbility::ReverseTurnOrder
         | v2::StaticAbility::AsEntersChooseConsonantExcluding { .. }
         | v2::StaticAbility::AsEntersChooseNamedMagicCharacter
         | v2::StaticAbility::AsEntersChooseNumberAndAdjacent
@@ -7291,6 +7504,28 @@ pub(crate) fn lower_temporary_static(
                         types: TypeOperation::Keep,
                         subtypes: SubtypeOperation::Keep,
                     })]),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::StaticAbility::TokensBecomeCards { owner } => {
+            let rel = match owner {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent => PlayerRelation::Opponent,
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+                }
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::TokensBecomeCards { owner: rel },
+                    }),
                     duration,
                 ),
             )));
@@ -16719,9 +16954,15 @@ fn build_visibility_permission(
                 "v2:static-visibility-top-revealed-player",
             )),
         },
-        v2::VisibilityKind::PlayWithTopOnForeheadRevealedToOthers => Err(
-            LoweringError::Unsupported("v2:static:unsupported-supplemental-rule"),
-        ),
+        v2::VisibilityKind::PlayWithTopOnForeheadRevealedToOthers => {
+            if matches!(player, v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer) {
+                Ok(CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:static-visibility-forehead-player",
+                ))
+            }
+        }
     }
 }
 
@@ -20839,8 +21080,15 @@ fn lower_global_flag_into_program(
             });
             Ok(())
         }
-        v2::StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte
-        | v2::StaticFlagKind::YouAreStartingPlayer => Err(LoweringError::Unsupported(
+        v2::StaticFlagKind::YouAreStartingPlayer => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::YouAreStartingPlayer,
+            },
+            None,
+        ),
+        v2::StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte => Err(LoweringError::Unsupported(
             "v2:static-flag:wave4-unsupported",
         )),
     }

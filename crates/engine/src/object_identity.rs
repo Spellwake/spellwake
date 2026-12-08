@@ -335,6 +335,9 @@ impl GameObject {
 pub struct GameObjects {
     pub(crate) day_night: crate::day_night::DayNight,
     pub(crate) daybound_cards: std::collections::BTreeSet<CardId>,
+    /// Owners whose tokens become cards that are still tokens (`TokensBecomeCards`),
+    /// allowing departed tokens to persist and move between non-battlefield zones.
+    pub(crate) persistent_token_owners: std::collections::BTreeSet<SeatId>,
     revision: u64,
     next_identity: u64,
     current: BTreeMap<ObjectId, GameObject>,
@@ -550,6 +553,7 @@ impl GameObjects {
             next_identity: 1,
             day_night: crate::day_night::DayNight::Neither,
             daybound_cards: Default::default(),
+            persistent_token_owners: Default::default(),
             current: BTreeMap::new(),
             phased_out: BTreeMap::new(),
             by_card: BTreeMap::new(),
@@ -1424,7 +1428,9 @@ impl GameObjects {
             return Err(ObjectIdentityError::StaleRevision);
         }
         if let Some(object) = self.get(object)
-            && ((object.is_token() && object.zone() != ObjectZone::Battlefield)
+            && ((object.is_token()
+                && object.zone() != ObjectZone::Battlefield
+                && !self.persistent_token_owners.contains(&object.owner()))
                 || (object.is_spell_copy() && object.zone() != ObjectZone::Stack))
         {
             return Ok(ZoneMoveOutcome::Unchanged {
@@ -1502,18 +1508,14 @@ impl GameObjects {
             control_history: (zone == ObjectZone::Battlefield)
                 .then(|| ControlHistory::new(revision)),
         };
-        if let Some(zone) =
-            OrderedZone::from_zone(before.zone).filter(|_| before.card_id().is_some())
-        {
-            let pile = self
-                .ordered_zones
-                .get_mut(&zone)
-                .ok_or_else(|| zone.inconsistency())?;
-            let index = pile
-                .iter()
-                .position(|id| *id == object)
-                .ok_or_else(|| zone.inconsistency())?;
-            pile.remove(index);
+        if let Some(zone) = OrderedZone::from_zone(before.zone) {
+            if let Some(pile) = self.ordered_zones.get_mut(&zone)
+                && let Some(index) = pile.iter().position(|id| *id == object)
+            {
+                pile.remove(index);
+            } else if before.card_id().is_some() {
+                return Err(zone.inconsistency());
+            }
         }
         self.revision = revision;
         self.next_identity = next_identity;
@@ -1521,6 +1523,8 @@ impl GameObjects {
         self.current.insert(id, after.clone());
         if let Some(card) = before.card_id() {
             self.by_card.insert(card, id);
+            self.insert_ordered_zone(id, before.owner, destination);
+        } else if before.is_token() && self.persistent_token_owners.contains(&before.owner) {
             self.insert_ordered_zone(id, before.owner, destination);
         }
         let other_arrivals = self.separate_components(&before, &after, destination)?;
