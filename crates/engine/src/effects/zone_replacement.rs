@@ -35,6 +35,7 @@ pub enum CreatedZoneEffect {
     FinalityCounter,
     /// Duration-scoped temporary rule replacing any battlefield departure with exile.
     TemporaryLeaveExile(u64),
+    StaticLeaveExile(crate::characteristics::StaticAbilityId),
     /// Duration-scoped generalized zone replacement ability installed by a resolving effect.
     TemporaryZoneReplacement(u64),
     /// Static or temporary `ReplaceableEvent::Destroy` replacement (CR 701.7 / 614.1).
@@ -948,6 +949,7 @@ impl ZoneReplacementBatch {
                         Some(
                             CreatedZoneEffect::CorpseReturn
                                 | CreatedZoneEffect::TemporaryLeaveExile(_)
+                                | CreatedZoneEffect::StaticLeaveExile(_)
                         )
                     ))
                     && matches!(
@@ -1886,6 +1888,57 @@ impl EffectWindow {
                             replace_with: PublicZoneDestination::Exile,
                             choice: ZoneReplacementChoice::Mandatory,
                             from_zone: None,
+                            exclude_from_zone: None,
+                            cast_from_exile: false,
+                        };
+                        sources.insert(
+                            instance,
+                            ZoneReplacementSource {
+                                instance,
+                                before: before.clone(),
+                                definition,
+                            },
+                        );
+                    }
+                }
+                if let Some(before_view) = evaluated.get(before.id()) {
+                    for ab in before_view
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&before_view.printed_text.additional_battlefield_abilities)
+                    {
+                        let ab_active = before_view.abilities.continuous == Some(ab.id())
+                            || before_view
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&ab.id());
+                        if !ab_active {
+                            continue;
+                        }
+                        let crate::characteristics::StaticContinuousAbility::Modifier {
+                            id: ab_id,
+                            rule: crate::characteristics::StaticModifierRule::ExileSelfIfWouldLeaveBattlefield,
+                        } = ab
+                        else {
+                            continue;
+                        };
+                        let instance = ZoneEffectInstance {
+                            source: before.id(),
+                            ability: ZoneReplacementAbilityId(0),
+                            unearth: false,
+                            madness: false,
+                            created: Some(CreatedZoneEffect::StaticLeaveExile(*ab_id)),
+                        };
+                        let definition = ZoneReplacementAbility {
+                            id: instance.ability,
+                            actions: ZoneActionPredicate::Any,
+                            objects: ZoneObjectKind::Either,
+                            subject: ZoneReplacementSubject::SourceSelf,
+                            destination: PublicZoneDestination::Graveyard,
+                            replace_with: PublicZoneDestination::Exile,
+                            choice: ZoneReplacementChoice::Mandatory,
+                            from_zone: Some(crate::program::SourceZoneKind::Battlefield),
                             exclude_from_zone: None,
                             cast_from_exile: false,
                         };

@@ -3365,6 +3365,9 @@ fn zone_instance(value: spellwake_engine::effects::ZoneEffectInstance) -> Value 
             CreatedZoneEffect::TemporaryLeaveExile(id) => {
                 return json!({"source":opaque(value.source),"effect":"TemporaryLeaveExile","id":id});
             }
+            CreatedZoneEffect::StaticLeaveExile(id) => {
+                return json!({"source":opaque(value.source),"effect":"StaticLeaveExile","id":id.0});
+            }
             CreatedZoneEffect::DestroyReplacement {
                 ability,
                 is_regenerate,

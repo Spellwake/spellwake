@@ -403,10 +403,13 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(binding) = spec.bind_amount
-            && let Some(cursor) = self.resolution_cursor_mut()
-        {
-            cursor.env.bind(binding, ExecValue::Int(total_changed));
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            if !matches!(spec.op, LifeOp::Pay(_)) && total_changed.is_positive() {
+                cursor.results.last_action_count = Some(total_changed.clone());
+            }
+            if let Some(binding) = spec.bind_amount {
+                cursor.env.bind(binding, ExecValue::Int(total_changed));
+            }
         }
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)

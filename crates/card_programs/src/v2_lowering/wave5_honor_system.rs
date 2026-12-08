@@ -1753,20 +1753,67 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
-        v2::Effect::AnnounceCardName { player, .. } => {
+        v2::Effect::AnnounceCardName { player, filter } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
             let slot = ctx.alloc_binding()?;
-            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
-                chooser: ps,
-                domain: PromptDomain::card_name(true),
-                category: ChoiceCategory::TabletopHonorSystem,
-                bind_to: slot,
-                bind_unchosen: None,
-                tag_partition: None,
-                auto_resolve_trivial: false,
-                option_branches: Vec::new(),
-            })));
+            if let [z] = filter.zones.as_slice() {
+                let mut stripped = filter.clone();
+                stripped.zones.clear();
+                let obj_filter = super::filter::lower_object_filter(&stripped, ctx)?;
+                let qzone = match z.zone {
+                    v2::ZoneKind::Graveyard => {
+                        let owner = match z.owner {
+                            v2::ZoneOwner::You | v2::ZoneOwner::Default => ps.clone(),
+                            v2::ZoneOwner::Opponent => {
+                                PlayerSelector::Group(AffectedPlayers::EachOpponent)
+                            }
+                            _ => ps.clone(),
+                        };
+                        QueryZone::Graveyard(Box::new(owner))
+                    }
+                    v2::ZoneKind::Hand => QueryZone::Hand(Box::new(ps.clone())),
+                    v2::ZoneKind::Library => QueryZone::Library(Box::new(ps.clone())),
+                    v2::ZoneKind::Exile => QueryZone::Exile,
+                    v2::ZoneKind::Battlefield => QueryZone::Battlefield,
+                    _ => QueryZone::Graveyard(Box::new(ps.clone())),
+                };
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: ps,
+                    domain: PromptDomain::Objects {
+                        query: ObjectQuery::ZoneScan {
+                            zone: qzone,
+                            filter: Box::new(obj_filter),
+                            slice: spellwake_engine::toolbox::QuerySlice::All,
+                        },
+                        min: Box::new(EngineValueExpr::literal(1)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                ctx.last_moved_binding = Some(slot);
+            } else {
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: ps,
+                    domain: PromptDomain::card_name(true),
+                    category: ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+            }
             Ok(())
         }
 
@@ -3266,16 +3313,14 @@ fn lower_effect_wave5_round3(
                     ))),
                 ],
             );
-            let decline_branch = ExecutableBody::new(BodyTarget::None, Vec::new());
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: ps,
                 domain: PromptDomain::Options {
                     labels: vec![
                         "Counter the next spell played".to_owned(),
                         "Put an additional counter on a permanent".to_owned(),
-                        "Decline".to_owned(),
                     ],
-                    min: 1,
+                    min: 0,
                     max: 1,
                     allow_repeat: false,
                     secret: false,
@@ -3287,7 +3332,7 @@ fn lower_effect_wave5_round3(
                 bind_unchosen: None,
                 tag_partition: None,
                 auto_resolve_trivial: false,
-                option_branches: vec![counter_branch, add_counter_branch, decline_branch],
+                option_branches: vec![counter_branch, add_counter_branch],
             })));
             Ok(())
         }

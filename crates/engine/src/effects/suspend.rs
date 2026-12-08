@@ -101,6 +101,7 @@ pub(super) struct ImmediateCastOverride {
     pub(super) pay_life_equal_to_mv: bool,
     pub(super) pay_suspend_cost: bool,
     pub(super) exile_if_would_go_to_graveyard: bool,
+    pub(super) bonus_max_modes: u8,
 }
 
 #[derive(Debug, Clone, Copy)]

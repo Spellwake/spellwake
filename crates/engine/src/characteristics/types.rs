@@ -1414,6 +1414,9 @@ pub enum BlockingRestriction {
     CannotAttackPlayer(SeatId),
     /// Attacker cannot be blocked by creatures with greater power (CR 701.52c Ring-bearer level 1).
     CannotBeBlockedByGreaterPower,
+    /// Unfinity (`Space Beleren`): can be blocked only by creatures assigned to the same
+    /// Space Sculptor sector (`SPACE_SECTOR_PARTITION_ID`).
+    BlockedOnlyBySameSector,
     /// Defending creatures matching `filter` able to block this attacker must do so:
     /// all of them when `all` is true, or at least one of them when `all` is false (CR 509.1c).
     MustBeBlockedByMatching {

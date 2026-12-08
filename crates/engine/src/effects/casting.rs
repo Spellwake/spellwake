@@ -2759,6 +2759,9 @@ impl EffectWindow {
                                     .unwrap_or(0)
                             })
                             .sum();
+                        let bonus_max_modes = resolving_cast
+                            .and_then(|cast| cast.immediate_override)
+                            .map_or(0, |ov| ov.bonus_max_modes);
                         let (body, modes, targets) = self.select_modes_with_kicker(
                             spell,
                             &payment.modes,
@@ -2767,6 +2770,7 @@ impl EffectWindow {
                             &current,
                             current_spell,
                             actor,
+                            bonus_max_modes,
                         )?;
                         if spell.modes.as_ref().is_some_and(|m| {
                             (m.random

@@ -146,6 +146,9 @@ pub enum LibraryOrderPos {
     NthFromTop(Box<ValueExpr>),
     /// Put into owner's library and shuffle that library.
     ShuffleInto,
+    /// Put into owner's library transformed (back-face up) and shuffle that library
+    /// (`Plant a Sapling // Fully-Grown Treefolk`).
+    ShuffleIntoTransformed,
     /// Prompt `chooser` to choose top or bottom of owner's library.
     ChoiceTopOrBottom {
         chooser: Box<PlayerSelector>,

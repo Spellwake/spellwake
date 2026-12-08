@@ -839,7 +839,14 @@ pub(crate) fn lower_zone_op(
             )
         }
         v2::ZoneOpKind::ShuffleTransformed => {
-            Err(LoweringError::Unsupported("v2:zone-op:shuffle-transformed"))
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                query,
+                EngineZoneDest::Library {
+                    position: LibraryOrderPos::ShuffleIntoTransformed,
+                },
+            ))));
+            Ok(())
         }
     }
 }

@@ -106,6 +106,9 @@ pub struct ImmediateCastSpec {
     pub bind_cast_as_spell: Option<crate::toolbox::BindingId>,
     /// When true, cast the card face down as a 2/2 colorless creature spell (CR 708.2).
     pub face_down_creature: bool,
+    /// Bonus maximum number of modes the caster may choose if casting a modal spell this way
+    /// (e.g. `Your Wish Is My Command`).
+    pub bonus_max_modes: u8,
 }
 
 impl ImmediateCastSpec {
@@ -133,6 +136,7 @@ impl ImmediateCastSpec {
             land_mana_abilities_only: false,
             bind_cast_as_spell: None,
             face_down_creature: false,
+            bonus_max_modes: 0,
         }
     }
 

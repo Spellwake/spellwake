@@ -7339,7 +7339,8 @@ pub(super) fn match_trigger_event(
                             ZoneReason::Countered | ZoneReason::AllTargetsIllegalExit
                         )
                         && change.before.object.zone() == ObjectZone::Stack
-                        && change.before.object.id() == source.object.id()
+                        && (change.before.object.id() == source.object.id()
+                            || change.after.object.id() == source.object.id())
                     {
                         let caster = change
                             .before

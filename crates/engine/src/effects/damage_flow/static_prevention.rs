@@ -1959,6 +1959,9 @@ impl EffectWindow {
             crate::characteristics::StaticDamageRecipient::Players => {
                 matches!(target, DamageRecipient::Player(_))
             }
+            crate::characteristics::StaticDamageRecipient::SubgameNonWinners => {
+                matches!(target, DamageRecipient::Player(p) if !self.last_subgame_winners.contains(&p))
+            }
             crate::characteristics::StaticDamageRecipient::SelfObject => {
                 source_object.is_some_and(|src| {
                     matches!(

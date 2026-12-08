@@ -1001,6 +1001,8 @@ pub enum StaticDamageRecipient {
     OtherChosenPlayerOrPermanent,
     /// Matches either the source permanent itself or a player matching `PlayerRelation` (e.g. Collector Protector).
     PlayerOrSelf(crate::program::PlayerRelation),
+    /// Matches any player who didn't win the most recent Magic subgame (`The Countdown Is at One`).
+    SubgameNonWinners,
 }
 
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.
@@ -1965,6 +1967,9 @@ pub enum StaticModifierRule {
     IgnoreSorceryActivationRestriction {
         player: crate::program::PlayerRelation,
     },
+    /// Replacement effect: if this permanent would leave the battlefield, exile it instead of
+    /// putting it anywhere else (`Personal Decoy`).
+    ExileSelfIfWouldLeaveBattlefield,
     /// Players matching `player` have the given creature subtype (e.g. Enroll in the Coalition: "You are a Flagbearer.").
     PlayerIsSubtype {
         player: crate::program::PlayerRelation,
@@ -2676,6 +2681,8 @@ pub enum CombatTargetRule {
     ControllerCantBeAttackedExceptBy {
         filter: Box<crate::program::ObjectFilter>,
     },
+    /// The controller of the source permanent cannot be attacked (`Personal Decoy`).
+    ControllerCantBeAttacked,
     /// Matching tapped creatures may be declared as blockers as though they were untapped (CR 509.1a, e.g. Masako the Humorless).
     CanBlockAsThoughUntapped,
     /// Matching creatures may block an additional number of creatures each combat equal to the evaluated expression (CR 509.1a, e.g. Kemba's Legion).
@@ -3109,6 +3116,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::HalveTokens { .. }
                         | StaticModifierRule::AllPlayersAddMana
                         | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                        | StaticModifierRule::ExileSelfIfWouldLeaveBattlefield
                         | StaticModifierRule::PlayerIsSubtype { .. }
                         | StaticModifierRule::ModifyTokens { .. }
                         | StaticModifierRule::ModifyTokenSubtype { .. }

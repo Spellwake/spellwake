@@ -5325,7 +5325,8 @@ fn validate_toolbox_zone_op(
             LibraryOrderPos::Top
             | LibraryOrderPos::Bottom
             | LibraryOrderPos::BottomRandom
-            | LibraryOrderPos::ShuffleInto => None,
+            | LibraryOrderPos::ShuffleInto
+            | LibraryOrderPos::ShuffleIntoTransformed => None,
             LibraryOrderPos::NthFromTop(expr) => expr.required_operand_family(target)?,
             LibraryOrderPos::ChoiceTopOrBottom { chooser } => validate_toolbox_player_selector(
                 chooser,
@@ -11344,6 +11345,7 @@ impl ExecutableBody {
                             | StaticModifierRule::HalveTokens { .. }
                             | StaticModifierRule::AllPlayersAddMana
                             | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                            | StaticModifierRule::ExileSelfIfWouldLeaveBattlefield
                             | StaticModifierRule::PlayerIsSubtype { .. }
                             | StaticModifierRule::ModifyLifeGain { .. }
                             | StaticModifierRule::ConditionalModifyLifeGain { .. }
@@ -16004,7 +16006,8 @@ impl Program {
                             self_cast: true,
                             ..
                         } | TriggerEvent::PlayerAction {
-                            action: PlayerTriggerAction::Cycled { self_only: true },
+                            action: PlayerTriggerAction::Cycled { self_only: true }
+                                | PlayerTriggerAction::SelfSpellCounteredOrFizzled,
                             ..
                         }
                     )

@@ -940,6 +940,9 @@ pub enum PlayerKeywordAction {
     RollToVisitAttractions,
     /// Claim the prize of the resolving Attraction (Unfinity CR 701.51).
     ClaimAttractionPrize,
+    /// Playtest (`All-Star Kicker`): one player on the team gives a permanent they control
+    /// or a card in their hand to another player on the same team.
+    PassTheBall,
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -1190,7 +1193,8 @@ impl PlayerMutation {
                 | PlayerKeywordAction::PayLandDrop { .. }
                 | PlayerKeywordAction::PayManaWithHalf { .. }
                 | PlayerKeywordAction::RollToVisitAttractions
-                | PlayerKeywordAction::ClaimAttractionPrize,
+                | PlayerKeywordAction::ClaimAttractionPrize
+                | PlayerKeywordAction::PassTheBall,
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -1579,6 +1583,7 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::PayManaWithHalf { .. }
                         | PlayerKeywordAction::RollToVisitAttractions
                         | PlayerKeywordAction::ClaimAttractionPrize
+                        | PlayerKeywordAction::PassTheBall
                 )
         )
     }

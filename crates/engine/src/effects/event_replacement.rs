@@ -290,6 +290,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             | crate::toolbox::LibraryOrderPos::Bottom
                             | crate::toolbox::LibraryOrderPos::BottomRandom
                             | crate::toolbox::LibraryOrderPos::ShuffleInto
+                            | crate::toolbox::LibraryOrderPos::ShuffleIntoTransformed
                             | crate::toolbox::LibraryOrderPos::NthFromTop(_)
                     ),
                     _ => false,
@@ -7591,7 +7592,8 @@ impl EffectWindow {
                                 }
                                 crate::toolbox::LibraryOrderPos::Bottom
                                 | crate::toolbox::LibraryOrderPos::BottomRandom
-                                | crate::toolbox::LibraryOrderPos::ShuffleInto => {
+                                | crate::toolbox::LibraryOrderPos::ShuffleInto
+                                | crate::toolbox::LibraryOrderPos::ShuffleIntoTransformed => {
                                     (ObjectDestination::LibraryBottom, LibraryPlacement::Bottom)
                                 }
                                 crate::toolbox::LibraryOrderPos::NthFromTop(expr) => {

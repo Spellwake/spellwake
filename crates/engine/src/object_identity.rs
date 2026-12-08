@@ -656,6 +656,21 @@ impl GameObjects {
         card.transformed = true;
         Ok(())
     }
+    pub(crate) fn set_transformed_in_zone(
+        &mut self,
+        id: ObjectId,
+        transformed: bool,
+    ) -> Result<(), ObjectIdentityError> {
+        let card = self
+            .current
+            .get_mut(&id)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if card.card_id().is_none() {
+            return Err(ObjectIdentityError::NotCard);
+        }
+        card.transformed = transformed;
+        Ok(())
+    }
     pub(crate) fn select_adventure(&mut self, id: ObjectId) -> Result<(), ObjectIdentityError> {
         let object = self
             .current
@@ -1512,9 +1527,13 @@ impl GameObjects {
                 && before.prototype,
             split_half: None,
             last_transformed_at: None,
-            transformed: (zone == ObjectZone::Battlefield
-                && before.zone == ObjectZone::Stack
-                && before.transformed)
+            transformed: (before.transformed
+                && matches!(
+                    (before.zone, zone),
+                    (ObjectZone::Stack, ObjectZone::Battlefield)
+                        | (ObjectZone::Library(_), ObjectZone::Hand(_))
+                        | (ObjectZone::Hand(_), ObjectZone::Stack)
+                ))
                 || zone == ObjectZone::Battlefield
                     && before.face_down.is_none()
                     && self.day_night == crate::day_night::DayNight::Night

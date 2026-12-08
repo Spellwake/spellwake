@@ -740,6 +740,7 @@ fn lower_triggered_ability_with_engine_guards(
     let prev_has_participant = ctx.trigger_has_participant;
     let prev_has_object_subject = ctx.trigger_has_object_subject;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_is_self_spell_countered_or_fizzled = ctx.trigger_is_self_spell_countered_or_fizzled;
     let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
     let prev_is_scheme_set_in_motion = ctx.trigger_is_scheme_set_in_motion;
     let prev_is_stack_entry = ctx.trigger_is_stack_entry;
@@ -764,6 +765,16 @@ fn lower_triggered_ability_with_engine_guards(
             .events
             .iter()
             .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+    ctx.trigger_is_self_spell_countered_or_fizzled = !effective_spec.events.is_empty()
+        && effective_spec.events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::SubjectState {
+                    subject: v2::SubjectRef::SelfObject,
+                    event: v2::SubjectTriggerKind::IsCounteredOrFizzles,
+                }
+            )
+        });
     ctx.trigger_is_saga_final_chapter = !effective_spec.events.is_empty()
         && effective_spec.events.iter().all(|ev| {
             matches!(
@@ -890,6 +901,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.trigger_is_self_spell_countered_or_fizzled = prev_is_self_spell_countered_or_fizzled;
     ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
     ctx.trigger_is_scheme_set_in_motion = prev_is_scheme_set_in_motion;
     ctx.trigger_is_stack_entry = prev_is_stack_entry;
@@ -1537,6 +1549,8 @@ fn lower_trigger_events_inner(
         Some(cond) => {
             let prev = ctx.in_trigger;
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+            let prev_is_self_spell_countered_or_fizzled =
+                ctx.trigger_is_self_spell_countered_or_fizzled;
             let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
             let prev_is_stack_entry = ctx.trigger_is_stack_entry;
             let prev_has_participant = ctx.trigger_has_participant;
@@ -1601,6 +1615,8 @@ fn lower_trigger_events_inner(
             };
             ctx.in_trigger = prev;
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
+            ctx.trigger_is_self_spell_countered_or_fizzled =
+                prev_is_self_spell_countered_or_fizzled;
             ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
             ctx.trigger_is_stack_entry = prev_is_stack_entry;
             ctx.trigger_has_participant = prev_has_participant;
@@ -7662,10 +7678,13 @@ fn lower_subject_state_trigger(
         && matches!(subject, v2::SubjectRef::SelfObject)
     {
         return Ok((
-            vec![EngineTriggerSpec::player_action(
-                PlayerRelation::AnyParticipant,
-                PlayerTriggerAction::SelfSpellCounteredOrFizzled,
-            )],
+            vec![
+                EngineTriggerSpec::player_action(
+                    PlayerRelation::AnyParticipant,
+                    PlayerTriggerAction::SelfSpellCounteredOrFizzled,
+                )
+                .in_zone(TriggerZone::Any),
+            ],
             TriggerGrouping::EachOccurrence,
         ));
     }
