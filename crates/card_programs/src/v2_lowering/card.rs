@@ -5653,6 +5653,25 @@ fn compile_v2_reversible(
             .contains(&SpellSubtype::Adventure)
             || back_parsed.spell_subtypes.contains(&SpellSubtype::Omen))
     {
+        // Scryfall's upstream `reversible_card` export for reversible Adventure/Omen printings
+        // sometimes duplicates face 0's permanent oracle text onto face 1. When both faces carry
+        // identical oracle text and the inventory contains the canonical `adventure` printing
+        // sharing the same `oracle_id` and face names with distinct spell text, compile that
+        // canonical printing so the Adventure/Omen spell face retains its true printed effects.
+        if front_face.oracle_text == back_face.oracle_text
+            && let Some(oid) = card.oracle_id.as_deref()
+            && let Some(inv) = inventory
+            && let Some(canonical) = inv.cards.iter().find(|other| {
+                other.layout == "adventure"
+                    && other.oracle_id.as_deref() == Some(oid)
+                    && other.faces.len() == 2
+                    && other.faces[0].name == front_face.name
+                    && other.faces[1].name == back_face.name
+                    && other.faces[1].oracle_text != other.faces[0].oracle_text
+            })
+        {
+            return compile_v2_adventure(canonical, vocab);
+        }
         return compile_v2_adventure(card, vocab);
     }
 

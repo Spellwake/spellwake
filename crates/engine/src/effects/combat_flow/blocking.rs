@@ -1145,6 +1145,24 @@ impl EffectWindow {
                 return Ok(false);
             }
         }
+        if attacker.has_keyword(Denimwalk)
+            && blocker.controller.is_some_and(|def_seat| {
+                self.characteristics.wearing_denim_seats.contains(&def_seat)
+            })
+        {
+            return Ok(false);
+        }
+        if attacker.has_keyword(Planeswalkerwalk)
+            && blocker.controller.is_some_and(|def_seat| {
+                evaluated.objects.values().any(|obj| {
+                    obj.zone == ObjectZone::Battlefield
+                        && obj.controller == Some(def_seat)
+                        && obj.has_type(CardType::Planeswalker)
+                })
+            })
+        {
+            return Ok(false);
+        }
         Ok(true)
     }
 }

@@ -3066,7 +3066,18 @@ impl EffectWindow {
                             .clone();
                         let actor =
                             self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let before = self.rules_snapshot(None)?;
                         self.characteristics.initiative = Some(actor);
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(vec![RulesOccurrence::TookInitiative { player: actor }]),
+                        )?;
                         self.splice_replacing_current(
                             entry.id(),
                             index,

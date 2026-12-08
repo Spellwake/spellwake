@@ -6077,18 +6077,211 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::EnterDungeonOnlyVia(_)
-        | v2::StaticAbility::MaxSpeed(_)
-        | v2::StaticAbility::AdditionalCardPlayStatic { .. }
-        | v2::StaticAbility::OnDayNightTransition { .. }
-        | v2::StaticAbility::PermanentsEnterNightbound
-        | v2::StaticAbility::DayNightShiftRule { .. }
-        | v2::StaticAbility::TapToRerollDie { .. }
+        v2::StaticAbility::EnterDungeonOnlyVia(action) => {
+            let dungeon = match action {
+                v2::PlayerActionKind::VentureIntoUndercity => {
+                    spellwake_engine::characteristics::DungeonId::Undercity
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:unsupported-supplemental-rule",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::EnterDungeonOnlyVia(
+                            dungeon,
+                        ),
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::MaxSpeed(cap) => {
+            if *cap == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:unsupported-supplemental-rule",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::MaxSpeedCap(
+                            *cap,
+                        ),
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::AdditionalCardPlayStatic { player, extra } => {
+            if *extra == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:unsupported-supplemental-rule",
+                ));
+            }
+            let ps = match player {
+                v2::PlayerRef::You => {
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                }
+                v2::PlayerRef::EachPlayer => {
+                    spellwake_engine::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer)
+                }
+                v2::PlayerRef::ChallengeDeck(v2::ChallengeDeckPlayer::Bosses) => {
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::ChallengeDeck,
+                    )
+                }
+                v2::PlayerRef::ChallengeDeck(
+                    v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+                ) => spellwake_engine::toolbox::PlayerSelector::Group(
+                    AffectedPlayers::OpponentsOf(ResolvingPlayer::ChallengeDeck),
+                ),
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:unsupported-supplemental-rule",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::AdditionalCardPlay {
+                            player: ps,
+                            extra: *extra,
+                        },
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::OnDayNightTransition {
+            becomes_night,
+            body,
+        } => {
+            if body.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:unsupported-supplemental-rule",
+                ));
+            }
+            let exec = crate::v2_lowering::effect::lower_effect_body(body, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::OnDayNightTransition {
+                            becomes_night: *becomes_night,
+                            body: Box::new(exec),
+                        },
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::PermanentsEnterNightbound => push_static_ability(
+            program,
+            StaticContinuousAbility::SupplementalRule {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::SupplementalVariantRule::PermanentsEnterNightbound,
+                ),
+            },
+            None,
+        ),
+        v2::StaticAbility::DayNightShiftRule {
+            min_spells,
+            max_spells,
+            becomes_night,
+        } => push_static_ability(
+            program,
+            StaticContinuousAbility::SupplementalRule {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::SupplementalVariantRule::DayNightShiftRule {
+                        min_spells: *min_spells,
+                        max_spells: *max_spells,
+                        becomes_night: *becomes_night,
+                    },
+                ),
+            },
+            None,
+        ),
+        v2::StaticAbility::BountyVariantRule(kind) => {
+            use spellwake_engine::characteristics::BountyVariantRuleKind as EngineBountyRule;
+            let mapped = match *kind {
+                v2::BountyRuleKind::PregameDeckSetup { min_unique } => {
+                    EngineBountyRule::PregameDeckSetup { min_unique }
+                }
+                v2::BountyRuleKind::RevealOnStartingPlayersNthTurn(n) => {
+                    EngineBountyRule::RevealOnStartingPlayersNthTurn(n)
+                }
+                v2::BountyRuleKind::ClaimDuringYourTurn => EngineBountyRule::ClaimDuringYourTurn,
+                v2::BountyRuleKind::OfferNextOrRestockEachTurn => {
+                    EngineBountyRule::OfferNextOrRestockEachTurn
+                }
+                v2::BountyRuleKind::EscalateIfUnclaimedLastTurn => {
+                    EngineBountyRule::EscalateIfUnclaimedLastTurn
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::BountyVariantRule(
+                            mapped,
+                        ),
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::BountyRewardLevels(levels) => {
+            if levels.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:unsupported-supplemental-rule",
+                ));
+            }
+            let mut specs = Vec::with_capacity(levels.len());
+            for row in levels {
+                if row.effects.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:unsupported-supplemental-rule",
+                    ));
+                }
+                let body = crate::v2_lowering::effect::lower_effect_body(&row.effects, ctx)?;
+                specs.push(spellwake_engine::characteristics::BountyRewardLevelSpec {
+                    level: row.level,
+                    is_max: row.is_max,
+                    body: Box::new(body),
+                });
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::SupplementalRule {
+                    id: ctx.alloc_static_id(),
+                    rule: Box::new(
+                        spellwake_engine::characteristics::SupplementalVariantRule::BountyRewardLevels(
+                            specs,
+                        ),
+                    ),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::TapToRerollDie { .. }
         | v2::StaticAbility::TopOfLibraryIsFoodToken { .. }
         | v2::StaticAbility::ActivateAugmentAsInstant
         | v2::StaticAbility::AllGraveyardsAreAlsoYours
-        | v2::StaticAbility::BountyVariantRule(_)
-        | v2::StaticAbility::BountyRewardLevels(_)
         | v2::StaticAbility::PartyIsAlwaysFull { .. }
         | v2::StaticAbility::CanPlayOnlyFirstCardOfProgram(_)
         | v2::StaticAbility::AnimateLibrary { .. }
@@ -7665,6 +7858,15 @@ pub(crate) fn lower_temporary_static(
             )));
             Ok(())
         }
+        v2::StaticAbility::MaxSpeed(cap) => {
+            if *cap == 0 {
+                return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(TemporaryRuleKind::MaxSpeedCap(*cap), duration),
+            )));
+            Ok(())
+        }
         v2::StaticAbility::ZoneCastPermissionExt {
             player,
             filter,
@@ -7933,6 +8135,7 @@ fn temporary_static_allowed_in_context(
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::PregameRule { .. }
+        | StaticContinuousAbility::SupplementalRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -8013,6 +8216,7 @@ pub(super) fn push_static_ability(
             StaticContinuousAbility::CharacteristicDefining { .. }
                 | StaticContinuousAbility::CommandZoneActive { .. }
                 | StaticContinuousAbility::PregameRule { .. }
+                | StaticContinuousAbility::SupplementalRule { .. }
                 | StaticContinuousAbility::Companion { .. }
                 | StaticContinuousAbility::CommanderDeckRule { .. }
                 | StaticContinuousAbility::CostModifier {
@@ -11902,6 +12106,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::PregameRule { .. }
+        | StaticContinuousAbility::SupplementalRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -27942,6 +28147,7 @@ fn try_lower_granted_spell_keyword(
         | v2::KeywordKind::Spark
         | v2::KeywordKind::AlphaStrike
         | v2::KeywordKind::Blurry
+        | v2::KeywordKind::Denimwalk
         | v2::KeywordKind::Rangeling
         | v2::KeywordKind::SuperHaste
         | v2::KeywordKind::ArtMenace

@@ -13581,6 +13581,50 @@ fn lower_one_effect(
                     v2::FilterPredicate::CouldBeTargetedBy(_) | v2::FilterPredicate::CouldTarget(_)
                 )
             });
+            let mut include_stack_entries = false;
+            let mut include_non_battlefield_cards = false;
+            if cleaned_filter.predicates.len() == 1
+                && let v2::FilterPredicate::AnyOfFilters(alts) = &cleaned_filter.predicates[0]
+            {
+                let mut probe = cleaned_filter.clone();
+                probe.predicates.clear();
+                if probe == v2::ObjectFilter::default() {
+                    let mut permanent_alts = Vec::new();
+                    for alt in alts {
+                        let mut a = alt.clone();
+                        a.predicates.retain(|p| {
+                            !matches!(
+                                p,
+                                v2::FilterPredicate::CouldBeTargetedBy(_)
+                                    | v2::FilterPredicate::CouldTarget(_)
+                            )
+                        });
+                        let is_pure_spell = a
+                            == v2::ObjectFilter {
+                                any_spell: true,
+                                ..Default::default()
+                            };
+                        let is_non_bf_card = a
+                            == v2::ObjectFilter {
+                                any_card: true,
+                                predicates: vec![v2::FilterPredicate::NotInZone(
+                                    v2::ZoneKind::Battlefield,
+                                )],
+                                ..Default::default()
+                            };
+                        if is_pure_spell {
+                            include_stack_entries = true;
+                        } else if is_non_bf_card {
+                            include_non_battlefield_cards = true;
+                        } else {
+                            permanent_alts.push(a);
+                        }
+                    }
+                    if permanent_alts.len() == 1 {
+                        cleaned_filter = permanent_alts.pop().unwrap_or_default();
+                    }
+                }
+            }
             let engine_filter = filter::lower_object_filter(&cleaned_filter, ctx)?;
             let copy_controller = if !acc.target_set && ctx.last_player_target.is_some() {
                 ctx.last_player_target.map(PlayerSelector::Resolving)
@@ -13592,8 +13636,8 @@ fn lower_one_effect(
                 op: StackOpKind::CopyForEachOther {
                     filter: Box::new(engine_filter),
                     include_players: *include_players,
-                    include_stack_entries: false,
-                    include_non_battlefield_cards: false,
+                    include_stack_entries,
+                    include_non_battlefield_cards,
                     copy_controller,
                 },
             })));
@@ -14015,7 +14059,12 @@ fn lower_one_effect(
         v2::Effect::DivideBlockersStep { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-divide-blockers-step",
         )),
-        v2::Effect::AsATeam(_) => Err(LoweringError::Unsupported("v2:effect:as-a-team")),
+        v2::Effect::AsATeam(inner) => {
+            if inner.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect:as-a-team"));
+            }
+            lower_effects_into(inner, acc, ctx)
+        }
         v2::Effect::ChangeOwnership { new_owner, subject } => {
             let owner_sel = atoms::lower_player_ref(*new_owner, acc, ctx)?;
             let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
@@ -14229,6 +14278,167 @@ fn lower_one_effect(
             )));
             Ok(())
         }
+        v2::Effect::CollectBountyReward => {
+            // Commander Bounty (`Wanted!`) escalating rewards:
+            //   1 — Create a Treasure token
+            //   2 — Create two Treasure tokens
+            //   3 — Create two Treasure tokens or draw a card
+            //   4 — (Max) Create two Treasure tokens and draw a card
+            let level_expr = EngineValueExpr::PlayerStat(PlayerStatExpr::BountyRewardLevel);
+            let treasure_spec = v2::TokenSpec::Predefined(v2::PredefinedToken::Treasure);
+            let default_mods = v2::EntryModifiers::default();
+            let controller_sel = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+
+            // If level == 1 -> create 1 Treasure, jump to claim
+            let skip_l1 = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(level_expr.clone()),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::Literal(1.into())),
+                }),
+                destination: 0,
+            });
+            token::lower_token_creation(
+                v2::PlayerRef::You,
+                &v2::ValueExpr::Const(1),
+                &treasure_spec,
+                &default_mods,
+                acc,
+                ctx,
+            )?;
+            let jump_after_l1 = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let l2_start = acc.instructions.len();
+
+            // If level == 2 -> create 2 Treasures, jump to claim
+            let skip_l2 = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(level_expr.clone()),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::Literal(2.into())),
+                }),
+                destination: 0,
+            });
+            token::lower_token_creation(
+                v2::PlayerRef::You,
+                &v2::ValueExpr::Const(2),
+                &treasure_spec,
+                &default_mods,
+                acc,
+                ctx,
+            )?;
+            let jump_after_l2 = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let l3_start = acc.instructions.len();
+
+            // If level == 3 -> choose: create 2 Treasures (true) or draw a card (false)
+            let skip_l3 = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(level_expr),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::Literal(3.into())),
+                }),
+                destination: 0,
+            });
+            let choice_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: controller_sel.clone(),
+                domain: PromptDomain::YesNo {
+                    prompt: "Create two Treasure tokens? (Otherwise draw a card.)".to_owned(),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: choice_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            let skip_l3_treasures = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(choice_slot)),
+                destination: 0,
+            });
+            token::lower_token_creation(
+                v2::PlayerRef::You,
+                &v2::ValueExpr::Const(2),
+                &treasure_spec,
+                &default_mods,
+                acc,
+                ctx,
+            )?;
+            let jump_after_l3_a = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let l3_draw_start = acc.instructions.len();
+            acc.push(Instruction::DrawCards(Box::new(
+                spellwake_engine::toolbox::DrawCardsSpec::simple(
+                    controller_sel.clone(),
+                    EngineValueExpr::literal(1),
+                ),
+            )));
+            let jump_after_l3_b = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let l4_start = acc.instructions.len();
+
+            // Level >= 4 (Max) -> create 2 Treasures and draw a card
+            token::lower_token_creation(
+                v2::PlayerRef::You,
+                &v2::ValueExpr::Const(2),
+                &treasure_spec,
+                &default_mods,
+                acc,
+                ctx,
+            )?;
+            acc.push(Instruction::DrawCards(Box::new(
+                spellwake_engine::toolbox::DrawCardsSpec::simple(
+                    controller_sel.clone(),
+                    EngineValueExpr::literal(1),
+                ),
+            )));
+            let claim_start = acc.instructions.len();
+            acc.push(Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::new(
+                    controller_sel,
+                    EnginePlayerMutation::Designation(
+                        spellwake_engine::toolbox::PlayerDesignationOp::ClaimBounty,
+                    ),
+                ),
+            )));
+
+            // Patch jump/branch targets
+            if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[skip_l1]
+            {
+                *destination = l2_start;
+            }
+            if let Instruction::Jump { destination } = &mut acc.instructions[jump_after_l1] {
+                *destination = claim_start;
+            }
+            if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[skip_l2]
+            {
+                *destination = l3_start;
+            }
+            if let Instruction::Jump { destination } = &mut acc.instructions[jump_after_l2] {
+                *destination = claim_start;
+            }
+            if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[skip_l3]
+            {
+                *destination = l4_start;
+            }
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[skip_l3_treasures]
+            {
+                *destination = l3_draw_start;
+            }
+            if let Instruction::Jump { destination } = &mut acc.instructions[jump_after_l3_a] {
+                *destination = claim_start;
+            }
+            if let Instruction::Jump { destination } = &mut acc.instructions[jump_after_l3_b] {
+                *destination = claim_start;
+            }
+            Ok(())
+        }
         v2::Effect::PlaySubgame { .. }
         | v2::Effect::PhysicalFlip { .. }
         | v2::Effect::RerollDie { .. }
@@ -14239,7 +14449,6 @@ fn lower_one_effect(
         | v2::Effect::CastCopyOfNamedSpell { .. }
         | v2::Effect::PlaneswalkTo(_)
         | v2::Effect::MillAllButBottom { .. }
-        | v2::Effect::CollectBountyReward
         | v2::Effect::CreateTokenCards { .. }
         | v2::Effect::RevealFromZoneUntil { .. }
         | v2::Effect::RemoveFromMatch { .. }

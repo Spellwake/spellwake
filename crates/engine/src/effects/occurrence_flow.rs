@@ -4270,6 +4270,17 @@ impl EffectWindow {
                     }
                 }
                 RulesOccurrence::AttackersDeclared { selected, .. } => {
+                    if selected.len() == 1
+                        && let Some(sole) = selected.first()
+                        && let Some(ctrl) = before
+                            .evaluated
+                            .get(sole.attacker)
+                            .and_then(|v| v.controller)
+                    {
+                        self.characteristics
+                            .attacked_alone_this_turn
+                            .insert(sole.attacker, ctrl);
+                    }
                     for attack in selected {
                         self.characteristics
                             .attacked_objects_this_turn

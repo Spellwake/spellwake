@@ -431,6 +431,8 @@ pub enum PlayerTriggerAction {
     SetSchemeInMotion {
         non_ongoing_only: bool,
     },
+    /// A player took the initiative (CR 725).
+    TookInitiative,
     /// Player assembled a Contraption (CR 701.39).
     AssembledContraption,
     /// Player cranked a Contraption (CR 701.39).

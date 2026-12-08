@@ -549,6 +549,7 @@ pub(crate) fn parse_type_line(
     let is_plane = parsed.card_types.contains(&CardType::Plane);
     let is_battle = parsed.card_types.contains(&CardType::Battle);
     let is_conspiracy = parsed.card_types.contains(&CardType::Conspiracy);
+    let is_dungeon = parsed.card_types.contains(&CardType::Dungeon);
     let is_spell = parsed.card_types.contains(&CardType::Instant)
         || parsed.card_types.contains(&CardType::Sorcery);
 
@@ -695,6 +696,11 @@ pub(crate) fn parse_type_line(
             continue;
         }
         if is_creature_family && let Some(st) = SupplementalSubtype::from_creature_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_dungeon && let Some(st) = SupplementalSubtype::from_dungeon_token(tok) {
             parsed.supplemental_subtypes.insert(st);
             i += 1;
             continue;

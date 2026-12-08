@@ -839,6 +839,68 @@ impl EffectWindow {
             next.source_cast_type_uses.clear();
             next.characteristics
                 .expire_at_turn_start(active, position.number);
+            // Commander Bounty (`Wanted!`): escalate reward level if unclaimed last turn,
+            // and snapshot turn-start bounty target seats (most life, most hand, left/right).
+            if position.number > 1 {
+                if next.characteristics.bounty_claimed_this_turn {
+                    next.characteristics.bounty_claimed_this_turn = false;
+                } else {
+                    next.characteristics.bounty_reward_level =
+                        (next.characteristics.bounty_reward_level.clamp(1, 4) + 1).min(4);
+                }
+            }
+            {
+                let participants = next.window.participants().to_vec();
+                next.characteristics.turn_start_most_life_seats.clear();
+                if let Some(max_life) = participants
+                    .iter()
+                    .filter_map(|&p| next.life.get(p))
+                    .max()
+                    .cloned()
+                {
+                    for &p in &participants {
+                        if next.life.get(p) == Some(&max_life) {
+                            next.characteristics.turn_start_most_life_seats.insert(p);
+                        }
+                    }
+                }
+                next.characteristics.turn_start_most_hand_seats.clear();
+                let hand_count = |seat: SeatId| {
+                    next.window
+                        .cards()
+                        .iter()
+                        .filter(|o| o.zone() == crate::object_identity::ObjectZone::Hand(seat))
+                        .count()
+                };
+                if let Some(max_hand) = participants.iter().map(|&p| hand_count(p)).max() {
+                    for &p in &participants {
+                        if hand_count(p) == max_hand {
+                            next.characteristics.turn_start_most_hand_seats.insert(p);
+                        }
+                    }
+                }
+                next.characteristics.turn_start_left_opponent.clear();
+                next.characteristics.turn_start_right_opponent.clear();
+                let len = participants.len();
+                for (idx, &p) in participants.iter().enumerate() {
+                    if let Some(left) = (1..len).find_map(|off| {
+                        let cand = participants[(idx + off) % len];
+                        (cand != p).then_some(cand)
+                    }) {
+                        next.characteristics
+                            .turn_start_left_opponent
+                            .insert(p, left);
+                    }
+                    if let Some(right) = (1..len).find_map(|off| {
+                        let cand = participants[(idx + len - off) % len];
+                        (cand != p).then_some(cand)
+                    }) {
+                        next.characteristics
+                            .turn_start_right_opponent
+                            .insert(p, right);
+                    }
+                }
+            }
             next.temporary_rules
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
             next.triggers

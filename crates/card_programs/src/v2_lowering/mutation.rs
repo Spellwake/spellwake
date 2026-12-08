@@ -5938,6 +5938,42 @@ pub(crate) fn lower_grant_play_permission(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
+    // Co-op PvE Boss play-a-card effect (`Savanti Romero, Temporal Rogue`:
+    // "the bosses play a card"): cast/play the top card of the Boss deck without paying its mana cost.
+    if player == v2::PlayerRef::ChallengeDeck(v2::ChallengeDeckPlayer::Bosses)
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::Counted { filter: f, .. } = subject
+        && f.any_card
+        && f.zones.is_empty()
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+    {
+        acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            ImmediateCastSpec {
+                query: ObjectQuery::ZoneScan {
+                    zone: QueryZone::Library(Box::new(ps.clone())),
+                    filter: Box::new(EngineObjectFilter::any()),
+                    slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(
+                        EngineValueExpr::literal(RulesInteger::from(1)),
+                    )),
+                },
+                caster: ps,
+                optional: false,
+                without_paying_mana_cost: true,
+                allow_lands: !cast_only,
+                extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: false,
+                pay_life_equal_to_mv: false,
+                pay_suspend_cost: false,
+                exile_if_would_go_to_graveyard: false,
+                bind_succeeded: None,
+                land_mana_abilities_only: false,
+                bind_cast_as_spell: None,
+                face_down_creature: false,
+            },
+        ))));
+        return Ok(());
+    }
     if *duration == v2::Duration::Instant
         && !any_color
         && let v2::SubjectRef::Counted {
@@ -11912,6 +11948,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::PregameRule { .. }
+        | StaticContinuousAbility::SupplementalRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }

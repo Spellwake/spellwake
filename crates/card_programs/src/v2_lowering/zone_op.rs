@@ -701,8 +701,39 @@ pub(crate) fn lower_zone_op(
             }
             Ok(())
         }
-        v2::ZoneOpKind::DiscardTotal { .. } => {
-            Err(LoweringError::Unsupported("v2:zone-op:discard-total"))
+        v2::ZoneOpKind::DiscardTotal { random } => {
+            reject_modifiers(modifiers, "v2:discard-with-modifiers")?;
+            let Some(cs) = count else {
+                return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
+            };
+            if cs.up_to || cs.any_number {
+                return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
+            }
+            let players = atoms::lower_player_ref(actor, acc, ctx)?;
+            let total_expr = value::lower_value_expr(&cs.count, ctx)?;
+            let src = ObjectQuery::zone(
+                QueryZone::Hand(Box::new(players.clone())),
+                EngineObjectFilter::any(),
+            );
+            let destination = EngineZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Discard,
+            };
+            let selection = if *random {
+                ZoneSelection::Random {
+                    chooser: players,
+                    count: Box::new(total_expr),
+                }
+            } else {
+                ZoneSelection::Prompt {
+                    chooser: players,
+                    min: Box::new(total_expr.clone()),
+                    max: Box::new(total_expr),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                }
+            };
+            emit_zone_op(src, selection, destination, None, acc, ctx)
         }
         v2::ZoneOpKind::Ante => {
             if let v2::SubjectRef::Counted { filter, count: cs } = subject
