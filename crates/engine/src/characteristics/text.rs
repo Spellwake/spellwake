@@ -1248,7 +1248,6 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             object.abilities.cast_abilities_removed = false;
             return;
         }
-<<<<<<< HEAD
         WordTextChange::AddTextBox(snapshot) => {
             object.keywords.extend(snapshot.keywords.iter().copied());
             if object.toxic_value.is_none() {

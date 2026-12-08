@@ -460,8 +460,7 @@ pub(crate) fn evaluate(
             zone: physical.zone(),
             current_types: defined.types.clone(),
             current_names: {
-                let base_names =
-                    named_copy_name_override.unwrap_or_else(|| defined.names.clone());
+                let base_names = named_copy_name_override.unwrap_or_else(|| defined.names.clone());
                 if let Some(&del_count) = world
                     .state
                     .ext

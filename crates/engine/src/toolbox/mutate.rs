@@ -917,7 +917,7 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::EvaluateNotedWordGuess { guesser, .. }) => {
                 guesser.validate_vocabulary(vocabulary)
             }
-            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { augment_query }) => {
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHostQuery { augment_query }) => {
                 augment_query.validate_vocabulary(vocabulary)
             }
             Self::StateMarker(ObjectStateMarkerOp::RecordTextNumberAdjustment {
