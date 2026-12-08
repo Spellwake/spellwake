@@ -2693,6 +2693,23 @@ impl StackWindow {
         self.cards.exchange_ownership(first, second)?;
         Ok(())
     }
+    pub(crate) fn exchange_player_zones(
+        &mut self,
+        seat_a: SeatId,
+        seat_b: SeatId,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
+    ) -> Result<(), StackWindowError> {
+        self.cards.exchange_player_zones(
+            seat_a,
+            seat_b,
+            include_hands,
+            include_libraries,
+            include_graveyards,
+        )?;
+        Ok(())
+    }
     /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets
     /// the priority round to `actor` without placing a stack entry.
     pub(crate) fn record_special_action(&self, actor: SeatId) -> Result<Self, StackWindowError> {

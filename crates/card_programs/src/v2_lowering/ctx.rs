@@ -55,6 +55,15 @@ pub(crate) struct LowerCtx<'a> {
     /// Creature subtypes listed in a preceding static ability on the same face (e.g. Auspicious Aquarium).
     pub card_preceding_subtype_list:
         Option<Vec<spellwake_contracts::creature_types::CreatureTypeId>>,
+    /// Set when a die-roll table dispatch marker (`ResolveIndicatedTableEffect`,
+    /// `ApplyIndicatedDieTableResult`) was lowered and must be consumed by `lower_die_roll_table_rows`.
+    pub pending_die_table_dispatch: bool,
+    /// Set when `SearchLibraryForIndicatedTableCard` was lowered and must be consumed by
+    /// `lower_die_roll_table_rows` using `TableRowPayload::Filter` rows.
+    pub pending_die_table_search: Option<DieTableSearchSpec>,
+    /// Set when `SkipFutureUpkeepDiceRollsForSource` was lowered on this permanent so upkeep
+    /// die-roll triggers check the `"skip_upkeep_dice_rolls"` track before rolling.
+    pub has_skip_upkeep_dice_rolls: bool,
     pub next_mana_id: u64,
     pub next_activated_id: u64,
     pub next_triggered_id: u64,
@@ -350,6 +359,25 @@ pub(crate) struct BindingEnv {
     pub last_chosen_word: Option<BindingId>,
     /// Binding holding the object(s) most recently chosen by a player via `ChoiceKind::ChooseObject`.
     pub last_player_chosen_object_binding: Option<BindingId>,
+    /// Bindings for `Applejack` (`ExternalObjectHasTrait`): wings & horn answers so `Neither` is
+    /// deterministically `!wings && !horn` without a redundant third prompt.
+    pub external_object_wings_binding: Option<BindingId>,
+    pub external_object_horn_binding: Option<BindingId>,
+    /// Binding holding the starting subgame cards chosen for `Tug of War`.
+    pub last_subgame_starting_cards_binding: Option<BindingId>,
+    /// Values enumerated by preceding `RolledAnyOf` branches in the same body (`Spark Fiend`),
+    /// so `RolledAnyOtherTotal` is deterministically `!(last_die_roll in enumerated)`.
+    pub last_rolled_any_of_values: Vec<u32>,
+}
+
+/// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so
+/// `lower_die_roll_table_rows` can synthesize each die-roll band's `SearchLibrary` body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DieTableSearchSpec {
+    pub player: spellwake_oracle_compiler::v2::ir::PlayerRef,
+    pub reveal: bool,
+    pub destination: spellwake_oracle_compiler::v2::ir::ZoneKind,
+    pub shuffle: bool,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -383,6 +411,9 @@ impl<'a> LowerCtx<'a> {
             face_name,
             allow_tabletop_honor_system: false,
             card_preceding_subtype_list: None,
+            pending_die_table_dispatch: false,
+            pending_die_table_search: None,
+            has_skip_upkeep_dice_rolls: false,
             next_mana_id: 1_000,
             next_activated_id: 1_000,
             next_triggered_id: 1_000,

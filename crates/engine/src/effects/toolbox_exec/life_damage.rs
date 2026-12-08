@@ -3345,6 +3345,75 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            PlayerMutation::ExchangeControlAndZones {
+                other,
+                include_permanents,
+                include_hands,
+                include_libraries,
+                include_graveyards,
+            } => {
+                let others = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    other,
+                    self.resolution_cursor(),
+                )?;
+                if let (Some(&seat_a), Some(&seat_b)) = (seats.first(), others.first())
+                    && seat_a != seat_b
+                {
+                    if *include_permanents {
+                        let before = self.rules_snapshot(None)?;
+                        let current = &before.view().evaluated;
+                        let perms_a: Vec<ObjectId> = current
+                            .objects
+                            .iter()
+                            .filter(|(_, o)| {
+                                o.zone == ObjectZone::Battlefield && o.controller == Some(seat_a)
+                            })
+                            .map(|(&id, _)| id)
+                            .collect();
+                        let perms_b: Vec<ObjectId> = current
+                            .objects
+                            .iter()
+                            .filter(|(_, o)| {
+                                o.zone == ObjectZone::Battlefield && o.controller == Some(seat_b)
+                            })
+                            .map(|(&id, _)| id)
+                            .collect();
+                        for perm_id in perms_a {
+                            self.characteristics.add_effect(
+                                entry.id(),
+                                perm_id,
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Control(seat_b),
+                                ]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                        }
+                        for perm_id in perms_b {
+                            self.characteristics.add_effect(
+                                entry.id(),
+                                perm_id,
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Control(seat_a),
+                                ]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                        }
+                    }
+                    if *include_hands || *include_libraries || *include_graveyards {
+                        self.window.exchange_player_zones(
+                            seat_a,
+                            seat_b,
+                            *include_hands,
+                            *include_libraries,
+                            *include_graveyards,
+                        )?;
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::ConjureCards(conjure) => {
                 let raw_count = self.resolve_value_expr(controller, &conjure.count)?;
                 let count = if raw_count.is_positive() {
@@ -3596,6 +3665,30 @@ impl EffectWindow {
                             )
                             .ok()
                         })
+                        .unwrap_or_default();
+                    if !events.is_empty() {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(events.clone()),
+                        )?;
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::PlaneswalkToNamed { plane_name } => {
+                for &seat in &seats {
+                    let before = self.rules_snapshot(None)?;
+                    let events = self
+                        .planechase
+                        .as_mut()
+                        .map(|pc| pc.planeswalk_to_named(seat, plane_name))
                         .unwrap_or_default();
                     if !events.is_empty() {
                         self.emit_from(

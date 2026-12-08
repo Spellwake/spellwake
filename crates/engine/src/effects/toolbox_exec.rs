@@ -2795,6 +2795,86 @@ impl EffectWindow {
                     .into_iter()
                     .next()
                     .unwrap_or(controller);
+                if let crate::toolbox::PromptDomain::RandomOption { labels } = &spec.domain {
+                    match labels.len() {
+                        0 => {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.chosen_option_index = None;
+                                cur.results.last_action_succeeded = false;
+                                cur.env.unbind(spec.bind_to);
+                            }
+                            self.record_choice_and_emit(
+                                entry,
+                                index,
+                                prompt::ChoiceEventMeta {
+                                    chooser: actor,
+                                    category: spec.category,
+                                    option_indices: Vec::new(),
+                                    chosen_count: 0,
+                                },
+                                ctx.append,
+                            )?;
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        1 => {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.chosen_option_index = Some(0);
+                                cur.results.last_action_succeeded = true;
+                                cur.env.bind(spec.bind_to, ExecValue::OptionIndex(0));
+                            }
+                            self.record_choice_and_emit(
+                                entry,
+                                index,
+                                prompt::ChoiceEventMeta {
+                                    chooser: actor,
+                                    category: spec.category,
+                                    option_indices: vec![0],
+                                    chosen_count: 1,
+                                },
+                                ctx.append,
+                            )?;
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        _ => {
+                            let ready = self
+                                .resolution_cursor()
+                                .is_some_and(|c| c.results.random_option_ready);
+                            if !ready {
+                                self.suspend_for_random_resolution(actor)?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let chosen_idx = if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.random_option_ready = false;
+                                let idx = cur.results.chosen_option_index;
+                                if let Some(i) = idx {
+                                    cur.results.last_action_succeeded = true;
+                                    cur.env.bind(spec.bind_to, ExecValue::OptionIndex(i));
+                                } else {
+                                    cur.results.last_action_succeeded = false;
+                                    cur.env.unbind(spec.bind_to);
+                                }
+                                idx
+                            } else {
+                                None
+                            };
+                            self.record_choice_and_emit(
+                                entry,
+                                index,
+                                prompt::ChoiceEventMeta {
+                                    chooser: actor,
+                                    category: spec.category,
+                                    option_indices: chosen_idx.into_iter().collect(),
+                                    chosen_count: usize::from(chosen_idx.is_some()),
+                                },
+                                ctx.append,
+                            )?;
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                    }
+                }
                 if let crate::toolbox::PromptDomain::Players {
                     selector,
                     random: true,

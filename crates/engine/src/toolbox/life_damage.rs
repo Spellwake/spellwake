@@ -945,6 +945,8 @@ pub enum PlayerMutation {
         plane_count: std::num::NonZeroU8,
         keep_current_planes: bool,
     },
+    /// Planeswalk directly to a specific named plane in the planar deck (e.g. `Seek Bolas's Counsel`).
+    PlaneswalkToNamed { plane_name: String },
     /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
     KeywordAction(PlayerKeywordAction),
     /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
@@ -1033,6 +1035,15 @@ pub enum PlayerMutation {
     CommitPhysicalFlip {
         turned_over_binding: crate::toolbox::BindingId,
         touched_binding: Option<crate::toolbox::BindingId>,
+    },
+    /// Atomically exchange control of all permanents and/or cards in hands, libraries, and
+    /// graveyards between each selected player and the first player in `other` (`Mirror Mirror`).
+    ExchangeControlAndZones {
+        other: Box<PlayerSelector>,
+        include_permanents: bool,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
     },
 }
 
@@ -1193,10 +1204,12 @@ impl PlayerMutation {
             Self::RandomEvent(RandomEventOp::BreakDieRollTies { contenders, .. }) => {
                 contenders.uses_target()
             }
+            Self::ExchangeControlAndZones { other, .. } => other.uses_target(),
             Self::EmptyManaPool
             | Self::SetNamedChoice { .. }
             | Self::SwapNamedChoice { .. }
             | Self::PlaneswalkRevealUntil { .. }
+            | Self::PlaneswalkToNamed { .. }
             | Self::KeywordAction(
                 PlayerKeywordAction::DoubleTriggerSpellX | PlayerKeywordAction::SetTriggerStackX(_),
             ) => false,

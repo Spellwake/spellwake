@@ -4969,10 +4969,56 @@ fn lower_face_v2_inner(
         } else if table_rows
             .iter()
             .all(|(_, _, _, payload)| matches!(payload, v2::TableRowPayload::Effects(_)))
+            || (ctx.pending_die_table_search.is_some()
+                && table_rows
+                    .iter()
+                    .all(|(_, _, _, payload)| matches!(payload, v2::TableRowPayload::Filter(_))))
         {
             lower_die_roll_table_rows(&table_rows, &mut program, &mut ctx)?;
         } else {
             return Err(LoweringError::Unsupported("v2:ability:table-row"));
+        }
+    }
+    if ctx.pending_die_table_dispatch || ctx.pending_die_table_search.is_some() {
+        return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+    }
+    if ctx.has_skip_upkeep_dice_rolls {
+        for trig in &mut program.triggered {
+            if matches!(
+                trig.condition.event,
+                spellwake_engine::program::TriggerEvent::StepBegan {
+                    step: spellwake_engine::turn::Step::Upkeep,
+                    ..
+                }
+            ) {
+                let end_dest = trig.body.instructions.len() + 1;
+                let guard = Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::compare(
+                        EngineValueExpr::StateTrackInt(Box::new(
+                            spellwake_engine::toolbox::StateTrackKeySpec {
+                                scope: spellwake_engine::toolbox::StateTrackScope::Object(
+                                    Box::new(spellwake_engine::toolbox::ObjectQuery::Source),
+                                ),
+                                name: "skip_upkeep_dice_rolls".to_owned(),
+                            },
+                        )),
+                        spellwake_engine::program::Comparison::Equal,
+                        EngineValueExpr::literal(0),
+                    )),
+                    destination: end_dest,
+                };
+                // Shift existing jump/branch destinations by +1 before inserting the guard at 0.
+                for ins in &mut trig.body.instructions {
+                    match ins {
+                        Instruction::Jump { destination }
+                        | Instruction::BranchCondition { destination, .. } => {
+                            *destination += 1;
+                        }
+                        _ => {}
+                    }
+                }
+                trig.body.instructions.insert(0, guard);
+            }
         }
     }
 
@@ -7307,7 +7353,11 @@ fn lower_die_roll_band_body(
 ) -> LowerResult<ExecutableBody> {
     let fused_effs = fuse_create_token_grant_ability(effs);
     if enclosing_target == BodyTarget::None {
-        return lower_effect_body(&fused_effs, ctx);
+        let prev_self = ctx.self_antecedent;
+        ctx.self_antecedent = true;
+        let res = lower_effect_body(&fused_effs, ctx);
+        ctx.self_antecedent = prev_self;
+        return res;
     }
     if fused_effs.is_empty() {
         return Err(LoweringError::Unsupported("v2:empty-effect-body"));
@@ -7392,12 +7442,95 @@ fn lower_die_roll_table_rows(
             ctx.in_trigger = prev_in_trigger;
             return Err(LoweringError::Unsupported("v2:ability:table-row-range"));
         }
-        let v2::TableRowPayload::Effects(effs) = payload else {
-            ctx.in_trigger = prev_in_trigger;
-            return Err(LoweringError::Unsupported("v2:ability:table-row"));
+        let (row_effs_owned, filter_only) = match payload {
+            v2::TableRowPayload::Effects(effs) => (effs.clone(), None),
+            v2::TableRowPayload::Filter(flt) => (Vec::new(), Some(flt.as_ref())),
+            _ => {
+                ctx.in_trigger = prev_in_trigger;
+                return Err(LoweringError::Unsupported("v2:ability:table-row"));
+            }
         };
-        let mut row_effs = effs.clone();
+        if let Some(flt) = filter_only {
+            let Some(search_spec) = ctx.pending_die_table_search else {
+                ctx.in_trigger = prev_in_trigger;
+                return Err(LoweringError::Unsupported("v2:ability:table-row"));
+            };
+            let dest = match search_spec.destination {
+                v2::ZoneKind::Hand => spellwake_engine::toolbox::ZoneDest::Hand,
+                _ => {
+                    ctx.in_trigger = prev_in_trigger;
+                    return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+                }
+            };
+            let mut band_acc = BodyAcc::new();
+            let ps = match crate::v2_lowering::atoms::lower_player_ref(
+                search_spec.player,
+                &mut band_acc,
+                ctx,
+            ) {
+                Ok(p) => p,
+                Err(err) => {
+                    ctx.in_trigger = prev_in_trigger;
+                    return Err(err);
+                }
+            };
+            let eng_flt = match crate::v2_lowering::filter::lower_object_filter(flt, ctx) {
+                Ok(f) => f,
+                Err(err) => {
+                    ctx.in_trigger = prev_in_trigger;
+                    return Err(err);
+                }
+            };
+            band_acc.push(Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec {
+                    source: spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::Library(Box::new(ps.clone())),
+                        eng_flt,
+                    ),
+                    selection: spellwake_engine::toolbox::ZoneSelection::Prompt {
+                        chooser: ps.clone(),
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        category: spellwake_engine::toolbox::ChoiceCategory::Search,
+                        hidden: false,
+                    },
+                    destination: dest,
+                    bind_moved: None,
+                    bind_snapshots: None,
+                    bind_unchosen: None,
+                    bind_succeeded: None,
+                    tag_moved: None,
+                    shuffle_library: if search_spec.shuffle { Some(ps) } else { None },
+                    attacking_defender: None,
+                    blocking_attacker: None,
+                    append_bindings: false,
+                    conditional_entering_counters: Vec::new(),
+                    enter_with_noted_counters: false,
+                    post_exile_grant: None,
+                    actor: None,
+                    require_exact_min: false,
+                },
+            )));
+            let band_body = match band_acc.into_body() {
+                Ok(b) => b,
+                Err(err) => {
+                    ctx.in_trigger = prev_in_trigger;
+                    return Err(err);
+                }
+            };
+            bands.push(DieRollBand {
+                min,
+                max,
+                body: band_body,
+                roll_again: None,
+                roll_again_times: 1,
+            });
+            continue;
+        }
+        let mut row_effs = row_effs_owned;
         let mut roll_again = None;
+        let mut roll_again_times: u8 = 1;
         if let Some(last) = row_effs.last() {
             match last {
                 v2::Effect::Optional { body, .. }
@@ -7418,6 +7551,38 @@ fn lower_die_roll_table_rows(
                 } => {
                     row_effs.pop();
                     roll_again = Some(false);
+                }
+                v2::Effect::RepeatProcess {
+                    until: None,
+                    count: Some(v2::ValueExpr::Const(n)),
+                    any_number: false,
+                    for_filters,
+                } if *n > 0 && for_filters.is_empty() => {
+                    if let Ok(times) = u8::try_from(*n) {
+                        row_effs.pop();
+                        roll_again = Some(false);
+                        roll_again_times = times;
+                    }
+                }
+                v2::Effect::ForEach {
+                    over: v2::ForEachDomain::Count(v2::ValueExpr::Const(n)),
+                    body,
+                } if *n > 0
+                    && matches!(
+                        body.as_slice(),
+                        [v2::Effect::MutatePlayer {
+                            mutation: v2::PlayerMutation::Action(
+                                v2::PlayerActionKind::RepeatProcessOnce
+                            ),
+                            ..
+                        }]
+                    ) =>
+                {
+                    if let Ok(times) = u8::try_from(*n) {
+                        row_effs.pop();
+                        roll_again = Some(false);
+                        roll_again_times = times;
+                    }
                 }
                 _ => {}
             }
@@ -7455,6 +7620,19 @@ fn lower_die_roll_table_rows(
                 created_in_row = true;
             }
         }
+        if row_effs.is_empty() && roll_again.is_some() {
+            bands.push(DieRollBand {
+                min,
+                max,
+                body: ExecutableBody::new(BodyTarget::None, Vec::new()),
+                roll_again,
+                roll_again_times,
+            });
+            continue;
+        }
+        if matches!(row_effs.as_slice(), [v2::Effect::NoOp]) && roll_again.is_none() {
+            continue;
+        }
         let body = match lower_die_roll_band_body(&row_effs, enclosing_target.clone(), ctx) {
             Ok(b) => b,
             Err(err) => {
@@ -7467,6 +7645,7 @@ fn lower_die_roll_table_rows(
             max,
             body,
             roll_again,
+            roll_again_times,
         });
     }
     ctx.in_trigger = prev_in_trigger;
@@ -7474,6 +7653,8 @@ fn lower_die_roll_table_rows(
     if !attach_die_roll_bands(program, &bands) {
         return Err(LoweringError::Unsupported("v2:ability:table-row"));
     }
+    ctx.pending_die_table_dispatch = false;
+    ctx.pending_die_table_search = None;
     Ok(())
 }
 
