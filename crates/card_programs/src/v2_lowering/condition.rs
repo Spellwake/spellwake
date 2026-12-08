@@ -2218,6 +2218,16 @@ pub(crate) fn lower_condition_expr(
             Ok(EngineConditionExpr::BoundBool(slot))
         }
         v2::ConditionExpr::PlayerCheck {
+            kind: v2::PlayerConditionKind::GuessedCorrectly,
+            ..
+        } if ctx.bindings.last_guess_correct_binding.is_some() => {
+            let slot = ctx
+                .bindings
+                .last_guess_correct_binding
+                .expect("checked is_some");
+            Ok(EngineConditionExpr::BoundBool(slot))
+        }
+        v2::ConditionExpr::PlayerCheck {
             kind: v2::PlayerConditionKind::LostCoinFlip,
             ..
         } if ctx.bindings.last_tabletop_yes_no_binding.is_some() => {
@@ -6325,12 +6335,27 @@ pub(crate) fn lower_resolution_condition(
                 },
             )))
         }
-        v2::ConditionExpr::AllChecklistItemsMarked { .. } => {
-            let subject = lower_value_object_ref(&v2::SubjectRef::SelfObject, ctx)?;
-            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
-                subject,
-                stat: ObjectStatKind::ChecklistAllMarked,
-            }))
+        v2::ConditionExpr::AllChecklistItemsMarked { expected_count } => {
+            if let Some(needed) = expected_count {
+                Ok(ResolutionCondition {
+                    left: EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                                ObjectQuery::Source,
+                            )),
+                            name: "v2:checklist_checked_count".to_owned(),
+                        },
+                    )),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(RulesInteger::from(i64::from(*needed))),
+                })
+            } else {
+                let subject = lower_value_object_ref(&v2::SubjectRef::SelfObject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                    subject,
+                    stat: ObjectStatKind::ChecklistAllMarked,
+                }))
+            }
         }
         v2::ConditionExpr::ChosenFaceDownCardIsSelf
         | v2::ConditionExpr::RolledAnyOtherTotal

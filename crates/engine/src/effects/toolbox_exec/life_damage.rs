@@ -3726,7 +3726,12 @@ impl EffectWindow {
             | PlayerMutation::RevealRandomFromZoneUntil { .. }
             | PlayerMutation::ShuffleObjectsFaceDown { .. }
             | PlayerMutation::UpdateCounterTrack { .. }
-            | PlayerMutation::CopySagaChapter { .. } => {
+            | PlayerMutation::CopySagaChapter { .. }
+            | PlayerMutation::DeleteFirstLetterOfName
+            | PlayerMutation::SplitLibrary { .. }
+            | PlayerMutation::MergeLibraries
+            | PlayerMutation::AdjustLastDieRoll { .. }
+            | PlayerMutation::GrantCastCopyOfNamedCard { .. } => {
                 return self.execute_mutate_player_wave5_r3(
                     ctx, entry, index, controller, seats, &spec.op,
                 );
@@ -4490,7 +4495,138 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)
             }
-            _ => unreachable!("dispatched only for wave5 round3 PlayerMutation variants"),
+            PlayerMutation::DeleteFirstLetterOfName => {
+                for &seat in &seats {
+                    let count = self
+                        .characteristics
+                        .ext
+                        .player_deleted_first_letter_counts
+                        .entry(seat)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::SplitLibrary { count } => {
+                let piles = usize::from((*count).max(1));
+                for &seat in &seats {
+                    let mut lib_ids: Vec<ObjectId> = self.window.cards().library(seat).to_vec();
+                    // Shuffle the library deterministically BEFORE dealing into `count` piles.
+                    for i in (1..lib_ids.len()).rev() {
+                        let j = ((seat.0 as usize).wrapping_add(i).wrapping_add(index)) % (i + 1);
+                        lib_ids.swap(i, j);
+                    }
+                    let mut dealt: Vec<Vec<ObjectId>> = vec![Vec::new(); piles];
+                    for (idx, oid) in lib_ids.into_iter().enumerate() {
+                        dealt[idx % piles].push(oid);
+                    }
+                    self.characteristics.ext.split_libraries.insert(seat, dealt);
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::MergeLibraries => {
+                let cause = EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                };
+                for &seat in &seats {
+                    self.characteristics.ext.split_libraries.remove(&seat);
+                    if !self.window.cards().library(seat).is_empty() {
+                        self.pending_post_resolution_shuffles
+                            .push_back((seat, cause.clone()));
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::AdjustLastDieRoll { delta } => {
+                if let Some(cur_val) = self.characteristics.ext.last_die_roll_result.as_mut() {
+                    let next = i32::from(*cur_val) + i32::from(*delta);
+                    *cur_val = u16::try_from(next.max(0)).unwrap_or(0);
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    if let Some(last) = cur.results.last_die_rolls.last_mut() {
+                        let next = i32::from(*last) + i32::from(*delta);
+                        *last = u16::try_from(next.max(0)).unwrap_or(0);
+                    }
+                    if let Some(val) = cur.results.last_die_roll.as_mut() {
+                        *val = val.plus(&RulesInteger::from(i64::from(*delta)));
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::GrantCastCopyOfNamedCard {
+                card_name_binding,
+                duration,
+                any_type_mana,
+            } => {
+                let chosen_name = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.card_name(*card_name_binding))
+                    .map(str::to_owned);
+                let mut granted_ids = Vec::new();
+                if let Some(name) = chosen_name {
+                    let program_opt = self.conjure_catalog.get(&name).cloned().or_else(|| {
+                        self.programs
+                            .values()
+                            .find(|p| p.names.iter().any(|n| n.as_str() == name))
+                            .cloned()
+                    });
+                    if let Some(program) = program_opt {
+                        let is_daybound = program.nightbound_back.is_some();
+                        for &seat in &seats {
+                            let play_duration = match duration {
+                                crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
+                                    crate::effects::CardPlayDuration::ThroughTurn
+                                }
+                                crate::characteristics::ResolvedDuration::UntilControllerNextEndStep
+                                | crate::characteristics::ResolvedDuration::UntilPlayerNextEndStep {
+                                    ..
+                                } => crate::effects::CardPlayDuration::UntilNextEndStep(seat),
+                                _ => crate::effects::CardPlayDuration::WhileInZone,
+                            };
+                            let max_prog_id = self.programs.keys().next_back().map_or(0, |c| c.0);
+                            let max_obj_id = self.window.cards().max_card_id().map_or(0, |c| c.0);
+                            let card_id = max_prog_id
+                                .max(max_obj_id)
+                                .checked_add(1)
+                                .map(crate::object_identity::CardId)
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            std::sync::Arc::make_mut(&mut self.programs)
+                                .insert(card_id, program.clone());
+                            let created = self.window.conjure_card(
+                                card_id,
+                                seat,
+                                crate::object_identity::ObjectDestination::Exile,
+                                is_daybound,
+                            )?;
+                            let new_id = created.id();
+                            self.grant_card_play_permission(crate::effects::CardPlayPermission {
+                                zone: crate::effects::CardPlayZone::Exile,
+                                object: new_id,
+                                player: seat,
+                                duration: play_duration,
+                                any_color: *any_type_mana,
+                                free: false,
+                                cast_only: true,
+                                one_shot_group: None,
+                                alt_cost: None,
+                            });
+                            granted_ids.push(new_id);
+                        }
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_moved_objects = granted_ids.clone();
+                    cur.results.last_action_succeeded = !granted_ids.is_empty();
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            _ => unreachable!("dispatched only for wave5 round3/4 PlayerMutation variants"),
         }
     }
 

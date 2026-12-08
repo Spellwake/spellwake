@@ -459,7 +459,40 @@ pub(crate) fn evaluate(
             object: physical.id(),
             zone: physical.zone(),
             current_types: defined.types.clone(),
-            current_names: named_copy_name_override.unwrap_or_else(|| defined.names.clone()),
+            current_names: {
+                let base_names =
+                    named_copy_name_override.unwrap_or_else(|| defined.names.clone());
+                if let Some(&del_count) = world
+                    .state
+                    .ext
+                    .deleted_first_letter_counts
+                    .get(&physical_id)
+                    && del_count > 0
+                {
+                    let skip = usize::from(del_count);
+                    let shortened: Vec<_> = base_names
+                        .iter()
+                        .filter_map(|n| {
+                            let trimmed: String = n.as_str().chars().skip(skip).collect();
+                            if trimmed.trim().is_empty() {
+                                None
+                            } else {
+                                spellwake_contracts::names::EnglishCardName::new(trimmed)
+                                    .ok()
+                                    .or_else(|| Some(n.clone()))
+                            }
+                        })
+                        .collect();
+                    if shortened.is_empty() {
+                        spellwake_contracts::names::ObjectNames::nameless()
+                    } else {
+                        spellwake_contracts::names::ObjectNames::new(shortened)
+                            .unwrap_or(base_names)
+                    }
+                } else {
+                    base_names
+                }
+            },
             current_supertypes: defined.supertypes.clone(),
             current_creature_subtypes: defined.creature_subtypes.clone(),
             current_land_subtypes: defined.land_subtypes.clone(),

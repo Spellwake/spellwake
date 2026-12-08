@@ -11699,6 +11699,7 @@ pub fn body(value: &ExecutableBody) -> Value {
             BodyTarget::AnyTarget(kind) => match kind {
                 AnyTargetKind::Any => json!({"tag":"SingleAnyTarget"}),
                 AnyTargetKind::AnyOther => json!({"tag":"SingleAnyOtherTarget"}),
+                AnyTargetKind::PermanentOrPlayer => json!({"tag":"SinglePermanentOrPlayer"}),
                 AnyTargetKind::CreatureOrPlayer => json!({"tag":"SingleCreatureOrPlayer"}),
                 AnyTargetKind::PlayerOrPlaneswalker => json!({"tag":"SinglePlayerOrPlaneswalker"}),
                 AnyTargetKind::OpponentOrPlaneswalker => {

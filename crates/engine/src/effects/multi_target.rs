@@ -836,6 +836,11 @@ impl EffectWindow {
                     .id
                     .and_then(|src| self.window.cards().get(src))
                     .is_some_and(|card| card.owner() != seat),
+                PlayerTargetFilter::ExcludeSourceController => source_ctx
+                    .id
+                    .and_then(|src| self.window.cards().get(src))
+                    .and_then(GameObject::controller)
+                    .is_some_and(|ctrl| ctrl != seat),
                 PlayerTargetFilter::DealtDamageBySourceThisTurn {
                     combat_only,
                     opponents_only,

@@ -201,6 +201,8 @@ pub enum TargetChooser {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerTargetFilter {
     ExcludeTriggerController,
+    /// Exclude the controller of the ability's source permanent (`Hangman`).
+    ExcludeSourceController,
     DealtDamageBySourceThisTurn {
         combat_only: bool,
         opponents_only: bool,
@@ -1304,7 +1306,8 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::TurnDamageSources { .. } => {}
         ConditionExpr::EachCouldExchangeBlockers { subject, .. }
         | ConditionExpr::SpellWouldDestroy { subject, .. }
-        | ConditionExpr::AllShareCardType { subject } => {
+        | ConditionExpr::AllShareCardType { subject }
+        | ConditionExpr::AnyObjectHasActivatedAbility { query: subject, .. } => {
             collect_object_query_bindings(subject, out);
         }
         ConditionExpr::PlayerCount { selector, .. } => {

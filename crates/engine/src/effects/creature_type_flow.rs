@@ -5245,7 +5245,13 @@ impl EffectWindow {
                     let rolled = cursor
                         .or_else(|| self.resolution_cursor())
                         .and_then(|c| c.results.last_die_roll.as_ref())
-                        .and_then(RulesInteger::to_usize);
+                        .and_then(RulesInteger::to_usize)
+                        .or_else(|| {
+                            self.characteristics
+                                .ext
+                                .last_die_roll_result
+                                .map(usize::from)
+                        });
                     let not_stored = rolled.is_some_and(|val| {
                         !self
                             .characteristics
@@ -5388,8 +5394,21 @@ impl EffectWindow {
                         self.resolving_player_at(*player, cursor).ok()
                     };
                     let player_first = seat
-                        .and_then(|s| self.characteristics.ext.player_names.get(&s))
-                        .and_then(|n| n.trim().chars().next())
+                        .and_then(|s| {
+                            let skip = usize::from(
+                                self.characteristics
+                                    .ext
+                                    .player_deleted_first_letter_counts
+                                    .get(&s)
+                                    .copied()
+                                    .unwrap_or(0),
+                            );
+                            self.characteristics
+                                .ext
+                                .player_names
+                                .get(&s)
+                                .and_then(|n| n.trim().chars().nth(skip))
+                        })
                         .map(|c| c.to_ascii_uppercase());
                     let bound_obj = slot
                         .and_then(|s| {
@@ -7364,6 +7383,12 @@ impl EffectWindow {
                                 _ => None,
                             })
                         })
+                    })
+                    .or_else(|| {
+                        self.characteristics
+                            .ext
+                            .last_die_roll_result
+                            .map(|v| RulesInteger::from(i64::from(v)))
                     })
                     .unwrap_or_else(|| 0.into())),
                 EventValueKind::CoinFlipsWon => Ok(cursor

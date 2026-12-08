@@ -300,6 +300,24 @@ pub(crate) struct ExtendedCharacteristicState {
     pub(crate) turn_start_life: BTreeMap<SeatId, RulesInteger>,
     /// Turn number for which `turn_start_card_zones` / `turn_start_life` were captured.
     pub(crate) turn_start_snapshot_turn: Option<u64>,
+    /// Secretly noted word and guessed letters per source object (`Hangman`).
+    pub(crate) noted_words: BTreeMap<ObjectId, (String, BTreeSet<char>)>,
+    /// Distinct completed checklist objective indices per source permanent (`Map to Lorthos's Temple`).
+    pub(crate) completed_checklist_objectives: BTreeMap<ObjectId, BTreeSet<u8>>,
+    /// Cards permanently removed from the match (`Jester's Sombrero`).
+    pub(crate) removed_from_match: BTreeSet<CardId>,
+    /// Most recent die roll result in the game, adjusted by die-roll modifiers (`Scooch`).
+    pub(crate) last_die_roll_result: Option<u16>,
+    /// Number of leading letters deleted from an object's name until end of turn (`Stet, Draconic Proofreader`).
+    pub(crate) deleted_first_letter_counts: BTreeMap<ObjectId, u8>,
+    /// Number of leading letters deleted from a player's name until end of turn (`Stet, Draconic Proofreader`).
+    pub(crate) player_deleted_first_letter_counts: BTreeMap<SeatId, u8>,
+    /// Additional zones an object simultaneously occupies until end of turn (`Masterful Ninja`).
+    pub(crate) simultaneous_zones: BTreeMap<ObjectId, Vec<crate::program::ZoneKind>>,
+    /// Active text-number adjustments `(label, signed_delta, min_value)` until end of turn (`Truss, Chief Engineer`).
+    pub(crate) text_number_adjustments: BTreeMap<ObjectId, Vec<(String, i64, u32)>>,
+    /// Split sub-libraries per seat (`Split Screen`).
+    pub(crate) split_libraries: BTreeMap<SeatId, Vec<Vec<ObjectId>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3262,6 +3280,10 @@ impl CharacteristicState {
         self.ability_added_mana_this_turn.clear();
         self.spells_countered_by_opponent_this_turn.clear();
         self.permanents_destroyed_by_opponent_this_turn.clear();
+        self.ext.deleted_first_letter_counts.clear();
+        self.ext.player_deleted_first_letter_counts.clear();
+        self.ext.simultaneous_zones.clear();
+        self.ext.text_number_adjustments.clear();
         self.creatures_left_graveyard_this_turn.clear();
         self.token_creations_this_turn.clear();
         self.activated_abilities_this_turn.clear();

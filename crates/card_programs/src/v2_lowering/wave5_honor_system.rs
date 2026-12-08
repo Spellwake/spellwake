@@ -3506,11 +3506,16 @@ fn lower_effect_wave5_round3(
             Ok(())
         }
 
-        // Delegate Round 4 Batch A then Batch B wave5 variants; all other unimplemented
+        // Delegate Round 4 Batch A -> Batch B -> Batch C wave5 variants; all other unimplemented
         // wave5 variants remain strictly fail-closed.
         other => match crate::v2_lowering::wave5_r4_a::lower_wave5_r4_a_effect(other, acc, ctx) {
             Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")) => {
-                crate::v2_lowering::wave5_r4_b::lower_wave5_r4_b_effect(other, acc, ctx)
+                match crate::v2_lowering::wave5_r4_b::lower_wave5_r4_b_effect(other, acc, ctx) {
+                    Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")) => {
+                        super::wave5_r4_c::lower_wave5_r4_c_effect(other, acc, ctx)
+                    }
+                    res => res,
+                }
             }
             res => res,
         },

@@ -899,6 +899,7 @@ impl ResolvingPlayer {
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
                     | AnyTargetKind::AnyOther
+                    | AnyTargetKind::PermanentOrPlayer
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -932,6 +933,7 @@ impl ResolvingPlayer {
                         SingleTargetKind::AnyTarget(
                             AnyTargetKind::Any
                             | AnyTargetKind::AnyOther
+                            | AnyTargetKind::PermanentOrPlayer
                             | AnyTargetKind::CreatureOrPlayer
                             | AnyTargetKind::PlayerOrPlaneswalker
                             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -966,6 +968,7 @@ impl ResolvingPlayer {
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
                     | AnyTargetKind::AnyOther
+                    | AnyTargetKind::PermanentOrPlayer
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -1001,6 +1004,7 @@ impl ResolvingPlayer {
                         SingleTargetKind::AnyTarget(
                             AnyTargetKind::Any
                             | AnyTargetKind::AnyOther
+                            | AnyTargetKind::PermanentOrPlayer
                             | AnyTargetKind::CreatureOrPlayer
                             | AnyTargetKind::PlayerOrPlaneswalker
                             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -4520,6 +4524,8 @@ pub enum AnyTargetKind {
     Any,
     /// Any target other than the source object (e.g. "any other target", CR 115.4).
     AnyOther,
+    /// Any permanent on the battlefield or any player (`Stet, Draconic Proofreader`).
+    PermanentOrPlayer,
     CreatureOrPlayer,
     PlayerOrPlaneswalker,
     OpponentOrPlaneswalker,
@@ -4914,7 +4920,8 @@ fn validate_toolbox_condition_expr(
         | ConditionExpr::ObjectHasBoundCounterKind { query: q, .. }
         | ConditionExpr::EachCouldExchangeBlockers { subject: q, .. }
         | ConditionExpr::SpellWouldDestroy { subject: q, .. }
-        | ConditionExpr::AllShareCardType { subject: q } => {
+        | ConditionExpr::AllShareCardType { subject: q }
+        | ConditionExpr::AnyObjectHasActivatedAbility { query: q, .. } => {
             validate_toolbox_object_query(q, context, target, definitely_exiled_target)
         }
         ConditionExpr::And(cs) | ConditionExpr::Or(cs) => {

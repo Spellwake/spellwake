@@ -118,7 +118,8 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         | crate::toolbox::ConditionExpr::ObjectHasBoundCounterKind { .. }
         | crate::toolbox::ConditionExpr::EachCouldExchangeBlockers { .. }
         | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. }
-        | crate::toolbox::ConditionExpr::AllShareCardType { .. } => false,
+        | crate::toolbox::ConditionExpr::AllShareCardType { .. }
+        | crate::toolbox::ConditionExpr::AnyObjectHasActivatedAbility { .. } => false,
     }
 }
 
@@ -4971,7 +4972,8 @@ impl EffectWindow {
             | crate::toolbox::ConditionExpr::ObjectHasBoundCounterKind { .. }
             | crate::toolbox::ConditionExpr::EachCouldExchangeBlockers { .. }
             | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. }
-            | crate::toolbox::ConditionExpr::AllShareCardType { .. } => Ok(false),
+            | crate::toolbox::ConditionExpr::AllShareCardType { .. }
+            | crate::toolbox::ConditionExpr::AnyObjectHasActivatedAbility { .. } => Ok(false),
         }
     }
 

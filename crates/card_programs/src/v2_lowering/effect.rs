@@ -37811,7 +37811,8 @@ fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::PlayerCount { .. }
         | EngineConditionExpr::EachCouldExchangeBlockers { .. }
         | EngineConditionExpr::SpellWouldDestroy { .. }
-        | EngineConditionExpr::AllShareCardType { .. } => false,
+        | EngineConditionExpr::AllShareCardType { .. }
+        | EngineConditionExpr::AnyObjectHasActivatedAbility { .. } => false,
     }
 }
 
@@ -41215,7 +41216,8 @@ fn rewrite_condition_target_refs(
         | EngineConditionExpr::ControlsMeldPair
         | EngineConditionExpr::ControlsSameNameCount { .. }
         | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | EngineConditionExpr::TurnDamageSources { .. } => {}
+        | EngineConditionExpr::TurnDamageSources { .. }
+        | EngineConditionExpr::AnyObjectHasActivatedAbility { .. } => {}
         EngineConditionExpr::PlayerCount { selector, .. } => {
             rewrite_player_selector_target_refs(selector, slot, is_player_slot);
         }

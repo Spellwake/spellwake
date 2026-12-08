@@ -23,6 +23,7 @@ pub(crate) mod value;
 pub(crate) mod wave5_honor_system;
 pub(crate) mod wave5_r4_a;
 pub(crate) mod wave5_r4_b;
+pub(crate) mod wave5_r4_c;
 pub(crate) mod zone_op;
 
 pub use card::{

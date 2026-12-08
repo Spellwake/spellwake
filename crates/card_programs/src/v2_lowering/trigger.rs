@@ -1010,7 +1010,8 @@ fn is_trigger_time_evaluable_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::ObjectHasBoundCounterKind { .. }
         | EngineConditionExpr::EachCouldExchangeBlockers { .. }
         | EngineConditionExpr::SpellWouldDestroy { .. }
-        | EngineConditionExpr::AllShareCardType { .. } => false,
+        | EngineConditionExpr::AllShareCardType { .. }
+        | EngineConditionExpr::AnyObjectHasActivatedAbility { .. } => false,
     }
 }
 
