@@ -4092,6 +4092,28 @@ impl EffectWindow {
                 .plus(&x.times(&i64::from(priced_x_symbols).into()));
             Some(x)
         };
+        if (program.y_mana_symbols > 0 || program.z_mana_symbols > 0)
+            && let ProgramKind::Spell(spell_def) = &program.kind
+            && let Some(multi_spec) = spell_def.body.target.multi_target()
+        {
+            for (slot_idx, slot) in multi_spec.slots.iter().enumerate() {
+                let chosen_len = payment.slot_targets.get(slot_idx).map_or(0, Vec::len);
+                if matches!(slot.max, crate::program::TargetBound::ChosenY)
+                    && program.y_mana_symbols > 0
+                {
+                    let y_cost = RulesInteger::from_usize(chosen_len)
+                        .times(&i64::from(program.y_mana_symbols).into());
+                    cost.generic = cost.generic.plus(&y_cost);
+                }
+                if matches!(slot.max, crate::program::TargetBound::ChosenZ)
+                    && program.z_mana_symbols > 0
+                {
+                    let z_cost = RulesInteger::from_usize(chosen_len)
+                        .times(&i64::from(program.z_mana_symbols).into());
+                    cost.generic = cost.generic.plus(&z_cost);
+                }
+            }
+        }
         let exile_count = payment
             .objects
             .iter()

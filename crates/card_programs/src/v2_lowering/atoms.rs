@@ -1587,7 +1587,7 @@ pub(crate) fn lower_keyword_ability(
         (v2::KeywordKind::Hexproof, Some(param)) => lower_hexproof_from(param, ctx),
         (v2::KeywordKind::Protection, Some(param)) => lower_protection_from(param, ctx),
         (v2::KeywordKind::Banding, Some(v2::KeywordParam::Filter(filter))) => {
-            crate::v2_lowering::keywords::lower_bands_with_other_filter(filter)
+            crate::v2_lowering::keywords::lower_bands_with_other_filter(filter, ctx)
                 .map(KeywordAbility::BandsWithOther)
         }
         (v2::KeywordKind::Landwalk, Some(v2::KeywordParam::Filter(filter))) => {
@@ -2552,7 +2552,10 @@ pub(crate) fn lower_resolving_player(
                     }
                     BodyTarget::None
                     | BodyTarget::Object {
-                        zone: TargetZone::RecentlyDiscardedOrFromLibrary,
+                        zone:
+                            TargetZone::RecentlyDiscardedOrFromLibrary
+                            | TargetZone::Stack
+                            | TargetZone::Hand { .. },
                         ..
                     } => {
                         if ctx.in_trigger {
@@ -4606,6 +4609,12 @@ pub(crate) fn lower_target_count_bounds(
         }
         v2::TargetCount::OneOrMore => Ok((TargetBound::Fixed(1), TargetBound::AnyNumber)),
         v2::TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
+        v2::TargetCount::NamedVariable('Y' | 'y') => {
+            Ok((TargetBound::ChosenY, TargetBound::ChosenY))
+        }
+        v2::TargetCount::NamedVariable('Z' | 'z') => {
+            Ok((TargetBound::ChosenZ, TargetBound::ChosenZ))
+        }
         _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
     }
 }

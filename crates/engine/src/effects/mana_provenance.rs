@@ -63,6 +63,24 @@ pub(super) fn mana_source_traits_for_evaluated(
     {
         traits.push(ManaSourceTrait::Desert);
     }
+    let producible_colors = [
+        crate::characteristics::Color::White,
+        crate::characteristics::Color::Blue,
+        crate::characteristics::Color::Black,
+        crate::characteristics::Color::Red,
+        crate::characteristics::Color::Green,
+    ]
+    .into_iter()
+    .filter(|&color| {
+        crate::characteristics::world_eval::object_can_produce_mana_in_mask(
+            obj,
+            crate::program::ColorMask::from_color(color),
+        )
+    })
+    .count();
+    if producible_colors >= 2 {
+        traits.push(ManaSourceTrait::MulticolorProducer);
+    }
     if obj.has_type(CardType::Land)
         && obj
             .current_supertypes

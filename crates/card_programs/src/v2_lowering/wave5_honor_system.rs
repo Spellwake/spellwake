@@ -1611,8 +1611,20 @@ pub(crate) fn lower_wave5_effect(
         } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*challenger, acc, ctx)?;
-            let _opp = atoms::lower_player_ref(*opponent, acc, ctx)?;
-            emit_honor_yes_no(ps, contest_prompt(kind), acc, ctx)?;
+            let opp = atoms::lower_player_ref(*opponent, acc, ctx)?;
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::yes_no_against(contest_prompt(kind), opp),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.bindings.last_tabletop_yes_no_binding = Some(slot);
+            ctx.last_succeeded_binding = Some(slot);
             Ok(())
         }
 

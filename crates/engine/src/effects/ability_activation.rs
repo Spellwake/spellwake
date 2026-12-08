@@ -1035,12 +1035,25 @@ impl EffectWindow {
                     return Err(EffectError::LoyaltyAlreadyActivated);
                 }
             }
-            let before = self
-                .characteristics
-                .loyalty
-                .get(&source)
-                .cloned()
-                .unwrap_or_else(|| 0.into());
+            let is_spark =
+                !walker && current.has_keyword(crate::characteristics::KeywordAbility::Spark);
+            let before = if is_spark {
+                let spark_kind = crate::effects::CounterKind::Custom(
+                    crate::effects::CustomCounterKey::from_label("spark").expect("valid label"),
+                );
+                self.characteristics
+                    .player_counters
+                    .get(&spark_kind)
+                    .and_then(|m| m.get(&actor))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            } else {
+                self.characteristics
+                    .loyalty
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            };
             let extra_loyalty_delta = if walker {
                 self.loyalty_cost_delta(&evaluated, actor)
             } else {
@@ -1242,7 +1255,16 @@ impl EffectWindow {
             let extra_from_hand = extra_activation_costs
                 .iter()
                 .any(crate::activated::ExtraActivationCost::is_from_hand);
-            if restriction.as_ref().is_some_and(|r| r.is_only_from_exile()) {
+            if restriction
+                .as_ref()
+                .is_some_and(|r| r.is_anywhere_anytime())
+            {
+                let owned_or_controlled = card.owner() == actor
+                    || (card.zone() == ObjectZone::Battlefield && card.controller() == Some(actor));
+                if !owned_or_controlled {
+                    return Err(EffectError::NotAbilitySource);
+                }
+            } else if restriction.as_ref().is_some_and(|r| r.is_only_from_exile()) {
                 if card.zone() != ObjectZone::Exile || card.owner() != actor {
                     return Err(EffectError::NotAbilitySource);
                 }
@@ -3739,6 +3761,9 @@ impl EffectWindow {
                             card.zone() == ObjectZone::Battlefield
                                 || card.zone() == ObjectZone::Graveyard(actor)
                         }
+                        crate::activated::CostExileZone::OutsideTheGame => {
+                            card.zone() == ObjectZone::OutsideTheGame(actor)
+                        }
                     };
                     if !zone_ok {
                         return Err(EffectError::InvalidCastResource);
@@ -3777,6 +3802,9 @@ impl EffectWindow {
                                 }
                                 crate::activated::CostExileZone::Battlefield => {
                                     ObjectZone::Battlefield
+                                }
+                                crate::activated::CostExileZone::OutsideTheGame => {
+                                    ObjectZone::OutsideTheGame(actor)
                                 }
                                 crate::activated::CostExileZone::BattlefieldOrGraveyard => {
                                     if card.zone() != ObjectZone::Battlefield
@@ -4017,13 +4045,26 @@ impl EffectWindow {
             } else {
                 0
             };
+        let is_spark = !current.has_type(CardType::Planeswalker)
+            && current.has_keyword(crate::characteristics::KeywordAbility::Spark);
         let loyalty_change = loyalty_cost.map(|cost| {
-            let before = next
-                .characteristics
-                .loyalty
-                .get(&source)
-                .cloned()
-                .unwrap_or_else(|| 0.into());
+            let spark_kind = crate::effects::CounterKind::Custom(
+                crate::effects::CustomCounterKey::from_label("spark").expect("valid label"),
+            );
+            let before = if is_spark {
+                next.characteristics
+                    .player_counters
+                    .get(&spark_kind)
+                    .and_then(|m| m.get(&actor))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            } else {
+                next.characteristics
+                    .loyalty
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            };
             let after = if let Some(x) = chosen_x.as_ref() {
                 before.minus(x).plus(&i64::from(extra_loyalty_delta).into())
             } else {
@@ -4041,10 +4082,20 @@ impl EffectWindow {
                     .or_insert_with(|| 0.into())
             };
             *value = value.plus(&1.into());
-            if current.has_type(CardType::Planeswalker) {
+            if current.has_type(CardType::Planeswalker) || is_spark {
                 next.characteristics.loyalty_activators.insert(actor);
             }
-            if after.is_positive() {
+            if is_spark {
+                if after.is_positive() {
+                    next.characteristics
+                        .player_counters
+                        .entry(spark_kind)
+                        .or_default()
+                        .insert(actor, after.clone());
+                } else if let Some(m) = next.characteristics.player_counters.get_mut(&spark_kind) {
+                    m.remove(&actor);
+                }
+            } else if after.is_positive() {
                 next.characteristics.loyalty.insert(source, after.clone());
             } else {
                 next.characteristics.loyalty.remove(&source);
@@ -4972,6 +5023,7 @@ impl EffectWindow {
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
             | ActivationRestriction::OnlyFromStack
+            | ActivationRestriction::AnywhereAnytime
             | ActivationRestriction::Instant
             | ActivationRestriction::OnlyPlayer(_)
             | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers

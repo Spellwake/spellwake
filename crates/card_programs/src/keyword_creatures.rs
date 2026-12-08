@@ -498,9 +498,28 @@ pub(crate) fn compile_current_card_program(
             EnglishCardName::new(primary_name).map_err(|_| "invalid-english-name".to_owned())?,
         );
     }
-    program
-        .validate(vocabulary)
-        .map_err(|err| format!("validation:{err:?}"))?;
+    if let Err(err) = program.validate(vocabulary) {
+        if let Ok(mut v2_program) = crate::v2_lowering::compile_v2_with_reason(card, vocabulary) {
+            if v2_program.split.is_none() {
+                let primary_name = if v2_program.back_face().is_some()
+                    || v2_program.adventure.is_some()
+                    || v2_program.prepare_spell.is_some()
+                {
+                    card.faces[0].name.clone()
+                } else {
+                    card.name.clone()
+                };
+                v2_program.names = ObjectNames::single(
+                    EnglishCardName::new(primary_name)
+                        .map_err(|_| "invalid-english-name".to_owned())?,
+                );
+            }
+            if v2_program.validate(vocabulary).is_ok() {
+                return Ok(Box::new(v2_program));
+            }
+        }
+        return Err(format!("validation:{err:?}"));
+    }
     Ok(program)
 }
 

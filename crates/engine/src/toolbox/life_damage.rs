@@ -901,6 +901,18 @@ pub enum PlayerKeywordAction {
         helpers: Option<super::BindingId>,
         bind_paid: Option<super::BindingId>,
     },
+    /// Playtest (`Boulder Jockey`): pay `{D}` by giving up remaining land drop(s) this turn.
+    PayLandDrop {
+        count: u8,
+        bind_paid: Option<super::BindingId>,
+    },
+    /// Un-set (`Flaccify`): atomically pay a mana cost that includes half-mana symbols (`{½}`, `{HR}`, etc.).
+    PayManaWithHalf {
+        fixed: crate::mana::ManaCost,
+        half_generic: u8,
+        half_colored: Vec<(crate::mana::ManaType, u8)>,
+        bind_paid: Option<super::BindingId>,
+    },
     /// Roll a six-sided die to visit your Attractions (CR 701.49a).
     RollToVisitAttractions,
     /// Claim the prize of the resolving Attraction (Unfinity CR 701.51).
@@ -1113,6 +1125,8 @@ impl PlayerMutation {
                 | PlayerKeywordAction::ForceActivateAllLandManaAbilities
                 | PlayerKeywordAction::AddManaLostThisWay
                 | PlayerKeywordAction::PayWaterbend { .. }
+                | PlayerKeywordAction::PayLandDrop { .. }
+                | PlayerKeywordAction::PayManaWithHalf { .. }
                 | PlayerKeywordAction::RollToVisitAttractions
                 | PlayerKeywordAction::ClaimAttractionPrize,
             ) => false,
@@ -1490,6 +1504,8 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::ForceActivateAllLandManaAbilities
                         | PlayerKeywordAction::AddManaLostThisWay
                         | PlayerKeywordAction::PayWaterbend { .. }
+                        | PlayerKeywordAction::PayLandDrop { .. }
+                        | PlayerKeywordAction::PayManaWithHalf { .. }
                         | PlayerKeywordAction::RollToVisitAttractions
                         | PlayerKeywordAction::ClaimAttractionPrize
                 )

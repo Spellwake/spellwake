@@ -167,7 +167,10 @@ pub enum PromptDomain {
     /// Interactive Yes/No attestation prompt carrying an explicit question label.
     /// Resolves to a 2-option `ResolvedPromptDomain::Options` (`[Yes, No]`), binding
     /// `ExecValue::Bool(accepted)` into `bind_to` and setting `last_action_succeeded = accepted`.
-    YesNo { prompt: String },
+    YesNo {
+        prompt: String,
+        against: Option<PlayerSelector>,
+    },
     /// Freeform text input prompt carrying an explicit instruction label.
     /// Resolves to `ResolvedPromptDomain::Text`, binding `ExecValue::Text(value)` into `bind_to`.
     Text { prompt: String },
@@ -297,6 +300,16 @@ impl PromptDomain {
     pub fn yes_no(prompt: impl Into<String>) -> Self {
         Self::YesNo {
             prompt: prompt.into(),
+            against: None,
+        }
+    }
+
+    /// Issue a yes/no prompt involving another participant (e.g. a targeted opponent in a contest).
+    #[must_use]
+    pub fn yes_no_against(prompt: impl Into<String>, against: PlayerSelector) -> Self {
+        Self::YesNo {
+            prompt: prompt.into(),
+            against: Some(against),
         }
     }
 
@@ -358,9 +371,11 @@ impl PromptDomain {
             | Self::Artist
             | Self::Letter { .. }
             | Self::PrintedCounterKind
-            | Self::YesNo { .. }
             | Self::Text { .. }
             | Self::RandomOption { .. } => false,
+            Self::YesNo { against, .. } => {
+                against.as_ref().is_some_and(PlayerSelector::uses_target)
+            }
         }
     }
 

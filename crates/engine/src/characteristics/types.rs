@@ -742,6 +742,8 @@ impl ProtectionClause {
     pub const FLAG_DIE_ROLLS: u64 = 1 << 38;
     pub const FLAG_CHOSEN_ARTIST: u64 = 1 << 39;
     pub const FLAG_WORD_COUNT_IN_NAME: u64 = 1 << 40;
+    pub const FLAG_WORDY: u64 = 1 << 41;
+    pub const FLAG_OPEN_MOUTH_ART: u64 = 1 << 42;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as

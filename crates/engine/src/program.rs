@@ -941,7 +941,11 @@ impl ResolvingPlayer {
                     ..
                 } => Ok(Some(OperandFamily::GraveyardCard)),
                 BodyTarget::Object {
-                    zone: TargetZone::Exile { .. } | TargetZone::Ante,
+                    zone:
+                        TargetZone::Exile { .. }
+                        | TargetZone::Ante
+                        | TargetZone::Stack
+                        | TargetZone::Hand { .. },
                     ..
                 } => Ok(Some(OperandFamily::ExiledCard)),
                 BodyTarget::Spell {
@@ -972,7 +976,11 @@ impl ResolvingPlayer {
                             ..
                         } => Ok(Some(OperandFamily::GraveyardCard)),
                         SingleTargetKind::Object {
-                            zone: TargetZone::Exile { .. } | TargetZone::Ante,
+                            zone:
+                                TargetZone::Exile { .. }
+                                | TargetZone::Ante
+                                | TargetZone::Stack
+                                | TargetZone::Hand { .. },
                             ..
                         } => Ok(Some(OperandFamily::ExiledCard)),
                         SingleTargetKind::Spell {
@@ -4463,6 +4471,12 @@ pub enum TargetZone {
     BattlefieldOrAnyGraveyard,
     /// CR 407: Card in the ante zone (Darkpact).
     Ante,
+    /// Spell card on the stack (e.g. `Enchant instant or sorcery spell on the stack`).
+    Stack,
+    /// Card in a player's hand (e.g. `Enchant card in your hand`).
+    Hand {
+        own_only: bool,
+    },
 }
 
 /// Recipient scope for a [`BodyTarget::AnyTarget`] target.
@@ -4631,6 +4645,22 @@ impl BodyTarget {
     }
 
     #[must_use]
+    pub const fn filtered_stack_spell(filter: ObjectFilter) -> Self {
+        Self::Object {
+            zone: TargetZone::Stack,
+            filter,
+        }
+    }
+
+    #[must_use]
+    pub const fn filtered_hand_card(filter: ObjectFilter, own_only: bool) -> Self {
+        Self::Object {
+            zone: TargetZone::Hand { own_only },
+            filter,
+        }
+    }
+
+    #[must_use]
     pub const fn single_spell(filter: SpellFilter) -> Self {
         Self::Spell {
             filter,
@@ -4764,7 +4794,11 @@ fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, De
             ..
         } => Ok(OperandFamily::GraveyardCard),
         BodyTarget::Object {
-            zone: TargetZone::Exile { .. } | TargetZone::Ante,
+            zone:
+                TargetZone::Exile { .. }
+                | TargetZone::Ante
+                | TargetZone::Stack
+                | TargetZone::Hand { .. },
             ..
         } => Ok(OperandFamily::ExiledCard),
         BodyTarget::Spell {
@@ -8081,7 +8115,11 @@ impl ExecutableBody {
                                         ..
                                     } => Some(OperandFamily::GraveyardCard),
                                     BodyTarget::Object {
-                                        zone: TargetZone::Exile { .. } | TargetZone::Ante,
+                                        zone:
+                                            TargetZone::Exile { .. }
+                                            | TargetZone::Ante
+                                            | TargetZone::Stack
+                                            | TargetZone::Hand { .. },
                                         ..
                                     } => Some(OperandFamily::ExiledCard),
                                     _ => return Err(DefinitionError::OperandFamily),
@@ -8948,7 +8986,9 @@ impl ExecutableBody {
                                                 | TargetZone::OwnGraveyard
                                                 | TargetZone::AnyGraveyard { .. }
                                                 | TargetZone::Exile { .. }
-                                                | TargetZone::Ante,
+                                                | TargetZone::Ante
+                                                | TargetZone::Stack
+                                                | TargetZone::Hand { .. },
                                             ..
                                         } => Some(toolbox_object_target_family(&self.target)?),
                                         _ => return Err(DefinitionError::OperandFamily),
@@ -9174,6 +9214,20 @@ impl ExecutableBody {
                                 )?,
                             )?;
                         }
+                        crate::toolbox::PromptDomain::YesNo {
+                            against: Some(selector),
+                            ..
+                        } => {
+                            family = toolbox_merge_family(
+                                family,
+                                validate_toolbox_player_selector(
+                                    selector,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
+                            )?;
+                        }
                         crate::toolbox::PromptDomain::Options { .. }
                         | crate::toolbox::PromptDomain::Color { .. }
                         | crate::toolbox::PromptDomain::CardType { .. }
@@ -9182,7 +9236,7 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::Artist
                         | crate::toolbox::PromptDomain::Letter { .. }
                         | crate::toolbox::PromptDomain::PrintedCounterKind
-                        | crate::toolbox::PromptDomain::YesNo { .. }
+                        | crate::toolbox::PromptDomain::YesNo { against: None, .. }
                         | crate::toolbox::PromptDomain::Text { .. }
                         | crate::toolbox::PromptDomain::RandomOption { .. } => {}
                     }
@@ -10644,7 +10698,10 @@ impl ExecutableBody {
                             OperandFamily::GraveyardCard
                         ) | (
                             BodyTarget::Object {
-                                zone: TargetZone::Exile { .. } | TargetZone::Ante,
+                                zone: TargetZone::Exile { .. }
+                                    | TargetZone::Ante
+                                    | TargetZone::Stack
+                                    | TargetZone::Hand { .. },
                                 ..
                             },
                             OperandFamily::ExiledCard
@@ -14427,6 +14484,9 @@ impl Program {
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
         let emblem = self.has_type(CardType::Emblem);
+        let has_spark = self
+            .printed_keywords
+            .contains(&crate::characteristics::KeywordAbility::Spark);
         let loyalty_ok = if self.loyalty_is_x || self.loyalty_is_star {
             self.printed_loyalty.is_none() && !(self.loyalty_is_x && self.loyalty_is_star)
         } else if is_transform_back && self.printed_loyalty.is_none() {
@@ -14441,7 +14501,7 @@ impl Program {
                 && (self.printed_loyalty.is_some()
                     || self.loyalty_is_x
                     || self.loyalty_is_star
-                    || !self.activation_tables.loyalty_costs.is_empty()
+                    || (!has_spark && !self.activation_tables.loyalty_costs.is_empty())
                     || (!emblem && !self.planeswalker_subtypes.is_empty())))
             || self
                 .activation_tables
@@ -14691,11 +14751,7 @@ impl Program {
         {
             return Err(DefinitionError::CastingCost);
         }
-        if self
-            .madness
-            .as_ref()
-            .is_some_and(|cost| !cost.mana.valid() || self.has_type(CardType::Land))
-        {
+        if self.madness.as_ref().is_some_and(|cost| !cost.mana.valid()) {
             return Err(DefinitionError::CastingCost);
         }
         if self
@@ -14752,6 +14808,7 @@ impl Program {
                             AdditionalCastCost::KickerX(_)
                                 | AdditionalCastCost::Kicker(_)
                                 | AdditionalCastCost::KickerExtra { .. }
+                                | AdditionalCastCost::Buyback(_)
                                 | AdditionalCastCost::BuybackExtra { .. }
                                 | AdditionalCastCost::Multikicker(_)
                                 | AdditionalCastCost::MultikickerExtra { .. }

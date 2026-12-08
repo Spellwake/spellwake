@@ -1362,6 +1362,9 @@ impl EffectWindow {
                                     && view.controller == Some(actor))
                                     || view.zone == ObjectZone::Graveyard(actor)
                             }
+                            CostExileZone::OutsideTheGame => {
+                                view.zone == ObjectZone::OutsideTheGame(actor)
+                            }
                         };
                         if !zone_ok
                             || !self.matches_object_filter(

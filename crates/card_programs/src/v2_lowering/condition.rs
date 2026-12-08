@@ -2205,6 +2205,29 @@ pub(crate) fn lower_condition_expr(
                 EngineValueExpr::literal(if *on { 1 } else { 0 }),
             ))
         }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::WonCoinFlip)
+        | v2::ConditionExpr::PlayerCheck {
+            kind: v2::PlayerConditionKind::WonCoinFlip,
+            ..
+        } if ctx.bindings.last_tabletop_yes_no_binding.is_some() => {
+            let slot = ctx
+                .bindings
+                .last_tabletop_yes_no_binding
+                .expect("checked is_some");
+            Ok(EngineConditionExpr::BoundBool(slot))
+        }
+        v2::ConditionExpr::PlayerCheck {
+            kind: v2::PlayerConditionKind::LostCoinFlip,
+            ..
+        } if ctx.bindings.last_tabletop_yes_no_binding.is_some() => {
+            let slot = ctx
+                .bindings
+                .last_tabletop_yes_no_binding
+                .expect("checked is_some");
+            Ok(EngineConditionExpr::Not(Box::new(
+                EngineConditionExpr::BoundBool(slot),
+            )))
+        }
         v2::ConditionExpr::BystanderChoseSameObject { .. } => {
             ctx.require_tabletop_honor_system()?;
             let (Some(p_slot), Some(b_slot)) = (

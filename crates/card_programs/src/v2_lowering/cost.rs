@@ -2893,9 +2893,7 @@ pub(crate) fn lower_activation_restrictions(
         let lowered = match r {
             v2::ActivationRestriction::AsSorcery => EngineActivationRestriction::Sorcery,
             v2::ActivationRestriction::AnywhereAnytime => {
-                return Err(LoweringError::Unsupported(
-                    "v2:activation-restriction:anywhere-anytime",
-                ));
+                EngineActivationRestriction::AnywhereAnytime
             }
             v2::ActivationRestriction::DuringYourTurn => {
                 EngineActivationRestriction::DuringYourTurn
@@ -3144,6 +3142,7 @@ pub(crate) fn lower_activation_cost_parts(
     let mut x_symbols: u8 = 0;
     let mut hybrids: Vec<HybridSymbol> = Vec::new();
     let mut snow_mana: u8 = 0;
+    let mut multicolor_source_mana: u8 = 0;
     let mut tap_self = false;
     let mut untap_self = false;
     let mut sac_self = false;
@@ -3153,15 +3152,30 @@ pub(crate) fn lower_activation_cost_parts(
     for atom in effective_cost {
         match atom {
             v2::Cost::Mana(mc) if !is_energy_only_mana_symbols(mc) => {
-                let (part, x, hybs, snow) = lower_v2_mana_cost(mc)?;
-                merge_mana_cost(&mut mana, &part);
-                x_symbols = x_symbols
-                    .checked_add(x)
-                    .ok_or(LoweringError::Unsupported("v2:cost:x-overflow"))?;
-                hybrids.extend(hybs);
-                snow_mana = snow_mana
-                    .checked_add(snow)
-                    .ok_or(LoweringError::Unsupported("v2:cost:snow-overflow"))?;
+                let mut filtered_symbols = Vec::with_capacity(mc.symbols.len());
+                for sym in &mc.symbols {
+                    if matches!(sym, v2::ManaSymbol::MulticolorSource) {
+                        multicolor_source_mana = multicolor_source_mana
+                            .checked_add(1)
+                            .ok_or(LoweringError::Unsupported("v2:cost:snow-overflow"))?;
+                    } else {
+                        filtered_symbols.push(sym.clone());
+                    }
+                }
+                if !filtered_symbols.is_empty() {
+                    let filtered_mc = v2::ManaCost {
+                        symbols: filtered_symbols,
+                    };
+                    let (part, x, hybs, snow) = lower_v2_mana_cost(&filtered_mc)?;
+                    merge_mana_cost(&mut mana, &part);
+                    x_symbols = x_symbols
+                        .checked_add(x)
+                        .ok_or(LoweringError::Unsupported("v2:cost:x-overflow"))?;
+                    hybrids.extend(hybs);
+                    snow_mana = snow_mana
+                        .checked_add(snow)
+                        .ok_or(LoweringError::Unsupported("v2:cost:snow-overflow"))?;
+                }
             }
             v2::Cost::TapSelf if !tap_self => {
                 tap_self = true;
@@ -3188,6 +3202,9 @@ pub(crate) fn lower_activation_cost_parts(
     let mut extra_costs: Vec<ExtraActivationCost> = Vec::new();
     if let Some(nz_snow) = NonZeroU8::new(snow_mana) {
         extra_costs.push(ExtraActivationCost::PaySnowMana(nz_snow));
+    }
+    if let Some(nz_mc) = NonZeroU8::new(multicolor_source_mana) {
+        extra_costs.push(ExtraActivationCost::PayMulticolorSourceMana(nz_mc));
     }
 
     // 1. Variable X mana cost uses `SourceCost::GenericX`.
@@ -6455,6 +6472,7 @@ fn lower_cost_exile_zone(
             v2::ZoneKind::Battlefield => Ok(CostExileZone::Battlefield),
             v2::ZoneKind::Graveyard => Ok(CostExileZone::Graveyard),
             v2::ZoneKind::Hand => Ok(CostExileZone::Hand),
+            v2::ZoneKind::OutsideTheGame => Ok(CostExileZone::OutsideTheGame),
             _ => Err(LoweringError::Unsupported("v2:cost:exile-unsupported-zone")),
         },
     }

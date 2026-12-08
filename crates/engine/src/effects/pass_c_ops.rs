@@ -2372,6 +2372,244 @@ impl EffectWindow {
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::PayLandDrop { count, bind_paid },
+                    ) => {
+                        let payer = self
+                            .eval_player_selector_at(
+                                entry.controller(),
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| entry.controller());
+                        let paid = if self.window.active_player() == payer {
+                            let needed = u16::from(*count);
+                            let allowance = self.land_play_allowance(payer)?;
+                            let played = self
+                                .characteristics
+                                .lands_played_this_turn
+                                .get(&payer)
+                                .copied()
+                                .unwrap_or(0);
+                            let played_after = played.saturating_add(needed);
+                            let ok = RulesInteger::from(i64::from(played_after)) <= allowance;
+                            if ok {
+                                self.characteristics
+                                    .lands_played_this_turn
+                                    .insert(payer, played_after);
+                            }
+                            ok
+                        } else {
+                            false
+                        };
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_succeeded = paid;
+                            if let Some(slot) = bind_paid {
+                                cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(paid));
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::PayManaWithHalf {
+                            fixed,
+                            half_generic,
+                            half_colored,
+                            bind_paid,
+                        },
+                    ) => {
+                        let payer = self
+                            .eval_player_selector_at(
+                                entry.controller(),
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| entry.controller());
+                        // Atomically plan whole + half-mana debits before mutating state.
+                        let mut avail_whole: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                            ManaType::ALL
+                                .into_iter()
+                                .map(|mt| (mt, self.unrestricted_mana(payer, mt)))
+                                .collect();
+                        let mut avail_half: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                            ManaType::ALL
+                                .into_iter()
+                                .map(|mt| {
+                                    (
+                                        mt,
+                                        self.floating_mana
+                                            .half_mana
+                                            .get(&(payer, mt))
+                                            .cloned()
+                                            .unwrap_or_else(|| 0.into()),
+                                    )
+                                })
+                                .collect();
+                        let mut whole_spend: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                            BTreeMap::new();
+                        let mut ok = true;
+
+                        // 1. Required whole colored/colorless mana.
+                        for (&mt, req) in &fixed.required {
+                            if req.is_positive() {
+                                let avail =
+                                    avail_whole.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                if avail < *req {
+                                    ok = false;
+                                    break;
+                                }
+                                avail_whole.insert(mt, avail.minus(req));
+                                let entry_amt = whole_spend.entry(mt).or_insert_with(|| 0.into());
+                                *entry_amt = entry_amt.plus(req);
+                            }
+                        }
+
+                        // 2. Half-colored mana requirements.
+                        if ok {
+                            for &(mt, cnt) in half_colored {
+                                let mut need_halves = RulesInteger::from(i64::from(cnt));
+                                let existing =
+                                    avail_half.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                let take_half = need_halves.clone().min(existing.clone());
+                                avail_half.insert(mt, existing.minus(&take_half));
+                                need_halves = need_halves.minus(&take_half);
+                                if need_halves.is_positive() {
+                                    let halves_usize = need_halves.to_usize().unwrap_or(1).max(1);
+                                    let whole_needed = RulesInteger::from(
+                                        i64::try_from(halves_usize.div_ceil(2)).unwrap_or(1),
+                                    );
+                                    let avail =
+                                        avail_whole.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                    if avail < whole_needed {
+                                        ok = false;
+                                        break;
+                                    }
+                                    avail_whole.insert(mt, avail.minus(&whole_needed));
+                                    let entry_amt =
+                                        whole_spend.entry(mt).or_insert_with(|| 0.into());
+                                    *entry_amt = entry_amt.plus(&whole_needed);
+                                    if halves_usize % 2 == 1 {
+                                        let h = avail_half.entry(mt).or_insert_with(|| 0.into());
+                                        *h = h.plus(&1.into());
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Generic whole mana.
+                        if ok && fixed.generic.is_positive() {
+                            let mut need_gen = fixed.generic.clone();
+                            for mt in ManaType::ALL {
+                                if !need_gen.is_positive() {
+                                    break;
+                                }
+                                let avail =
+                                    avail_whole.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                if avail.is_positive() {
+                                    let take = need_gen.clone().min(avail.clone());
+                                    avail_whole.insert(mt, avail.minus(&take));
+                                    let entry_amt =
+                                        whole_spend.entry(mt).or_insert_with(|| 0.into());
+                                    *entry_amt = entry_amt.plus(&take);
+                                    need_gen = need_gen.minus(&take);
+                                }
+                            }
+                            if need_gen.is_positive() {
+                                ok = false;
+                            }
+                        }
+
+                        // 4. Generic half mana (`{½}`).
+                        if ok && *half_generic > 0 {
+                            let mut need_halves = RulesInteger::from(i64::from(*half_generic));
+                            for mt in ManaType::ALL {
+                                if !need_halves.is_positive() {
+                                    break;
+                                }
+                                let existing =
+                                    avail_half.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                if existing.is_positive() {
+                                    let take = need_halves.clone().min(existing.clone());
+                                    avail_half.insert(mt, existing.minus(&take));
+                                    need_halves = need_halves.minus(&take);
+                                }
+                            }
+                            for mt in ManaType::ALL {
+                                if !need_halves.is_positive() {
+                                    break;
+                                }
+                                let avail =
+                                    avail_whole.get(&mt).cloned().unwrap_or_else(|| 0.into());
+                                if avail.is_positive() {
+                                    let halves_usize = need_halves.to_usize().unwrap_or(1).max(1);
+                                    let max_whole_needed = RulesInteger::from(
+                                        i64::try_from(halves_usize.div_ceil(2)).unwrap_or(1),
+                                    );
+                                    let take_whole = max_whole_needed.min(avail.clone());
+                                    avail_whole.insert(mt, avail.minus(&take_whole));
+                                    let entry_amt =
+                                        whole_spend.entry(mt).or_insert_with(|| 0.into());
+                                    *entry_amt = entry_amt.plus(&take_whole);
+                                    let produced_halves = take_whole.times(&2.into());
+                                    if produced_halves >= need_halves {
+                                        let change = produced_halves.minus(&need_halves);
+                                        if change.is_positive() {
+                                            let h =
+                                                avail_half.entry(mt).or_insert_with(|| 0.into());
+                                            *h = h.plus(&change);
+                                        }
+                                        need_halves = 0.into();
+                                    } else {
+                                        need_halves = need_halves.minus(&produced_halves);
+                                    }
+                                }
+                            }
+                            if need_halves.is_positive() {
+                                ok = false;
+                            }
+                        }
+
+                        if ok {
+                            let spend: Vec<ManaSpend> = whole_spend
+                                .into_iter()
+                                .filter(|(_, amt)| amt.is_positive())
+                                .map(|(mana_type, amount)| ManaSpend { mana_type, amount })
+                                .collect();
+                            if !spend.is_empty() {
+                                let receipt = ManaPaymentRecord {
+                                    from_lots: Default::default(),
+                                    source: entry.id(),
+                                    payer,
+                                    cost: fixed.clone(),
+                                    spend,
+                                    restricted_mana: Vec::new(),
+                                };
+                                self.debit_mana_at_cut(&receipt, false, None, ctx.append)?;
+                            }
+                            for (mt, rem) in avail_half {
+                                if rem.is_positive() {
+                                    self.floating_mana.half_mana.insert((payer, mt), rem);
+                                } else {
+                                    self.floating_mana.half_mana.remove(&(payer, mt));
+                                }
+                            }
+                        }
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_succeeded = ok;
+                            if let Some(slot) = bind_paid {
+                                cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(ok));
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::Incubate { count },
                     ) => {
                         let amount = self.resolve_value_expr(entry.controller(), count)?;

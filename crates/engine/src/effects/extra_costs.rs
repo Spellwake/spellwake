@@ -1326,6 +1326,9 @@ impl EffectWindow {
                                     && view.controller == Some(actor))
                                     || view.zone == ObjectZone::Graveyard(actor)
                             }
+                            CostExileZone::OutsideTheGame => {
+                                view.zone == ObjectZone::OutsideTheGame(actor)
+                            }
                         };
                         if !zone_ok
                             || !self.matches_object_filter(
@@ -1375,7 +1378,10 @@ impl EffectWindow {
                     }
                     if matches!(
                         *zone,
-                        CostExileZone::Graveyard | CostExileZone::Battlefield | CostExileZone::Hand
+                        CostExileZone::Graveyard
+                            | CostExileZone::Battlefield
+                            | CostExileZone::Hand
+                            | CostExileZone::OutsideTheGame
                     ) {
                         let link_source = source.or_else(|| {
                             self.window
@@ -1905,7 +1911,13 @@ impl EffectWindow {
                 };
                 self.debit_mana_at_cut(&receipt, false, turn, append)?;
             }
-            ExtraActivationCost::PayLegendaryMana(count) => {
+            ExtraActivationCost::PayLegendaryMana(count)
+            | ExtraActivationCost::PayMulticolorSourceMana(count) => {
+                let required_trait = if matches!(cost, ExtraActivationCost::PayLegendaryMana(_)) {
+                    crate::program::ManaSourceTrait::Legendary
+                } else {
+                    crate::program::ManaSourceTrait::MulticolorProducer
+                };
                 let mut needed = RulesInteger::from(i64::from(count.get()));
                 let mut spend = Vec::new();
                 for mana_type in ManaType::ALL {
@@ -1920,7 +1932,7 @@ impl EffectWindow {
                         .unrestricted_mana(actor, mana_type)
                         .minus(&reserved)
                         .max(0.into());
-                    let leg_in_pool = self
+                    let trait_in_pool = self
                         .floating_mana
                         .source_traits
                         .get(&(actor, mana_type))
@@ -1929,14 +1941,14 @@ impl EffectWindow {
                             |traits| {
                                 traits
                                     .counts
-                                    .get(&crate::program::ManaSourceTrait::Legendary)
+                                    .get(&required_trait)
                                     .cloned()
                                     .unwrap_or_else(|| 0.into())
                             },
                         );
-                    let available_leg = leg_in_pool.min(available_unrestricted);
-                    if available_leg.is_positive() {
-                        let take = needed.clone().min(available_leg);
+                    let available_trait = trait_in_pool.min(available_unrestricted);
+                    if available_trait.is_positive() {
+                        let take = needed.clone().min(available_trait);
                         spend.push(ManaSpend {
                             mana_type,
                             amount: take.clone(),
@@ -1958,6 +1970,9 @@ impl EffectWindow {
                 self.debit_mana_at_cut(&receipt, false, turn, append)?;
             }
             ExtraActivationCost::PayLandDrop(count) => {
+                if self.window.active_player() != actor {
+                    return Err(EffectError::InsufficientMana);
+                }
                 let needed = u16::from(count.get());
                 let allowance = self.land_play_allowance(actor)?;
                 let played = self
@@ -2294,6 +2309,9 @@ impl EffectWindow {
                         CostExileZone::BattlefieldOrGraveyard => {
                             (view.zone == ObjectZone::Battlefield && view.controller == Some(actor))
                                 || view.zone == ObjectZone::Graveyard(actor)
+                        }
+                        CostExileZone::OutsideTheGame => {
+                            view.zone == ObjectZone::OutsideTheGame(actor)
                         }
                     };
                     if !zone_ok

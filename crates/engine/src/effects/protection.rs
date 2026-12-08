@@ -28,6 +28,7 @@ pub(in crate::effects) struct ProtectionSource {
     pub has_any_counter: bool,
     pub names: Option<spellwake_contracts::names::ObjectNames>,
     pub printing_metadata: Option<crate::program::PrintingMetadata>,
+    pub extended_printing_metadata: Option<crate::program::ExtendedPrintingMetadata>,
     pub lets_player_roll_die: bool,
 }
 impl ProtectionSource {
@@ -75,7 +76,8 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
             is_permanent: source.zone == ObjectZone::Battlefield,
             has_any_counter: source.has_any_counter,
             names: Some(source.current_names.clone()),
-            printing_metadata: None,
+            printing_metadata: source.printing_metadata.as_deref().cloned(),
+            extended_printing_metadata: source.extended_printing_metadata.as_deref().cloned(),
             lets_player_roll_die: false,
         }
     }
@@ -124,6 +126,7 @@ impl From<&Program> for ProtectionSource {
             is_spell: !source.has_type(CardType::Land),
             names: Some(source.names.clone()),
             printing_metadata: source.printing_metadata.as_deref().cloned(),
+            extended_printing_metadata: source.extended_printing_metadata.as_deref().cloned(),
             lets_player_roll_die: source.contains_die_roll(),
             ..Default::default()
         }
@@ -498,6 +501,31 @@ impl EffectWindow {
             .printing_metadata
             .as_ref()
             .or_else(|| source_program.and_then(|p| p.printing_metadata.as_deref()));
+        let source_ext = source
+            .extended_printing_metadata
+            .as_ref()
+            .or_else(|| source_program.and_then(|p| p.extended_printing_metadata.as_deref()));
+        if (clause.flags & PC::FLAG_WORDY) != 0 {
+            let is_wordy = source_ext.is_some_and(|e| e.rules_text_lines >= 4)
+                || source_meta.is_some_and(|m| m.lines_of_rules_text() >= 4);
+            if !is_wordy {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_OPEN_MOUTH_ART) != 0 {
+            let has_open_mouth = source_ext.is_some_and(|e| {
+                e.art_tags
+                    .iter()
+                    .any(|t| t.trim().eq_ignore_ascii_case("open_mouth_loose_lips"))
+            }) || source_meta.is_some_and(|m| {
+                m.art_tags
+                    .iter()
+                    .any(|t| t.trim().eq_ignore_ascii_case("open_mouth_loose_lips"))
+            });
+            if !has_open_mouth {
+                return false;
+            }
+        }
         if (clause.flags & PC::FLAG_BLACK_BORDERS) != 0
             && !source_meta
                 .is_some_and(|m| m.border_color == Some(crate::program::BorderColor::Black))
