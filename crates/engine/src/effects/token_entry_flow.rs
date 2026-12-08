@@ -435,18 +435,23 @@ impl EffectWindow {
                 apply_rule(ability, source_ctrl, false)?;
             }
         }
+        let double_doublers = self.count_double_doubling_effects(current);
         let mut count = base
             .checked_add(total_add)
             .ok_or(EffectError::TokenCapacity)?;
+        let effective_doublers = doublers
+            .checked_mul(double_doublers.saturating_add(1))
+            .ok_or(EffectError::TokenCapacity)?;
         let multiplier = 1usize
-            .checked_shl(u32::try_from(doublers).map_err(|_| EffectError::TokenCapacity)?)
+            .checked_shl(u32::try_from(effective_doublers).map_err(|_| EffectError::TokenCapacity)?)
             .ok_or(EffectError::TokenCapacity)?;
         count = count
             .checked_mul(multiplier)
             .ok_or(EffectError::TokenCapacity)?;
         for factor in factors {
+            let eff_factor = Self::adjust_doubling_factor(factor, double_doublers);
             count = count
-                .checked_mul(factor)
+                .checked_mul(eff_factor)
                 .ok_or(EffectError::TokenCapacity)?;
         }
         Ok(count)

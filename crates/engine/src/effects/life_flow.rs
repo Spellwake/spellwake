@@ -690,8 +690,10 @@ impl EffectWindow {
             if total_add != 0 {
                 *amount = amount.plus(&RulesInteger::from(total_add)).max(0.into());
             }
+            let double_doublers = self.count_double_doubling_effects(current);
             for factor in factors {
-                *amount = amount.times(&RulesInteger::from(i64::from(factor)));
+                let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
+                *amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
             }
             if is_gain && lose_instead {
                 *adjustment = LifeAdjustment::Lose(amount.clone());

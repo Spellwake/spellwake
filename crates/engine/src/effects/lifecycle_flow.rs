@@ -559,13 +559,22 @@ impl EffectWindow {
             return Err(EffectError::WrongPhase);
         }
         let current = self.window.active_player();
+        let reverse_order = self.has_static_modifier(|rule| {
+            matches!(
+                rule,
+                crate::characteristics::StaticModifierRule::ReverseTurnOrder
+            )
+        });
         let ordinary = match self.resume_turn_order_at {
             Some(resume) => resume,
-            None => self
-                .window
-                .original_turn_order_from(current)?
-                .nth(1)
-                .ok_or(EffectError::WrongPhase)?,
+            None => {
+                let mut order = self.window.original_turn_order_from(current)?;
+                if reverse_order {
+                    order.last().ok_or(EffectError::WrongPhase)?
+                } else {
+                    order.nth(1).ok_or(EffectError::WrongPhase)?
+                }
+            }
         };
         self.skipped_turns.clear();
         self.schemes_cant_be_set_in_motion_this_turn = false;
@@ -588,7 +597,10 @@ impl EffectWindow {
             return Ok(extra.seat);
         }
         self.resume_turn_order_at = None;
-        let cycle: Vec<SeatId> = self.window.original_turn_order_from(ordinary)?.collect();
+        let mut cycle: Vec<SeatId> = self.window.original_turn_order_from(ordinary)?.collect();
+        if reverse_order && cycle.len() > 1 {
+            cycle[1..].reverse();
+        }
         if cycle.is_empty() {
             return Err(EffectError::WrongPhase);
         }

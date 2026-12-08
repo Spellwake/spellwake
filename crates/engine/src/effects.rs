@@ -6370,9 +6370,33 @@ impl EffectWindow {
     pub fn pass(&self, expected: u64, player: SeatId) -> Result<Self, EffectError> {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
+        let stack_fifo = self.evaluated_characteristics().ok().is_some_and(|eval| {
+            eval.objects.values().any(|p| {
+                p.zone == ObjectZone::Battlefield
+                    && p.has_battlefield_rule(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::StackIsFifo,
+                                ..
+                            }
+                        )
+                    })
+            })
+        }) || self.characteristics.temporary_statics.values().any(|temp| {
+            matches!(
+                temp.ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::StackIsFifo,
+                    ..
+                }
+            )
+        });
         Ok(Self {
             revision,
-            window: self.window.pass(self.window.revision(), player)?,
+            window: self
+                .window
+                .pass_with_order(self.window.revision(), player, stack_fifo)?,
             ..self.clone()
         })
     }

@@ -11098,6 +11098,19 @@ impl ExecutableBody {
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
                             | StaticModifierRule::PlanarDieBlankIsChaos
                             | StaticModifierRule::PlanarDiePlaneswalkIsChaos
+                            | StaticModifierRule::StateBasedActionsDontApply { .. }
+                            | StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+                            | StaticModifierRule::StackIsFifo
+                            | StaticModifierRule::ReverseTurnPhases
+                            | StaticModifierRule::ReverseTurnOrder
+                            | StaticModifierRule::TokensBecomeCards { .. }
+                            | StaticModifierRule::ObjectsAreTokens(_)
+                            | StaticModifierRule::ModifyDieRollResult { .. }
+                            | StaticModifierRule::DoubleDoublingEffects
+                            | StaticModifierRule::YouAreStartingPlayer
+                            | StaticModifierRule::ChooseAnyNumberOfModes { .. }
+                            | StaticModifierRule::HasAllCardNames(_)
+                            | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
                     ) || matches!(
                         rule,
                         StaticModifierRule::ModifyCounters { selector, .. }

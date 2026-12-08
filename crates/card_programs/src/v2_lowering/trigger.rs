@@ -5015,14 +5015,76 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::ActivateAbilityWithTap { .. }
-        | v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
+        v2::TriggerEvent::ActivateAbilityWithTap {
+            player,
+            subject,
+            non_mana_only,
+        } => {
+            if !*non_mana_only {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger:activate-ability-with-tap-mana",
+                ));
+            }
+            let rel = lower_trigger_player_relation(*player)?;
+            let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+            let specs = filters
+                .into_iter()
+                .map(|source_filter| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::AbilityActivated {
+                        player: rel,
+                        source_filter,
+                        kind: ActivatedAbilityKindFilter::WithTapCost,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
+        v2::TriggerEvent::AttackInBand { filter, min_count } => {
+            let min = u8::try_from(*min_count)
+                .ok()
+                .filter(|&n| n >= 2)
+                .ok_or(LoweringError::Unsupported("v2:trigger:attack-in-band-min"))?;
+            let subject = lower_object_filter(filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::Attacks {
+                    subject,
+                    mode: AttackTriggerMode::Band { min_count: min },
+                })],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PermanentsShareStartingLetter { min_count, filter } => {
+            if *min_count < 2 {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger:shared-starting-letter-min",
+                ));
+            }
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::StateThreshold(
+                    StateThresholdKind::SharedStartingLetter {
+                        min_count: *min_count,
+                        filter: Box::new(obj_filter),
+                    },
+                ))],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PlayerTapsPermanent { player, filter } => {
+            let rel = lower_trigger_player_relation(*player)?;
+            let subject = lower_object_filter(filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::StatusChanged {
+                    subject,
+                    kind: StatusTriggerKind::PlayerTaps(rel),
+                })],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
         | v2::TriggerEvent::ThatManaIsSpent
         | v2::TriggerEvent::PlayerPaysTax { .. }
-        | v2::TriggerEvent::AttackInBand { .. }
         | v2::TriggerEvent::SpellCausesCardAdvantage { .. }
-        | v2::TriggerEvent::PermanentsShareStartingLetter { .. }
-        | v2::TriggerEvent::PlayerTapsPermanent { .. }
         | v2::TriggerEvent::AmbiguitySpellPlayed
         | v2::TriggerEvent::PlayerSpeaks { .. }
         | v2::TriggerEvent::PhysicalTouch { .. }
@@ -8269,6 +8331,7 @@ pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {
         | v2::TriggerEvent::ActivateKeywordAbility { .. }
         | v2::TriggerEvent::ActivateLoyaltyAbilityOf { .. }
         | v2::TriggerEvent::ActivateAbilityWithoutTap { .. }
+        | v2::TriggerEvent::ActivateAbilityWithTap { .. }
         | v2::TriggerEvent::TriggeredAbilityCausedBy { .. } => true,
         v2::TriggerEvent::TargetsOnlySelf { source } => source.any_spell || source.is_ability,
         v2::TriggerEvent::PlayerAction { action, .. } => {

@@ -1078,15 +1078,56 @@ impl GameState {
             context: context.clone(),
         };
         let mut facts = TransitionFacts::default();
+        let mut seed = seed;
         let multiplayer = seed.seats.len() > 2;
-        let active = seed.active;
-        let (turn, opening, random) = match boundary {
+        let (turn, opening, mut random) = match boundary {
             InitialBoundary::Interaction => (None, None, None),
             InitialBoundary::Turn(turn) => (Some(turn), None, None),
             InitialBoundary::Opening(random) => {
                 (None, Some(OpeningState::new(multiplayer)), Some(random))
             }
         };
+        // Conspiracy (`Power Play`): face-up command-zone conspiracies with
+        // `StaticModifierRule::YouAreStartingPlayer` override the starting player;
+        // if multiple players have one, choose one among them at random.
+        let starting_claimants: Vec<SeatId> = seed
+            .seats
+            .iter()
+            .copied()
+            .filter(|&seat| {
+                seed.cards.iter().any(|card| {
+                    card.owner == seat
+                        && card.destination == crate::object_identity::ObjectDestination::Command
+                        && card
+                            .program
+                            .continuous
+                            .iter()
+                            .chain(&card.program.additional_battlefield_abilities)
+                            .any(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        rule: crate::characteristics::StaticModifierRule::YouAreStartingPlayer,
+                                        ..
+                                    }
+                                )
+                            })
+                })
+            })
+            .collect();
+        if starting_claimants.len() == 1 {
+            seed.active = starting_claimants[0];
+        } else if starting_claimants.len() > 1 {
+            let idx = if let Some(tape) = random.take() {
+                let (picked, next_tape) = tape.uniform_index(starting_claimants.len())?;
+                random = Some(next_tape);
+                picked
+            } else {
+                usize::try_from(game.0 % (starting_claimants.len() as u128)).unwrap_or(0)
+            };
+            seed.active = starting_claimants[idx];
+        }
+        let active = seed.active;
         let mut execution = EffectWindow::new(seed)?;
         if opening.is_some() {
             execution = execution.begin_opening(execution.revision())?;
@@ -2911,10 +2952,19 @@ impl GameState {
                                     return Err(GameError::UnexpectedKernelPhase);
                                 }
                                 if state.state_based_losses().is_empty() {
-                                    Some(turn.complete_work(WorkCompleted::Cleanup {
-                                        priority_required: completed.performed()
-                                            || completed.waiting_triggers(),
-                                    })?)
+                                    let reverse_phases = state.has_static_modifier(|rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                                        )
+                                    });
+                                    Some(turn.complete_work_with_reverse(
+                                        WorkCompleted::Cleanup {
+                                            priority_required: completed.performed()
+                                                || completed.waiting_triggers(),
+                                        },
+                                        reverse_phases,
+                                    )?)
                                 } else {
                                     None
                                 }
@@ -2930,11 +2980,17 @@ impl GameState {
                         if entry.is_some() {
                             return Err(GameError::UnexpectedKernelPhase);
                         }
+                        let reverse_phases = state.has_static_modifier(|rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                            )
+                        });
                         Some(
                             self.turn
                                 .as_ref()
                                 .ok_or(GameError::UnexpectedKernelPhase)?
-                                .complete_work(work)?,
+                                .complete_work_with_reverse(work, reverse_phases)?,
                         )
                     }
                 };
@@ -3168,23 +3224,32 @@ impl GameState {
                     if skip_draw {
                         consumed_skips.push(Step::Draw);
                     }
-                    let mut next =
-                        turn.complete_priority_with_step_skip(completed, skip_draw, |candidate| {
-                            match self.execution.should_skip_step(active_player, candidate) {
-                                Ok(skip) => {
-                                    if skip {
-                                        consumed_skips.push(candidate);
-                                    }
-                                    skip
+                    let reverse_phases = self.execution.has_static_modifier(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                        )
+                    });
+                    let mut next = turn.complete_priority_with_step_skip_and_reverse(
+                        completed,
+                        skip_draw,
+                        reverse_phases,
+                        |candidate| match self.execution.should_skip_step(active_player, candidate)
+                        {
+                            Ok(skip) => {
+                                if skip {
+                                    consumed_skips.push(candidate);
                                 }
-                                Err(err) => {
-                                    if skip_err.is_none() {
-                                        skip_err = Some(err);
-                                    }
-                                    false
-                                }
+                                skip
                             }
-                        })?;
+                            Err(err) => {
+                                if skip_err.is_none() {
+                                    skip_err = Some(err);
+                                }
+                                false
+                            }
+                        },
+                    )?;
                     if let Some(err) = skip_err {
                         return Err(err.into());
                     }
@@ -3342,11 +3407,17 @@ impl GameState {
                             continue;
                         }
                     };
+                    let reverse_phases = self.execution.has_static_modifier(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                        )
+                    });
                     let next = self
                         .turn
                         .as_ref()
                         .ok_or(GameError::UnexpectedKernelPhase)?
-                        .complete_work(result)?;
+                        .complete_work_with_reverse(result, reverse_phases)?;
                     self.accept_schedule(next, facts)?;
                 }
                 WindowPhase::Priority(PriorityPhase::Ready { .. }) | WindowPhase::StepEnded => {

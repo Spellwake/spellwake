@@ -177,6 +177,8 @@ pub enum AttackTriggerMode {
         same_target: bool,
         other_filter: super::SpellTargetObjectFilter,
     },
+    /// At least `min_count` matching creatures attack together in a single attacking band (CR 702.22).
+    Band { min_count: u8 },
 }
 
 /// Block-declaration matching mode.
@@ -284,6 +286,12 @@ pub enum StateThresholdKind {
     },
     /// General world-evaluable state-trigger condition (CR 603.8).
     Eval(Box<super::ResolutionCondition>),
+    /// At least `min_count` battlefield permanents matching `filter` have names starting
+    /// with the same ASCII letter (case-insensitive, CR 603.8).
+    SharedStartingLetter {
+        min_count: u8,
+        filter: Box<ObjectFilter>,
+    },
 }
 
 /// Filter predicate on [`PlayerTriggerAction::RolledDie`].
@@ -431,6 +439,8 @@ pub enum PlayerTriggerAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusTriggerKind {
     BecomesTapped,
+    /// A player matching `PlayerRelation` taps a permanent matching `subject`.
+    PlayerTaps(PlayerRelation),
     BecomesUntapped,
     TurnsFaceUp,
     Transforms,
@@ -546,6 +556,8 @@ pub enum ActivatedAbilityKindFilter {
     Loyalty,
     /// An activated ability that does not have `{T}` in its activation cost.
     WithoutTapCost,
+    /// A non-mana activated ability that has `{T}` in its activation cost (CR 602.2).
+    WithTapCost,
     /// A boast activated ability (CR 702.142).
     Boast,
     /// A ninjutsu or commander ninjutsu activated ability (CR 702.49).
@@ -1018,6 +1030,9 @@ impl TriggerEvent {
             Self::StateThreshold(StateThresholdKind::Eval(cond)) => {
                 cond.rewrite_creature_type(from, to);
             }
+            Self::StateThreshold(StateThresholdKind::SharedStartingLetter { filter, .. }) => {
+                filter.rewrite_creature_type(from, to);
+            }
             Self::PlayerAction {
                 action:
                     PlayerTriggerAction::Sacrificed(filter)
@@ -1163,6 +1178,9 @@ impl TriggerEvent {
                             check(kind)?;
                         }
                     }
+                    AttackTriggerMode::Band { min_count } if min_count < 2 => {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
                     _ => {}
                 }
                 Ok(())
@@ -1194,6 +1212,15 @@ impl TriggerEvent {
                 check(*subtype)
             }
             Self::StateThreshold(StateThresholdKind::Eval(cond)) => cond.validate_world(vocabulary),
+            Self::StateThreshold(StateThresholdKind::SharedStartingLetter {
+                min_count,
+                filter,
+            }) => {
+                if *min_count < 2 {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                filter.validate_vocabulary(vocabulary)
+            }
             Self::PlayerAction {
                 action:
                     PlayerTriggerAction::Sacrificed(filter)

@@ -3331,6 +3331,60 @@ impl EffectWindow {
                             grant,
                         }
                     }
+                    TriggerEvent::StateThreshold(StateThresholdKind::SharedStartingLetter {
+                        min_count,
+                        ref filter,
+                    }) => {
+                        let threshold = usize::from(min_count);
+                        let mut letter_counts = [0usize; 26];
+                        let mut matched = false;
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone != ObjectZone::Battlefield {
+                                continue;
+                            }
+                            if !self.matches_object_filter(
+                                **filter,
+                                candidate,
+                                controller,
+                                Some(object),
+                                &BTreeSet::new(),
+                                &evaluated,
+                            ) {
+                                continue;
+                            }
+                            let mut seen_for_object = 0u32;
+                            for name in candidate.current_names.iter() {
+                                if let Some(b) = name
+                                    .as_str()
+                                    .bytes()
+                                    .find(u8::is_ascii_alphabetic)
+                                    .map(|c| c.to_ascii_lowercase())
+                                {
+                                    let idx = usize::from(b - b'a');
+                                    let bit = 1u32 << idx;
+                                    if (seen_for_object & bit) == 0 {
+                                        seen_for_object |= bit;
+                                        letter_counts[idx] += 1;
+                                        if letter_counts[idx] >= threshold {
+                                            matched = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if matched {
+                                break;
+                            }
+                        }
+                        if !matched {
+                            continue;
+                        }
+                        RulesOccurrence::StateConditionMet {
+                            object,
+                            definition: definition.id,
+                            grant,
+                        }
+                    }
                     _ => continue,
                 };
                 let pending = self.triggers.waiting().values().any(|waiting| {

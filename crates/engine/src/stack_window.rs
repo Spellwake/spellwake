@@ -983,7 +983,8 @@ impl StackWindow {
     /// Trusted actual turn-start continuation, independent from the untap action.
     pub(crate) fn record_turn_start(&self, expected: u64) -> Result<Self, StackWindowError> {
         let revision = self.next_revision(expected)?;
-        if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork) {
+        if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork | Status::Priority(_))
+        {
             return Err(StackWindowError::NotInTurnWork);
         }
         if !self.order.contains(&self.active) {
@@ -1527,24 +1528,42 @@ impl StackWindow {
         let round = round.finish_checks(round.revision())?;
         Ok(Self {
             revision,
-            status: self.status_after_passes(round),
+            status: self.status_after_passes(round, false),
             ..self.clone()
         })
     }
+    pub(crate) fn set_persistent_token_owners(&mut self, owners: BTreeSet<SeatId>) {
+        self.cards.persistent_token_owners = owners;
+    }
+
     pub fn pass(&self, expected: u64, player: SeatId) -> Result<Self, StackWindowError> {
+        self.pass_with_order(expected, player, false)
+    }
+
+    pub(crate) fn pass_with_order(
+        &self,
+        expected: u64,
+        player: SeatId,
+        fifo: bool,
+    ) -> Result<Self, StackWindowError> {
         let revision = self.next_revision(expected)?;
         let round = self.priority()?;
         let round = round.pass(round.revision(), player)?;
         Ok(Self {
             revision,
-            status: self.status_after_passes(round),
+            status: self.status_after_passes(round, fifo),
             ..self.clone()
         })
     }
 
-    fn status_after_passes(&self, round: PriorityRound) -> Status {
+    fn status_after_passes(&self, round: PriorityRound, fifo: bool) -> Status {
         if round.phase() == PriorityPhase::AllPassed {
-            match self.stack.last() {
+            let next_entry = if fifo {
+                self.stack.first()
+            } else {
+                self.stack.last()
+            };
+            match next_entry {
                 Some(entry) if !entry.targets.targets().is_empty() => {
                     Status::CheckingTargets(entry.clone())
                 }
@@ -2411,7 +2430,9 @@ impl StackWindow {
             let round = self.priority()?;
             Some(round.record_action(round.revision(), actor)?)
         };
-        if self.cards.get(card).is_some_and(GameObject::is_token) {
+        if self.cards.get(card).is_some_and(|o| {
+            o.is_token() && !self.cards.persistent_token_owners.contains(&o.owner())
+        }) {
             return Err(ObjectIdentityError::NotCard.into());
         }
         let moved = self

@@ -2309,6 +2309,7 @@ impl EffectWindow {
             }
             _ => None,
         };
+        let damage_double_doublers = self.count_double_doubling_effects(&before.view().evaluated);
         let Some(PendingWork::Damage(work)) = &mut self.pending_work else {
             return Err(EffectError::WrongDamageFrame);
         };
@@ -2322,7 +2323,16 @@ impl EffectWindow {
                 | DamageEffectId::DoubleDamageToEquippedCreature(source),
                 DamageScope::Component(attempt),
             ) => {
-                let (before, after) = work.batch.double_static_component(application)?;
+                let (before, after) = if damage_double_doublers > 0 {
+                    let eff = Self::adjust_doubling_factor(2, damage_double_doublers);
+                    work.batch.modify_static_component(
+                        application,
+                        0,
+                        i64::try_from(eff).unwrap_or(i64::MAX),
+                    )?
+                } else {
+                    work.batch.double_static_component(application)?
+                };
                 Some(RulesOccurrence::StaticDamageMultiplied {
                     source,
                     batch,
@@ -2648,10 +2658,14 @@ impl EffectWindow {
                         })
                     }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
+                        let eff = Self::adjust_doubling_factor(
+                            usize::from(factor),
+                            damage_double_doublers,
+                        );
                         let (before_amt, after_amt) = work.batch.modify_static_component(
                             application,
                             0,
-                            i64::from(factor),
+                            i64::try_from(eff).unwrap_or(i64::MAX),
                         )?;
                         Some(RulesOccurrence::StaticDamageMultiplied {
                             source,
@@ -3426,10 +3440,14 @@ impl EffectWindow {
                         })
                     }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
+                        let eff = Self::adjust_doubling_factor(
+                            usize::from(factor),
+                            damage_double_doublers,
+                        );
                         let (before_amt, after_amt) = work.batch.modify_static_component(
                             application,
                             0,
-                            i64::from(factor),
+                            i64::try_from(eff).unwrap_or(i64::MAX),
                         )?;
                         source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {
                             source,
