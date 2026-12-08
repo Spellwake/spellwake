@@ -551,9 +551,9 @@ impl EffectWindow {
                 continue;
             }
             let id = movement.after.id();
-            if let Some(choice) = work.entry_choice {
+            if let Some(ref choice) = work.entry_choice {
                 self.resolution_entry_choices
-                    .insert(movement.before.id(), choice);
+                    .insert(movement.before.id(), choice.clone());
             }
             self.stage_resolution_entry_choice(movement.before.id(), id)?;
             self.characteristics.register_battlefield_entry(id)?;
@@ -806,7 +806,7 @@ impl EffectWindow {
         let DecisionReply::EntryChoice(choice) = reply else {
             return Err(EffectError::WrongDecisionKind);
         };
-        if frame.chooser() != actor || !self.valid_entry_choice(frame, choice) {
+        if frame.chooser() != actor || !self.valid_entry_choice(frame, choice.clone()) {
             return Err(EffectError::IllegalTarget);
         }
         let mut next = self.clone();

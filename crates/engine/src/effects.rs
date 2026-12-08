@@ -5751,6 +5751,46 @@ impl EffectWindow {
     pub fn greatest_stored_die_result_mode(&self, object: ObjectId) -> usize {
         self.characteristics.greatest_stored_die_result_mode(object)
     }
+    /// Entry-chosen freeform text (word, artist, watermark, etc.) stored for `object`.
+    #[must_use]
+    pub fn entry_chosen_text(&self, object: ObjectId) -> Option<&str> {
+        self.characteristics.entry_chosen_text(object)
+    }
+    /// Read-only access to opt-in Tabletop Honor System physical/environmental state.
+    #[must_use]
+    pub fn tabletop_state(&self) -> &crate::characteristics::TabletopState {
+        &self.characteristics.tabletop
+    }
+    /// Mutable access to opt-in Tabletop Honor System physical/environmental state.
+    pub fn tabletop_state_mut(&mut self) -> &mut crate::characteristics::TabletopState {
+        &mut self.characteristics.tabletop
+    }
+    /// Set the number of folds recorded on a folded permanent (e.g. Contortionist / Octo Opus).
+    pub fn set_permanent_fold_count(&mut self, object: ObjectId, folds: u32) {
+        self.characteristics
+            .permanent_fold_counts
+            .insert(object, folds);
+    }
+    /// Mark a mana value (`1..=9`) with a chip counter on a B-I-N-G-O permanent.
+    pub fn mark_bingo_mana_value(&mut self, object: ObjectId, mana_value: u8) {
+        if (1..=9).contains(&mana_value) {
+            let entry = self
+                .characteristics
+                .bingo_marked_mana_values
+                .entry(object)
+                .or_insert(0);
+            *entry |= 1u16 << (mana_value - 1);
+        }
+    }
+    /// Number of cards revealed by `seat` during the current turn.
+    #[must_use]
+    pub fn cards_revealed_this_turn(&self, seat: SeatId) -> u32 {
+        self.characteristics
+            .cards_revealed_this_turn
+            .get(&seat)
+            .copied()
+            .unwrap_or(0)
+    }
 
     /// Snapshot CR 608.2h last-known information for a targeted object before or during resolution.
     pub(super) fn capture_target_lki(
@@ -9712,8 +9752,8 @@ impl EffectWindow {
                     .played_from_zone
                     .insert(record.after.id(), origin);
             }
-            if let Some(choice @ crate::land::EntryChoice::Chapter(_)) = choice {
-                next.entry_choices.insert(record.after.id(), choice);
+            if let Some(ref c @ crate::land::EntryChoice::Chapter(_)) = choice {
+                next.entry_choices.insert(record.after.id(), c.clone());
             }
             if let Some(crate::land::EntryChoice::Color(color)) = choice {
                 let prog_opt = next.copiable_program(record.after.id());
@@ -9738,7 +9778,7 @@ impl EffectWindow {
                         .insert(record.after.id(), c);
                 }
             }
-            if let Some(choice @ crate::land::EntryChoice::Reveal(_)) = choice {
+            if let Some(ref c @ crate::land::EntryChoice::Reveal(_)) = choice {
                 if !matches!(
                     next.copiable_program(record.after.id())
                         .and_then(Program::permanent)
@@ -9750,7 +9790,7 @@ impl EffectWindow {
                 ) {
                     return Err(EffectError::InconsistentProgram);
                 }
-                next.entry_choices.insert(record.after.id(), choice);
+                next.entry_choices.insert(record.after.id(), c.clone());
             }
             if let Some(crate::land::EntryChoice::CreatureType(kind)) = choice {
                 if !matches!(
@@ -9765,7 +9805,7 @@ impl EffectWindow {
                 next.entry_creature_type_choices
                     .insert(record.after.id(), kind);
             }
-            if let Some(choice @ crate::land::EntryChoice::PayLife(_)) = choice {
+            if let Some(ref c @ crate::land::EntryChoice::PayLife(_)) = choice {
                 if !matches!(
                     next.copiable_program(record.after.id())
                         .and_then(Program::permanent)
@@ -9774,9 +9814,9 @@ impl EffectWindow {
                 ) {
                     return Err(EffectError::InconsistentProgram);
                 }
-                next.entry_choices.insert(record.after.id(), choice);
+                next.entry_choices.insert(record.after.id(), c.clone());
             }
-            if let Some(choice @ crate::land::EntryChoice::OptionIndex(idx)) = choice {
+            if let Some(ref c @ crate::land::EntryChoice::OptionIndex(idx)) = choice {
                 if !next
                     .copiable_program(record.after.id())
                     .and_then(Program::permanent)
@@ -9788,12 +9828,12 @@ impl EffectWindow {
                 {
                     return Err(EffectError::InconsistentProgram);
                 }
-                next.entry_choices.insert(record.after.id(), choice);
+                next.entry_choices.insert(record.after.id(), c.clone());
                 next.characteristics
                     .entry_option_choices
                     .insert(record.after.id(), idx);
             }
-            if let Some(choice @ crate::land::EntryChoice::Opponent(seat)) = choice {
+            if let Some(ref c @ crate::land::EntryChoice::Opponent(seat)) = choice {
                 if !matches!(
                     next.copiable_program(record.after.id())
                         .and_then(Program::permanent)
@@ -9807,12 +9847,12 @@ impl EffectWindow {
                 ) {
                     return Err(EffectError::InconsistentProgram);
                 }
-                next.entry_choices.insert(record.after.id(), choice);
+                next.entry_choices.insert(record.after.id(), c.clone());
                 next.characteristics
                     .entry_player_choices
                     .insert(record.after.id(), seat);
             }
-            if let Some(choice @ crate::land::EntryChoice::CardName(index)) = choice {
+            if let Some(ref c @ crate::land::EntryChoice::CardName(index)) = choice {
                 let Some(def) = next.copiable_program(record.after.id()) else {
                     return Err(EffectError::InconsistentProgram);
                 };
@@ -9836,10 +9876,21 @@ impl EffectWindow {
                 else {
                     return Err(EffectError::IllegalTarget);
                 };
-                next.entry_choices.insert(record.after.id(), choice);
+                next.entry_choices.insert(record.after.id(), c.clone());
                 next.characteristics
                     .named_cards
                     .insert(record.after.id(), card_name.as_str().to_owned());
+            }
+            if let Some(crate::land::EntryChoice::Text(text)) = choice {
+                if text.trim().is_empty() {
+                    return Err(EffectError::IllegalTarget);
+                }
+                next.entry_choices.insert(
+                    record.after.id(),
+                    crate::land::EntryChoice::Text(text.clone()),
+                );
+                next.characteristics
+                    .record_entry_chosen_text(record.after.id(), text);
             }
             next.characteristics
                 .register_battlefield_entry(record.after.id())?;
@@ -10127,7 +10178,8 @@ impl EffectWindow {
             | EntryTap::Tribute(_)
             | EntryTap::SiegeProtector
             | EntryTap::UnlessPayLife(_)
-            | EntryTap::MayEnterTapped => Vec::new(),
+            | EntryTap::MayEnterTapped
+            | EntryTap::ChooseText(_) => Vec::new(),
             _ => return Ok(None),
         };
         let chooser = if matches!(rule, EntryTap::Tribute(_)) {
@@ -10201,6 +10253,9 @@ impl EffectWindow {
                 crate::land::EntryTap::ChooseTwoPlayers,
                 crate::land::EntryChoice::Players(players),
             ) => self.valid_distinct_players(players),
+            (crate::land::EntryTap::ChooseText(_), crate::land::EntryChoice::Text(ref text)) => {
+                !text.trim().is_empty()
+            }
             (
                 crate::land::EntryTap::ChoosePermanent { optional: true, .. },
                 crate::land::EntryChoice::Reveal(None),
@@ -10324,13 +10379,13 @@ impl EffectWindow {
             pay_life_choice: None,
             batch,
         };
-        if let Some(choice) = work.choice {
+        if let Some(ref choice) = work.choice {
             let mut probe = work.clone();
             probe.choice = None;
             let frame = next
                 .land_play_entry_frame(&probe)?
                 .ok_or(EffectError::IllegalTarget)?;
-            if !self.valid_entry_choice(&frame, choice) {
+            if !self.valid_entry_choice(&frame, choice.clone()) {
                 return Err(EffectError::IllegalTarget);
             }
         }
@@ -11349,6 +11404,9 @@ impl EffectWindow {
         if let Some(name) = self.characteristics.named_cards.remove(&old) {
             self.characteristics.named_cards.insert(new, name);
         }
+        if let Some(text) = self.characteristics.entry_chosen_texts.remove(&old) {
+            self.characteristics.entry_chosen_texts.insert(new, text);
+        }
         if let Some(color) = self.characteristics.entry_color_choices.remove(&old) {
             self.characteristics.entry_color_choices.insert(new, color);
         }
@@ -11449,6 +11507,12 @@ impl EffectWindow {
                 }
                 crate::land::EntryChoice::CreatureType(kind) => {
                     self.entry_creature_type_choices.insert(new, kind);
+                }
+                crate::land::EntryChoice::Text(text) => {
+                    self.characteristics
+                        .record_entry_chosen_text(new, text.clone());
+                    self.entry_choices
+                        .insert(new, crate::land::EntryChoice::Text(text));
                 }
             }
         }

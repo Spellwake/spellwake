@@ -565,10 +565,11 @@ pub use trigger_spec::{
 };
 pub use value_expr::{
     AttachedCountKind, BountyTargetKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind,
-    ManaSourceTrait, MatchObjectRef, ObjectStatKind, OpponentTurnStat, PhaseCheck,
-    PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr, SourceZoneKind,
-    StatAggregate, StickerMetadataQuery, TrackedPlayerStat, TurnEventAggregate, TurnEventMetric,
-    TurnEventQuery, UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
+    ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate, ObjectStatKind, OpponentTurnStat,
+    PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
+    SourceZoneKind, StatAggregate, StickerMetadataQuery, TabletopPlayerFlag, TabletopPlayerMetric,
+    TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr,
+    ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -13288,6 +13289,22 @@ pub enum CardRarity {
     Uncommon,
     Rare,
     MythicRare,
+    Special,
+    Bonus,
+}
+impl CardRarity {
+    /// Bitmask representation for compact rarity set matching (`ObjectStatKind::HasRarityMask`).
+    #[must_use]
+    pub const fn mask_bit(self) -> u8 {
+        match self {
+            Self::Common => 1 << 0,
+            Self::Uncommon => 1 << 1,
+            Self::Rare => 1 << 2,
+            Self::MythicRare => 1 << 3,
+            Self::Special => 1 << 4,
+            Self::Bonus => 1 << 5,
+        }
+    }
 }
 /// Horizontal facing direction depicted in a creature's art (`Sly Spy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -13295,7 +13312,8 @@ pub enum ArtFacingDirection {
     Left,
     Right,
 }
-/// Printed/physical metadata for a card printing (artist, watermark, border, collector number, art).
+/// Printed/physical metadata for a card printing (artist, watermark, border, collector number, art,
+/// rarity, expansion set code, rules text, flavor text, art tags).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrintingMetadata {
     pub artist: Option<String>,
@@ -13303,6 +13321,11 @@ pub struct PrintingMetadata {
     pub border_color: Option<BorderColor>,
     pub collector_number: Option<String>,
     pub art_figure_count: Option<u8>,
+    pub rarity: Option<CardRarity>,
+    pub set_code: Option<String>,
+    pub rules_text: Option<String>,
+    pub flavor_text: Option<String>,
+    pub art_tags: BTreeSet<String>,
 }
 /// Extended printed/art/text/format metadata for Un-set and playtest filter predicates.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13340,6 +13363,103 @@ impl PrintingMetadata {
         } else {
             digits.parse::<u32>().ok()
         }
+    }
+
+    /// Number of non-empty lines of printed rules text.
+    #[must_use]
+    pub fn lines_of_rules_text(&self) -> usize {
+        self.rules_text
+            .as_deref()
+            .map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+    }
+
+    /// Number of non-empty lines of printed flavor text.
+    #[must_use]
+    pub fn lines_of_flavor_text(&self) -> usize {
+        self.flavor_text
+            .as_deref()
+            .map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+    }
+
+    /// Count of ASCII uppercase letters in printed rules text, ignoring parenthesized reminder text.
+    #[must_use]
+    pub fn capital_letters_in_rules_text(&self) -> usize {
+        let Some(text) = self.rules_text.as_deref() else {
+            return 0;
+        };
+        let mut depth: usize = 0;
+        let mut count: usize = 0;
+        for ch in text.chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                c if depth == 0 && c.is_ascii_uppercase() => count += 1,
+                _ => {}
+            }
+        }
+        count
+    }
+
+    /// Count of punctuation marks (`! ? , ; : - — ( ) / " " ' ' & .`) in the card's text box
+    /// (rules text plus flavor text).
+    #[must_use]
+    pub fn punctuation_marks_in_text_box(&self) -> usize {
+        const PUNCT: &[char] = &[
+            '!', '?', ',', ';', ':', '-', '—', '(', ')', '/', '"', '\u{201c}', '\u{201d}', '\'',
+            '\u{2018}', '\u{2019}', '&', '.',
+        ];
+        let count_str = |s: &str| s.chars().filter(|c| PUNCT.contains(c)).count();
+        self.rules_text.as_deref().map_or(0, count_str)
+            + self.flavor_text.as_deref().map_or(0, count_str)
+    }
+
+    /// Largest non-negative integer printed in the card's text box (rules text + flavor text).
+    #[must_use]
+    pub fn max_number_in_text_box(&self) -> i64 {
+        let mut best: i64 = 0;
+        for s in [self.rules_text.as_deref(), self.flavor_text.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let mut cur: Option<i64> = None;
+            for ch in s.chars() {
+                if let Some(d) = ch.to_digit(10) {
+                    let next = cur
+                        .unwrap_or(0)
+                        .saturating_mul(10)
+                        .saturating_add(i64::from(d));
+                    cur = Some(next);
+                } else if let Some(n) = cur.take() {
+                    if n > best {
+                        best = n;
+                    }
+                }
+            }
+            if let Some(n) = cur
+                && n > best
+            {
+                best = n;
+            }
+        }
+        best
+    }
+
+    /// True if the card's printed rules text refers to any kind of counter.
+    #[must_use]
+    pub fn refers_to_any_counter(&self) -> bool {
+        let Some(text) = self.rules_text.as_deref() else {
+            return false;
+        };
+        let lower = text.to_ascii_lowercase();
+        lower
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|w| w == "counter" || w == "counters")
+    }
+
+    /// Case-insensitive check for an art tag (e.g. `"tree"`, `"hat"`).
+    #[must_use]
+    pub fn has_art_tag(&self, tag: &str) -> bool {
+        self.art_tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
     }
 }
 /// Draft-phase metadata for Conspiracy / draft-matters cards (no effect during constructed games).

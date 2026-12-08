@@ -3419,17 +3419,42 @@ fn lower_as_enters(
                             "Tower",
                             "Urza's",
                         ]),
-                        v2::CharacteristicKind::Word
-                        | v2::CharacteristicKind::Artist
-                        | v2::CharacteristicKind::Watermark
-                        | v2::CharacteristicKind::Rarity
-                        | v2::CharacteristicKind::Border
-                        | v2::CharacteristicKind::PrintedCounterKind
-                        | v2::CharacteristicKind::KeywordOrAbilityWord
-                        | v2::CharacteristicKind::Consonant
-                        | v2::CharacteristicKind::TurnPhase => {
-                            return Err(LoweringError::Unsupported("v2:wave6:choose-word"));
+                        v2::CharacteristicKind::Word => {
+                            EntryTap::ChooseText(spellwake_engine::land::EntryTextChoiceKind::Word)
                         }
+                        v2::CharacteristicKind::Artist => EntryTap::ChooseText(
+                            spellwake_engine::land::EntryTextChoiceKind::Artist,
+                        ),
+                        v2::CharacteristicKind::Watermark => EntryTap::ChooseText(
+                            spellwake_engine::land::EntryTextChoiceKind::Watermark,
+                        ),
+                        v2::CharacteristicKind::KeywordOrAbilityWord => EntryTap::ChooseText(
+                            spellwake_engine::land::EntryTextChoiceKind::KeywordOrAbilityWord,
+                        ),
+                        v2::CharacteristicKind::PrintedCounterKind => EntryTap::ChooseText(
+                            spellwake_engine::land::EntryTextChoiceKind::PrintedCounterKind,
+                        ),
+                        v2::CharacteristicKind::Rarity => {
+                            EntryTap::ChooseOptions(&["Common", "Uncommon", "Rare", "Mythic"])
+                        }
+                        v2::CharacteristicKind::Border => EntryTap::ChooseOptions(&[
+                            "Black",
+                            "White",
+                            "Silver",
+                            "Gold",
+                            "Borderless",
+                        ]),
+                        v2::CharacteristicKind::Consonant => EntryTap::ChooseOptions(&[
+                            "B", "C", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R",
+                            "S", "T", "V", "W", "X", "Y", "Z",
+                        ]),
+                        v2::CharacteristicKind::TurnPhase => EntryTap::ChooseOptions(&[
+                            "Beginning",
+                            "Precombat Main",
+                            "Combat",
+                            "Postcombat Main",
+                            "Ending",
+                        ]),
                         v2::CharacteristicKind::Letter => EntryTap::ChooseOptions(&[
                             "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",
                             "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",

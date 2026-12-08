@@ -3682,6 +3682,21 @@ fn numeric(
                             | crate::program::ObjectStatKind::WordsInName
                             | crate::program::ObjectStatKind::UniqueVowelsInName
                             | crate::program::ObjectStatKind::ChosenLetterCountInName(_)
+                            | crate::program::ObjectStatKind::LinesOfRulesText
+                            | crate::program::ObjectStatKind::LinesOfFlavorText
+                            | crate::program::ObjectStatKind::CapitalLettersInRulesText
+                            | crate::program::ObjectStatKind::PunctuationMarksInTextBox
+                            | crate::program::ObjectStatKind::MaxNumberInTextBox
+                            | crate::program::ObjectStatKind::RefersToAnyCounter
+                            | crate::program::ObjectStatKind::HasHat
+                            | crate::program::ObjectStatKind::HeldAboveBattlefield
+                            | crate::program::ObjectStatKind::HandsTouchingCount
+                            | crate::program::ObjectStatKind::ArtCracksCovered
+                            | crate::program::ObjectStatKind::SignaturesCount
+                            | crate::program::ObjectStatKind::UntouchedItemsInArtCount
+                            | crate::program::ObjectStatKind::StoredDieResultsCount
+                            | crate::program::ObjectStatKind::BingoRowsCompleted
+                            | crate::program::ObjectStatKind::HasRarityMask(_)
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution
@@ -3720,6 +3735,21 @@ fn numeric(
                             | crate::program::ObjectStatKind::WordsInName
                             | crate::program::ObjectStatKind::UniqueVowelsInName
                             | crate::program::ObjectStatKind::ChosenLetterCountInName(_)
+                            | crate::program::ObjectStatKind::LinesOfRulesText
+                            | crate::program::ObjectStatKind::LinesOfFlavorText
+                            | crate::program::ObjectStatKind::CapitalLettersInRulesText
+                            | crate::program::ObjectStatKind::PunctuationMarksInTextBox
+                            | crate::program::ObjectStatKind::MaxNumberInTextBox
+                            | crate::program::ObjectStatKind::RefersToAnyCounter
+                            | crate::program::ObjectStatKind::HasHat
+                            | crate::program::ObjectStatKind::HeldAboveBattlefield
+                            | crate::program::ObjectStatKind::HandsTouchingCount
+                            | crate::program::ObjectStatKind::ArtCracksCovered
+                            | crate::program::ObjectStatKind::SignaturesCount
+                            | crate::program::ObjectStatKind::UntouchedItemsInArtCount
+                            | crate::program::ObjectStatKind::StoredDieResultsCount
+                            | crate::program::ObjectStatKind::BingoRowsCompleted
+                            | crate::program::ObjectStatKind::HasRarityMask(_)
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution

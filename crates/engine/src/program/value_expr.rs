@@ -74,6 +74,10 @@ pub enum QueryAggregateOp {
     StickerMetadata(StickerMetadataQuery),
     /// Greatest number of stored die results on each queried object having the same numeric value (e.g. Centaur of Attention).
     GreatestStoredDieResultModeCount,
+    /// Number of distinct non-empty printed expansion set codes among returned objects (`Symbol Status`).
+    DistinctExpansionSymbols,
+    /// Number of distinct non-empty printed artist names among returned objects (`Convention Maro`).
+    DistinctArtists,
 }
 
 /// Isolated Unfinity sticker metadata query evaluated over name stickers on queried objects.
@@ -138,6 +142,36 @@ pub enum ObjectStatKind {
     /// Number of occurrences of the chosen ASCII letter (`1..=26` -> `'A'..='Z'`, case-insensitive)
     /// in the object's current name(s). Reads `slot` when `Some`, or the source's stored entry letter.
     ChosenLetterCountInName(Option<crate::toolbox::BindingId>),
+    /// Number of non-empty lines in the object's printed rules text (`Alexander Clamilton`).
+    LinesOfRulesText,
+    /// Number of non-empty lines in the object's printed flavor text (`Meet and Greet "Sisay"`).
+    LinesOfFlavorText,
+    /// Number of ASCII uppercase letters in the object's printed rules text, ignoring reminder text (`capital offense`).
+    CapitalLettersInRulesText,
+    /// Number of punctuation marks in the object's text box (`Punctuate`).
+    PunctuationMarksInTextBox,
+    /// Largest integer printed in the object's text box (`Pygmy Giant`).
+    MaxNumberInTextBox,
+    /// `1` if the object's printed rules text refers to any kind of counter (`Everythingamajig`, `Giant Fan`), else `0`.
+    RefersToAnyCounter,
+    /// `1` if the object has a hat in its art or via hat sticker (`Hat Trick`, `"Brims" Barone`), else `0`.
+    HasHat,
+    /// `1` if the object is currently held above the battlefield (`Hoisted Hireling`, Tabletop Honor System), else `0`.
+    HeldAboveBattlefield,
+    /// Number of physical hands touching this object (`A Real Handful`, Tabletop Honor System).
+    HandsTouchingCount,
+    /// `1` if the cracks in this object's art are completely covered (`Astroquarium`, Tabletop Honor System), else `0`.
+    ArtCracksCovered,
+    /// Number of people who have signed this object (`Autograph Book`, Tabletop Honor System).
+    SignaturesCount,
+    /// Number of untouched items in this object's art (`Juggletron`, Tabletop Honor System).
+    UntouchedItemsInArtCount,
+    /// Number of die roll results currently stored on this object (`Goblin Girder Gang`).
+    StoredDieResultsCount,
+    /// Number of completed 3-in-a-row lines on this object's B-I-N-G-O grid (`B-I-N-G-O`).
+    BingoRowsCompleted,
+    /// `1` if the object's printed rarity matches any bit in the [`crate::program::CardRarity::mask_bit`] mask (`Well Done`), else `0`.
+    HasRarityMask(u8),
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -460,6 +494,44 @@ pub enum TrackedPlayerStat {
     DistinctCompletedDungeons,
 }
 
+/// Boolean player-level Tabletop Honor System flag tested by [`PlayerStatExpr::TabletopPlayerFlag`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabletopPlayerFlag {
+    WearingHat,
+    Standing,
+    Eating,
+    TouchingOwnHand,
+    MoreDifferentGenderInRoom,
+}
+
+/// Numeric player-level Tabletop Honor System metric read by [`PlayerStatExpr::TabletopPlayerCount`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabletopPlayerMetric {
+    AgeYears,
+    AgeDecades,
+    GamesLostSinceLastWin,
+    PeopleWhoHighFived,
+    MagicBrandedItemsWorn,
+    VisibleRoomItem(crate::characteristics::VisibleRoomItem),
+}
+
+/// Printed metadata predicate tested on an object by [`PlayerStatExpr::ObjectPrintingPredicate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObjectPrintingPredicate {
+    /// Object's printed artist matches `Some(name)` (case-insensitive) or the source's entry-chosen text (`None`).
+    ArtBy(Option<String>),
+    /// Object's printed watermark matches `Some(wm)` (case-insensitive) or the source's entry-chosen text (`None`).
+    HasWatermark(Option<String>),
+    /// Object's printed art tags contain `tag` (case-insensitive, e.g. `"tree"` for `Selfie Preservation`).
+    HasArtTag(String),
+    /// Object does not share a printed expansion set code with any permanent controlled by controller
+    /// (when `check_battlefield`) or any card in controller's graveyard (when `check_graveyard`).
+    DoesntShareExpansionSymbolWithController {
+        check_battlefield: bool,
+        check_graveyard: bool,
+    },
+}
+
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerStatExpr {
@@ -714,6 +786,67 @@ pub enum PlayerStatExpr {
     AllPoolCardsInLibraryOrCommand(ResolvingPlayer),
     /// `1` if the ability source's most recent physical dexterity flip turned over completely at least once, else `0`.
     PhysicalFlipTurnedOver,
+    /// Number of cards revealed by `player` during the current turn (`Infernius Spawnington III, Esq.`).
+    CardsRevealedThisTurn(ResolvingPlayer),
+    /// `1` if `player` tapped a permanent (or nonland permanent when `nonland_only`) this turn, else `0`.
+    TappedPermanentThisTurn {
+        player: ResolvingPlayer,
+        nonland_only: bool,
+    },
+    /// `1` if strictly one active player has won more Magic games today than any other (`Ghazbán Ogress`), else `0`.
+    SinglePlayerWonMostGamesToday,
+    /// `1` if the current calendar season matches (`Spirit of the Season`), else `0`.
+    CurrentSeasonIs(crate::characteristics::CalendarSeason),
+    /// Current wall-clock hour in 12-hour format (`1..=12`, `Elvish House Party`).
+    CurrentHourTwelveHour,
+    /// `1` if it is dark outdoors (`Old-Fashioned Vampire`), else `0`.
+    DarkOutdoors,
+    /// `1` if `player` (or any active opponent when `None`) satisfies the Tabletop Honor System
+    /// boolean `flag` (inverted when `negated`), else `0`.
+    TabletopPlayerFlag {
+        player: Option<ResolvingPlayer>,
+        flag: TabletopPlayerFlag,
+        negated: bool,
+    },
+    /// `1` if `player` is taller (`taller: true`) or shorter (`taller: false`) than `other`
+    /// (`None` = any active opponent, `Man of Measure`), else `0`.
+    TabletopPlayerHeightComparison {
+        player: ResolvingPlayer,
+        other: Option<ResolvingPlayer>,
+        taller: bool,
+    },
+    /// `1` if `viewer` can see `target` from their seat (`Gobsmacked`), else `0`.
+    TabletopCanSeePlayer {
+        viewer: ResolvingPlayer,
+        target: ResolvingPlayer,
+    },
+    /// Numeric Tabletop Honor System metric for `player` (age, visible room items, high-fives, etc.).
+    TabletopPlayerCount {
+        player: ResolvingPlayer,
+        metric: TabletopPlayerMetric,
+    },
+    /// Total fold count across battlefield permanents with the given English card name (`Octo Opus`).
+    FoldsOnNamedPermanent(String),
+    /// `1` if the triggering/last die roll result is NOT already stored on the ability source (`Goblin Girder Gang`), else `0`.
+    DieRollResultNotStoredOnSource,
+    /// `1` if `subject` satisfies the printed metadata `predicate`, else `0`.
+    ObjectPrintingPredicate {
+        subject: ValueObjectRef,
+        predicate: ObjectPrintingPredicate,
+    },
+    /// Number of permanents controlled by the ability source's controller with the matching printed watermark
+    /// (`Some(wm)` literal or `None` = source's entry-chosen text).
+    CountWatermarkAmongControlled {
+        watermark: Option<String>,
+    },
+    /// Number of distinct creature subtypes from `subtypes` present among creatures controlled by `player`,
+    /// capped by the total number of distinct matching creatures controlled by `player` (`Auspicious Aquarium`).
+    ControlDistinctCreatureTypesFromList {
+        player: ResolvingPlayer,
+        subtypes: Vec<CreatureTypeId>,
+    },
+    /// `1` if the two `ExecValue::Objects` bindings share at least one `ObjectId` (`The Superlatorium`), else `0`.
+    BoundObjectsOverlap(crate::toolbox::BindingId, crate::toolbox::BindingId),
     /// `1` if `player`'s starting library had at least `excess` cards over the format minimum, else `0`.
     StartingLibraryOverMinimum {
         player: ResolvingPlayer,
@@ -2074,8 +2207,35 @@ impl ValueExpr {
                 | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(player)
                 | PlayerStatExpr::StartingLibraryOverMinimum { player, .. }
                 | PlayerStatExpr::HasLostGameThisMatch(player)
-                | PlayerStatExpr::IsWayBehind(player) => world_player(*player),
-                PlayerStatExpr::PhysicalFlipTurnedOver => true,
+                | PlayerStatExpr::IsWayBehind(player)
+                | PlayerStatExpr::CardsRevealedThisTurn(player)
+                | PlayerStatExpr::TappedPermanentThisTurn { player, .. }
+                | PlayerStatExpr::TabletopPlayerCount { player, .. }
+                | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player, .. } => {
+                    world_player(*player)
+                }
+                PlayerStatExpr::TabletopPlayerFlag { player, .. } => {
+                    player.is_none_or(world_player)
+                }
+                PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                    world_player(*player) && other.is_none_or(world_player)
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    world_player(*viewer) && world_player(*target)
+                }
+                PlayerStatExpr::PhysicalFlipTurnedOver
+                | PlayerStatExpr::SinglePlayerWonMostGamesToday
+                | PlayerStatExpr::CurrentSeasonIs(_)
+                | PlayerStatExpr::CurrentHourTwelveHour
+                | PlayerStatExpr::DarkOutdoors
+                | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::CountWatermarkAmongControlled { .. } => true,
+                PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
+                PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => matches!(
+                    subject,
+                    ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
+                ),
                 PlayerStatExpr::IsAfraidOf {
                     player,
                     source_player,
@@ -2497,8 +2657,37 @@ impl ValueExpr {
                 | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(player)
                 | PlayerStatExpr::StartingLibraryOverMinimum { player, .. }
                 | PlayerStatExpr::HasLostGameThisMatch(player)
-                | PlayerStatExpr::IsWayBehind(player) => trig_player(*player),
-                PlayerStatExpr::PhysicalFlipTurnedOver => true,
+                | PlayerStatExpr::IsWayBehind(player)
+                | PlayerStatExpr::CardsRevealedThisTurn(player)
+                | PlayerStatExpr::TappedPermanentThisTurn { player, .. }
+                | PlayerStatExpr::TabletopPlayerCount { player, .. }
+                | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player, .. } => {
+                    trig_player(*player)
+                }
+                PlayerStatExpr::TabletopPlayerFlag { player, .. } => player.is_none_or(trig_player),
+                PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                    trig_player(*player) && other.is_none_or(trig_player)
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    trig_player(*viewer) && trig_player(*target)
+                }
+                PlayerStatExpr::PhysicalFlipTurnedOver
+                | PlayerStatExpr::SinglePlayerWonMostGamesToday
+                | PlayerStatExpr::CurrentSeasonIs(_)
+                | PlayerStatExpr::CurrentHourTwelveHour
+                | PlayerStatExpr::DarkOutdoors
+                | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::CountWatermarkAmongControlled { .. } => true,
+                PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
+                PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => matches!(
+                    subject,
+                    ValueObjectRef::AbilitySource
+                        | ValueObjectRef::TriggerSource
+                        | ValueObjectRef::AttachedHost
+                        | ValueObjectRef::TriggerSubject
+                        | ValueObjectRef::TriggeringSpell
+                ),
                 PlayerStatExpr::IsAfraidOf {
                     player,
                     source_player,
@@ -2979,8 +3168,34 @@ impl ValueExpr {
                     | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(r)
                     | PlayerStatExpr::StartingLibraryOverMinimum { player: r, .. }
                     | PlayerStatExpr::HasLostGameThisMatch(r)
-                    | PlayerStatExpr::IsWayBehind(r) => role_uses(*r),
-                    PlayerStatExpr::PhysicalFlipTurnedOver => false,
+                    | PlayerStatExpr::IsWayBehind(r)
+                    | PlayerStatExpr::CardsRevealedThisTurn(r)
+                    | PlayerStatExpr::TappedPermanentThisTurn { player: r, .. }
+                    | PlayerStatExpr::TabletopPlayerCount { player: r, .. }
+                    | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: r, .. } => {
+                        role_uses(*r)
+                    }
+                    PlayerStatExpr::TabletopPlayerFlag { player, .. } => {
+                        player.is_some_and(role_uses)
+                    }
+                    PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                        role_uses(*player) || other.is_some_and(role_uses)
+                    }
+                    PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                        role_uses(*viewer) || role_uses(*target)
+                    }
+                    PlayerStatExpr::PhysicalFlipTurnedOver
+                    | PlayerStatExpr::SinglePlayerWonMostGamesToday
+                    | PlayerStatExpr::CurrentSeasonIs(_)
+                    | PlayerStatExpr::CurrentHourTwelveHour
+                    | PlayerStatExpr::DarkOutdoors
+                    | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                    | PlayerStatExpr::DieRollResultNotStoredOnSource
+                    | PlayerStatExpr::CountWatermarkAmongControlled { .. }
+                    | PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
+                    PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => {
+                        matches!(subject, ValueObjectRef::TargetObject)
+                    }
                     PlayerStatExpr::IsAfraidOf {
                         player,
                         source_player,
@@ -3292,8 +3507,48 @@ impl ValueExpr {
                 | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(r)
                 | PlayerStatExpr::StartingLibraryOverMinimum { player: r, .. }
                 | PlayerStatExpr::HasLostGameThisMatch(r)
-                | PlayerStatExpr::IsWayBehind(r) => role_family(*r),
-                PlayerStatExpr::PhysicalFlipTurnedOver => Ok(None),
+                | PlayerStatExpr::IsWayBehind(r)
+                | PlayerStatExpr::CardsRevealedThisTurn(r)
+                | PlayerStatExpr::TappedPermanentThisTurn { player: r, .. }
+                | PlayerStatExpr::TabletopPlayerCount { player: r, .. }
+                | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: r, .. } => {
+                    role_family(*r)
+                }
+                PlayerStatExpr::TabletopPlayerFlag { player, .. } => match player {
+                    Some(r) => role_family(*r),
+                    None => Ok(None),
+                },
+                PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                    let a = role_family(*player)?;
+                    let b = match other {
+                        Some(o) => role_family(*o)?,
+                        None => None,
+                    };
+                    match (a, b) {
+                        (None, x) | (x, None) => Ok(x),
+                        (Some(x), Some(y)) if x == y => Ok(Some(x)),
+                        _ => Err(DefinitionError::InvalidInstruction),
+                    }
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    let a = role_family(*viewer)?;
+                    let b = role_family(*target)?;
+                    match (a, b) {
+                        (None, x) | (x, None) => Ok(x),
+                        (Some(x), Some(y)) if x == y => Ok(Some(x)),
+                        _ => Err(DefinitionError::InvalidInstruction),
+                    }
+                }
+                PlayerStatExpr::PhysicalFlipTurnedOver
+                | PlayerStatExpr::SinglePlayerWonMostGamesToday
+                | PlayerStatExpr::CurrentSeasonIs(_)
+                | PlayerStatExpr::CurrentHourTwelveHour
+                | PlayerStatExpr::DarkOutdoors
+                | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::CountWatermarkAmongControlled { .. }
+                | PlayerStatExpr::BoundObjectsOverlap(_, _)
+                | PlayerStatExpr::ObjectPrintingPredicate { .. } => Ok(None),
                 PlayerStatExpr::IsAfraidOf {
                     player,
                     source_player,
@@ -3796,6 +4051,21 @@ impl ValueExpr {
                     | ObjectStatKind::WordsInName
                     | ObjectStatKind::UniqueVowelsInName
                     | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_)
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution
@@ -4253,7 +4523,91 @@ impl ValueExpr {
                         Err(DefinitionError::UnboundResolvingPlayer)
                     }
                 }
-                PlayerStatExpr::PhysicalFlipTurnedOver => Ok(()),
+                PlayerStatExpr::PhysicalFlipTurnedOver
+                | PlayerStatExpr::TabletopPlayerFlag { player: None, .. }
+                | PlayerStatExpr::SinglePlayerWonMostGamesToday
+                | PlayerStatExpr::CurrentSeasonIs(_)
+                | PlayerStatExpr::CurrentHourTwelveHour
+                | PlayerStatExpr::DarkOutdoors
+                | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::CountWatermarkAmongControlled { .. }
+                | PlayerStatExpr::BoundObjectsOverlap(_, _)
+                | PlayerStatExpr::ObjectPrintingPredicate { .. } => Ok(()),
+                PlayerStatExpr::CardsRevealedThisTurn(role)
+                | PlayerStatExpr::TappedPermanentThisTurn { player: role, .. }
+                | PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(role), ..
+                }
+                | PlayerStatExpr::TabletopPlayerCount { player: role, .. }
+                | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: role, .. } => {
+                    if matches!(
+                        role,
+                        ResolvingPlayer::Controller
+                            | ResolvingPlayer::TargetPlayer
+                            | ResolvingPlayer::TargetController
+                            | ResolvingPlayer::TargetOwner
+                            | ResolvingPlayer::TargetSpellController
+                            | ResolvingPlayer::UniqueRelatedPlayer
+                            | ResolvingPlayer::ActivePlayer
+                            | ResolvingPlayer::EnchantedPlayer
+                            | ResolvingPlayer::DefendingPlayer
+                            | ResolvingPlayer::ChosenPlayer
+                            | ResolvingPlayer::LoopPlayer
+                            | ResolvingPlayer::RandomOpponent
+                            | ResolvingPlayer::SourceOwner
+                    ) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::UnboundResolvingPlayer)
+                    }
+                }
+                PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                    for role in [Some(player), other.as_ref()].into_iter().flatten() {
+                        if !matches!(
+                            role,
+                            ResolvingPlayer::Controller
+                                | ResolvingPlayer::TargetPlayer
+                                | ResolvingPlayer::TargetController
+                                | ResolvingPlayer::TargetOwner
+                                | ResolvingPlayer::TargetSpellController
+                                | ResolvingPlayer::UniqueRelatedPlayer
+                                | ResolvingPlayer::ActivePlayer
+                                | ResolvingPlayer::EnchantedPlayer
+                                | ResolvingPlayer::DefendingPlayer
+                                | ResolvingPlayer::ChosenPlayer
+                                | ResolvingPlayer::LoopPlayer
+                                | ResolvingPlayer::RandomOpponent
+                                | ResolvingPlayer::SourceOwner
+                        ) {
+                            return Err(DefinitionError::UnboundResolvingPlayer);
+                        }
+                    }
+                    Ok(())
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    for role in [viewer, target] {
+                        if !matches!(
+                            role,
+                            ResolvingPlayer::Controller
+                                | ResolvingPlayer::TargetPlayer
+                                | ResolvingPlayer::TargetController
+                                | ResolvingPlayer::TargetOwner
+                                | ResolvingPlayer::TargetSpellController
+                                | ResolvingPlayer::UniqueRelatedPlayer
+                                | ResolvingPlayer::ActivePlayer
+                                | ResolvingPlayer::EnchantedPlayer
+                                | ResolvingPlayer::DefendingPlayer
+                                | ResolvingPlayer::ChosenPlayer
+                                | ResolvingPlayer::LoopPlayer
+                                | ResolvingPlayer::RandomOpponent
+                                | ResolvingPlayer::SourceOwner
+                        ) {
+                            return Err(DefinitionError::UnboundResolvingPlayer);
+                        }
+                    }
+                    Ok(())
+                }
                 PlayerStatExpr::IsAfraidOf {
                     player,
                     source_player,
