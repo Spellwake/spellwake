@@ -2833,11 +2833,11 @@ fn probe_hand_special_actions(
                 )
             })
     }) {
-        let candidates = [PlayerAction::DiscardSpecialAction {
+        let action = PlayerAction::DiscardSpecialAction {
             source: object.handle.clone(),
-        }];
-        if !probe_candidates_no_taps(scope, &candidates).is_empty() {
-            special_actions.push(candidates[0].clone());
+        };
+        if propose_single(scope, &action).is_ok() {
+            special_actions.push(action);
         }
     }
 }
