@@ -699,7 +699,11 @@ impl EffectWindow {
                     .ok_or(EffectError::InvalidCastResource)?,
             )
         } else if let Some((split, half)) = selected {
-            Some(split.half(half))
+            Some(
+                split
+                    .try_half(half)
+                    .ok_or(EffectError::InvalidCastResource)?,
+            )
         } else if payment.adventure {
             Some(
                 printed
@@ -2870,7 +2874,10 @@ impl EffectWindow {
                         .as_ref()
                         .ok_or(EffectError::NotCastableSpell)?
                 };
-                if resolving_parent.is_none() && !flash {
+                if resolving_parent.is_none()
+                    && !current_spell.has_type(CardType::Instant)
+                    && !flash
+                {
                     validate_main_phase(&self.window, turn, actor)?;
                 }
                 (cost, StackPayload::Permanent)

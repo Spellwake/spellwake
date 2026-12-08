@@ -1984,6 +1984,128 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
+        v2::Effect::TabletopHonorAction { player, prompt } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, prompt.clone(), acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::TabletopHonorExileHeadCards {
+            player,
+            max_count,
+            prompt: _,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let count_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(*max_count))),
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: count_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::ZoneScan {
+                    zone: QueryZone::Library(Box::new(ps)),
+                    filter: Box::new(EngineObjectFilter::default()),
+                    slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(
+                        EngineValueExpr::BoundInt(count_slot),
+                    )),
+                },
+                selection: ZoneSelection::All,
+                destination: EngineZoneDest::Exile {
+                    face_down: false,
+                    viewer: None,
+                    link_to_source: false,
+                    delayed_return: None,
+                    link_group: None,
+                },
+                bind_moved: None,
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            Ok(())
+        }
+
+        v2::Effect::TabletopHonorWishToHand { player, prompt } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let accepted = emit_honor_yes_no(ps.clone(), prompt.clone(), acc, ctx)?;
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(accepted)),
+                destination: 0,
+            });
+            let card_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(
+                        QueryZone::OutsideTheGame(Box::new(ps)),
+                        EngineObjectFilter::default(),
+                    ),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: card_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::Bound(card_slot),
+                selection: ZoneSelection::All,
+                destination: EngineZoneDest::Hand,
+                bind_moved: None,
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            let after = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = after;
+            }
+            Ok(())
+        }
+
         v2::Effect::RequirePhysicalRepresentation { representation, .. } => {
             ctx.require_tabletop_honor_system()?;
             emit_honor_yes_no(

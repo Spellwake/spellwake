@@ -6888,6 +6888,48 @@ pub(crate) fn lower_static_into_program(
             });
             Ok(())
         }
+        v2::StaticAbility::TabletopHonorTrigger {
+            prompt,
+            any_player_can_trigger,
+            then_effects,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let prev_in_trigger = ctx.in_trigger;
+            let prev_has_participant = ctx.trigger_has_participant;
+            ctx.in_trigger = true;
+            ctx.trigger_has_participant = true;
+            let body_res = crate::v2_lowering::effect::lower_effect_body(then_effects, ctx);
+            ctx.in_trigger = prev_in_trigger;
+            ctx.trigger_has_participant = prev_has_participant;
+            let body = body_res?;
+            let mut spec = TriggerSpec::new(
+                spellwake_engine::program::TriggerEvent::ManualTabletopClaim {
+                    prompt: prompt.clone().into_boxed_str(),
+                    any_player_can_trigger: *any_player_can_trigger,
+                },
+            );
+            spec.zone = spellwake_engine::program::TriggerZone::Battlefield;
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: spec,
+                grouping: TriggerGrouping::EachOccurrence,
+                body,
+            });
+            Ok(())
+        }
+        v2::StaticAbility::TabletopHonorRule { description } => {
+            ctx.require_tabletop_honor_system()?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TabletopHonorStaticRule {
+                        description: description.clone().into_boxed_str(),
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::EntersWithUpToPhysicalCounters {
             kind, max_count, ..
         } => {
@@ -8901,6 +8943,10 @@ pub(super) fn push_static_ability(
                             is_activation: false,
                             ..
                         },
+                    ..
+                }
+                | StaticContinuousAbility::Modifier {
+                    rule: StaticModifierRule::TabletopHonorStaticRule { .. },
                     ..
                 }
                 | StaticContinuousAbility::Restriction {

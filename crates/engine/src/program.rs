@@ -3929,32 +3929,61 @@ pub struct Disturb {
 }
 
 /// The half proposed for a split spell (CR 709.3).
+/// For 3-way or 5-way Un-set/playtest split cards (e.g. `Who // What // When // Where // Why`),
+/// `Extra(0)` selects the 3rd face, `Extra(1)` selects the 4th face, etc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitHalf {
     Left,
     Right,
+    Extra(u8),
 }
 
-/// Two spell programs printed on one physical card. Aftermath is on the right half.
+/// Two or more spell programs printed on one physical card. Aftermath is on the right half.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitCard {
     pub left: Program,
     pub right: Program,
+    /// Additional spell faces beyond `left` and `right` for 3+-way split cards.
+    pub extra_faces: Vec<Program>,
     pub aftermath: bool,
     pub fuse: bool,
 }
 impl SplitCard {
-    pub fn half(&self, half: SplitHalf) -> &Program {
+    /// Look up the program for `half`, returning `None` if `Extra(idx)` is out of range.
+    #[must_use]
+    pub fn try_half(&self, half: SplitHalf) -> Option<&Program> {
         match half {
-            SplitHalf::Left => &self.left,
-            SplitHalf::Right => &self.right,
+            SplitHalf::Left => Some(&self.left),
+            SplitHalf::Right => Some(&self.right),
+            SplitHalf::Extra(idx) => self.extra_faces.get(usize::from(idx)),
         }
+    }
+
+    pub fn half(&self, half: SplitHalf) -> &Program {
+        self.try_half(half)
+            .expect("split half index must be validated before lookup")
+    }
+
+    /// Iterate over every face of this split card in printed order (`Left`, `Right`, `Extra(0)`, ...).
+    pub fn faces(&self) -> impl Iterator<Item = (SplitHalf, &Program)> {
+        [
+            (SplitHalf::Left, &self.left),
+            (SplitHalf::Right, &self.right),
+        ]
+        .into_iter()
+        .chain(
+            self.extra_faces
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| u8::try_from(i).ok().map(|idx| (SplitHalf::Extra(idx), p))),
+        )
     }
 
     /// Whether this split card is a Duskmourn Room permanent with two Room doors (CR 709.5).
     #[must_use]
     pub fn is_room(&self) -> bool {
         !self.aftermath
+            && self.extra_faces.is_empty()
             && self.left.permanent().is_some()
             && self.right.permanent().is_some()
             && self
@@ -3967,50 +3996,56 @@ impl SplitCard {
                 .contains(&EnchantmentSubtype::Room)
     }
 
-    /// Combine the two names, mana costs and spell/permanent characteristics outside the stack (CR 709.4, 709.5).
+    /// Combine all face names, mana costs and spell/permanent characteristics outside the stack (CR 709.4, 709.5).
     pub fn into_program(self) -> Option<Program> {
         match (&self.left.kind, &self.right.kind) {
-            (ProgramKind::Spell(left), ProgramKind::Spell(right)) => {
+            (ProgramKind::Spell(_), ProgramKind::Spell(_)) => {
+                if self.extra_faces.len() > usize::from(u8::MAX)
+                    || self
+                        .extra_faces
+                        .iter()
+                        .any(|face| !matches!(face.kind, ProgramKind::Spell(_)))
+                {
+                    return None;
+                }
                 let mut combined = self.left.clone();
                 let ProgramKind::Spell(spell) = &mut combined.kind else {
                     return None;
                 };
-                spell.cost.generic = left.cost.generic.plus(&right.cost.generic);
-                spell.uncastable_mana_cost =
-                    left.uncastable_mana_cost && right.uncastable_mana_cost;
-                for (mana, amount) in &right.cost.required {
-                    let total = spell.cost.required.entry(*mana).or_insert_with(|| 0.into());
-                    *total = total.plus(amount);
-                }
-                combined.names.add(&self.right.names);
-                combined
-                    .hybrid_symbols
-                    .extend_from_slice(&self.right.hybrid_symbols);
-                combined
-                    .card_types
-                    .extend(self.right.card_types.iter().copied());
-                combined
-                    .spell_subtypes
-                    .extend(self.right.spell_subtypes.iter().copied());
-                combined
-                    .printed_keywords
-                    .extend(self.right.printed_keywords.iter().copied());
-                combined.cannot_be_countered |= self.right.cannot_be_countered;
-                match (&self.left.color_indicator, &self.right.color_indicator) {
-                    (Some(left_colors), Some(right_colors)) => {
-                        let mut colors = left_colors.clone();
-                        colors.extend(right_colors.iter().copied());
-                        combined.color_indicator = Some(colors);
+                for other in std::iter::once(&self.right).chain(self.extra_faces.iter()) {
+                    let ProgramKind::Spell(other_spell) = &other.kind else {
+                        return None;
+                    };
+                    spell.cost.generic = spell.cost.generic.plus(&other_spell.cost.generic);
+                    spell.uncastable_mana_cost &= other_spell.uncastable_mana_cost;
+                    for (mana, amount) in &other_spell.cost.required {
+                        let total = spell.cost.required.entry(*mana).or_insert_with(|| 0.into());
+                        *total = total.plus(amount);
                     }
-                    (Some(colors), None) | (None, Some(colors)) => {
-                        combined.color_indicator = Some(colors.clone());
+                    combined.names.add(&other.names);
+                    combined
+                        .hybrid_symbols
+                        .extend_from_slice(&other.hybrid_symbols);
+                    combined.card_types.extend(other.card_types.iter().copied());
+                    combined
+                        .spell_subtypes
+                        .extend(other.spell_subtypes.iter().copied());
+                    combined
+                        .printed_keywords
+                        .extend(other.printed_keywords.iter().copied());
+                    combined.cannot_be_countered |= other.cannot_be_countered;
+                    match (&mut combined.color_indicator, &other.color_indicator) {
+                        (Some(colors), Some(other_colors)) => {
+                            colors.extend(other_colors.iter().copied());
+                        }
+                        (None, Some(other_colors)) => {
+                            combined.color_indicator = Some(other_colors.clone());
+                        }
+                        _ => {}
                     }
-                    (None, None) => {}
+                    combined.x_mana_symbols =
+                        combined.x_mana_symbols.checked_add(other.x_mana_symbols)?;
                 }
-                combined.x_mana_symbols = self
-                    .left
-                    .x_mana_symbols
-                    .checked_add(self.right.x_mana_symbols)?;
                 combined.split = Some(Box::new(self));
                 Some(combined)
             }
@@ -12548,6 +12583,7 @@ pub enum SupplementalSubtype {
     LadyOfProperEtiquette,
     Mammoth,
     Mummy,
+    Penguin,
     Ship,
     Townsfolk,
     AndOr,
@@ -12595,6 +12631,7 @@ impl SupplementalSubtype {
             Self::LadyOfProperEtiquette => "Lady of Proper Etiquette",
             Self::Mammoth => "Mammoth",
             Self::Mummy => "Mummy",
+            Self::Penguin => "Penguin",
             Self::Ship => "Ship",
             Self::Townsfolk => "Townsfolk",
             Self::AndOr => "and/or",
@@ -12634,6 +12671,7 @@ impl SupplementalSubtype {
             "Igpay" => Some(Self::Igpay),
             "Mammoth" => Some(Self::Mammoth),
             "Mummy" => Some(Self::Mummy),
+            "Penguin" => Some(Self::Penguin),
             "Ship" => Some(Self::Ship),
             "Townsfolk" => Some(Self::Townsfolk),
             "and/or" => Some(Self::AndOr),
@@ -13172,6 +13210,8 @@ pub struct Program {
     pub printed_loyalty: Option<RulesInteger>,
     /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
     pub loyalty_is_x: bool,
+    /// Whether this planeswalker's printed loyalty is `*` (enters with 0 base loyalty, determined by entry replacement or CDA).
+    pub loyalty_is_star: bool,
     /// Optional typed sticker sheet definition for `CardType::Stickers` cards (CR 123).
     pub sticker_sheet: Option<Box<StickerSheetDef>>,
     /// Optional typed dungeon room graph for `CardType::Dungeon` cards (CR 309).
@@ -13759,6 +13799,7 @@ impl Program {
             printed_defense: None,
             printed_loyalty: None,
             loyalty_is_x: false,
+            loyalty_is_star: false,
             sticker_sheet: None,
             dungeon: None,
             cast_reductions: Vec::new(),
@@ -14386,8 +14427,8 @@ impl Program {
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
         let emblem = self.has_type(CardType::Emblem);
-        let loyalty_ok = if self.loyalty_is_x {
-            self.printed_loyalty.is_none()
+        let loyalty_ok = if self.loyalty_is_x || self.loyalty_is_star {
+            self.printed_loyalty.is_none() && !(self.loyalty_is_x && self.loyalty_is_star)
         } else if is_transform_back && self.printed_loyalty.is_none() {
             true
         } else {
@@ -14399,6 +14440,7 @@ impl Program {
             || (!planeswalker
                 && (self.printed_loyalty.is_some()
                     || self.loyalty_is_x
+                    || self.loyalty_is_star
                     || !self.activation_tables.loyalty_costs.is_empty()
                     || (!emblem && !self.planeswalker_subtypes.is_empty())))
             || self
@@ -14418,10 +14460,13 @@ impl Program {
         }
         if let Some(split) = &self.split {
             let is_room = split.is_room();
-            if split.fuse && (split.aftermath || is_room) {
+            if split.fuse && (split.aftermath || is_room)
+                || (!split.extra_faces.is_empty() && (split.aftermath || split.fuse || is_room))
+                || split.extra_faces.len() > usize::from(u8::MAX)
+            {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            for half in [&split.left, &split.right] {
+            for (_, half) in split.faces() {
                 if half.split.is_some()
                     || half.adventure.is_some()
                     || (!is_room && half.permanent().is_some())
@@ -14479,7 +14524,6 @@ impl Program {
         }
         if let Some(back) = &self.transform_back {
             if back.permanent().is_none()
-                || back.printed_mana_cost().is_some()
                 || self.nightbound_back.is_some()
                 || self.siege_back.is_some()
                 || self.disturb.is_some()
@@ -15398,11 +15442,7 @@ impl Program {
                 && (self.card_types.iter().any(|ty| ty.is_supplemental())
                     || match &self.kind {
                         ProgramKind::Permanent(_) => {
-                            !permanent
-                                || self
-                                    .card_types
-                                    .iter()
-                                    .any(|ty| matches!(ty, CardType::Instant | CardType::Sorcery))
+                            !permanent || self.card_types.contains(&CardType::Sorcery)
                         }
                         ProgramKind::Spell(_) => !instruction || permanent,
                     }))
@@ -15515,7 +15555,6 @@ impl Program {
                     .casting_cost
                     .as_ref()
                     .is_some_and(|cost| !cost.valid())
-                    || self.has_type(CardType::Land) && value.casting_cost.is_some()
                 {
                     return Err(DefinitionError::CastingCost);
                 }

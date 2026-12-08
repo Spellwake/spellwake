@@ -261,6 +261,7 @@ fn permanent(
         printed_defense: None,
         printed_loyalty: None,
         loyalty_is_x: false,
+        loyalty_is_star: false,
         sticker_sheet: None,
         dungeon: None,
         zone_replacements: vec![],

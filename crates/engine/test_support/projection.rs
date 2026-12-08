@@ -167,10 +167,11 @@ fn casting_payment_view(
         value["disturb"] = json!(true);
     }
     if let Some(half) = payment.split_half {
-        value["split_half"] = json!(match half {
-            spellwake_engine::program::SplitHalf::Left => "Left",
-            spellwake_engine::program::SplitHalf::Right => "Right",
-        });
+        value["split_half"] = match half {
+            spellwake_engine::program::SplitHalf::Left => json!("Left"),
+            spellwake_engine::program::SplitHalf::Right => json!("Right"),
+            spellwake_engine::program::SplitHalf::Extra(idx) => json!(format!("Extra({idx})")),
+        };
     }
     if payment.fused {
         value["fused"] = json!(true);

@@ -14635,6 +14635,9 @@ fn lower_one_effect(
         | v2::Effect::StareDown { .. }
         | v2::Effect::FetchRealWorldItem { .. }
         | v2::Effect::PayRealWorldCosts { .. }
+        | v2::Effect::TabletopHonorAction { .. }
+        | v2::Effect::TabletopHonorExileHeadCards { .. }
+        | v2::Effect::TabletopHonorWishToHand { .. }
         | v2::Effect::RequirePhysicalRepresentation { .. }
         | v2::Effect::IntroduceCard { .. }
         | v2::Effect::NamedCardSpellEffect { .. }

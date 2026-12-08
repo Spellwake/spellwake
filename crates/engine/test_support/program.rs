@@ -8414,6 +8414,7 @@ pub fn decode_for_owner(
         .map(|ability| ability.native(vocabulary))
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
+        loyalty_is_star: false,
         has_offspring: false,
         cannot_be_copied: false,
         planar_subtypes: BTreeSet::new(),
@@ -8624,7 +8625,7 @@ pub fn decode_for_owner(
             cost.native().map(|cost|SpliceAbility {quality,cost})
         }).transpose()?,
         split: raw.split.map(|split| -> Result<_, String> {Ok(Box::new(spellwake_engine::program::SplitCard {
-            left:decode_for_owner(split.left,vocabulary)?, right:decode_for_owner(split.right,vocabulary)?, aftermath:split.aftermath, fuse:split.fuse,
+            left:decode_for_owner(split.left,vocabulary)?, right:decode_for_owner(split.right,vocabulary)?, extra_faces:Vec::new(), aftermath:split.aftermath, fuse:split.fuse,
         }))}).transpose()?,
         adventure:raw.adventure.map(|value|decode_for_owner(value,vocabulary).map(Box::new)).transpose()?,
         prepare_spell: None,

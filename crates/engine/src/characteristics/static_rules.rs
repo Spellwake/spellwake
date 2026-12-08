@@ -2760,7 +2760,11 @@ impl StaticContinuousAbility {
             | Self::PayLifeAsManaAbility { .. }
             | Self::GraveyardCountAsNamed { .. }
             | Self::CountersRemainOnZoneChange { .. }
-            | Self::CastTargetRestriction { .. } => false,
+            | Self::CastTargetRestriction { .. }
+            | Self::Modifier {
+                rule: StaticModifierRule::TabletopHonorStaticRule { .. },
+                ..
+            } => false,
             Self::Battlefield { .. }
             | Self::DynamicCardCopy { .. }
             | Self::UntapRule { .. }

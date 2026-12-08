@@ -2705,7 +2705,7 @@ pub(super) fn validate_battlefield_types(
     };
     if values
         .iter()
-        .any(|value| matches!(value, CardType::Instant | CardType::Sorcery))
+        .any(|value| matches!(value, CardType::Sorcery))
     {
         return Err(CharacteristicDefinitionError::UnsupportedTypeOperation);
     }
@@ -3501,6 +3501,8 @@ pub struct DefinedCharacteristics {
     pub printed_loyalty: Option<RulesInteger>,
     /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
     pub loyalty_is_x: bool,
+    /// Whether this planeswalker's printed loyalty is `*` (enters with 0 base loyalty, set by entry replacement or CDA).
+    pub loyalty_is_star: bool,
     pub printed_defense: Option<RulesInteger>,
     pub names: spellwake_contracts::names::ObjectNames,
     pub supertypes: BTreeSet<Supertype>,

@@ -3298,6 +3298,7 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
         SplitCard {
             left,
             right,
+            extra_faces: Vec::new(),
             aftermath: false,
             fuse: false,
         }
@@ -4079,6 +4080,7 @@ fn phase16_fuse_split_card_casts_both_halves_from_hand_and_rejects_non_hand() {
         SplitCard {
             left,
             right,
+            extra_faces: Vec::new(),
             aftermath: false,
             fuse: true,
         }

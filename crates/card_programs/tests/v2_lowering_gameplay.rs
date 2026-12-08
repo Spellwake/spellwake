@@ -76564,6 +76564,7 @@ fn wave_b37_promising_stairs_distinct_unlocked_room_door_names_win() {
         let combined = SplitCard {
             left,
             right,
+            extra_faces: Vec::new(),
             aftermath: false,
             fuse: false,
         }
@@ -76592,6 +76593,7 @@ fn wave_b37_promising_stairs_distinct_unlocked_room_door_names_win() {
     let stairs_room = SplitCard {
         left: elevator_left,
         right: promising_right,
+        extra_faces: Vec::new(),
         aftermath: false,
         fuse: false,
     }
@@ -76665,6 +76667,7 @@ fn wave_b37_promising_stairs_distinct_unlocked_room_door_names_win() {
             let act_id = match cast_half {
                 SplitHalf::Left => ActivatedAbilityId(2),
                 SplitHalf::Right => ActivatedAbilityId(1),
+                SplitHalf::Extra(_) => unreachable!("Room cards only have Left/Right doors"),
             };
             game = advance(
                 &game,
@@ -96363,6 +96366,7 @@ fn qa_wave10_cr116_2m_room_unlock_special_action_triggers_target_immediately() {
     let room = spellwake_engine::program::SplitCard {
         left,
         right,
+        extra_faces: Vec::new(),
         aftermath: false,
         fuse: false,
     }

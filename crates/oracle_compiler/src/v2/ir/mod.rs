@@ -2583,6 +2583,24 @@ pub enum Effect {
         player: PlayerRef,
         item: RealWorldItem,
     },
+    /// Tabletop Honor System physical or verbal action performed by `player`.
+    TabletopHonorAction {
+        player: PlayerRef,
+        prompt: String,
+    },
+    /// Tabletop Honor System: prompt `player` for how many cards (up to `max_count`) were balanced on
+    /// their head and exile that many cards from the top of their library.
+    TabletopHonorExileHeadCards {
+        player: PlayerRef,
+        max_count: u8,
+        prompt: String,
+    },
+    /// Tabletop Honor System: `player` may reveal a qualifying outside-game card and put it into
+    /// their hand (CR 400.11 wishboard).
+    TabletopHonorWishToHand {
+        player: PlayerRef,
+        prompt: String,
+    },
     /// Un-set (`Handy Dandy Clone Machine`, `Tchotchke Elemental`): `subject` must be represented physically by `representation`.
     RequirePhysicalRepresentation {
         subject: Box<SubjectRef>,
@@ -4352,6 +4370,19 @@ pub enum StaticAbility {
     DeckConstructionChoiceRow {
         slot: char,
         options: Vec<DeckChoiceOption>,
+    },
+    /// Tabletop Honor System manual-claim trigger (`Atinlay Igpay`, `Question Elemental?`,
+    /// `Form of the Approach of the Second Sun`, `Bureaucracy`): when the tabletop event occurs and
+    /// is claimed, execute `then_effects`.
+    TabletopHonorTrigger {
+        prompt: String,
+        any_player_can_trigger: bool,
+        then_effects: Vec<Effect>,
+    },
+    /// Tabletop Honor System static/pregame/parody/paired-card rule (`Photo Op` pregame,
+    /// `Abbot of the Sacred Meeple`, paired two-card permanent rules).
+    TabletopHonorRule {
+        description: String,
     },
 }
 

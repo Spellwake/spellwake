@@ -263,7 +263,7 @@ impl GameObject {
             ObjectOrigin::Card(card) => {
                 let front = programs.get(card)?;
                 if let Some(half) = self.split_half {
-                    front.split.as_ref().map(|split| split.half(half))
+                    front.split.as_ref().and_then(|split| split.try_half(half))
                 } else if self.adventure {
                     front.adventure.as_deref()
                 } else if self.prototype {

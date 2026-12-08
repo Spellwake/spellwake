@@ -91,6 +91,7 @@ fn defined(program: &Program) -> DefinedCharacteristics {
         colored_mana_symbols: program.colored_mana_symbols(),
         printed_loyalty: program.printed_loyalty.clone(),
         loyalty_is_x: program.loyalty_is_x,
+        loyalty_is_star: program.loyalty_is_star,
         printed_defense: program.printed_defense.clone(),
         names: program.names.clone(),
         supertypes: program.supertypes.clone(),

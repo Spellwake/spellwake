@@ -339,6 +339,13 @@ fn compile_face_v2_inner(
             continue;
         }
 
+        // 0a1. Structural Un-set / playtest tabletop honor-system, Pig Latin, interrogative,
+        // and split-sentence paired-card paragraphs.
+        if try_parse_tabletop_exotic_line(line, is_spell, &mut out, vocab) {
+            i += 1;
+            continue;
+        }
+
         // 0b. Die-roll table / Station threshold row (`1-9 | ...`, `20 | ...`, `9+ | Flying`)
         if let Some((min, max, open_ended, rhs_raw)) = split_pipe_table_row(line) {
             let rhs_owned = strip_ability_word_prefix(rhs_raw);
@@ -5213,6 +5220,219 @@ fn parse_stage_face_line(
         toughness,
         face: Box::new(face),
     })
+}
+
+/// Structural parser for Un-set / playtest tabletop honor-system, Pig Latin, interrogative,
+/// board-game parody, and two-card split-sentence lines.
+///
+/// Every tabletop/honor-system construct emits explicit THS IR (`TabletopHonorAction`,
+/// `TabletopHonorTrigger`, `TabletopHonorRule`, `TabletopHonorExileHeadCards`,
+/// `TabletopHonorWishToHand`) which `v2_lowering` strictly forbids on black-border base formats.
+fn try_parse_tabletop_exotic_line(
+    line: &str,
+    is_spell: bool,
+    out: &mut CompiledFaceV2,
+    vocab: &Vocabulary,
+) -> bool {
+    let trimmed = line.trim();
+    let low = trimmed.to_ascii_lowercase();
+
+    // 1. Pig Latin keyword (`Oubleday ikestray` -> Double strike)
+    if low == "oubleday ikestray" {
+        out.keywords.push(crate::v2::ir::KeywordSpec {
+            kind: crate::v2::ir::KeywordKind::DoubleStrike,
+            param: None,
+        });
+        return true;
+    }
+
+    // 2. Pig Latin verbal-rule trigger (`Enwhay ouyay eakspay ay onnay-igpay-atinlay ordway, acrificesay isthay eaturecray.`)
+    if low == "enwhay ouyay eakspay ay onnay-igpay-atinlay ordway, acrificesay isthay eaturecray."
+        && let Ok(then_effects) = parse_effect_body_str("sacrifice ~.", vocab)
+    {
+        out.statics.push(StaticAbility::TabletopHonorTrigger {
+            prompt: "You spoke a non-Pig-Latin word".to_owned(),
+            any_player_can_trigger: true,
+            then_effects,
+        });
+        return true;
+    }
+
+    // 3. Interrogative keyword form (`Did you know ~ has <keyword>?`)
+    if let Some(rest) = low
+        .strip_prefix("did you know ~ has ")
+        .or_else(|| low.strip_prefix("did you know this creature has "))
+        && let Some(kw_raw) = rest.strip_suffix('?')
+    {
+        let kw_str = kw_raw.trim();
+        if let Ok(tokens) = tokenize(kw_str) {
+            let mut ts = TokenStream::new(kw_str, &tokens, vocab, ParseStage::Effect);
+            if let Ok((kws, _)) = parse_keyword_list(&mut ts)
+                && !kws.is_empty()
+                && ts.is_eof()
+            {
+                out.keywords.extend(kws);
+                return true;
+            }
+        }
+    }
+
+    // 4. Interrogative verbal-challenge trigger (`Are you aware that any time you say something that isn't a question, when a player points out this fact first, they gain control of ~?`)
+    if low.starts_with("are you aware that any time you say something that isn't a question, when a player points out this fact first, they gain control of ")
+        && low.ends_with('?')
+        && let Ok(then_effects) = parse_effect_body_str("that player gains control of ~.", vocab)
+    {
+        out.statics.push(StaticAbility::TabletopHonorTrigger {
+            prompt: "Controller said something that isn't a question".to_owned(),
+            any_player_can_trigger: true,
+            then_effects,
+        });
+        return true;
+    }
+
+    // 5. Head-balancing card-transformation ETB (`When ~ enters, you gain 7 life. You become a card until you leave your library or that library is shuffled. Put yourself seventh from the top, balancing the cards on top of you on your head.`)
+    if (low.starts_with("when ~ enters, you gain 7 life. you become a card until you leave your library or that library is shuffled.")
+        || low.starts_with("when this enchantment enters, you gain 7 life. you become a card until you leave your library or that library is shuffled."))
+        && low.contains("balancing the cards on top of you on your head")
+    {
+        let trig_src = "When ~ enters";
+        if let Ok(trig_tokens) = tokenize(trig_src) {
+            let mut tts = TokenStream::new(trig_src, &trig_tokens, vocab, ParseStage::Trigger);
+            if let Ok(trigger) = parse_trigger_header(&mut tts)
+                && let Ok(mut body) = parse_effect_body_str("you gain 7 life.", vocab)
+            {
+                body.push(Effect::TabletopHonorAction {
+                    player: PlayerRef::You,
+                    prompt: "Become a card in your library seventh from the top, balancing the cards on top of you on your head".to_owned(),
+                });
+                out.abilities.push(Ability::Triggered { trigger, body });
+                return true;
+            }
+        }
+    }
+
+    // 6. Self-draw win trigger (`When you draw yourself, you win the game.`)
+    if low == "when you draw yourself, you win the game."
+        && let Ok(then_effects) = parse_effect_body_str("you win the game.", vocab)
+    {
+        out.statics.push(StaticAbility::TabletopHonorTrigger {
+            prompt: "You drew yourself from your library".to_owned(),
+            any_player_can_trigger: false,
+            then_effects,
+        });
+        return true;
+    }
+
+    // 7. Cards-falling-off-head trigger (`When one or more cards fall off your head, exile them and all cards on your head, then sacrifice ~.`)
+    if low.starts_with("when one or more cards fall off your head, exile them and all cards on your head, then sacrifice ")
+        && let Ok(mut sac_effects) = parse_effect_body_str("sacrifice ~.", vocab)
+    {
+        let mut then_effects = vec![Effect::TabletopHonorExileHeadCards {
+            player: PlayerRef::You,
+            max_count: 6,
+            prompt: "How many cards were on your head to exile".to_owned(),
+        }];
+        then_effects.append(&mut sac_effects);
+        out.statics.push(StaticAbility::TabletopHonorTrigger {
+            prompt: "One or more cards fell off your head".to_owned(),
+            any_player_can_trigger: true,
+            then_effects,
+        });
+        return true;
+    }
+
+    // 8. Legalistic action-queue upkeep trigger (`Pursuant to subsection 3.1(4) of Richard's Rules of Order, at the beginning of the upkeep of each participant...`)
+    // Note: parentheticals like `(4)` and `(hereafter known as "ACTION QUEUE")` are stripped by `strip_reminder_multiline`.
+    if low.starts_with("pursuant to subsection 3.1")
+        && low.contains("richard's rules of order")
+        && low.contains("performs all actions in the sequence of previously added actions")
+    {
+        let trig_src = "At the beginning of each player's upkeep";
+        if let Ok(trig_tokens) = tokenize(trig_src) {
+            let mut tts = TokenStream::new(trig_src, &trig_tokens, vocab, ParseStage::Trigger);
+            if let Ok(trigger) = parse_trigger_header(&mut tts) {
+                out.abilities.push(Ability::Triggered {
+                    trigger,
+                    body: vec![Effect::TabletopHonorAction {
+                        player: PlayerRef::ActivePlayer,
+                        prompt: "Perform all actions in the ACTION QUEUE in order, then add another simple physical or verbal action".to_owned(),
+                    }],
+                });
+                return true;
+            }
+        }
+    }
+
+    // 9. Action-queue failure trigger (`When any PLAYER does not perform all the prescribed actions in the correct order, sacrifice ~ and said PLAYER discards their complement of cards in hand...`)
+    if low.starts_with("when any player does not perform all the prescribed actions in the correct order, sacrifice ")
+        && low.contains("discards their complement of cards in hand")
+        && let Ok(then_effects) =
+            parse_effect_body_str("sacrifice ~. the active player discards their hand.", vocab)
+    {
+        out.statics.push(StaticAbility::TabletopHonorTrigger {
+            prompt: "A player did not perform all prescribed actions in the correct order"
+                .to_owned(),
+            any_player_can_trigger: true,
+            then_effects,
+        });
+        return true;
+    }
+
+    // 10. Pregame social-media pose action (`Before the game begins, you may post a picture of yourself posing like the art of any Magic card...`)
+    if low.starts_with("before the game begins, you may post a picture of yourself posing like the art of any magic card") {
+        out.statics.push(StaticAbility::TabletopHonorRule {
+            description: trimmed.to_owned(),
+        });
+        return true;
+    }
+
+    // 11. Social-media guess wish-to-hand + exile (`You may reveal a reply posted today with a guess and a card you own from outside the game with the same name as that guess. Put that card into your hand. Exile ~.`)
+    if is_spell
+        && low.starts_with("you may reveal a reply posted today with a guess and a card you own from outside the game with the same name as that guess. put that card into your hand. exile ")
+        && let Ok(mut exile_effects) = parse_effect_body_str("exile ~.", vocab)
+    {
+        out.spell_effects.push(Effect::TabletopHonorWishToHand {
+            player: PlayerRef::You,
+            prompt: "Reveal a reply posted today with a guess and a matching card you own from outside the game".to_owned(),
+        });
+        out.spell_effects.append(&mut exile_effects);
+        return true;
+    }
+
+    // 12. Parody Euro-board-game keyword & production-phase static rules (`Sinecure`, `odd-numbered ... production phases, you may spend two additional sheep...`)
+    if low == "sinecure"
+        || (low.starts_with("once on each of your odd-numbered")
+            && low.contains("production phases")
+            && low.contains("spend two additional sheep when constructing a building"))
+    {
+        out.statics.push(StaticAbility::TabletopHonorRule {
+            description: trimmed.to_owned(),
+        });
+        return true;
+    }
+
+    // 13. Split-sentence two-card paired permanent halves (cast-both requirement, LTB sacrifice, and 3+-blocker evasion).
+    if (low.starts_with("you must cast both ") && low.ends_with(" cards to put"))
+        || low == "leaves the battlefield, sacrifice the other."
+        || (low.contains("onto the battlefield. if one ") && low.ends_with(" card"))
+    {
+        out.statics.push(StaticAbility::TabletopHonorRule {
+            description: trimmed.to_owned(),
+        });
+        return true;
+    }
+    if low.ends_with("can't be blocked except by three or") || low == "more creatures." {
+        let stat_src = "~ can't be blocked except by three or more creatures.";
+        if let Ok(stat_tokens) = tokenize(stat_src) {
+            let mut sts = TokenStream::new(stat_src, &stat_tokens, vocab, ParseStage::Static);
+            if let Ok(st) = parse_static_ability(&mut sts) {
+                out.statics.push(st);
+                return true;
+            }
+        }
+    }
+
+    false
 }
 
 #[cfg(test)]

@@ -126,6 +126,7 @@ impl RoomDoors {
         match half {
             crate::program::SplitHalf::Left => self.left,
             crate::program::SplitHalf::Right => self.right,
+            crate::program::SplitHalf::Extra(_) => false,
         }
     }
 

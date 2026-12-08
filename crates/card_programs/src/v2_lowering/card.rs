@@ -5259,11 +5259,11 @@ fn compile_v2_single_face(
         .as_deref()
         .ok_or(LoweringError::InvalidMetadata("v2:meta:missing-type-line"))?;
     let parsed_tl = parse_type_line(type_line, vocab)?;
-    let (printed_loyalty, loyalty_is_x) =
+    let (printed_loyalty, loyalty_is_x, loyalty_is_star) =
         if loyalty_source_verified && parsed_tl.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            (None, false)
+            (None, false, false)
         };
 
     let (meld_partner_name, meld_result_program) = if card.layout == "meld"
@@ -5312,6 +5312,7 @@ fn compile_v2_single_face(
         &FaceMetaOptions {
             printed_loyalty,
             loyalty_is_x,
+            loyalty_is_star,
             allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: None,
@@ -5352,11 +5353,11 @@ fn compile_v2_meld_result(
         .as_deref()
         .ok_or(LoweringError::InvalidMetadata("v2:meta:missing-type-line"))?;
     let parsed_tl = parse_type_line(type_line, vocab)?;
-    let (printed_loyalty, loyalty_is_x) =
+    let (printed_loyalty, loyalty_is_x, loyalty_is_star) =
         if loyalty_source_verified && parsed_tl.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            (None, false)
+            (None, false, false)
         };
     let compiled_card = run_v2_compiler(card, &[face], vocab)?;
     let [compiled_face] = compiled_card.faces.as_slice() else {
@@ -5371,6 +5372,7 @@ fn compile_v2_meld_result(
         &FaceMetaOptions {
             printed_loyalty,
             loyalty_is_x,
+            loyalty_is_star,
             allow_missing_loyalty: !loyalty_source_verified,
             printed_defense: None,
             color_indicator: None,
@@ -5381,58 +5383,67 @@ fn compile_v2_meld_result(
 }
 
 fn compile_v2_split(card: &InventoryCard, vocab: &CreatureTypeVocabulary) -> LowerResult<Program> {
-    let [left_face, right_face] = card.faces.as_slice() else {
+    if card.faces.len() < 2 || card.faces.len() > 2 + usize::from(u8::MAX) {
         return Err(LoweringError::InvalidMetadata("v2:meta:split-face-count"));
-    };
-    let compiled_card = run_v2_compiler(card, &[left_face, right_face], vocab)?;
-    let [left_ir, right_ir] = compiled_card.faces.as_slice() else {
+    }
+    let face_refs: Vec<&CatalogFace> = card.faces.iter().collect();
+    let compiled_card = run_v2_compiler(card, &face_refs, vocab)?;
+    if compiled_card.faces.len() != card.faces.len() {
         return Err(LoweringError::InvalidMetadata("v2:meta:split-ir-count"));
-    };
+    }
 
-    let aftermath = right_ir
-        .keywords
-        .iter()
-        .any(|k| k.kind == v2::KeywordKind::Aftermath && k.param.is_none());
+    let is_two_face = card.faces.len() == 2;
+    let aftermath = is_two_face
+        && compiled_card.faces[1]
+            .keywords
+            .iter()
+            .any(|k| k.kind == v2::KeywordKind::Aftermath && k.param.is_none());
     let has_fuse = |f: &CompiledFaceV2| {
         f.keywords
             .iter()
             .any(|k| k.kind == v2::KeywordKind::Fuse && k.param.is_none())
     };
-    let fuse = !aftermath && (has_fuse(left_ir) || has_fuse(right_ir));
+    let fuse = is_two_face
+        && !aftermath
+        && (has_fuse(&compiled_card.faces[0]) || has_fuse(&compiled_card.faces[1]));
 
-    let mut left = lower_face_v2_inner(
-        card,
-        left_face,
-        left_ir,
-        &FaceMetaOptions::default(),
-        vocab,
-        FaceLayoutFlags {
-            allow_aftermath: false,
-            allow_fuse: fuse,
-            allow_disturb: false,
-            meld_partner_name: None,
-        },
-    )?;
-    let mut right = lower_face_v2_inner(
-        card,
-        right_face,
-        right_ir,
-        &FaceMetaOptions::default(),
-        vocab,
-        FaceLayoutFlags {
-            allow_aftermath: aftermath,
-            allow_fuse: fuse,
-            allow_disturb: false,
-            meld_partner_name: None,
-        },
-    )?;
+    let mut lowered_faces = Vec::with_capacity(card.faces.len());
+    for (idx, (face, face_ir)) in card
+        .faces
+        .iter()
+        .zip(compiled_card.faces.iter())
+        .enumerate()
+    {
+        let mut prog = lower_face_v2_inner(
+            card,
+            face,
+            face_ir,
+            &FaceMetaOptions::default(),
+            vocab,
+            FaceLayoutFlags {
+                allow_aftermath: idx == 1 && aftermath,
+                allow_fuse: fuse,
+                allow_disturb: false,
+                meld_partner_name: None,
+            },
+        )?;
+        prog.names = single_face_name(&face.name)?;
+        lowered_faces.push(prog);
+    }
 
-    left.names = single_face_name(&left_face.name)?;
-    right.names = single_face_name(&right_face.name)?;
+    let mut iter = lowered_faces.into_iter();
+    let left = iter
+        .next()
+        .ok_or(LoweringError::InvalidMetadata("v2:meta:split-face-count"))?;
+    let right = iter
+        .next()
+        .ok_or(LoweringError::InvalidMetadata("v2:meta:split-face-count"))?;
+    let extra_faces: Vec<Program> = iter.collect();
 
     let combined = SplitCard {
         left,
         right,
+        extra_faces,
         aftermath,
         fuse,
     }
@@ -5671,7 +5682,7 @@ fn compile_v2_reversible(
             .as_deref()
             .ok_or(LoweringError::InvalidMetadata("v2:meta:missing-type-line"))?;
         let parsed_tl = parse_type_line(type_line, vocab)?;
-        let (printed_loyalty, loyalty_is_x) =
+        let (printed_loyalty, loyalty_is_x, loyalty_is_star) =
             if loyalty_source_verified && parsed_tl.card_types.contains(&CardType::Planeswalker) {
                 let front_loyalty = lookup_loyalty(inventory, card.oracle_id.as_deref(), 0);
                 let back_loyalty = lookup_loyalty(inventory, card.oracle_id.as_deref(), 1);
@@ -5680,7 +5691,7 @@ fn compile_v2_reversible(
                 }
                 front_loyalty
             } else {
-                (None, false)
+                (None, false, false)
             };
 
         let compiled_card = run_v2_compiler(card, &[front_face, back_face], vocab)?;
@@ -5700,6 +5711,7 @@ fn compile_v2_reversible(
             &FaceMetaOptions {
                 printed_loyalty,
                 loyalty_is_x,
+                loyalty_is_star,
                 allow_missing_loyalty: false,
                 printed_defense: None,
                 color_indicator: None,
@@ -5757,14 +5769,7 @@ fn compile_v2_transforming_inner(
             "v2:meta:transform-face-count",
         ));
     };
-    if !matches!(card.layout.as_str(), "transform" | "double_faced_token")
-        || !back_face
-            .mana_cost
-            .as_deref()
-            .unwrap_or("")
-            .trim()
-            .is_empty()
-    {
+    if !matches!(card.layout.as_str(), "transform" | "double_faced_token") {
         return Err(LoweringError::InvalidMetadata(
             "v2:meta:transform-invalid-back",
         ));
@@ -5781,17 +5786,17 @@ fn compile_v2_transforming_inner(
     let front_parsed = parse_type_line(front_tl, vocab)?;
     let back_parsed = parse_type_line(back_tl, vocab)?;
 
-    let (front_loyalty, front_loyalty_is_x) =
+    let (front_loyalty, front_loyalty_is_x, front_loyalty_is_star) =
         if loyalty_source_verified && front_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            (None, false)
+            (None, false, false)
         };
-    let (back_loyalty, back_loyalty_is_x) =
+    let (back_loyalty, back_loyalty_is_x, back_loyalty_is_star) =
         if loyalty_source_verified && back_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 1)
         } else {
-            (None, false)
+            (None, false, false)
         };
     let front_defense = if front_parsed.card_types.contains(&CardType::Battle) {
         lookup_defense(inventory, card.oracle_id.as_deref(), 0)
@@ -5827,6 +5832,7 @@ fn compile_v2_transforming_inner(
         &FaceMetaOptions {
             printed_loyalty: front_loyalty,
             loyalty_is_x: front_loyalty_is_x,
+            loyalty_is_star: front_loyalty_is_star,
             allow_missing_loyalty: false,
             printed_defense: front_defense,
             color_indicator: None,
@@ -5854,6 +5860,7 @@ fn compile_v2_transforming_inner(
         &FaceMetaOptions {
             printed_loyalty: back_loyalty,
             loyalty_is_x: back_loyalty_is_x,
+            loyalty_is_star: back_loyalty_is_star,
             allow_missing_loyalty: loyalty_source_verified && is_transform_back,
             printed_defense: None,
             color_indicator: indicator.map(<[String]>::to_vec),
@@ -5913,17 +5920,17 @@ fn compile_v2_modal_dfc_inner(
     let front_parsed = parse_type_line(front_tl, vocab)?;
     let back_parsed = parse_type_line(back_tl, vocab)?;
 
-    let (front_loyalty, front_loyalty_is_x) =
+    let (front_loyalty, front_loyalty_is_x, front_loyalty_is_star) =
         if loyalty_source_verified && front_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            (None, false)
+            (None, false, false)
         };
-    let (back_loyalty, back_loyalty_is_x) =
+    let (back_loyalty, back_loyalty_is_x, back_loyalty_is_star) =
         if loyalty_source_verified && back_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 1)
         } else {
-            (None, false)
+            (None, false, false)
         };
 
     let compiled_card = run_v2_compiler(card, &[front_face, back_face], vocab)?;
@@ -5938,6 +5945,7 @@ fn compile_v2_modal_dfc_inner(
         &FaceMetaOptions {
             printed_loyalty: front_loyalty,
             loyalty_is_x: front_loyalty_is_x,
+            loyalty_is_star: front_loyalty_is_star,
             allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: None,
@@ -5952,6 +5960,7 @@ fn compile_v2_modal_dfc_inner(
         &FaceMetaOptions {
             printed_loyalty: back_loyalty,
             loyalty_is_x: back_loyalty_is_x,
+            loyalty_is_star: back_loyalty_is_star,
             allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: indicator.map(<[String]>::to_vec),
@@ -7976,15 +7985,18 @@ fn lookup_loyalty(
     inventory: Option<&Inventory>,
     oracle_id: Option<&str>,
     face_idx: usize,
-) -> (Option<u16>, bool) {
+) -> (Option<u16>, bool, bool) {
     let Some(raw) = inventory.and_then(|inv| inv.source_loyalty(oracle_id?, face_idx)) else {
-        return (None, false);
+        return (None, false, false);
     };
     let trimmed = raw.trim();
     if trimmed.eq_ignore_ascii_case("X") {
-        return (None, true);
+        return (None, true, false);
     }
-    (trimmed.parse::<u16>().ok(), false)
+    if trimmed == "*" {
+        return (None, false, true);
+    }
+    (trimmed.parse::<u16>().ok(), false, false)
 }
 
 fn lookup_defense(

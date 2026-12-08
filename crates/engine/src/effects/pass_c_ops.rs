@@ -4936,6 +4936,7 @@ impl EffectWindow {
             match half {
                 SplitHalf::Left => doors.left = unlock,
                 SplitHalf::Right => doors.right = unlock,
+                SplitHalf::Extra(_) => {}
             }
             let fully_unlocked = doors.fully_unlocked();
             if unlock && !was_open {

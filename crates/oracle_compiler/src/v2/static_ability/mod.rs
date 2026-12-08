@@ -2243,7 +2243,9 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::BeforeCastSpellSayWordOrCounter { .. }
         | StaticAbility::WhileSearchingLibraryAction { .. }
         | StaticAbility::DeckConstructionChoiceHeader { .. }
-        | StaticAbility::DeckConstructionChoiceRow { .. } => false,
+        | StaticAbility::DeckConstructionChoiceRow { .. }
+        | StaticAbility::TabletopHonorTrigger { .. }
+        | StaticAbility::TabletopHonorRule { .. } => false,
     }
 }
 

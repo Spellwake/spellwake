@@ -1634,6 +1634,7 @@ impl EffectWindow {
                 if let Some(loyalty) = mod_ext.override_starting_loyalty {
                     program.printed_loyalty = Some(loyalty);
                     program.loyalty_is_x = false;
+                    program.loyalty_is_star = false;
                 }
                 if let Some(name) = override_name
                     && let Ok(card_name) =

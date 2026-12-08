@@ -3141,6 +3141,7 @@ impl EffectWindow {
         if let Some(loyalty) = &exceptions.override_starting_loyalty {
             copied.printed_loyalty = Some(loyalty.clone());
             copied.loyalty_is_x = false;
+            copied.loyalty_is_star = false;
         }
         copied
             .supertypes

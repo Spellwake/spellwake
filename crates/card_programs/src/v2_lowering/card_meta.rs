@@ -32,6 +32,7 @@ use crate::v2_lowering::error::{LowerResult, LoweringError};
 pub(crate) struct FaceMetaOptions {
     pub printed_loyalty: Option<u16>,
     pub loyalty_is_x: bool,
+    pub loyalty_is_star: bool,
     pub allow_missing_loyalty: bool,
     pub printed_defense: Option<u16>,
     pub color_indicator: Option<Vec<String>>,
@@ -81,7 +82,6 @@ pub(crate) fn build_base_program(
         || types.card_types.contains(&CardType::Sorcery)
         || types.card_types.contains(&CardType::Event))
         && !types.card_types.iter().any(|t| t.is_permanent());
-    let is_land = types.card_types.contains(&CardType::Land);
     let is_creature = types.card_types.contains(&CardType::Creature);
     let is_planeswalker = types.card_types.contains(&CardType::Planeswalker);
     let is_battle = types.card_types.contains(&CardType::Battle);
@@ -89,6 +89,7 @@ pub(crate) fn build_base_program(
     if is_planeswalker
         && opts.printed_loyalty.is_none()
         && !opts.loyalty_is_x
+        && !opts.loyalty_is_star
         && !opts.allow_missing_loyalty
     {
         return Err(LoweringError::InvalidMetadata("v2:meta:missing-loyalty"));
@@ -97,38 +98,26 @@ pub(crate) fn build_base_program(
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-battle"));
     }
 
-    let (casting_cost, x_symbols, y_symbols, z_symbols, hybrid_symbols, extra_mana_costs) =
-        if is_land {
-            if face
-                .mana_cost
-                .as_deref()
-                .is_some_and(|s| !s.trim().is_empty())
-            {
-                return Err(LoweringError::InvalidMetadata(
-                    "v2:meta:land-with-mana-cost",
-                ));
-            }
+    let (casting_cost, x_symbols, y_symbols, z_symbols, hybrid_symbols, extra_mana_costs) = {
+        let raw_cost = face.mana_cost.as_deref().unwrap_or("").trim();
+        if raw_cost.is_empty() {
+            // CR 118.6: Lands and non-land faces with no printed mana cost (e.g. Suspend spells,
+            // transform back faces, flip backs) are legal with `casting_cost: None` or
+            // `uncastable_mana_cost: true`.
+            let _ = opts.allow_empty_mana_cost;
             (None, 0u8, 0u8, 0u8, Vec::new(), Vec::new())
         } else {
-            let raw_cost = face.mana_cost.as_deref().unwrap_or("").trim();
-            if raw_cost.is_empty() {
-                // CR 118.6: Non-land faces with no printed mana cost (e.g. Suspend spells, transform
-                // back faces, flip backs) are legal with `casting_cost: None` or
-                // `uncastable_mana_cost: true`.
-                let _ = opts.allow_empty_mana_cost;
-                (None, 0u8, 0u8, 0u8, Vec::new(), Vec::new())
-            } else {
-                let parsed = parse_printed_mana_cost_full(raw_cost)?;
-                (
-                    Some(parsed.cost),
-                    parsed.x_symbols,
-                    parsed.y_symbols,
-                    parsed.z_symbols,
-                    parsed.hybrids,
-                    parsed.extra_costs,
-                )
-            }
-        };
+            let parsed = parse_printed_mana_cost_full(raw_cost)?;
+            (
+                Some(parsed.cost),
+                parsed.x_symbols,
+                parsed.y_symbols,
+                parsed.z_symbols,
+                parsed.hybrids,
+                parsed.extra_costs,
+            )
+        }
+    };
 
     let mut program = if is_spell {
         let (cost, uncastable_mana_cost) = match casting_cost {
@@ -155,7 +144,15 @@ pub(crate) fn build_base_program(
         let is_spacecraft = types
             .artifact_subtypes
             .contains(&ArtifactSubtype::Spacecraft);
-        let printed_pt = if is_creature
+        let is_paired_creature_half_without_pt = is_creature
+            && face.power.is_none()
+            && face.toughness.is_none()
+            && types
+                .supplemental_subtypes
+                .contains(&SupplementalSubtype::TheBiggestBaddestNastiest);
+        let printed_pt = if is_paired_creature_half_without_pt {
+            None
+        } else if is_creature
             || types.is_vehicle
             || (is_spacecraft && face.power.is_some() && face.toughness.is_some())
         {
@@ -202,12 +199,13 @@ pub(crate) fn build_base_program(
         p.planeswalker_subtypes = types.planeswalker_subtypes;
         p.planar_subtypes = types.planar_subtypes;
         p.supplemental_subtypes = types.supplemental_subtypes;
-        p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x {
+        p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x && !opts.loyalty_is_star {
             opts.printed_loyalty.map(|n| i64::from(n).into())
         } else {
             None
         };
         p.loyalty_is_x = is_planeswalker && opts.loyalty_is_x;
+        p.loyalty_is_star = is_planeswalker && opts.loyalty_is_star;
         p.printed_defense = opts.printed_defense.map(|n| i64::from(n).into());
         p
     };

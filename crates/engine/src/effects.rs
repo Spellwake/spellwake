@@ -5714,6 +5714,11 @@ impl EffectWindow {
             && let Some(front) = self.programs.get(&permanent.card_id()?)
             && front.modal_back.is_none()
         {
+            if let Some(back) = front.back_face()
+                && back.printed_mana_cost().is_some()
+            {
+                return Some(back.mana_value());
+            }
             return Some(front.mana_value());
         }
         self.copiable_program(id).map(Program::mana_value)
@@ -10432,6 +10437,55 @@ impl EffectWindow {
         };
         let flash = land_face.printed_keywords.contains(&KeywordAbility::Flash);
         crate::actions::validate_land_timing(&self.window, Some(turn), actor, flash)?;
+        let land_mana_payment = if let Some(cost) = land_face.printed_mana_cost() {
+            let mut auto_spend = Vec::new();
+            for (&mana_type, required) in &cost.required {
+                if required.is_positive() {
+                    if self.unrestricted_mana(actor, mana_type) < *required {
+                        return Err(EffectError::InsufficientMana);
+                    }
+                    auto_spend.push(ManaSpend {
+                        mana_type,
+                        amount: required.clone(),
+                    });
+                }
+            }
+            let mut gen_needed = cost.generic.clone();
+            for mana_type in ManaType::ALL {
+                if !gen_needed.is_positive() {
+                    break;
+                }
+                let already = auto_spend
+                    .iter()
+                    .find(|s| s.mana_type == mana_type)
+                    .map_or_else(|| RulesInteger::from(0), |s| s.amount.clone());
+                let avail = self.unrestricted_mana(actor, mana_type).minus(&already);
+                if avail.is_positive() {
+                    let take = avail.min(gen_needed.clone());
+                    gen_needed = gen_needed.minus(&take);
+                    if let Some(existing) = auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
+                    {
+                        existing.amount = existing.amount.plus(&take);
+                    } else {
+                        auto_spend.push(ManaSpend {
+                            mana_type,
+                            amount: take,
+                        });
+                    }
+                }
+            }
+            if gen_needed.is_positive() {
+                return Err(EffectError::InsufficientMana);
+            }
+            let auto_payment = ManaPayment {
+                from_lots: Default::default(),
+                spend: auto_spend,
+            };
+            let spend = self.prepare_mana_payment(cost, Some(&auto_payment), actor)?;
+            Some(spend)
+        } else {
+            None
+        };
         let batch = self.begin_zone_replacements_with_entry(
             zone_replacement::AuthorizedZoneBatch {
                 cause: crate::occurrence::EventCause::LandPlay { actor },
@@ -10445,6 +10499,10 @@ impl EffectWindow {
         )?;
         let mut next = self.clone();
         next.revision = revision;
+        if let Some(spend) = &land_mana_payment {
+            next.spend_mana_lots(actor, spend, &[], None)?;
+            next.debit_mana(actor, spend);
+        }
         let work = LandPlayWork {
             actor,
             land,

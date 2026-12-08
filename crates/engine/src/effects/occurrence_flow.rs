@@ -265,6 +265,7 @@ impl EffectWindow {
                 match half {
                     crate::program::SplitHalf::Left => doors.left = true,
                     crate::program::SplitHalf::Right => doors.right = true,
+                    crate::program::SplitHalf::Extra(_) => {}
                 }
                 let fully_unlocked = doors.fully_unlocked();
                 entry_door_unlocked = Some((
