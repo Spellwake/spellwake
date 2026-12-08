@@ -112,6 +112,27 @@ const MatchDevDirector = import.meta.env.DEV
   : null;
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
+import {
+  buildCastFaceDownAction,
+  buildCastUntargetedAction,
+  buildDiscardSpecialAction,
+  buildForetellAction,
+  buildPlayLandAction,
+  buildPlotAction,
+  buildSuspendAction,
+  buildTurnFaceUpAction,
+  castPlayLabel,
+  classifyAbility,
+  detectSpecialActions,
+  emblemLabel,
+  isActivatableAbility,
+  isActivatableEmblem,
+  isLandObject,
+  isPlayableFromZone,
+  resolveObjectZoneType,
+  type SpecialActionItem,
+} from "../../match/action-wiring";
+import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import {
   FoldedStackBrowser,
@@ -572,6 +593,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       : { kind: "seat", seatId: viewedSeat ?? snapshot.viewerSeatId };
 
   const [inspectedHandle, setInspectedHandle] = useState<string | null>(null);
+  const [actionSheet, setActionSheet] = useState<ActionSheetRequest | null>(
+    null,
+  );
   const [pileView, setPileView] = useState<{
     title: string;
     cards: StackBrowserCard[];
@@ -902,6 +926,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   });
   const castCancelBlocked =
     inspectedHandle !== null ||
+    actionSheet !== null ||
     settingsOpen ||
     conceding !== "closed" ||
     leaveOpen ||
@@ -941,6 +966,21 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   const inspected = inspectedHandle
     ? (objectByHandle.get(inspectedHandle) ?? null)
     : null;
+  const inspectedZoneType = inspected
+    ? resolveObjectZoneType(snapshot, inspected)
+    : null;
+  const inspectedCanCastOrPlay = inspected
+    ? isPlayableFromZone(
+        inspected,
+        inspectedZoneType,
+        snapshot.viewerSeatId,
+        casting.playable,
+        source.castOffers !== undefined,
+      )
+    : false;
+  const inspectedSpecialActions = inspected
+    ? detectSpecialActions(inspected, inspectedZoneType, snapshot.viewerSeatId)
+    : [];
 
   // Automatic event-driven camera choreography derived from real match state.
   const derivedCameraCue: CameraEventCue = result
@@ -971,48 +1011,109 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     obj: PlayerObject,
     ab: PlayerObject["abilities"][number],
   ) => {
-    if (ab.kind === "mana") {
-      const worldPos = sceneHandleRef.current?.getCardWorldPosition(
-        `card:${obj.handle}`,
-      );
-      if (worldPos) {
-        triggerTabletopEffect({ kind: "mana-tap", at: worldPos });
-      }
-      void source.sendAction({
-        kind: "activate-mana",
-        source: obj.handle,
-        ability: ab.handle,
-      });
-    } else if (ab.kind === "cycling") {
-      void source.sendAction({
-        kind: "cycle",
-        source: obj.handle,
-        ability: ab.handle,
-        payment: null,
-      });
-    } else {
-      void source.sendAction({
-        kind: "activate-untargeted-ability",
-        source: obj.handle,
-        ability: ab.handle,
-        payment: null,
-      });
+    const mode = classifyAbility(obj, ab);
+    switch (mode.kind) {
+      case "non-activatable":
+        return;
+      case "direct":
+        if (ab.kind === "mana") {
+          const worldPos = sceneHandleRef.current?.getCardWorldPosition(
+            `card:${obj.handle}`,
+          );
+          if (worldPos) {
+            triggerTabletopEffect({ kind: "mana-tap", at: worldPos });
+          }
+        }
+        void source.sendAction(mode.action);
+        return;
+      case "target":
+        setActionSheet({
+          kind: "target",
+          object: obj,
+          ability: ab,
+          multi: Boolean(mode.multi),
+        });
+        return;
+      case "untargeted-x":
+        setActionSheet({ kind: "untargeted-x", object: obj, ability: ab });
+        return;
+      case "loyalty-x":
+        setActionSheet({ kind: "loyalty-x", object: obj, ability: ab });
+        return;
+      case "creatures":
+        setActionSheet({
+          kind: "creatures",
+          object: obj,
+          ability: ab,
+          actionLabel: mode.label,
+        });
+        return;
+      case "cost-objects":
+        setActionSheet({
+          kind: "cost-objects",
+          object: obj,
+          ability: ab,
+          needsTarget: mode.needsTarget,
+        });
+        return;
+      case "ninjutsu":
+        setActionSheet({ kind: "ninjutsu", object: obj, ability: ab });
+        return;
     }
   };
 
-  // Left-click: directly cast/play from hand, target/declare if prompted, or activate
-  // a permanent's ability (opening the on-card ability picker when it has multiple).
-  const handleCardAction = (
+  const handleSpecialAction = (
     obj: PlayerObject,
-    zoneKind: "hand" | "battlefield",
+    item: SpecialActionItem,
   ) => {
-    if (zoneKind === "battlefield" && declaring?.onCard(obj)) return;
-    if (!hasPriority || source.commandPending) return;
-    if (zoneKind === "hand") {
-      if (casting.playable.has(obj.handle)) {
-        // Capture the card's current hand screen center so click-to-cast glides
-        // straight out of your hand into center stage instead of popping in.
-        const stageEl = document.querySelector<HTMLElement>("[data-match-table]");
+    if (!hasPriority || source.commandPending || declaring || activeDecision) {
+      return;
+    }
+    switch (item.kind) {
+      case "turn-face-up":
+        void source.sendAction(
+          buildTurnFaceUpAction(obj.handle, item.abilityIndex),
+        );
+        return;
+      case "cast-face-down":
+        void source.sendAction(
+          buildCastFaceDownAction(obj.handle, item.appearance),
+        );
+        return;
+      case "foretell":
+        void source.sendAction(buildForetellAction(obj.handle));
+        return;
+      case "plot":
+        void source.sendAction(buildPlotAction(obj.handle));
+        return;
+      case "suspend":
+        void source.sendAction(buildSuspendAction(obj.handle));
+        return;
+      case "discard-special-action":
+        void source.sendAction(buildDiscardSpecialAction(obj.handle));
+        return;
+      case "play-land-with-entry-color":
+        setActionSheet({ kind: "land-entry-color", object: obj });
+        return;
+      case "play-land-with-entry-reveal":
+        setActionSheet({ kind: "land-entry-reveal", object: obj });
+        return;
+    }
+  };
+
+  const castOrPlayObject = (
+    obj: PlayerObject,
+    releasePos?: { x: number; y: number } | null,
+  ) => {
+    if (!hasPriority || source.commandPending || declaring || activeDecision) {
+      return;
+    }
+    if (casting.playable.has(obj.handle)) {
+      if (releasePos !== undefined) {
+        setCastOrigin(releasePos);
+      } else {
+        const stageEl =
+          document.querySelector<HTMLElement>("[data-match-table]");
         const cardEl = document.querySelector<HTMLElement>(
           `[data-anchor="card:${CSS.escape(obj.handle)}"]`,
         );
@@ -1026,39 +1127,77 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         } else {
           setCastOrigin(null);
         }
-        casting.begin(obj.handle);
+      }
+      casting.begin(obj.handle);
+      return;
+    }
+    const zoneType = resolveObjectZoneType(snapshot, obj);
+    if (
+      !isPlayableFromZone(
+        obj,
+        zoneType,
+        snapshot.viewerSeatId,
+        casting.playable,
+        source.castOffers !== undefined,
+      )
+    ) {
+      return;
+    }
+    if (isLandObject(obj)) {
+      const special = detectSpecialActions(obj, zoneType, snapshot.viewerSeatId);
+      const entryColor = special.find(
+        (item) => item.kind === "play-land-with-entry-color",
+      );
+      if (entryColor) {
+        setActionSheet({ kind: "land-entry-color", object: obj });
         return;
       }
-      const isLand = obj.publicProperties?.cardTypes.includes("land");
-      if (isLand) {
-        triggerTabletopEffect({
-          kind: "card-play",
-          at: { x: 0, z: 6.2 },
-          impactTier: "subtle",
-        });
-        void source.sendAction({ kind: "play-land", source: obj.handle });
+      const entryReveal = special.find(
+        (item) => item.kind === "play-land-with-entry-reveal",
+      );
+      if (entryReveal) {
+        setActionSheet({ kind: "land-entry-reveal", object: obj });
         return;
       }
-      if (source.castOffers === undefined) {
-        void source.sendAction({
-          kind: "cast-untargeted",
-          source: obj.handle,
-          payment: null,
-        });
-      }
+      triggerTabletopEffect({
+        kind: "card-play",
+        at: { x: 0, z: 6.2 },
+        impactTier: "subtle",
+      });
+      void source.sendAction(buildPlayLandAction(obj.handle));
+      return;
+    }
+    void source.sendAction(buildCastUntargetedAction(obj.handle));
+  };
+
+  // Left-click: directly cast/play from hand or command zone, target/declare if prompted,
+  // or activate a permanent's ability (opening inspection when multiple abilities or face-up options exist).
+  const handleCardAction = (
+    obj: PlayerObject,
+    zoneKind: "hand" | "battlefield" | "command",
+  ) => {
+    const isCommand =
+      zoneKind === "command" || obj.zone === zoneByType.command?.handle;
+    if (!isCommand && zoneKind === "battlefield" && declaring?.onCard(obj)) {
+      return;
+    }
+    if (!hasPriority || source.commandPending) return;
+    if (zoneKind === "hand" || isCommand) {
+      castOrPlayObject(obj);
       return;
     }
     const mine =
       (obj.controllerSeatId ?? obj.ownerSeatId) === snapshot.viewerSeatId;
     if (!mine) return;
     const activatable = obj.abilities.filter(
-      (ab) => ab.kind !== "mana" || !obj.tapped,
+      (ab) => isActivatableAbility(ab) && (ab.kind !== "mana" || !obj.tapped),
     );
-    if (activatable.length === 1) {
+    const hasFaceUp = Boolean(obj.faceUpOptions && obj.faceUpOptions.length > 0);
+    if (activatable.length === 1 && !hasFaceUp) {
       activateAbility(obj, activatable[0]!);
       return;
     }
-    if (activatable.length > 1) {
+    if (activatable.length > 1 || hasFaceUp) {
       setInspectedHandle(obj.handle);
     }
   };
@@ -1072,24 +1211,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     obj: PlayerObject,
     releasePos?: { x: number; y: number },
   ) => {
-    if (!hasPriority || source.commandPending) return;
-    if (casting.playable.has(obj.handle)) {
-      setCastOrigin(releasePos ?? null);
-      casting.begin(obj.handle);
-      return;
-    }
-    const isLand = obj.publicProperties?.cardTypes.includes("land");
-    if (isLand) {
-      void source.sendAction({ kind: "play-land", source: obj.handle });
-      return;
-    }
-    if (source.castOffers === undefined) {
-      void source.sendAction({
-        kind: "cast-untargeted",
-        source: obj.handle,
-        payment: null,
-      });
-    }
+    castOrPlayObject(obj, releasePos ?? null);
   };
 
   useEffect(() => {
@@ -1135,6 +1257,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     leavingMatch ||
     Boolean(pileView) ||
     Boolean(inspectedHandle) ||
+    Boolean(actionSheet) ||
     Boolean(casting.modeChoice) ||
     Boolean(source.chooseOpening) ||
     Boolean(result);
@@ -1624,7 +1747,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         side={
           <>
             {!result &&
-              (exileObjects.length > 0 || commandObjects.length > 0) && (
+              (exileObjects.length > 0 ||
+                commandObjects.length > 0 ||
+                (viewerPlayer?.emblems?.length ?? 0) > 0) && (
                 <div className={s.zoneCluster}>
                   {exileObjects.length > 0 && (
                     <button
@@ -1644,6 +1769,35 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                       Command ({commandObjects.length})
                     </button>
                   )}
+                  {(viewerPlayer?.emblems ?? []).map((emblem, idx) => {
+                    const label = emblemLabel(emblem);
+                    const activatable = isActivatableEmblem(emblem);
+                    return (
+                      <button
+                        key={`emblem:${idx}:${emblem.kind}`}
+                        type="button"
+                        className={s.zonePill}
+                        disabled={!activatable || !hasPriority || source.commandPending}
+                        title={
+                          activatable
+                            ? `Activate ${label}`
+                            : label
+                        }
+                        onClick={() => {
+                          if (!activatable || !hasPriority || source.commandPending) {
+                            return;
+                          }
+                          setActionSheet({
+                            kind: "emblem",
+                            emblemIndex: idx,
+                            label,
+                          });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             {!result && (
@@ -1773,7 +1927,20 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           seatBadges={seatBadges}
           faceOf={artFor}
           marks={declaring?.marks ?? reading.marks}
-          isPlayable={(object) => casting.playable.has(object.handle)}
+          isPlayable={(object) =>
+            casting.playable.has(object.handle) ||
+            (hasPriority &&
+              !activeDecision &&
+              !casting.activeSource &&
+              resolveObjectZoneType(snapshot, object) === "command" &&
+              isPlayableFromZone(
+                object,
+                "command",
+                snapshot.viewerSeatId,
+                casting.playable,
+                source.castOffers !== undefined,
+              ))
+          }
           handTucked={
             casting.prompt !== null || combat.ui !== null || damage !== null
           }
@@ -2029,10 +2196,31 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       <CardInspectOverlay
         object={inspected}
         artUrl={inspected ? artFor(inspected) : undefined}
-        hasPriority={hasPriority}
+        hasPriority={hasPriority && !activeDecision && !declaring}
+        canActivateAbilities={Boolean(
+          inspected &&
+            (inspected.controllerSeatId ?? inspected.ownerSeatId) ===
+              snapshot.viewerSeatId,
+        )}
         commandPending={source.commandPending}
+        canCastOrPlay={inspectedCanCastOrPlay}
+        castOrPlayLabel={
+          inspected ? castPlayLabel(inspected, inspectedZoneType) : "Cast"
+        }
+        onCastOrPlay={(obj) => castOrPlayObject(obj, null)}
+        specialActions={inspectedSpecialActions}
+        onSpecialAction={handleSpecialAction}
         onActivateAbility={activateAbility}
         onClose={() => setInspectedHandle(null)}
+      />
+
+      <ActionSheet
+        request={actionSheet}
+        snapshot={snapshot}
+        seatNames={seatNames}
+        pending={source.commandPending}
+        onSubmit={(action) => void source.sendAction(action)}
+        onClose={() => setActionSheet(null)}
       />
 
       {/* Universal Folded-Fan Stack Browser (S1-06 Rev 2) */}

@@ -1,6 +1,11 @@
 import { useEffect, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { PlayerObject } from "@spellwake/application-contracts";
+import {
+  isActivatableAbility,
+  type SpecialActionItem,
+} from "../../match/action-wiring";
+import * as sheet from "./action-sheet.css";
 import * as s from "./card-overlays.css";
 
 function cardLabel(object: PlayerObject): string {
@@ -19,14 +24,28 @@ export function CardInspectOverlay({
   object,
   artUrl,
   hasPriority,
+  canActivateAbilities = true,
   commandPending,
+  canCastOrPlay = false,
+  castOrPlayLabel = "Cast",
+  onCastOrPlay,
+  specialActions = [],
+  onSpecialAction,
   onActivateAbility,
   onClose,
 }: {
   object: PlayerObject | null;
   artUrl: string | undefined;
   hasPriority: boolean;
+  canActivateAbilities?: boolean;
   commandPending: boolean;
+  canCastOrPlay?: boolean;
+  castOrPlayLabel?: string;
+  onCastOrPlay?: ((object: PlayerObject) => void) | undefined;
+  specialActions?: readonly SpecialActionItem[];
+  onSpecialAction?:
+    | ((object: PlayerObject, action: SpecialActionItem) => void)
+    | undefined;
   onActivateAbility: (
     object: PlayerObject,
     ability: PlayerObject["abilities"][number],
@@ -49,7 +68,12 @@ export function CardInspectOverlay({
   if (!object) return null;
 
   const title = cardLabel(object);
-  const showAbilities = hasPriority && object.abilities.length > 0;
+  const activatableAbilities = object.abilities.filter(isActivatableAbility);
+  const showAbilities =
+    hasPriority && canActivateAbilities && activatableAbilities.length > 0;
+  const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
+  const showSpecialActions =
+    hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
 
   return (
     <div
@@ -102,7 +126,7 @@ export function CardInspectOverlay({
             role="group"
             aria-label={`Activate ability on ${title}`}
           >
-            {object.abilities.map((ability) => (
+            {activatableAbilities.map((ability) => (
               <button
                 key={ability.handle}
                 type="button"
@@ -120,6 +144,44 @@ export function CardInspectOverlay({
           </div>
         )}
       </motion.div>
+
+      {(showCastOrPlay || showSpecialActions) && (
+        <div
+          className={sheet.inspectActionRow}
+          role="group"
+          aria-label={`Actions for ${title}`}
+        >
+          {showCastOrPlay && onCastOrPlay && (
+            <button
+              type="button"
+              className={sheet.inspectPrimaryActionButton}
+              disabled={commandPending}
+              onClick={() => {
+                onCastOrPlay(object);
+                onClose();
+              }}
+            >
+              {castOrPlayLabel}
+            </button>
+          )}
+          {showSpecialActions &&
+            onSpecialAction &&
+            specialActions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={sheet.inspectActionButton}
+                disabled={commandPending}
+                onClick={() => {
+                  onSpecialAction(object, item);
+                  onClose();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

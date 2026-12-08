@@ -59,6 +59,7 @@ import {
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
 import { useFrontPilePlace, usePilePlace } from "./stack";
+import * as sheet from "./action-sheet.css";
 import * as s from "./match-table.css";
 
 export interface Casting {
@@ -111,15 +112,23 @@ export interface CastFace {
   rulesText?: string | undefined;
   printed?: PrintedModes | null | undefined;
 }
-/** The original face of a card and where its modes or instructions are printed. */
+/** The original face of a card and optional printed mode bounding regions. */
 export interface ModalFace {
   name: string;
-  src: string;
-  printed: PrintedModes;
+  src?: string | undefined;
+  printed?: PrintedModes | null | undefined;
+}
+export interface FallbackModeOption {
+  id: string;
+  label: string;
+  region?: PrintedModeRegion | undefined;
+  unavailableReason?: string | undefined;
 }
 export interface ModeChoiceView {
   face: ModalFace;
-  modes: readonly PrintedMode[];
+  modes: readonly FallbackModeOption[];
+  /** True when printed bounding regions cover every mode for on-card picking. */
+  hasPrintedRegions: boolean;
   /** How many modes the spell asks for. */
   count: number;
   /** The modes marked so far, for a spell that asks for several. */
@@ -204,12 +213,9 @@ export function useCasting(
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
-  // A modal spell is offered here only when its modes can be shown on its face.
-  const offers = (free ? (castOffers ?? []) : []).filter((entry) => {
-    const faceInfo = entry.modes ? castFace(entry.source) : null;
-    const printed = faceInfo?.src ? faceInfo.printed : null;
-    return !entry.modes || (printed?.regions.length ?? 0) >= entry.modes.length;
-  });
+  // Keep all server/local cast offers, including modal spells even when
+  // printed mode bounding regions are unavailable (ModeChoice falls back cleanly).
+  const offers = free ? (castOffers ?? []) : [];
   const offered = offers.map((entry) => entry.source).join("|");
   // Looking at the table while a mode is still to be chosen.
   const [peeking, setPeeking] = useState(false);
@@ -576,32 +582,47 @@ export function useCasting(
                     : (step?.ask ?? "Choose a target"),
               },
     modeChoice:
-      choosingMode && !peeking && draft && offer?.modes && face?.src && face.printed
-        ? {
-            face: { name: face.name, src: face.src, printed: face.printed },
-            modes: offer.modes.map((mode, index) => ({
-              id: String(mode.mode),
-              label: mode.label,
-              region: face.printed!.regions[index]!,
-              ...(mode.unavailableReason
-                ? { unavailableReason: mode.unavailableReason }
-                : {}),
-            })),
-            count: modeCount(offer),
-            selected: draft.modes.map(String),
-            onChoose: (mode) =>
-              apply(chooseCastMode(offers, draft, Number(mode)), draft),
-            next:
-              modeCount(offer) > 1
-                ? {
-                    enabled: canConfirmModes(offers, draft),
-                    onActivate: () =>
-                      apply(confirmCastModes(offers, draft), draft),
-                  }
-                : null,
-            onCancel: cancelDraft,
-            onPeek: () => setPeeking(true),
-          }
+      choosingMode && !peeking && draft && offer?.modes
+        ? (() => {
+            const printed = face?.src ? (face.printed ?? null) : null;
+            const hasPrintedRegions = Boolean(
+              face?.src &&
+                printed &&
+                printed.regions.length >= offer.modes.length,
+            );
+            return {
+              face: {
+                name: face?.name ?? "Modal spell",
+                src: face?.src,
+                printed,
+              },
+              hasPrintedRegions,
+              modes: offer.modes.map((mode, index) => ({
+                id: String(mode.mode),
+                label: mode.label,
+                ...(hasPrintedRegions && printed?.regions[index]
+                  ? { region: printed.regions[index] }
+                  : {}),
+                ...(mode.unavailableReason
+                  ? { unavailableReason: mode.unavailableReason }
+                  : {}),
+              })),
+              count: modeCount(offer),
+              selected: draft.modes.map(String),
+              onChoose: (mode) =>
+                apply(chooseCastMode(offers, draft, Number(mode)), draft),
+              next:
+                modeCount(offer) > 1
+                  ? {
+                      enabled: canConfirmModes(offers, draft),
+                      onActivate: () =>
+                        apply(confirmCastModes(offers, draft), draft),
+                    }
+                  : null,
+              onCancel: cancelDraft,
+              onPeek: () => setPeeking(true),
+            };
+          })()
         : null,
     pills,
     dividing: owed !== null,
@@ -701,34 +722,75 @@ export function ModeChoice({
         >
           <h1 className={s.modeHeading}>{heading}</h1>
           <div className={s.modeFaces}>
-            <PrintedModePicker
-              image={{
-                src: choice.face.src,
-                name: choice.face.name,
-                width: choice.face.printed.width,
-                height: choice.face.printed.height,
-              }}
-              modes={choice.modes}
-              faceWidth={layout.width}
-              columns={layout.columns}
-              gap={gap}
-              choice={
-                choice.next
-                  ? {
-                      kind: "multiple",
-                      count: choice.count,
-                      selected: choice.selected,
-                      // The picker reports the whole set; one mode differs.
-                      onChange: (ids) => {
-                        const changed =
-                          ids.find((id) => !choice.selected.includes(id)) ??
-                          choice.selected.find((id) => !ids.includes(id));
-                        if (changed !== undefined) choice.onChoose(changed);
-                      },
-                    }
-                  : { kind: "one", onChoose: choice.onChoose }
-              }
-            />
+            {choice.hasPrintedRegions &&
+            choice.face.src &&
+            choice.face.printed ? (
+              <PrintedModePicker
+                image={{
+                  src: choice.face.src,
+                  name: choice.face.name,
+                  width: choice.face.printed.width,
+                  height: choice.face.printed.height,
+                }}
+                modes={choice.modes as readonly PrintedMode[]}
+                faceWidth={layout.width}
+                columns={layout.columns}
+                gap={gap}
+                choice={
+                  choice.next
+                    ? {
+                        kind: "multiple",
+                        count: choice.count,
+                        selected: choice.selected,
+                        // The picker reports the whole set; one mode differs.
+                        onChange: (ids) => {
+                          const changed =
+                            ids.find((id) => !choice.selected.includes(id)) ??
+                            choice.selected.find((id) => !ids.includes(id));
+                          if (changed !== undefined) choice.onChoose(changed);
+                        },
+                      }
+                    : { kind: "one", onChoose: choice.onChoose }
+                }
+              />
+            ) : (
+              <div
+                className={sheet.fallbackModeCard}
+                role="group"
+                aria-label={heading}
+              >
+                <p className={sheet.fallbackModeCardTitle}>
+                  {choice.face.name}
+                </p>
+                <div className={sheet.optionList}>
+                  {choice.modes.map((mode) => {
+                    const isSelected = choice.selected.includes(mode.id);
+                    const disabled =
+                      Boolean(mode.unavailableReason) ||
+                      (!isSelected &&
+                        choice.next !== null &&
+                        choice.selected.length >= choice.count);
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        className={sheet.optionButton}
+                        data-selected={isSelected ? "true" : undefined}
+                        disabled={disabled}
+                        onClick={() => choice.onChoose(mode.id)}
+                      >
+                        <span>{mode.label}</span>
+                        {mode.unavailableReason && (
+                          <span className={sheet.fallbackModeReason}>
+                            {mode.unavailableReason}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
           <div className={s.modeFooter}>
             {choice.next?.enabled ? (
