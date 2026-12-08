@@ -5817,7 +5817,7 @@ pub(super) fn match_trigger_event(
                         ActivatedAbilityKindFilter::Loyalty
                             | ActivatedAbilityKindFilter::HasXInCost
                             | ActivatedAbilityKindFilter::HasXManaInCost
-                            | ActivatedAbilityKindFilter::WithTapCost
+                            | ActivatedAbilityKindFilter::WithTapCost { .. }
                     ) {
                         TriggerRelated::TargetingEntry(*entry)
                     } else {

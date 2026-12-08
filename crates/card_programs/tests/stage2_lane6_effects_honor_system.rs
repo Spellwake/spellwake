@@ -799,6 +799,7 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
         Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
     );
 
+    // Shahrazad is now supported via Lane 3's CR 725 Subgame primitives (`ChoiceCategory::Subgame`).
     let shahrazad = make_card(
         "Shahrazad",
         "{W}{W}",
@@ -807,9 +808,9 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
         None,
         false,
     );
-    assert_eq!(
-        compile_v2_with_reason(&shahrazad, &vocab),
-        Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
+    assert!(
+        compile_v2_with_reason(&shahrazad, &vocab).is_ok(),
+        "Shahrazad should compile via CR 725 Subgame primitives"
     );
 
     let sole_performer = make_card(

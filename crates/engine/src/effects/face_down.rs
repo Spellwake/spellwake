@@ -366,6 +366,9 @@ impl EffectWindow {
                         crate::characteristics::StaticContinuousAbility::PregameRule {
                             rule: crate::characteristics::PregameRule::YouAreStartingPlayer,
                             ..
+                        } | crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::YouAreStartingPlayer,
+                            ..
                         }
                     )
                 });

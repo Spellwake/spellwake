@@ -1245,7 +1245,9 @@ fn activate_ability_with_tap_and_claire_dloon_and_chatzuk_and_burning_cinder_com
     assert!(tap_lock.triggered.iter().any(|t| matches!(
         t.condition.event,
         TriggerEvent::AbilityActivated {
-            kind: ActivatedAbilityKindFilter::WithTapCost,
+            kind: ActivatedAbilityKindFilter::WithTapCost {
+                non_mana_only: true,
+            },
             ..
         }
     )));
@@ -1325,13 +1327,6 @@ fn unsupported_physical_vocal_and_ante_cards_fail_closed() {
             Some(("1", "1")),
             "Stand up, Flap your arms, Cluck like a chicken: This creature gains flying until end of turn.",
         ),
-        (
-            "Tempest Efreet",
-            "Creature — Efreet",
-            Some("{1}{R}{R}{R}"),
-            Some(("3", "3")),
-            "Remove this card from your deck before playing if you're not playing for ante.\n{T}, Sacrifice this creature: Target opponent may pay 10 life. If that player doesn't, they reveal a card at random from their hand. Exchange ownership of the revealed card and Tempest Efreet. Put the revealed card into your hand and Tempest Efreet from anywhere into that player's graveyard. This change in ownership is permanent.",
-        ),
     ] {
         let card = make_card("normal", name, vec![face(name, type_line, cost, pt, text)]);
         assert!(
@@ -1339,6 +1334,19 @@ fn unsupported_physical_vocal_and_ante_cards_fail_closed() {
             "{name} must fail closed"
         );
     }
+    // Tempest Efreet is now supported via Lane 3's CR 407 Ante primitives with `requires_ante = true`.
+    let efreet = compile_normal(
+        &vocab,
+        "Tempest Efreet",
+        "Creature — Efreet",
+        Some("{1}{R}{R}{R}"),
+        Some(("3", "3")),
+        "Remove this card from your deck before playing if you're not playing for ante.\n{T}, Sacrifice this creature: Target opponent may pay 10 life. If that player doesn't, they reveal a card at random from their hand. Exchange ownership of the revealed card and Tempest Efreet. Put the revealed card into your hand and Tempest Efreet from anywhere into that player's graveyard. This change in ownership is permanent.",
+    );
+    assert!(
+        efreet.requires_ante,
+        "Tempest Efreet must set requires_ante = true"
+    );
 }
 
 #[test]
