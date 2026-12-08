@@ -715,6 +715,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) enduring_story_players: BTreeSet<SeatId>,
     /// Active Haunt links (CR 702.55): exiled haunting card `ObjectId` -> haunted permanent `ObjectId`.
     pub(crate) haunting_target: BTreeMap<ObjectId, ObjectId>,
+    /// Stuck-together card groups (e.g. S.N.O.T.): permanent `ObjectId` -> member `ObjectId`s forming it.
+    pub(crate) stuck_together_groups: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// Additional hosts for multi-target Auras (`EnchantRestriction::Multiple`, e.g. Soulmates).
+    pub(crate) secondary_attachments: BTreeMap<ObjectId, Vec<crate::targets::TargetRef>>,
+    /// Players currently turned to stone (synced from active `TemporaryRuleKind::TurnedToStone` rules).
+    pub(crate) stoned_players: BTreeSet<SeatId>,
     /// Number of times each object became tapped during the current turn.
     pub(crate) times_tapped_this_turn: BTreeMap<ObjectId, u16>,
     /// Number of counter-placement events on each object during the current turn.
@@ -1251,6 +1257,9 @@ impl Default for CharacteristicState {
             monarch_at_turn_start: None,
             enduring_story_players: BTreeSet::new(),
             haunting_target: BTreeMap::new(),
+            stuck_together_groups: BTreeMap::new(),
+            secondary_attachments: BTreeMap::new(),
+            stoned_players: BTreeSet::new(),
             times_tapped_this_turn: BTreeMap::new(),
             times_counters_put_on_object_this_turn: BTreeMap::new(),
             counters_put_by_kind_this_turn: BTreeMap::new(),
@@ -1438,6 +1447,58 @@ impl CharacteristicState {
             .get(&(object, name.to_owned()))
             .cloned()
             .unwrap_or_else(|| 0.into())
+    }
+
+    /// Record that `a` and `b` are stuck together forming a single creature (e.g. `S.N.O.T.`).
+    pub(crate) fn stick_objects_together(&mut self, a: ObjectId, b: ObjectId) {
+        let mut group: Vec<ObjectId> = Vec::new();
+        if let Some(existing) = self.stuck_together_groups.get(&a) {
+            group.extend(existing.iter().copied());
+        } else {
+            group.push(a);
+        }
+        if let Some(existing) = self.stuck_together_groups.get(&b) {
+            for &id in existing {
+                if !group.contains(&id) {
+                    group.push(id);
+                }
+            }
+        } else if !group.contains(&b) {
+            group.push(b);
+        }
+        for &id in &group {
+            self.stuck_together_groups.insert(id, group.clone());
+        }
+    }
+
+    /// Whether `id` is part of the stuck-together group forming `source` (always true for `id == source`).
+    #[must_use]
+    pub(crate) fn is_stuck_together_with(&self, id: ObjectId, source: ObjectId) -> bool {
+        id == source
+            || self
+                .stuck_together_groups
+                .get(&source)
+                .is_some_and(|members| members.contains(&id))
+    }
+
+    /// All hosts attached to `attachment` (primary + any `EnchantRestriction::Multiple` secondary hosts).
+    #[must_use]
+    pub(crate) fn all_attached_hosts(
+        &self,
+        attachment: ObjectId,
+    ) -> Vec<crate::targets::TargetRef> {
+        let mut hosts = Vec::new();
+        if let Some(&primary) = self.attachments.get(&attachment) {
+            hosts.push(primary);
+        }
+        if let Some(extra) = self.secondary_attachments.get(&attachment) {
+            for &h in extra {
+                if !hosts.contains(&h) {
+                    hosts.push(h);
+                }
+            }
+        }
+        hosts
     }
 
     /// Evaluate a [`crate::program::PrintingFilter`] against optional printed & extended metadata,
@@ -2332,6 +2393,15 @@ impl CharacteristicState {
                     && cards.phased_out_under(watch).is_none()
                     && card.tapped() == Some(true)
             }),
+            ResolvedDuration::WhileTargetHaunted => {
+                cards.get(watch).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(watch).is_none()
+                }) && self
+                    .haunting_target
+                    .values()
+                    .any(|&haunted| haunted == watch)
+            }
             ResolvedDuration::WhileTargetEnchanted => {
                 cards.get(watch).is_some_and(|card| {
                     card.zone() == ObjectZone::Battlefield
@@ -3767,6 +3837,13 @@ impl CharacteristicState {
                                     Some(crate::attachment::AttachmentKind::Aura(_))
                                 )
                         })
+                }
+                ResolvedDuration::WhileTargetHaunted => {
+                    on_bf
+                        && self
+                            .haunting_target
+                            .values()
+                            .any(|&haunted| haunted == watch)
                 }
                 ResolvedDuration::WhileTargetTapped => {
                     on_bf

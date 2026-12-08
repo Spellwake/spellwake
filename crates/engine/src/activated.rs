@@ -1249,6 +1249,8 @@ pub enum ExtraActivationCost {
         count_expr: Option<Box<crate::program::ValueExpr>>,
         /// When true, all exiled objects must share at least one card type (CR 702.167, e.g. Eye of Ojer Taq).
         share_card_type: bool,
+        /// When true, all exiled objects must have pairwise distinct card names (e.g. Greatest Show in the Multiverse).
+        distinct_names: bool,
     },
     CollectEvidence(Box<crate::program::ValueExpr>),
     Forage,

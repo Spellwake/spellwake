@@ -317,6 +317,11 @@ impl EffectWindow {
                 .attachments
                 .values()
                 .any(|host| *host == TargetRef::Object(tg.object)),
+            crate::characteristics::ResolvedDuration::WhileTargetHaunted => self
+                .characteristics
+                .haunting_target
+                .values()
+                .any(|&haunted| haunted == tg.object),
             crate::characteristics::ResolvedDuration::WhileTargetTapped => {
                 target.tapped() == Some(true)
             }
@@ -864,7 +869,7 @@ impl EffectWindow {
                                     kind: crate::program::TempPlayerRestrictionKind::CantAttack,
                                     ..
                                 }
-                            ) && active.resolved_players.contains(&ctrl))
+                            ) && self.temporary_rule_applies_to_player(active, ctrl))
                                 || (active.controller == ctrl
                                     && matches!(
                                         target,

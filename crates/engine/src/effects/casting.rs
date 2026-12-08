@@ -1829,6 +1829,14 @@ impl EffectWindow {
                 && program.permanent().and_then(|p| p.attachment)
                     == Some(crate::attachment::AttachmentKind::Equipment));
         self.check_chosen_name_cast_restriction(current_spell, &current)?;
+        if self
+            .window
+            .cards()
+            .get(spell)
+            .is_some_and(|card| self.source_forbids_cast_by(spell, actor, card, program))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
         if self.temporary_rules.iter().any(|active| {
             if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
                 &active.rule
@@ -1877,7 +1885,7 @@ impl EffectWindow {
             if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
                 &active.rule
             {
-                if !active.resolved_players.contains(&actor) {
+                if !self.temporary_rule_applies_to_player(active, actor) {
                     return false;
                 }
                 if let Some(zone) = zone {

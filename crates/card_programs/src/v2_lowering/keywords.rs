@@ -4747,6 +4747,7 @@ pub(crate) fn apply_face_keyword(
                             exclude_source: true,
                             count_expr: None,
                             share_card_type,
+                            distinct_names: false,
                         });
                     }
                     (1, None) if !share_card_type && idx + 1 == mat_count => {
@@ -4767,6 +4768,7 @@ pub(crate) fn apply_face_keyword(
                             exclude_source: true,
                             count_expr: None,
                             share_card_type: false,
+                            distinct_names: false,
                         });
                         extra_costs.push(ExtraActivationCost::ExileAnyNumber {
                             zone: CostExileZone::BattlefieldOrGraveyard,

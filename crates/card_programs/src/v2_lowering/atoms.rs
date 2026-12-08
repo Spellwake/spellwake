@@ -2130,6 +2130,13 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
                     counter,
                 });
             }
+            if let v2::ConditionExpr::SubjectState {
+                state: v2::ObjectStateKind::Haunted,
+                ..
+            } = cond.as_ref()
+            {
+                return Ok(ResolvedDuration::WhileTargetHaunted);
+            }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         v2::Duration::Instant => Ok(ResolvedDuration::NoStatedDuration),
@@ -2982,6 +2989,7 @@ pub(crate) fn lower_affected_players(
         v2::PlayerRef::EachOpponent => Ok(AffectedPlayers::EachOpponent),
         v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
         v2::PlayerRef::YourTeam => Ok(AffectedPlayers::YourTeam),
+        v2::PlayerRef::StonedPlayers => Ok(AffectedPlayers::StonedPlayers),
         v2::PlayerRef::ChallengeDeck(
             v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
         ) => Ok(AffectedPlayers::OpponentsOf(ResolvingPlayer::ChallengeDeck)),
@@ -3096,6 +3104,7 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
+        v2::PlayerRef::StonedPlayers => Ok(PlayerSelector::Group(AffectedPlayers::StonedPlayers)),
         v2::PlayerRef::ThatPlayer if ctx.bindings.that_player_selector.is_some() => Ok(ctx
             .bindings
             .that_player_selector
@@ -3698,6 +3707,7 @@ pub(crate) fn lower_world_affected_players(
             Ok(AffectedPlayers::EachOpponent)
         }
         v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
+        v2::PlayerRef::StonedPlayers => Ok(AffectedPlayers::StonedPlayers),
         v2::PlayerRef::ItsControllersOpponents => Ok(AffectedPlayers::OpponentsOf(
             lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)?,
         )),
@@ -3824,6 +3834,9 @@ pub(crate) fn lower_zone_ref(
                 lower_zone_owner_selector(other, acc, ctx)?,
             ))),
         },
+        v2::ZoneKind::Hand if zone.owner == v2::ZoneOwner::HandContainingSelf => {
+            Ok(QueryZone::HandContainingSource)
+        }
         v2::ZoneKind::Hand => Ok(QueryZone::Hand(Box::new(lower_zone_owner_selector(
             zone.owner, acc, ctx,
         )?))),
@@ -6794,6 +6807,19 @@ pub(crate) fn lower_anaphora_to_query(
                     died_filter,
                 ));
             }
+            if ctx.in_trigger
+                && ctx.source_is_aura
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::AttachedHost);
+            }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }
         v2::AnaphoraRef::SameTarget => {
@@ -6958,12 +6984,15 @@ pub(crate) fn lower_anaphora_to_query(
             "v2:stage4c:subject:those-tokens",
         )),
         v2::AnaphoraRef::EachCreatureInThatBand => Ok(ObjectQuery::TriggerSubject),
+        v2::AnaphoraRef::OneOfEnchantedObjects => Ok(ObjectQuery::AttachedHost),
+        v2::AnaphoraRef::OtherEnchantedObject => Ok(ObjectQuery::Difference(
+            Box::new(ObjectQuery::AttachedHost),
+            Box::new(ObjectQuery::TriggerSubject),
+        )),
         v2::AnaphoraRef::ThisAbility
         | v2::AnaphoraRef::SecondPermanent
         | v2::AnaphoraRef::MovedCounter
-        | v2::AnaphoraRef::EnchantedLibrary
-        | v2::AnaphoraRef::OneOfEnchantedObjects
-        | v2::AnaphoraRef::OtherEnchantedObject => {
+        | v2::AnaphoraRef::EnchantedLibrary => {
             Err(LoweringError::Unsupported("v2:wave6:subject:this-ability"))
         }
     }

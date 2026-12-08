@@ -1487,6 +1487,10 @@ impl ObjectFilterFlags {
     pub const CAN_ENCHANT_SOURCE: Self = Self::hi_bit(82);
     pub const NOT_DECLARED_AS_ATTACKER: Self = Self::hi_bit(83);
     pub const ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP: Self = Self::hi_bit(84);
+    /// Permanent currently haunted by a card in exile (CR 702.55 / Kaya, Ghost Haunter).
+    pub const IS_HAUNTED: Self = Self::hi_bit(85);
+    /// Card stuck together with the source object to form a single creature (e.g. S.N.O.T.).
+    pub const STUCK_TOGETHER_FORMING_SOURCE: Self = Self::hi_bit(86);
     pub const SINGLE_TARGET_SPELL: Self = Self::hi_bit(87);
     pub const ATTACKED_CONTROLLER_THIS_TURN: Self = Self::hi_bit(88);
     pub const ATTACKED_OPPONENT_THIS_TURN: Self = Self::hi_bit(89);

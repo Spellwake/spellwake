@@ -9297,6 +9297,7 @@ pub fn duration(value: ResolvedDuration) -> Value {
         }),
         ResolvedDuration::Perpetually => json!("Perpetually"),
         ResolvedDuration::RestOfGame => json!("RestOfGame"),
+        ResolvedDuration::WhileTargetHaunted => json!("WhileTargetHaunted"),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {
@@ -11356,6 +11357,7 @@ fn affected_players(value: AffectedPlayers) -> Value {
         AffectedPlayers::EachOtherPlayer => json!({"tag":"EachOtherPlayer"}),
         AffectedPlayers::EachOpponent => json!({"tag":"EachOpponent"}),
         AffectedPlayers::YourTeam => json!({"tag":"YourTeam"}),
+        AffectedPlayers::StonedPlayers => json!({"tag":"StonedPlayers"}),
         AffectedPlayers::BoundSlot(b) => json!({"tag":"BoundSlot","binding":b.0}),
         AffectedPlayers::OpponentsOf(player) => {
             json!({"tag":"OpponentsOf","player":format!("{player:?}")})
@@ -15670,7 +15672,8 @@ mod tests {
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)
-                    | AffectedPlayers::EachPlayerExcept(_) => {
+                    | AffectedPlayers::EachPlayerExcept(_)
+                    | AffectedPlayers::StonedPlayers => {
                         unreachable!("role is not in this fixed fixture")
                     }
                 };

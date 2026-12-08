@@ -387,6 +387,12 @@ pub(crate) struct BindingEnv {
     pub last_spelled_word_len_binding: Option<BindingId>,
     /// Binding holding the combined modal double-faced card created by `PutBackToBackInSameSleeve` (`Blurry Visionary`).
     pub combined_mdfc_slot: Option<BindingId>,
+    /// Binding holding objects shuffled face down by `ShuffleObjectsFaceDown` (`Jalum Grifter`).
+    pub last_shuffled_face_down_binding: Option<BindingId>,
+    /// Binding holding the object chosen by `ChooseOneOfFaceDownCards` (`Jalum Grifter`).
+    pub last_chosen_face_down_binding: Option<BindingId>,
+    /// Binding holding the card name chosen by `ChooseFilteredCardName` (`Killer Cosplay`).
+    pub last_chosen_card_name_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so

@@ -535,6 +535,11 @@ impl EffectWindow {
                 .apnap_players()?
                 .filter(|&seat| crate::variants::are_teammates(&self.seat_teams, controller, seat))
                 .collect()),
+            AffectedPlayers::StonedPlayers => Ok(self
+                .window
+                .apnap_players()?
+                .filter(|&seat| self.is_player_stoned(seat))
+                .collect()),
             AffectedPlayers::EachOpponent => {
                 let opponents = self
                     .combat_rules

@@ -277,6 +277,8 @@ pub enum QueryZone {
     Ante,
     /// Unordered sideboard/wishboard cards owned by matching players outside the game (CR 400.11).
     OutsideTheGame(Box<PlayerSelector>),
+    /// The hand zone currently containing the resolving ability's source object (e.g. `X`).
+    HandContainingSource,
     AllZones,
 }
 
@@ -295,6 +297,7 @@ impl QueryZone {
             | Self::Stack
             | Self::Command
             | Self::Ante
+            | Self::HandContainingSource
             | Self::AllZones => false,
         }
     }
@@ -315,6 +318,7 @@ impl QueryZone {
             | Self::Stack
             | Self::Command
             | Self::Ante
+            | Self::HandContainingSource
             | Self::AllZones => Ok(()),
         }
     }
@@ -748,9 +752,10 @@ impl ObjectQuery {
                     | QueryZone::Hand(ps)
                     | QueryZone::Graveyard(ps)
                     | QueryZone::ExileOwnedBy(ps) => player_ok(ps),
-                    QueryZone::Library(_) | QueryZone::OutsideTheGame(_) | QueryZone::AllZones => {
-                        false
-                    }
+                    QueryZone::Library(_)
+                    | QueryZone::OutsideTheGame(_)
+                    | QueryZone::HandContainingSource
+                    | QueryZone::AllZones => false,
                 };
                 zone_ok && !self.uses_target() && filter.chosen_type_slot().is_none()
             }

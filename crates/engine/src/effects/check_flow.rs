@@ -356,6 +356,9 @@ impl EffectWindow {
                             crate::program::AffectedPlayers::YourTeam => {
                                 crate::variants::are_teammates(&self.seat_teams, ctrl, active)
                             }
+                            crate::program::AffectedPlayers::StonedPlayers => {
+                                self.is_player_stoned(active)
+                            }
                             crate::program::AffectedPlayers::EachPlayer => true,
                             _ => false,
                         };
@@ -814,6 +817,7 @@ impl EffectWindow {
             self.damage_exile_until_cleanup.clear();
             self.temporary_rules
                 .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.sync_stoned_players();
             self.timed_skip_steps
                 .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
             self.timed_goads

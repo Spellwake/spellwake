@@ -3229,6 +3229,7 @@ impl EffectWindow {
                 }
                 let _ = next.move_zone_op_batch(&[(obj_id, ObjectDestination::Hand)])?;
                 next.temporary_rules.retain(|r| r.id != active.id);
+                next.sync_stoned_players();
             }
         }
         Ok(RulesTransition::new(next, (), append))

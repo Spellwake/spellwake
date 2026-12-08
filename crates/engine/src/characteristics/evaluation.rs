@@ -3251,7 +3251,14 @@ pub(super) fn select_affected(
                         .iter()
                         .filter_map(|aid| objects.get(aid))
                         .any(|aura| {
-                            aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                            (aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                || state.is_some_and(|st| {
+                                    st.secondary_attachments.get(&aura.object).is_some_and(
+                                        |extra| {
+                                            extra.contains(&crate::targets::TargetRef::Object(*id))
+                                        },
+                                    )
+                                }))
                                 && aura.has_type(CardType::Enchantment)
                         }))
                 && (!selector.enchanted_by_controller_aura
@@ -3288,7 +3295,14 @@ pub(super) fn select_affected(
                         .iter()
                         .filter_map(|aid| objects.get(aid))
                         .any(|aura| {
-                            aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                            (aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                || state.is_some_and(|st| {
+                                    st.secondary_attachments.get(&aura.object).is_some_and(
+                                        |extra| {
+                                            extra.contains(&crate::targets::TargetRef::Object(*id))
+                                        },
+                                    )
+                                }))
                                 && aura.has_type(CardType::Enchantment)
                         }))
                 && (!selector.forbids_equipped
@@ -3321,6 +3335,11 @@ pub(super) fn select_affected(
                 && (!selector.attached_to_source
                     || objects.get(&source).is_some_and(|source| {
                         source.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                    })
+                    || state.is_some_and(|st| {
+                        st.secondary_attachments.get(&source).is_some_and(|extra| {
+                            extra.contains(&crate::targets::TargetRef::Object(*id))
+                        })
                     }))
                 && selector.token.is_none_or(|token| token == object.is_token)
                 && (!selector.exclude_source || *id != source)
@@ -4603,6 +4622,14 @@ fn is_target_duration_active(
                             )
                     })
                 })
+        }
+        ResolvedDuration::WhileTargetHaunted => {
+            on_battlefield()
+                && world
+                    .state
+                    .haunting_target
+                    .values()
+                    .any(|&haunted| haunted == watch)
         }
         ResolvedDuration::WhileTargetTapped => world.cards.get(watch).is_some_and(|card| {
             card.zone() == ObjectZone::Battlefield

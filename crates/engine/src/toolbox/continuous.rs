@@ -85,6 +85,12 @@ pub enum ContinuousPayload {
         donor: Box<ObjectQuery>,
         exceptions: Box<crate::program::CopyExceptions>,
     },
+    /// Layer 1 copy effect copying the card with the chosen name (from `name_binding` or source's
+    /// remembered named card) onto `spec.selector` with optional CR 707.9 exceptions (e.g. Killer Cosplay).
+    BecomeCopyOfChosenName {
+        name_binding: Option<super::BindingId>,
+        exceptions: Box<crate::program::CopyExceptions>,
+    },
     /// CR 701.10g: Exchange a numerical stat (power or toughness) between the first object in
     /// `spec.selector` and the first object in `other` in Layer 7b for `spec.duration`.
     ExchangeStat {
@@ -176,6 +182,7 @@ impl ContinuousPayload {
                 | ProtectionRecipients::ControllerAndPermanents => false,
             },
             Self::BecomeCopy { donor, .. } => donor.uses_target(),
+            Self::BecomeCopyOfChosenName { .. } => false,
             Self::ExchangeStat { other, .. } => other.uses_target(),
             Self::ExchangeTextBox { other } => {
                 other.as_deref().is_some_and(ObjectQuery::uses_target)
@@ -228,6 +235,21 @@ impl ContinuousPayload {
             }
             Self::BecomeCopy { donor, exceptions } => {
                 donor.validate_vocabulary(vocabulary)?;
+                for sub in &exceptions.extra_creature_subtypes {
+                    if vocabulary.label(*sub).is_none() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                }
+                for tr in &exceptions.extra_triggered {
+                    tr.validate_body(vocabulary)?;
+                }
+                for act in &exceptions.extra_activated {
+                    act.body
+                        .validate_in(vocabulary, crate::program::BodyContext::ACTIVATED)?;
+                }
+                Ok(())
+            }
+            Self::BecomeCopyOfChosenName { exceptions, .. } => {
                 for sub in &exceptions.extra_creature_subtypes {
                     if vocabulary.label(*sub).is_none() {
                         return Err(DefinitionError::InvalidInstruction);
