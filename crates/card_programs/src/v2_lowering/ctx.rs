@@ -75,6 +75,7 @@ pub(crate) struct LowerCtx<'a> {
     pub trigger_has_object_subject: bool,
     pub intervening_died_card_filter: Option<spellwake_engine::program::ObjectFilter>,
     pub trigger_is_spell_cast: bool,
+    pub trigger_is_self_spell_countered_or_fizzled: bool,
     pub trigger_is_saga_final_chapter: bool,
     pub trigger_is_scheme_set_in_motion: bool,
     /// True while lowering an ability granted to another permanent by a spell or ability.
@@ -443,6 +444,7 @@ impl<'a> LowerCtx<'a> {
             trigger_has_object_subject: true,
             intervening_died_card_filter: None,
             trigger_is_spell_cast: false,
+            trigger_is_self_spell_countered_or_fizzled: false,
             trigger_is_saga_final_chapter: false,
             trigger_is_scheme_set_in_motion: false,
             in_granted_ability: false,

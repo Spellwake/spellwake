@@ -6241,6 +6241,40 @@ pub(crate) fn try_lower_bidding_sequence(
         effect::lower_effects_into(&[first.clone(), second.clone(), nested], acc, ctx)?;
         return Ok(Some(5));
     }
+    if let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::UnGamePlayer { .. },
+            body,
+        },
+        v2::Effect::BiddingAction(v2::BiddingActionKind::Start { initial_bid, .. }),
+        ..,
+    ] = effects
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::UnGamePlayer { .. },
+                mutation:
+                    v2::PlayerMutation::BidLife {
+                        target: None,
+                        initial_any_number,
+                    },
+                ..
+            },
+        ] = body.as_slice()
+    {
+        ctx.require_tabletop_honor_system()?;
+        acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+            PlayerSelector::TabletopUnGamePlayers,
+            EnginePlayerMutation::KeywordAction(
+                spellwake_engine::toolbox::PlayerKeywordAction::BidLife {
+                    initial_bid: *initial_bid,
+                    any_initial: *initial_any_number,
+                    include_target_controller: false,
+                },
+            ),
+        ))));
+        ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+        return Ok(Some(2));
+    }
     let Some(end_idx) = effects.iter().take(5).position(|e| {
         matches!(
             e,
@@ -6398,6 +6432,7 @@ pub(crate) fn lower_grant_play_permission(
                 land_mana_abilities_only: false,
                 bind_cast_as_spell: None,
                 face_down_creature: false,
+                bonus_max_modes: 0,
             },
         ))));
         return Ok(());
@@ -6486,6 +6521,7 @@ pub(crate) fn lower_grant_play_permission(
                 land_mana_abilities_only: false,
                 bind_cast_as_spell: None,
                 face_down_creature: false,
+                bonus_max_modes: 0,
             })));
         acc.push(Instruction::ForEach {
             query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6518,6 +6554,7 @@ pub(crate) fn lower_grant_play_permission(
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
+                    bonus_max_modes: 0,
                 },
             ))));
         } else {
@@ -6560,6 +6597,7 @@ pub(crate) fn lower_grant_play_permission(
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
+                    bonus_max_modes: 0,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6654,6 +6692,7 @@ pub(crate) fn lower_grant_play_permission(
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
+                    bonus_max_modes: 0,
                 },
             ))));
         }
@@ -9495,7 +9534,13 @@ fn lower_player_action(
 ) -> LowerResult<()> {
     match action {
         v2::PlayerActionKind::PassTheBall => {
-            Err(LoweringError::Unsupported("v2:player-action:pass-the-ball"))
+            require_instant_duration(duration, "v2:pass-the-ball-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::KeywordAction(PlayerKeywordAction::PassTheBall),
+            ))));
+            Ok(())
         }
         v2::PlayerActionKind::Proliferate => {
             require_instant_duration(duration, "v2:proliferate-duration")?;

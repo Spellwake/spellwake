@@ -1010,6 +1010,16 @@ impl EffectWindow {
                         return Ok(false);
                     }
                 }
+                BlockingRestriction::BlockedOnlyBySameSector => {
+                    let key = crate::toolbox::TagKey::Partition(
+                        crate::characteristics::CharacteristicState::SPACE_SECTOR_PARTITION_ID,
+                    );
+                    let att_sector = self.object_tags.get(attacker.object, &key);
+                    let blk_sector = self.object_tags.get(blocker.object, &key);
+                    if att_sector.is_some() && att_sector != blk_sector {
+                        return Ok(false);
+                    }
+                }
                 _ => {}
             }
         }

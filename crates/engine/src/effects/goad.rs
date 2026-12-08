@@ -794,6 +794,12 @@ impl EffectWindow {
                                     matches!(
                                         ab,
                                         crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                            rule: crate::characteristics::CombatTargetRule::ControllerCantBeAttacked,
+                                            ..
+                                        }
+                                    ) || matches!(
+                                        ab,
+                                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
                                             rule: crate::characteristics::CombatTargetRule::ControllerCantBeAttackedExceptBy {
                                                 filter,
                                             },
@@ -816,7 +822,15 @@ impl EffectWindow {
                                 active.resolved_players.contains(&player)
                             };
                             applies_to_player
-                                && matches!(
+                                && (matches!(
+                                    self.active_temporary_static(active, current),
+                                    Some(
+                                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                            rule: crate::characteristics::CombatTargetRule::ControllerCantBeAttacked,
+                                            ..
+                                        }
+                                    )
+                                ) || matches!(
                                     self.active_temporary_static(active, current),
                                     Some(
                                         crate::characteristics::StaticContinuousAbility::CombatTargetRule {
@@ -833,7 +847,7 @@ impl EffectWindow {
                                         &empty_excluded,
                                         current,
                                     )
-                                )
+                                ))
                         });
                         bf_blocks || temp_blocks
                     }

@@ -270,6 +270,7 @@ impl EffectWindow {
     }
 
     fn apply_exile_if_leaves_replacement(&self, moves: &mut [(ObjectId, ObjectDestination)]) {
+        let evaluated = self.evaluated_characteristics().ok();
         for (obj_id, dest) in moves {
             if !matches!(dest, ObjectDestination::Exile)
                 && let Some(card) = self
@@ -279,6 +280,17 @@ impl EffectWindow {
                     .filter(|c| c.zone() == ObjectZone::Battlefield)
                 && (card.is_unearthed()
                     || card.has_corpse_return()
+                    || evaluated.as_ref().and_then(|e| e.get(*obj_id)).is_some_and(|v| {
+                        v.active_battlefield_rules().any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: crate::characteristics::StaticModifierRule::ExileSelfIfWouldLeaveBattlefield,
+                                    ..
+                                }
+                            )
+                        })
+                    })
                     || self.temporary_rules.iter().any(|active| {
                         matches!(
                             active.rule,
@@ -1307,7 +1319,7 @@ impl EffectWindow {
                         });
                 let mut deferred_self = false;
                 let mut already_exiled = Vec::new();
-                let to_move: Vec<(ObjectId, ObjectDestination)> = if skip_until_leaves {
+                let mut to_move: Vec<(ObjectId, ObjectDestination)> = if skip_until_leaves {
                     Vec::new()
                 } else {
                     let exile_eval = self.evaluated_characteristics()?;
@@ -1361,6 +1373,140 @@ impl EffectWindow {
                     };
                     let mut newly_exiled = Vec::new();
                     if !to_move.is_empty() {
+                        let evaluated = self.evaluated_characteristics().ok();
+                        let empty_excluded = BTreeSet::new();
+                        let zone_matches_kind =
+                            |z: ObjectZone, k: crate::program::SourceZoneKind| {
+                                matches!(
+                                    (z, k),
+                                    (
+                                        ObjectZone::Battlefield,
+                                        crate::program::SourceZoneKind::Battlefield
+                                    ) | (
+                                        ObjectZone::Graveyard(_),
+                                        crate::program::SourceZoneKind::Graveyard
+                                    ) | (ObjectZone::Hand(_), crate::program::SourceZoneKind::Hand)
+                                        | (
+                                            ObjectZone::Exile,
+                                            crate::program::SourceZoneKind::Exile
+                                        )
+                                        | (
+                                            ObjectZone::Command,
+                                            crate::program::SourceZoneKind::Command
+                                        )
+                                        | (
+                                            ObjectZone::Stack,
+                                            crate::program::SourceZoneKind::Stack
+                                        )
+                                        | (
+                                            ObjectZone::Library(_),
+                                            crate::program::SourceZoneKind::Library
+                                        )
+                                )
+                            };
+                        for (id, dest) in &mut to_move {
+                            let Some(card_obj) = self.window.cards().get(*id) else {
+                                continue;
+                            };
+                            if card_obj.card_id().is_none() {
+                                continue;
+                            }
+                            let Some(pub_dest) = (match *dest {
+                                ObjectDestination::Exile => {
+                                    Some(crate::program::PublicZoneDestination::Exile)
+                                }
+                                ObjectDestination::Graveyard => {
+                                    Some(crate::program::PublicZoneDestination::Graveyard)
+                                }
+                                _ => None,
+                            }) else {
+                                continue;
+                            };
+                            for active in &self.temporary_rules {
+                                if active.consumed {
+                                    continue;
+                                }
+                                let crate::program::TemporaryRuleKind::TemporaryZoneReplacement {
+                                    ability,
+                                    extra,
+                                } = &active.rule
+                                else {
+                                    continue;
+                                };
+                                if ability.destination != pub_dest
+                                    || ability.choice
+                                        != crate::program::ZoneReplacementChoice::Mandatory
+                                    || !matches!(
+                                        ability.actions,
+                                        crate::program::ZoneActionPredicate::Any
+                                            | crate::program::ZoneActionPredicate::AnyExceptCycleDiscard
+                                    )
+                                    || ability
+                                        .from_zone
+                                        .is_some_and(|k| !zone_matches_kind(card_obj.zone(), k))
+                                    || ability
+                                        .exclude_from_zone
+                                        .is_some_and(|k| zone_matches_kind(card_obj.zone(), k))
+                                {
+                                    continue;
+                                }
+                                let subject_ok = match &ability.subject {
+                                    crate::program::ZoneReplacementSubject::AnyObject => true,
+                                    crate::program::ZoneReplacementSubject::Matching {
+                                        filter,
+                                        owner_relation,
+                                    } => {
+                                        let owner_ok = match owner_relation {
+                                            None => true,
+                                            Some(crate::program::PlayerRelation::Controller) => {
+                                                card_obj.owner() == active.controller
+                                            }
+                                            Some(crate::program::PlayerRelation::Opponent) => {
+                                                card_obj.owner() != active.controller
+                                            }
+                                            Some(
+                                                crate::program::PlayerRelation::AnyParticipant,
+                                            ) => true,
+                                        };
+                                        let filter_ok = evaluated.as_ref().is_some_and(|eval| {
+                                            eval.get(*id).is_some_and(|view| {
+                                                self.matches_object_filter(
+                                                    **filter,
+                                                    view,
+                                                    active.controller,
+                                                    active.source_object,
+                                                    &empty_excluded,
+                                                    eval,
+                                                )
+                                            })
+                                        });
+                                        owner_ok && filter_ok
+                                    }
+                                    _ => false,
+                                };
+                                if subject_ok {
+                                    *dest = match ability.replace_with {
+                                        crate::program::PublicZoneDestination::Library => {
+                                            if extra.as_deref().and_then(|e| e.library_placement)
+                                                == Some(crate::program::LibraryPlacement::Bottom)
+                                            {
+                                                ObjectDestination::LibraryBottom
+                                            } else {
+                                                ObjectDestination::LibraryTop
+                                            }
+                                        }
+                                        crate::program::PublicZoneDestination::Exile => {
+                                            ObjectDestination::Exile
+                                        }
+                                        crate::program::PublicZoneDestination::Hand => {
+                                            ObjectDestination::Hand
+                                        }
+                                        _ => *dest,
+                                    };
+                                    break;
+                                }
+                            }
+                        }
                         let before = self.rules_snapshot(None)?;
                         let movements = self.move_zone_op_batch(&to_move)?;
                         newly_exiled = movements.iter().map(|m| m.after.id()).collect();
@@ -1751,7 +1897,9 @@ impl EffectWindow {
                 let mut nth_offset: Option<usize> = None;
                 let (dest, placement) = match effective_pos {
                     LibraryOrderPos::Top => (ObjectDestination::LibraryTop, LibraryPlacement::Top),
-                    LibraryOrderPos::Bottom | LibraryOrderPos::ShuffleInto => {
+                    LibraryOrderPos::Bottom
+                    | LibraryOrderPos::ShuffleInto
+                    | LibraryOrderPos::ShuffleIntoTransformed => {
                         (ObjectDestination::LibraryBottom, LibraryPlacement::Bottom)
                     }
                     LibraryOrderPos::BottomRandom => (
@@ -1786,15 +1934,20 @@ impl EffectWindow {
                 for id in selected {
                     if Some(id) == resolving_spell_id {
                         deferred_self = true;
-                        if matches!(effective_pos, LibraryOrderPos::ShuffleInto)
-                            && let Some(obj) = self.window.cards().get(id)
+                        if matches!(
+                            effective_pos,
+                            LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
+                        ) && let Some(obj) = self.window.cards().get(id)
                         {
                             shuffle_owners.insert(obj.owner());
                         }
                         continue;
                     }
                     if let Some(obj) = self.window.cards().get(id) {
-                        if matches!(effective_pos, LibraryOrderPos::ShuffleInto) {
+                        if matches!(
+                            effective_pos,
+                            LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
+                        ) {
                             shuffle_owners.insert(obj.owner());
                         }
                         if obj.zone() == ObjectZone::Library(obj.owner()) {
@@ -1809,6 +1962,9 @@ impl EffectWindow {
                         self.payloads.get_mut(&entry.id())
                 {
                     payload.library_on_resolve = Some(placement);
+                    if matches!(effective_pos, LibraryOrderPos::ShuffleIntoTransformed) {
+                        payload.shuffle_transformed_on_resolve = true;
+                    }
                     if let Some(sid) = resolving_spell_id {
                         moved_pre_ids.push(sid);
                         moved_ids.push(sid);
@@ -1825,7 +1981,7 @@ impl EffectWindow {
                         LibraryOrderPos::NthFromTop(_) => {
                             self.reorder_library_cards(owner, entry.id(), &ids, true, nth_offset)?;
                         }
-                        LibraryOrderPos::ShuffleInto => {
+                        LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed => {
                             self.reorder_library_cards(owner, entry.id(), &ids, false, None)?;
                         }
                     }
@@ -1836,6 +1992,11 @@ impl EffectWindow {
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    if matches!(effective_pos, LibraryOrderPos::ShuffleIntoTransformed) {
+                        for m in &movements {
+                            let _ = self.window.set_transformed_in_zone(m.after.id(), true);
+                        }
+                    }
                     moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(

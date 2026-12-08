@@ -2536,6 +2536,9 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::AssignDamageByManaValue => {
             json!({"tag":"AssignDamageByManaValue"})
         }
+        BlockingRestriction::BlockedOnlyBySameSector => {
+            json!({"tag":"BlockedOnlyBySameSector"})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }

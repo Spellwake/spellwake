@@ -9418,6 +9418,45 @@ fn lower_event_instead_into_program(
         );
     }
 
+    if condition.is_none()
+        && is_permanent
+        && matches!(
+            event,
+            v2::TriggerEvent::ZoneChange {
+                from: Some(v2::ZoneKind::Battlefield),
+                exclude_from: None,
+                to: None,
+                subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                by_controller_spell_or_ability: false,
+            }
+        )
+        && let [
+            v2::Effect::ZoneOp {
+                op:
+                    v2::ZoneOpKind::Exile {
+                        face_down: false,
+                        counters: None,
+                    },
+                subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                from,
+                to: None,
+                except: None,
+                count: None,
+                ..
+            },
+        ] = instead
+        && from.is_empty()
+    {
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: spellwake_engine::characteristics::StaticModifierRule::ExileSelfIfWouldLeaveBattlefield,
+            },
+            None,
+        );
+    }
+
     Err(LoweringError::Unsupported("v2:replacement-event-instead"))
 }
 
@@ -9953,6 +9992,7 @@ fn is_supported_inline_replacement_body_with(
                             | LibraryOrderPos::Bottom
                             | LibraryOrderPos::BottomRandom
                             | LibraryOrderPos::ShuffleInto
+                            | LibraryOrderPos::ShuffleIntoTransformed
                             | LibraryOrderPos::NthFromTop(_)
                     ),
                     _ => false,
@@ -11246,10 +11286,12 @@ fn try_lower_zone_replacement(
         && orig_dest == PublicZoneDestination::Graveyard
         && actions == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]));
     if replace_with == PublicZoneDestination::Library
-        && !(orig_dest == PublicZoneDestination::Graveyard
-            && (choice == ZoneReplacementChoice::Mandatory
-                || optional_discard_to_library
-                || optional_self_library_any))
+        && !(matches!(
+            orig_dest,
+            PublicZoneDestination::Graveyard | PublicZoneDestination::Exile
+        ) && (choice == ZoneReplacementChoice::Mandatory
+            || (orig_dest == PublicZoneDestination::Graveyard
+                && (optional_discard_to_library || optional_self_library_any))))
     {
         return Err(LoweringError::Unsupported(
             "v2:zone-replacement-library-scope",
@@ -12029,6 +12071,9 @@ pub(super) fn lower_damage_recipient(
             | v2::PlayerRef::EachOtherOpponent => Ok(StaticDamageRecipient::Opponents),
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                 Ok(StaticDamageRecipient::Players)
+            }
+            v2::PlayerRef::SubgameNonWinner | v2::PlayerRef::EachSubgameNonWinner => {
+                Ok(StaticDamageRecipient::SubgameNonWinners)
             }
             v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent => {
                 Ok(StaticDamageRecipient::TargetAny)

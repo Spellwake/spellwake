@@ -1264,6 +1264,131 @@ impl EffectWindow {
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::PassTheBall,
+                    ) => {
+                        let controller = entry.controller();
+                        let anchor = self
+                            .eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or(controller);
+                        let team: Vec<SeatId> = self
+                            .window
+                            .apnap_players()?
+                            .filter(|&seat| {
+                                crate::variants::are_teammates(&self.seat_teams, anchor, seat)
+                            })
+                            .collect();
+                        if team.len() < 2 {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_action_succeeded = false;
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let evaluated = self.evaluated_characteristics()?;
+                        let mut transfers: Vec<(ObjectId, SeatId, SeatId, bool)> = Vec::new();
+                        let mut labels: Vec<String> = Vec::new();
+                        let mut seen: BTreeSet<ObjectId> = BTreeSet::new();
+                        for perm in evaluated
+                            .objects
+                            .values()
+                            .filter(|p| p.zone == ObjectZone::Battlefield)
+                        {
+                            let Some(giver) = perm.controller else {
+                                continue;
+                            };
+                            if !team.contains(&giver) || !seen.insert(perm.object) {
+                                continue;
+                            }
+                            for &recipient in &team {
+                                if recipient != giver {
+                                    transfers.push((perm.object, giver, recipient, true));
+                                    labels.push(format!(
+                                        "Give {:?} (permanent) to seat {}",
+                                        perm.object, recipient.0
+                                    ));
+                                }
+                            }
+                        }
+                        for &holder in &team {
+                            for card_view in evaluated
+                                .objects
+                                .values()
+                                .filter(|c| c.zone == ObjectZone::Hand(holder))
+                            {
+                                let oid = card_view.object;
+                                if !seen.insert(oid) {
+                                    continue;
+                                }
+                                for &recipient in &team {
+                                    if recipient != holder {
+                                        transfers.push((oid, holder, recipient, false));
+                                        labels.push(format!(
+                                            "Give {:?} (hand) to seat {}",
+                                            oid, recipient.0
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        if transfers.is_empty() {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_action_succeeded = false;
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if let Some(idx) = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.chosen_option_index.take())
+                        {
+                            if let Some(&(obj_id, _giver, recipient, is_bf)) =
+                                transfers.get(usize::from(idx))
+                            {
+                                if is_bf {
+                                    self.modify_objects_for_duration(
+                                        entry,
+                                        index,
+                                        BTreeSet::from([obj_id]),
+                                        crate::characteristics::ResolvedParts(vec![
+                                            crate::characteristics::ResolvedPart::Control(
+                                                recipient,
+                                            ),
+                                        ]),
+                                        crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                        ctx.append,
+                                    )?;
+                                } else {
+                                    let _ = self.move_zone_op_batch(&[(
+                                        obj_id,
+                                        crate::object_identity::ObjectDestination::HandOf(
+                                            recipient,
+                                        ),
+                                    )])?;
+                                }
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_action_succeeded = true;
+                                }
+                            } else if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_action_succeeded = false;
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        Ok(StepOutcome::Pending(self.option_frame(
+                            entry.id(),
+                            index,
+                            controller,
+                            labels,
+                        )?))
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::NoteCharacteristic(action),
                     ) => {
                         let source_id = match entry.kind() {
@@ -4690,6 +4815,7 @@ impl EffectWindow {
                                             land_mana_abilities_only: false,
                                             bind_cast_as_spell: None,
                                             face_down_creature: false,
+                                            bonus_max_modes: 0,
                                         },
                                     ),
                                 ))

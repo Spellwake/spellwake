@@ -237,7 +237,10 @@ pub(super) fn validate_ability(
     if matches!(
         ability.actions,
         ZoneActionPredicate::Any | ZoneActionPredicate::AnyExceptCycleDiscard
-    ) && ability.destination == PublicZoneDestination::Graveyard
+    ) && (ability.destination == PublicZoneDestination::Graveyard
+        || (ability.destination == PublicZoneDestination::Exile
+            && ability.replace_with == PublicZoneDestination::Library
+            && ability.choice == ZoneReplacementChoice::Mandatory))
         && matches!(
             ability.replace_with,
             PublicZoneDestination::Exile

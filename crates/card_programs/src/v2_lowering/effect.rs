@@ -2063,6 +2063,10 @@ pub(crate) fn lower_effects_into(
 
         // 0e. Fuse `[CreateCopyOfCardWithName, Optional(GrantPlayPermission(TheCopy))]`
         //     (Garth One-Eye, Magar of the Magic Strings, CR 707.12 / CR 707.13).
+        if let Some(consumed) = mutation::try_lower_bidding_sequence(&effects[i..], acc, ctx)? {
+            i += consumed;
+            continue;
+        }
         if let Some(next_i) = try_lower_create_copy_of_card_with_name_pair(effects, i, acc, ctx)? {
             i = next_i;
             continue;
@@ -12854,6 +12858,37 @@ fn lower_one_effect(
             modifiers,
             exceptions,
         } => {
+            if ctx.in_trigger
+                && ctx.trigger_is_self_spell_countered_or_fizzled
+                && matches!(
+                    subject,
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell
+                        )
+                )
+            {
+                let copies = value::lower_value_expr(count, ctx)?;
+                let copy_ctrl = if *actor == v2::PlayerRef::You {
+                    None
+                } else {
+                    Some(atoms::lower_player_ref(*actor, acc, ctx)?)
+                };
+                acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                    target: StackTargetSelector::Source,
+                    op: StackOpKind::Copy {
+                        count: copies,
+                        may_choose_new_targets: true,
+                        interactive_retarget: false,
+                        ability_mode: false,
+                        copy_controller: copy_ctrl,
+                        exceptions: None,
+                        forced_target: None,
+                        forced_target_player: None,
+                    },
+                })));
+                return Ok(());
+            }
             let that_spell = v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell);
             let effective_subject = if ctx.in_trigger
                 && ctx.trigger_is_spell_cast
@@ -27083,6 +27118,7 @@ fn try_lower_copy_exiled_and_cast_up_to(
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
+                    bonus_max_modes: 0,
                 },
             )))],
         )),
@@ -33178,13 +33214,63 @@ fn try_fuse_temp_cast_permission_riders(
             condition:
                 v2::ConditionExpr::PriorActionMatched {
                     action: v2::PriorActionKind::CastThisWay,
-                    ..
+                    filter: prior_filter,
                 },
             then_body,
             else_body,
         }) = effects.get(i + 1)
         && else_body.is_empty()
     {
+        // 2-pre. Immediate cast + "If you cast a modal spell this way, you may choose an additional mode"
+        //        (`Your Wish Is My Command`).
+        if prior_filter
+            .predicates
+            .contains(&v2::FilterPredicate::Modal)
+            && let [
+                v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body: opt_modal_body,
+                },
+            ] = then_body.as_slice()
+            && matches!(
+                opt_modal_body.as_slice(),
+                [v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::ChooseAdditionalMode,
+                    duration: v2::Duration::Instant,
+                }]
+            )
+            && matches!(
+                scoped_body,
+                [v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body: opt_cast_body,
+                }] if matches!(
+                    opt_cast_body.as_slice(),
+                    [v2::Effect::MutatePlayer {
+                        player: v2::PlayerRef::You,
+                        mutation: v2::PlayerMutation::GrantPlayPermission { cast_only: true, .. },
+                        duration: v2::Duration::Instant,
+                    }]
+                )
+            )
+        {
+            let start_len = acc.instructions.len();
+            lower_one_effect(&effects[i], acc, ctx)?;
+            let mut patched = false;
+            for ins in &mut acc.instructions[start_len..] {
+                if let Instruction::StackOp(spec) = ins
+                    && let StackOpKind::ImmediateCast(imm) = &mut spec.op
+                {
+                    imm.bonus_max_modes = imm.bonus_max_modes.saturating_add(1);
+                    patched = true;
+                }
+            }
+            if !patched {
+                return Err(LoweringError::Unsupported("v2:player-mutation:wave3"));
+            }
+            return Ok(Some(2));
+        }
         // 2a. Osteomancer Adept: `Optional([GrantPlayPermission(cast_only, Group(flt in your GY)), AdditionalCost([cost])])`
         //     + `CastThisWay => EntersWithCounters(Finality, 1)`.
         if let [
@@ -46172,7 +46258,9 @@ fn try_lower_create_copy_of_card_with_name_pair(
         subject:
             subject @ (v2::SubjectRef::SelfObject
             | v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+                v2::AnaphoraRef::ExiledObject
+                | v2::AnaphoraRef::TheExiledCard
+                | v2::AnaphoraRef::ThatCard,
             )),
         count: v2::ValueExpr::Const(1),
         modifiers,
@@ -46185,7 +46273,12 @@ fn try_lower_create_copy_of_card_with_name_pair(
             ObjectQuery::Source
         } else {
             match ctx.last_moved_binding {
-                Some(slot) => ObjectQuery::Bound(slot),
+                Some(slot) => {
+                    if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)) {
+                        ctx.last_moved_binding = None;
+                    }
+                    ObjectQuery::Bound(slot)
+                }
                 None => ObjectQuery::LastMoved,
             }
         };
@@ -46255,6 +46348,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
+                    bonus_max_modes: 0,
                 },
             ))));
             ctx.cast_spell_in_body = true;
@@ -46352,6 +46446,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                 land_mana_abilities_only: false,
                 bind_cast_as_spell: None,
                 face_down_creature: false,
+                bonus_max_modes: 0,
             },
         ))));
         ctx.cast_spell_in_body = true;

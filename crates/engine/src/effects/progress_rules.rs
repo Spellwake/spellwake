@@ -404,12 +404,41 @@ impl EffectWindow {
                         append,
                     ));
                 }
+                let shuffle_transformed_card = match (self.payloads.get(&entry.id()), entry.kind())
+                {
+                    (Some(StackPayload::Instructions(payload)), StackKind::CardSpell(obj_id))
+                        if payload.shuffle_transformed_on_resolve =>
+                    {
+                        self.window
+                            .cards()
+                            .get(*obj_id)
+                            .and_then(|o| o.card_id().map(|cid| (o.owner(), cid)))
+                    }
+                    _ => None,
+                };
                 self.complete_at_cut(
                     &entry,
                     crate::occurrence::EntryCompletion::Resolved,
                     self.entry_exit(&entry, true),
                     &mut append,
                 )?;
+                if let Some((owner, cid)) = shuffle_transformed_card {
+                    let lib_obj = self
+                        .window
+                        .cards()
+                        .library(owner)
+                        .iter()
+                        .copied()
+                        .find(|&oid| {
+                            self.window
+                                .cards()
+                                .get(oid)
+                                .is_some_and(|o| o.card_id() == Some(cid))
+                        });
+                    if let Some(oid) = lib_obj {
+                        let _ = self.window.set_transformed_in_zone(oid, true);
+                    }
+                }
                 self.pending_work = None;
                 return Ok(RuleProgress::new(
                     self,

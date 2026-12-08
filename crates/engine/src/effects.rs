@@ -2015,6 +2015,7 @@ struct InstructionPayload {
     slot_target_lki: BTreeMap<TargetId, multi_target::SlotTargetLki>,
     return_to_hand_on_resolve: bool,
     library_on_resolve: Option<crate::program::LibraryPlacement>,
+    shuffle_transformed_on_resolve: bool,
     cannot_be_countered_by_temp: bool,
     reflexive_context: Option<ReflexiveTriggerContext>,
     copiable_traits: Option<CopiableSpellTraits>,
@@ -2124,6 +2125,7 @@ impl StackPayload {
             slot_target_lki: BTreeMap::new(),
             return_to_hand_on_resolve: false,
             library_on_resolve: None,
+            shuffle_transformed_on_resolve: false,
             cannot_be_countered_by_temp: false,
             reflexive_context: None,
             cascade: None,
@@ -2297,6 +2299,7 @@ struct ResolutionResults {
     last_nonland_discarded: u16,
     clash_state: Option<ClashState>,
     life_bid_state: Option<LifeBidState>,
+    pending_immediate_cast_card: Option<ObjectId>,
     secret_choice_state: Option<SecretChoiceState>,
     discover_state: Option<DiscoverState>,
     manifest_dread_candidates: Vec<ObjectId>,
@@ -2407,6 +2410,7 @@ impl Default for ResolutionResults {
             last_nonland_discarded: 0,
             clash_state: None,
             life_bid_state: None,
+            pending_immediate_cast_card: None,
             secret_choice_state: None,
             discover_state: None,
             manifest_dread_candidates: Vec::new(),
@@ -5306,6 +5310,7 @@ impl EffectWindow {
                     slot_target_lki: BTreeMap::new(),
                     return_to_hand_on_resolve: false,
                     library_on_resolve: None,
+                    shuffle_transformed_on_resolve: false,
                     cannot_be_countered_by_temp: false,
                     reflexive_context,
                     cascade: None,
@@ -12939,6 +12944,96 @@ impl EffectWindow {
             ObjectDestination::Hand
         } else {
             ObjectDestination::Graveyard
+        };
+        let destination = if let StackKind::CardSpell(object) = entry.kind()
+            && let Some(card_obj) = self.window.cards().get(*object)
+            && let Some(pub_dest) = match destination {
+                ObjectDestination::Graveyard => {
+                    Some(crate::program::PublicZoneDestination::Graveyard)
+                }
+                ObjectDestination::Exile => Some(crate::program::PublicZoneDestination::Exile),
+                _ => None,
+            } {
+            let evaluated = self.evaluated_characteristics().ok();
+            let empty_excluded = BTreeSet::new();
+            let mut replaced = destination;
+            for active in &self.temporary_rules {
+                if active.consumed {
+                    continue;
+                }
+                let crate::program::TemporaryRuleKind::TemporaryZoneReplacement { ability, extra } =
+                    &active.rule
+                else {
+                    continue;
+                };
+                if ability.destination != pub_dest
+                    || ability.choice != crate::program::ZoneReplacementChoice::Mandatory
+                    || !matches!(
+                        ability.actions,
+                        crate::program::ZoneActionPredicate::Any
+                            | crate::program::ZoneActionPredicate::AnyExceptCycleDiscard
+                    )
+                    || !matches!(
+                        ability.from_zone,
+                        None | Some(crate::program::SourceZoneKind::Stack)
+                    )
+                    || ability.exclude_from_zone == Some(crate::program::SourceZoneKind::Stack)
+                {
+                    continue;
+                }
+                let subject_ok = match &ability.subject {
+                    crate::program::ZoneReplacementSubject::AnyObject => true,
+                    crate::program::ZoneReplacementSubject::Matching {
+                        filter,
+                        owner_relation,
+                    } => {
+                        let owner_ok = match owner_relation {
+                            None => true,
+                            Some(crate::program::PlayerRelation::Controller) => {
+                                card_obj.owner() == active.controller
+                            }
+                            Some(crate::program::PlayerRelation::Opponent) => {
+                                card_obj.owner() != active.controller
+                            }
+                            Some(crate::program::PlayerRelation::AnyParticipant) => true,
+                        };
+                        let filter_ok = evaluated.as_ref().is_some_and(|eval| {
+                            eval.get(*object).is_some_and(|view| {
+                                self.matches_object_filter(
+                                    **filter,
+                                    view,
+                                    active.controller,
+                                    active.source_object,
+                                    &empty_excluded,
+                                    eval,
+                                )
+                            })
+                        });
+                        owner_ok && filter_ok
+                    }
+                    _ => false,
+                };
+                if subject_ok {
+                    replaced = match ability.replace_with {
+                        crate::program::PublicZoneDestination::Library => {
+                            if extra.as_deref().and_then(|e| e.library_placement)
+                                == Some(crate::program::LibraryPlacement::Bottom)
+                            {
+                                ObjectDestination::LibraryBottom
+                            } else {
+                                ObjectDestination::LibraryTop
+                            }
+                        }
+                        crate::program::PublicZoneDestination::Exile => ObjectDestination::Exile,
+                        crate::program::PublicZoneDestination::Hand => ObjectDestination::Hand,
+                        _ => replaced,
+                    };
+                    break;
+                }
+            }
+            replaced
+        } else {
+            destination
         };
         match entry.kind() {
             StackKind::CardSpell(object) => self.window.cards().get(*object).map(|_| destination),

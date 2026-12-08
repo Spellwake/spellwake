@@ -98,6 +98,7 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
         actor: SeatId,
+        bonus_max_modes: u8,
     ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
         let spec = definition
             .modes
@@ -227,6 +228,17 @@ impl EffectWindow {
                 }
             }
             (usize::from(spec.minimum), max_modes)
+        };
+        let bounds = if bonus_max_modes > 0 {
+            let boosted = bounds.1.saturating_add(usize::from(bonus_max_modes));
+            let capped = if spec.allow_repeat {
+                boosted
+            } else {
+                boosted.min(bodies.len())
+            };
+            (bounds.0, capped)
+        } else {
+            bounds
         };
         let is_random = spec.random
             || matches!(

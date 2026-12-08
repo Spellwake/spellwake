@@ -3742,6 +3742,13 @@ impl StackWindow {
     pub(crate) fn enter_transformed(&mut self, id: ObjectId) -> Result<(), StackWindowError> {
         Ok(self.cards.enter_transformed(id)?)
     }
+    pub(crate) fn set_transformed_in_zone(
+        &mut self,
+        id: ObjectId,
+        transformed: bool,
+    ) -> Result<(), StackWindowError> {
+        Ok(self.cards.set_transformed_in_zone(id, transformed)?)
+    }
     pub(crate) fn preview_adventure(&mut self, spell: ObjectId) -> Result<(), StackWindowError> {
         Ok(self.cards.select_adventure(spell)?)
     }

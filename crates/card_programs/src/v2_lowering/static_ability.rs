@@ -15698,6 +15698,24 @@ fn lower_rule_restriction_into_program(
                     }
                 }
             }
+            if matches!(subject, Some(v2::SubjectRef::Player(v2::PlayerRef::You)))
+                && matches!(
+                    combat_rule,
+                    v2::RuleRestrictionKind::CantAttackTarget(tgt)
+                        if matches!(tgt.as_ref(), v2::SubjectRef::SelfObject)
+                )
+            {
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CombatTargetRule {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector::default(),
+                        rule: spellwake_engine::characteristics::CombatTargetRule::ControllerCantBeAttacked,
+                    },
+                    cond,
+                );
+            }
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let prev_self = ctx.self_antecedent;
             if matches!(
@@ -16048,6 +16066,11 @@ fn lower_combat_rule_to_static_parts(
             cant_die: true,
             ..AbilityChange::default()
         })]),
+        v2::RuleRestrictionKind::BlockedOnlyBySameSector => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::BlockedOnlyBySameSector,
+            )])
+        }
         _ => Err(LoweringError::Unsupported("v2:static-rule-restriction")),
     }
 }
