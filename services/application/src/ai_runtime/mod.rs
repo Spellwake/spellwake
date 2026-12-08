@@ -9,6 +9,7 @@ pub mod codex_vision;
 pub mod compact;
 pub mod driver;
 pub mod knowledge;
+pub mod langfuse;
 pub mod lifecycle;
 pub mod provider;
 pub mod quota;
@@ -29,6 +30,9 @@ pub use driver::{AiRuntimeConfig, AiRuntimeService};
 pub use knowledge::{
     HistoricalRevealView, KnowledgeSource, KnownOpponentHandCard, RevealStatusView,
     SeatKnowledgeLedger, SeatKnowledgeView, VisibleLibraryCard, VisibleLibraryPosition,
+};
+pub use langfuse::{
+    AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
 };
 pub use lifecycle::AiControllerRegistry;
 pub use provider::{
