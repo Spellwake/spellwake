@@ -133,6 +133,7 @@ pub(in crate::native_game) fn spec() -> NativeInitialSpec {
             })
             .collect(),
         entropy: vec![0.into(); 200],
+        playing_for_ante: false,
     }
 }
 fn expected(reference: NativeArtifactRef) -> NativeInitialExpected {
@@ -276,6 +277,7 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
                         match card.zone {
                             NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                             NativeInitialZone::Command => ObjectDestination::Command,
+                            NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
                         },
                     )
                     .unwrap(),

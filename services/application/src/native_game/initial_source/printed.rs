@@ -53,6 +53,9 @@ impl PrintedCardIndex {
             if let Some(split) = root.split.as_ref() {
                 record(&split.left, oracle);
                 record(&split.right, oracle);
+                for extra in &split.extra_faces {
+                    record(extra, oracle);
+                }
             }
             if let Some(back) = root.back_face() {
                 record(back, oracle);
@@ -117,23 +120,31 @@ fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, Native
 fn split_characteristics(
     card: &InventoryCard,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
-    let [left, right] = card.faces.as_slice() else {
+    if card.faces.len() < 2 {
         return Err(NativeInitialError::Invalid);
-    };
-    let mut result = face_characteristics(left, None, None)?;
-    let right = face_characteristics(right, None, None)?;
+    }
+    let faces = card
+        .faces
+        .iter()
+        .map(|face| face_characteristics(face, None, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = faces[0].clone();
     result.name = card.name.clone();
-    result.type_line = format!("{} // {}", result.type_line, right.type_line);
-    result.rules_text = format!(
-        "{}
-//
-{}",
-        result.rules_text, right.rules_text
-    );
-    result.mana_cost = result
-        .mana_cost
-        .zip(right.mana_cost)
-        .map(|(left, right)| format!("{left} // {right}"));
+    result.type_line = faces
+        .iter()
+        .map(|face| face.type_line.as_str())
+        .collect::<Vec<_>>()
+        .join(" // ");
+    result.rules_text = faces
+        .iter()
+        .map(|face| face.rules_text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n//\n");
+    result.mana_cost = faces
+        .iter()
+        .map(|face| face.mana_cost.as_deref())
+        .collect::<Option<Vec<_>>>()
+        .map(|costs| costs.join(" // "));
     result
         .valid()
         .then_some(result)
@@ -275,19 +286,23 @@ impl NativeProgramSource {
                 };
                 (true, face)
             } else if let Some(split) = bound.program().split.as_ref()
-                && (split.left == *program || split.right == *program)
+                && let Some(face_idx) = if split.left == *program {
+                    Some(0)
+                } else if split.right == *program {
+                    Some(1)
+                } else {
+                    split
+                        .extra_faces
+                        .iter()
+                        .position(|extra| extra == program)
+                        .map(|idx| idx + 2)
+                }
             {
-                let [left, right] = card.faces.as_slice() else {
-                    return Err(NativeInitialError::Invalid);
-                };
-                (
-                    false,
-                    face_characteristics(
-                        if split.left == *program { left } else { right },
-                        None,
-                        None,
-                    )?,
-                )
+                let face = card
+                    .faces
+                    .get(face_idx)
+                    .ok_or(NativeInitialError::Invalid)?;
+                (false, face_characteristics(face, None, None)?)
             } else if bound.program().back_face() == Some(program)
                 || bound.program().adventure.as_deref() == Some(program)
                 || bound.program().prepare_spell.as_deref() == Some(program)
@@ -394,5 +409,48 @@ mod tests {
         source = card();
         source.faces.clear();
         assert!(characteristics(&source).is_err());
+    }
+    #[test]
+    fn three_way_split_characteristics_join_all_faces() {
+        let mut source = card();
+        source.name = "Who // What // When".into();
+        source.layout = "split".into();
+        source.faces = vec![
+            CatalogFace {
+                name: "Who".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Target player gains X life.".into()),
+                mana_cost: Some("{X}{W}".into()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "What".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Destroy target artifact.".into()),
+                mana_cost: Some("{2}{R}".into()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "When".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Counter target creature spell.".into()),
+                mana_cost: Some("{2}{U}".into()),
+                power: None,
+                toughness: None,
+            },
+        ];
+        let split = split_characteristics(&source).unwrap();
+        assert_eq!(split.name, "Who // What // When");
+        assert_eq!(split.type_line, "Instant // Instant // Instant");
+        assert_eq!(
+            split.mana_cost.as_deref(),
+            Some("{X}{W} // {2}{R} // {2}{U}")
+        );
+        assert_eq!(
+            split.rules_text,
+            "Target player gains X life.\n//\nDestroy target artifact.\n//\nCounter target creature spell."
+        );
     }
 }

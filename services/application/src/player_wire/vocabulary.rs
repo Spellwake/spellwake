@@ -139,6 +139,8 @@ pub enum PlayerZoneKind {
     Exile,
     Command,
     OutsideTheGame,
+    Ante,
+    AbsolutelyRemoved,
 }
 impl TryFrom<String> for PlayerZoneKind {
     type Error = InvalidPlayerWire;
@@ -152,6 +154,8 @@ impl TryFrom<String> for PlayerZoneKind {
             "exile" => Ok(Self::Exile),
             "command" => Ok(Self::Command),
             "outside-the-game" => Ok(Self::OutsideTheGame),
+            "ante" => Ok(Self::Ante),
+            "absolutely-removed" => Ok(Self::AbsolutelyRemoved),
             _ => Err(InvalidPlayerWire),
         }
     }

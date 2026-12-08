@@ -646,6 +646,20 @@ impl Projection<'_, '_> {
         ] {
             zones.push(self.zone(zone)?);
         }
+        for zone in [
+            ObjectZone::Ante,
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever,
+        ] {
+            if source
+                .execution()
+                .window()
+                .cards()
+                .iter()
+                .any(|card| card.zone() == zone)
+            {
+                zones.push(self.zone(zone)?);
+            }
+        }
         self.objects
             .sort_by(|left, right| left.handle.cmp(&right.handle));
         let mut players = vec![];
@@ -933,8 +947,9 @@ impl Projection<'_, '_> {
             ObjectZone::OutsideTheGame(seat) => {
                 (PlayerZoneKind::OutsideTheGame, Some(self.app_seat(seat)?))
             }
-            ObjectZone::Ante | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
-                return Err(NativeBridgeError::Unsupported.into());
+            ObjectZone::Ante => (PlayerZoneKind::Ante, None),
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                (PlayerZoneKind::AbsolutelyRemoved, None)
             }
         };
         let ids: Vec<_> = match zone {

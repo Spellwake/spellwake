@@ -670,6 +670,27 @@ impl NativeCandidate {
     pub fn into_state(self) -> GameState {
         self.next
     }
+    /// Register a validated card program in this candidate's named-card conjure catalog.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `program.names` is empty or `program` fails validation.
+    pub fn register_conjure_program(
+        &mut self,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.next.register_conjure_program(program)
+    }
+    /// Attach a shared pre-validated named-card conjure catalog to this opening candidate.
+    pub fn set_conjure_catalog(
+        &mut self,
+        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+    ) {
+        self.next.set_conjure_catalog(catalog);
+    }
+    /// Configure whether CR 407 ante rules are enabled on this opening candidate.
+    pub fn set_playing_for_ante(&mut self, enabled: bool) {
+        self.next.set_playing_for_ante(enabled);
+    }
 }
 
 /// One root owns one executor and its accepted boundary/continuation metadata.
@@ -846,6 +867,20 @@ impl GameState {
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
         self.execution.register_conjure_program(program)
+    }
+
+    /// Attach a shared pre-validated named-card conjure catalog to this game.
+    pub fn set_conjure_catalog(
+        &mut self,
+        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+    ) {
+        self.execution.set_conjure_catalog(catalog);
+    }
+
+    /// Whether `name` resolves in this game's conjure catalog or seeded card programs.
+    #[must_use]
+    pub fn has_conjure_program(&self, name: &str) -> bool {
+        self.execution.has_conjure_program(name)
     }
 
     /// Seat-to-team mapping for team-based variants.
@@ -1032,6 +1067,10 @@ impl GameState {
     /// Opt this game into CR 407 ante rules.
     pub fn enable_ante(&mut self) {
         self.execution.set_playing_for_ante(true);
+    }
+    /// Configure whether CR 407 ante rules are enabled for this game.
+    pub fn set_playing_for_ante(&mut self, enabled: bool) {
+        self.execution.set_playing_for_ante(enabled);
     }
     /// Whether CR 407 ante rules are enabled for this game.
     #[must_use]

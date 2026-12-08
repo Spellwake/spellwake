@@ -11,7 +11,10 @@ import {
   playerDecisionSchema,
   playerDecisionReferences,
   playerPromptDomainSchema,
+  playerPromptCategorySchema,
   playerPromptReplySchema,
+  playerCastFaceSchema,
+  playerZoneKindSchema,
   playerChoicePageSchema,
   playerChoiceQuerySchema,
   validPlayerDecision,
@@ -765,4 +768,239 @@ test("prompt distribute, battlefield-or-hand search, trigger-modes allowRepeat, 
     },
   });
   expect(validPlayerChoice(madnessNoXOffer, madnessWithX, viewer!, roster)).toBe(false);
+});
+
+test("wire parity covers discard-special-action, prompt text/artist/categories, split-extra, and ante/absolutely-removed zones", () => {
+  const viewer = "11111111-1111-4111-8111-111111111111";
+  const opponent = "22222222-2222-4222-8222-222222222222";
+  const roster = [viewer, opponent];
+  const basis = {
+    gameId: viewer,
+    contextId: opponent,
+    epoch: "0",
+    revision: "7",
+  };
+
+  // 1. DiscardSpecialAction
+  const discardSpecial = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "discard-special-action",
+      source: "vultures-hand-1",
+    },
+  });
+  expect(discardSpecial.action.kind).toBe("discard-special-action");
+
+  // 2. PlayerPromptCategory::{TabletopHonorSystem, Subgame, PhysicalFlip}
+  for (const category of [
+    "tabletop-honor-system",
+    "subgame",
+    "physical-flip",
+  ] as const) {
+    expect(playerPromptCategorySchema.parse(category)).toBe(category);
+  }
+
+  // 3. PlayerPromptDomain::{Text, Artist, ArtistExcluding} + PlayerPromptReply::Text
+  const textDomain = playerPromptDomainSchema.parse({
+    kind: "text",
+    prompt: "Name a favorite flavor word",
+  });
+  const artistDomain = playerPromptDomainSchema.parse({ kind: "artist" });
+  const artistExclDomain = playerPromptDomainSchema.parse({
+    kind: "artist-excluding",
+    excluded: "Mark Tedin",
+  });
+  expect(
+    playerPromptDomainSchema.safeParse({ kind: "text", prompt: "" }).success,
+  ).toBe(false);
+  expect(
+    playerPromptDomainSchema.safeParse({
+      kind: "artist-excluding",
+      excluded: "   ",
+    }).success,
+  ).toBe(false);
+  expect(
+    playerPromptReplySchema.safeParse({ kind: "text", value: "   " }).success,
+  ).toBe(false);
+  expect(
+    playerPromptReplySchema.safeParse({ kind: "text", value: "bad\0null" })
+      .success,
+  ).toBe(false);
+
+  const makePromptOffer = (
+    decision: string,
+    category: "tabletop-honor-system" | "subgame" | "physical-flip",
+    prompt: z.infer<typeof playerPromptDomainSchema>,
+  ) =>
+    playerDecisionSchema.parse({
+      basis,
+      decision,
+      respondingSeatIds: [viewer],
+      visibility: "public",
+      kind: "prompt-choice",
+      deadlineAt: null,
+      domain: { kind: "prompt-choice", category, prompt },
+    });
+
+  const textOffer = makePromptOffer(
+    "prompt-text",
+    "tabletop-honor-system",
+    textDomain,
+  );
+  const artistOffer = makePromptOffer("prompt-artist", "subgame", artistDomain);
+  const artistExclOffer = makePromptOffer(
+    "prompt-artist-excl",
+    "physical-flip",
+    artistExclDomain,
+  );
+  for (const offer of [textOffer, artistOffer, artistExclOffer]) {
+    expect(validPlayerDecision(offer, basis, viewer, roster)).toBe(true);
+    expect(
+      playerDecisionReferences(offer, new Set(), new Set(), roster),
+    ).toBe(true);
+  }
+
+  const makeTextReply = (decision: string, value: string) =>
+    playerCommandSchema.parse({
+      requestId: viewer,
+      basis,
+      action: {
+        kind: "choose",
+        decision,
+        response: {
+          kind: "prompt-choice",
+          reply: { kind: "text", value },
+        },
+      },
+    });
+  expect(
+    validPlayerChoice(
+      textOffer,
+      makeTextReply("prompt-text", "Sparkling"),
+      viewer,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    validPlayerChoice(
+      artistOffer,
+      makeTextReply("prompt-artist", "Rebecca Guay"),
+      viewer,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    validPlayerChoice(
+      artistExclOffer,
+      makeTextReply("prompt-artist-excl", "Rebecca Guay"),
+      viewer,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    validPlayerChoice(
+      artistExclOffer,
+      makeTextReply("prompt-artist-excl", "mark tedin"),
+      viewer,
+      roster,
+    ),
+  ).toBe(false);
+
+  // 4. PlayerCastFace::SplitExtra { index }
+  expect(playerCastFaceSchema.parse({ "split-extra": { index: 0 } })).toEqual({
+    "split-extra": { index: 0 },
+  });
+  expect(
+    playerCastFaceSchema.safeParse({ "split-extra": { index: 256 } }).success,
+  ).toBe(false);
+  const splitExtraCast = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "cast-with-resources",
+      face: { "split-extra": { index: 2 } },
+      source: "five-way-split",
+      target: null,
+      payment: null,
+      resources: [],
+    },
+  });
+  expect(splitExtraCast.action.kind).toBe("cast-with-resources");
+
+  // 5. PlayerZoneKind::{OutsideTheGame, Ante, AbsolutelyRemoved}
+  for (const zoneKind of [
+    "outside-the-game",
+    "ante",
+    "absolutely-removed",
+  ] as const) {
+    expect(playerZoneKindSchema.parse(zoneKind)).toBe(zoneKind);
+  }
+
+  const snapshot = playerSnapshotSchema.parse({
+    basis,
+    viewerSeatId: viewer,
+    throughEventSequence: "1",
+    players: [
+      {
+        seatId: viewer,
+        life: "20",
+        poison: "0",
+        counters: [],
+        manaPool: [],
+        handCount: "0",
+        libraryCount: "0",
+        eliminated: false,
+      },
+      {
+        seatId: opponent,
+        life: "20",
+        poison: "0",
+        counters: [],
+        manaPool: [],
+        handCount: "0",
+        libraryCount: "0",
+        eliminated: false,
+      },
+    ],
+    zones: [
+      { handle: "z-lib-a", zoneType: "library", ownerSeatId: viewer, visibility: "hidden", hiddenCount: "0" },
+      { handle: "z-hand-a", zoneType: "hand", ownerSeatId: viewer, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-gy-a", zoneType: "graveyard", ownerSeatId: viewer, visibility: "visible", objects: [], orderKnown: true },
+      { handle: "z-sb-a", zoneType: "outside-the-game", ownerSeatId: viewer, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-lib-b", zoneType: "library", ownerSeatId: opponent, visibility: "hidden", hiddenCount: "0" },
+      { handle: "z-hand-b", zoneType: "hand", ownerSeatId: opponent, visibility: "hidden", hiddenCount: "0" },
+      { handle: "z-gy-b", zoneType: "graveyard", ownerSeatId: opponent, visibility: "visible", objects: [], orderKnown: true },
+      { handle: "z-bf", zoneType: "battlefield", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-stack", zoneType: "stack", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: true },
+      { handle: "z-exile", zoneType: "exile", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-cmd", zoneType: "command", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-ante", zoneType: "ante", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: false },
+      { handle: "z-awol", zoneType: "absolutely-removed", ownerSeatId: null, visibility: "visible", objects: [], orderKnown: false },
+    ],
+    visibleObjects: [],
+    stack: [],
+    turn: {
+      number: "1",
+      activeSeatIds: [viewer],
+      phase: "precombat-main",
+      step: "precombat-main",
+      prioritySeatIds: [viewer],
+    },
+    decisions: [],
+  });
+  expect(
+    validPlayerSnapshot(snapshot, {
+      basis,
+      viewer,
+      roster,
+      throughSequence: "1",
+      visibleObjects: [],
+      knownIdentities: [],
+      orderedZones: ["z-gy-a", "z-gy-b", "z-stack"],
+      authorizedFullDisclosure: false,
+      creatureTypeMembers: [],
+      abilityBindings: [],
+    }),
+  ).toBe(true);
 });

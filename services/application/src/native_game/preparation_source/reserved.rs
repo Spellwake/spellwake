@@ -63,6 +63,8 @@ pub struct NativeReservedGameMetadata {
     #[serde(default)]
     pub planechase_enabled: bool,
     #[serde(default)]
+    pub playing_for_ante: bool,
+    #[serde(default)]
     pub range_of_influence: Option<u8>,
 }
 impl NativeReservedGameMetadata {

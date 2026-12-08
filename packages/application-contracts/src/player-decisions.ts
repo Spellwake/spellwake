@@ -360,6 +360,9 @@ export const playerPromptCategorySchema = z.enum([
   "search",
   "tribute",
   "clash",
+  "tabletop-honor-system",
+  "subgame",
+  "physical-flip",
   "custom",
 ]);
 export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
@@ -402,6 +405,17 @@ export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
     kind: z.literal("distribute"),
     candidates: z.array(playerHandleSchema).max(PLAYER_ITEMS).refine((xs) => uniquePlayerValues(xs, (x) => x)),
     total: z.number().int().min(0).max(65535),
+  }),
+  z.strictObject({
+    kind: z.literal("text"),
+    prompt: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
+  }),
+  z.strictObject({
+    kind: z.literal("artist"),
+  }),
+  z.strictObject({
+    kind: z.literal("artist-excluding"),
+    excluded: playerDisplayTextSchema(256).refine((v) => v.trim().length > 0),
   }),
 ]);
 export const playerDomainSchema = z.union([singleDomain,z.strictObject({
@@ -671,6 +685,13 @@ function allows(
       }
       if (p.kind === "card-name" && rep.kind === "card-name") {
         return rep.name.trim().length > 0;
+      }
+      if ((p.kind === "text" || p.kind === "artist") && rep.kind === "text") {
+        return rep.value.trim().length > 0;
+      }
+      if (p.kind === "artist-excluding" && rep.kind === "text") {
+        const trimmed = rep.value.trim();
+        return trimmed.length > 0 && trimmed.toLowerCase() !== p.excluded.trim().toLowerCase();
       }
       if (p.kind === "partition" && rep.kind === "partition") {
         if (rep.piles.length !== p.pileCount) return false;
@@ -1032,6 +1053,9 @@ export function playerDecisionReferences(
         case "options":
         case "number":
         case "card-name":
+        case "text":
+        case "artist":
+        case "artist-excluding":
           return true;
       }
     default:

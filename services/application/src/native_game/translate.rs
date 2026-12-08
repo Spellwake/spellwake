@@ -57,6 +57,7 @@ fn apply_cast_face(
     payment.split_half = match face {
         Some(PlayerCastFace::SplitLeft) => Some(SplitHalf::Left),
         Some(PlayerCastFace::SplitRight) => Some(SplitHalf::Right),
+        Some(PlayerCastFace::SplitExtra { index }) => Some(SplitHalf::Extra(index)),
         _ => None,
     };
     payment.fused = face == Some(PlayerCastFace::SplitBoth);
@@ -1661,6 +1662,9 @@ impl NativeScope<'_> {
             PlayerAction::PlayLand { source } => GameCommand::PlayLand {
                 land: self.object(source)?,
             },
+            PlayerAction::DiscardSpecialAction { source } => GameCommand::DiscardSpecialAction {
+                source: self.object(source)?,
+            },
             PlayerAction::PlayLandWithEntryColor { source, color } => {
                 GameCommand::PlayLandWithEntryColor {
                     land: self.object(source)?,
@@ -3180,6 +3184,13 @@ impl NativeScope<'_> {
                         }
                         PromptChoiceReply::Distribution(dist)
                     }
+                    (ResolvedPromptDomain::Text { .. }, PlayerPromptReply::Text { value }) => {
+                        PromptChoiceReply::Text(value.clone())
+                    }
+                    (
+                        ResolvedPromptDomain::Artist | ResolvedPromptDomain::ArtistExcluding(_),
+                        PlayerPromptReply::Text { value },
+                    ) => PromptChoiceReply::Artist(value.clone()),
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)
@@ -3365,14 +3376,36 @@ mod face_announcement_tests {
     fn player_face_choice_reaches_the_native_cast_announcement() {
         for (label, split, fused, disturb) in [
             (None, None, false, false),
-            (Some("split-left"), Some(SplitHalf::Left), false, false),
-            (Some("split-right"), Some(SplitHalf::Right), false, false),
-            (Some("split-both"), None, true, false),
-            (Some("disturb"), None, false, true),
+            (
+                Some(serde_json::json!("split-left")),
+                Some(SplitHalf::Left),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!("split-right")),
+                Some(SplitHalf::Right),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!({"split-extra": {"index": 0}})),
+                Some(SplitHalf::Extra(0)),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!({"split-extra": {"index": 2}})),
+                Some(SplitHalf::Extra(2)),
+                false,
+                false,
+            ),
+            (Some(serde_json::json!("split-both")), None, true, false),
+            (Some(serde_json::json!("disturb")), None, false, true),
         ] {
             let mut json = serde_json::json!({"kind":"cast-with-resources","source":"physical","target":null,"payment":null,"resources":[]});
             if let Some(label) = label {
-                json["face"] = label.into();
+                json["face"] = label;
             }
             let action: PlayerAction = serde_json::from_value(json).unwrap();
             let PlayerAction::CastWithResources { face, .. } = action else {
@@ -3385,5 +3418,14 @@ mod face_announcement_tests {
                 (split, fused, disturb)
             );
         }
+        let invalid = serde_json::json!({
+            "kind": "cast-with-resources",
+            "source": "physical",
+            "target": null,
+            "payment": null,
+            "resources": [],
+            "face": {"split-extra": {"index": 0, "extra": 1}}
+        });
+        assert!(serde_json::from_value::<PlayerAction>(invalid).is_err());
     }
 }

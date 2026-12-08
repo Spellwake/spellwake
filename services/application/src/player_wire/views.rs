@@ -809,7 +809,7 @@ impl PlayerSnapshot {
             || !list(&self.stack)
             || !list(&self.decisions)
             || self.zones.len() < 3 * f.roster.len() + 4
-            || self.zones.len() > 4 * f.roster.len() + 4
+            || self.zones.len() > 4 * f.roster.len() + 6
             || !unique(f.visible_objects.iter())
             || !unique(f.known_identities.iter())
             || !unique(f.ordered_zones.iter())

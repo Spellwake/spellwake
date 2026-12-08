@@ -288,6 +288,9 @@ pub struct NativeProgramSource {
     catalogue: std::collections::BTreeMap<OracleId, spellwake_content::InventoryCard>,
     meld_results: std::collections::BTreeMap<OracleId, (OracleId, spellwake_content::CatalogFace)>,
     printed_index: printed::PrintedCardIndex,
+    conjure_catalog: std::sync::OnceLock<
+        Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>>,
+    >,
     vocabulary: Arc<CreatureTypeVocabulary>,
     vocabulary_input: Box<[u8]>,
     program_identity_bytes: Box<[u8]>,
@@ -375,6 +378,7 @@ impl NativeProgramSource {
             catalogue,
             meld_results,
             printed_index,
+            conjure_catalog: std::sync::OnceLock::new(),
             vocabulary: Arc::new(native),
             vocabulary_input: vocabulary.into(),
             names,
@@ -470,6 +474,26 @@ impl NativeProgramSource {
     /// Whether this guarded pool materialized the requested rules identity.
     pub fn supports(&self, oracle: &OracleId) -> bool {
         self.registry.resolve(oracle).is_some()
+    }
+    /// Shared pre-validated named-card conjure catalog keyed by lowercase printed card name.
+    pub(super) fn conjure_catalog(
+        &self,
+    ) -> Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>> {
+        Arc::clone(self.conjure_catalog.get_or_init(|| {
+            let mut catalog = std::collections::BTreeMap::new();
+            for oracle in self.catalogue.keys() {
+                if let Some(bound) = self.registry.resolve(oracle) {
+                    let program = bound.program();
+                    for name in program.names.iter() {
+                        let key = name.as_str().trim().to_ascii_lowercase();
+                        if !key.is_empty() {
+                            catalog.insert(key, program.clone());
+                        }
+                    }
+                }
+            }
+            Arc::new(catalog)
+        }))
     }
     fn context(
         &self,

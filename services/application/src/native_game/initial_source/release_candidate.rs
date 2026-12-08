@@ -413,8 +413,9 @@ impl NativeProgramSource {
         Ok(Ok(counts))
     }
     /// Materialize an ordinary twenty-life constructed candidate from every reserved seat.
-    /// Main-deck occurrences keep their exact SQL entry and printing. Sideboards
-    /// remain in the retained selection. The caller owns release/profile admission.
+    /// Main-deck occurrences seed into `Library` and sideboard occurrences seed into
+    /// `OutsideTheGame` with their exact SQL entry and printing. The caller owns
+    /// release/profile admission.
     /// # Errors
     /// Rejects invalid selected decks or an invalid native opening.
     pub fn prepare_selected_constructed_opening(
@@ -471,6 +472,7 @@ impl NativeProgramSource {
                 participants,
                 first_player_seat_id,
                 entropy,
+                playing_for_ante: source.metadata().playing_for_ante,
             },
             selections,
         )
@@ -492,7 +494,12 @@ impl NativeProgramSource {
         )?;
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
-        for entry in entries.iter().filter(|e| e.section.as_str() == "main") {
+        for entry in entries {
+            let zone = match entry.section.as_str() {
+                "main" => NativeInitialZone::Library,
+                "sideboard" => NativeInitialZone::OutsideTheGame,
+                _ => continue,
+            };
             let quantity = entry
                 .quantity
                 .integer()
@@ -502,14 +509,16 @@ impl NativeProgramSource {
                 .map_err(|_| NativeInitialError::ForeignSource)?;
             cards.extend((0..quantity).map(|_| NativeInitialCard {
                 oracle_id: oracle_id.clone(),
-                zone: NativeInitialZone::Library,
+                zone,
             }));
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
-        for entry in custom_entries
-            .iter()
-            .filter(|e| e.section.as_str() == "main")
-        {
+        for entry in custom_entries {
+            let zone = match entry.section.as_str() {
+                "main" => NativeInitialZone::Library,
+                "sideboard" => NativeInitialZone::OutsideTheGame,
+                _ => continue,
+            };
             let quantity = entry
                 .quantity
                 .integer()
@@ -519,7 +528,7 @@ impl NativeProgramSource {
                 .map_err(|_| NativeInitialError::ForeignSource)?;
             cards.extend((0..quantity).map(|_| NativeInitialCard {
                 oracle_id: oracle_id.clone(),
-                zone: NativeInitialZone::Library,
+                zone,
             }));
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
@@ -763,7 +772,7 @@ mod tests {
     }
     #[test]
     #[ignore = "requires the genuine guarded catalogue and vocabulary"]
-    fn selected_library_preserves_occurrences_and_excludes_sideboard() {
+    fn selected_library_preserves_occurrences_and_seeds_sideboard_outside_the_game() {
         let source = super::super::tests::source(NativeProgramPool::KeywordGameplay);
         let entry = |id, oracle, section, quantity, basic| {
             let bytes = serde_json::to_vec(&json!({
@@ -785,17 +794,37 @@ mod tests {
         let (player, selection) = source
             .selected_constructed_participant("legacy", seat, &entries, &[], false)
             .unwrap();
-        assert_eq!(player.cards.len(), 60);
-        assert_eq!(selection.entry_ids.len(), 60);
+        assert_eq!(player.cards.len(), 64);
+        assert_eq!(selection.entry_ids.len(), 64);
         assert!(
             selection.entry_ids[..56]
                 .iter()
                 .all(|id| *id == entries[0].entry_id)
         );
         assert!(
-            selection.entry_ids[56..]
+            player.cards[..56]
+                .iter()
+                .all(|card| card.zone == NativeInitialZone::Library)
+        );
+        assert!(
+            selection.entry_ids[56..60]
+                .iter()
+                .all(|id| *id == entries[1].entry_id)
+        );
+        assert!(
+            player.cards[56..60]
+                .iter()
+                .all(|card| card.zone == NativeInitialZone::OutsideTheGame)
+        );
+        assert!(
+            selection.entry_ids[60..]
                 .iter()
                 .all(|id| *id == entries[2].entry_id)
+        );
+        assert!(
+            player.cards[60..]
+                .iter()
+                .all(|card| card.zone == NativeInitialZone::Library)
         );
         entries[2].unlimited_basic_land = true;
         assert!(

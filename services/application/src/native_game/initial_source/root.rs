@@ -30,6 +30,8 @@ pub enum NativeInitialZone {
     Library,
     /// Prepared command-zone card; no Commander/companion qualification implied.
     Command,
+    /// Sideboard / wishboard card seeded outside the game (CR 400.11).
+    OutsideTheGame,
 }
 impl TryFrom<String> for NativeInitialZone {
     type Error = NativeInitialError;
@@ -37,6 +39,7 @@ impl TryFrom<String> for NativeInitialZone {
         match v.as_str() {
             "library" => Ok(Self::Library),
             "command" => Ok(Self::Command),
+            "outside-the-game" => Ok(Self::OutsideTheGame),
             _ => Err(NativeInitialError::Invalid),
         }
     }
@@ -46,6 +49,7 @@ impl From<NativeInitialZone> for String {
         match v {
             NativeInitialZone::Library => "library",
             NativeInitialZone::Command => "command",
+            NativeInitialZone::OutsideTheGame => "outside-the-game",
         }
         .into()
     }
@@ -73,6 +77,7 @@ pub struct NativeInitialSpec {
     pub first_player_seat_id: Uuid,
     pub participants: Vec<NativeInitialParticipant>,
     pub entropy: Vec<NativeRevision>,
+    pub playing_for_ante: bool,
 }
 /// Original application identity selected by accepted database source.
 #[derive(Clone, Copy)]
@@ -170,6 +175,8 @@ struct Root {
     range_of_influence: Option<u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     seat_teams: BTreeMap<Uuid, u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    playing_for_ante: bool,
 }
 fn selected_object<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -288,12 +295,14 @@ impl Root {
                                 custom_commander_ci.extend(ci.iter().copied())
                             }
                             NativeInitialZone::Library => custom_library_ci.push(ci),
+                            NativeInitialZone::OutsideTheGame => {}
                         }
                         continue;
                     }
                     match card.zone {
                         NativeInitialZone::Library => library.push(card.oracle_id.clone()),
                         NativeInitialZone::Command => commanders.push(card.oracle_id.clone()),
+                        NativeInitialZone::OutsideTheGame => {}
                     }
                 }
                 if custom_commander_ci.is_empty() && custom_library_ci.is_empty() {
@@ -396,6 +405,7 @@ impl Root {
                 let destination = match card.zone {
                     NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                     NativeInitialZone::Command => ObjectDestination::Command,
+                    NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
                 };
                 let seeded = if let Some(custom_seed) = overlay.as_deref().and_then(|ov| {
                     ov.seed(&card.oracle_id, CardId(next_card), native_seat, destination)
@@ -474,7 +484,7 @@ impl Root {
         };
         let game = GameId(self.game_id.as_u128());
         let context = source.context(self.release_id, self.profile_id)?;
-        let candidate = if self.is_commander() {
+        let mut candidate = if self.is_commander() {
             let identities = self.commander_identities(source, overlay.as_deref(), &roster)?;
             GameState::initialize_commander_opening_with_identities(
                 game, context, setup, identities,
@@ -483,6 +493,17 @@ impl Root {
             GameState::initialize_opening(game, context, setup)
         }
         .map_err(|error| NativeInitialError::Native(Box::new(error)))?;
+        candidate.set_conjure_catalog(source.conjure_catalog());
+        if let Some(ov) = overlay.as_deref() {
+            for program in ov.programs() {
+                candidate
+                    .register_conjure_program(program.clone())
+                    .map_err(|_| NativeInitialError::Invalid)?;
+            }
+        }
+        if self.playing_for_ante {
+            candidate.set_playing_for_ante(true);
+        }
         let ids = self.ids();
         Ok(Initialized {
             candidate,
@@ -569,6 +590,7 @@ pub fn prepare_initial(
         table_variant: None,
         range_of_influence: None,
         seat_teams: BTreeMap::new(),
+        playing_for_ante: spec.playing_for_ante,
     };
     prepare_root(root, source)
 }
@@ -632,6 +654,7 @@ pub fn prepare_selected_initial(
             .then(|| r.profile.key.clone()),
         range_of_influence: r.range_of_influence,
         seat_teams: map_reserved_seat_teams(&r.seats),
+        playing_for_ante: spec.playing_for_ante || r.playing_for_ante,
     };
     prepare_root(root, source)
 }
@@ -793,6 +816,7 @@ pub fn prepare_reserved_commander_opening(
                 .then(|| r.profile.key.clone()),
             range_of_influence: r.range_of_influence,
             seat_teams: map_reserved_seat_teams(&r.seats),
+            playing_for_ante: r.playing_for_ante,
         },
         source,
     )

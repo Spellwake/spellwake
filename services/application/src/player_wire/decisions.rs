@@ -2016,7 +2016,10 @@ impl PlayerDecision {
                 }
                 PlayerPromptDomain::Options { .. }
                 | PlayerPromptDomain::Number { .. }
-                | PlayerPromptDomain::CardName { .. } => true,
+                | PlayerPromptDomain::CardName { .. }
+                | PlayerPromptDomain::Text { .. }
+                | PlayerPromptDomain::Artist
+                | PlayerPromptDomain::ArtistExcluding { .. } => true,
             },
             PlayerDomain::CombatDamage { sources } => sources
                 .iter()
@@ -2172,6 +2175,9 @@ pub enum PlayerPromptCategory {
     Search,
     Tribute,
     Clash,
+    TabletopHonorSystem,
+    Subgame,
+    PhysicalFlip,
     Custom,
 }
 /// Single generic domain payload for universal toolbox `PromptChoice`.
@@ -2217,6 +2223,13 @@ pub enum PlayerPromptDomain {
         candidates: Vec<PlayerHandle>,
         total: u16,
     },
+    Text {
+        prompt: String,
+    },
+    Artist,
+    ArtistExcluding {
+        excluded: String,
+    },
 }
 impl PlayerPromptDomain {
     fn valid(&self) -> bool {
@@ -2255,6 +2268,11 @@ impl PlayerPromptDomain {
                 ..
             } => list(candidates) && unique(candidates.iter()) && (2..=16).contains(pile_count),
             Self::Distribute { candidates, .. } => list(candidates) && unique(candidates.iter()),
+            Self::Text { prompt } => !prompt.is_empty() && display_text(prompt, 1024),
+            Self::Artist => true,
+            Self::ArtistExcluding { excluded } => {
+                !excluded.trim().is_empty() && display_text(excluded, 256)
+            }
         }
     }
     fn allows(&self, reply: &PlayerPromptReply) -> bool {
@@ -2302,6 +2320,13 @@ impl PlayerPromptDomain {
             }
             (Self::CardName { .. }, PlayerPromptReply::CardName { name }) => {
                 !name.trim().is_empty()
+            }
+            (Self::Text { .. } | Self::Artist, PlayerPromptReply::Text { value }) => {
+                !value.trim().is_empty()
+            }
+            (Self::ArtistExcluding { excluded }, PlayerPromptReply::Text { value }) => {
+                let trimmed = value.trim();
+                !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(excluded.trim())
             }
             (
                 Self::Partition {

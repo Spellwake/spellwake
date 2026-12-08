@@ -24,11 +24,12 @@ pub enum PlayerHybridSide {
 
 /// Face proposed for a cast from hand, graveyard, or an offered spell permission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PlayerCastFace {
     SplitLeft,
     SplitRight,
     SplitBoth,
+    SplitExtra { index: u8 },
     Disturb,
     ModalBack,
     Prototype,
@@ -1980,6 +1981,9 @@ pub enum PlayerAction {
         source: PlayerHandle,
         reveal: Option<PlayerHandle>,
     },
+    DiscardSpecialAction {
+        source: PlayerHandle,
+    },
     Pass {},
     Choose {
         decision: PlayerHandle,
@@ -2205,6 +2209,9 @@ pub enum PlayerPromptReply {
     Distribution {
         allocations: Vec<(PlayerHandle, u16)>,
     },
+    Text {
+        value: String,
+    },
 }
 impl PlayerPromptReply {
     pub(super) fn valid(&self) -> bool {
@@ -2222,6 +2229,9 @@ impl PlayerPromptReply {
             Self::Distribution { allocations } => {
                 let handles: Vec<_> = allocations.iter().map(|(h, _)| h).collect();
                 handles.len() <= 256 && unique(handles.iter().copied())
+            }
+            Self::Text { value } => {
+                !value.trim().is_empty() && value.len() <= 1024 && !value.contains('\0')
             }
         }
     }

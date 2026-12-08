@@ -81,7 +81,8 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
             }
             crate::player_wire::PlayerPromptReply::Players { .. }
             | crate::player_wire::PlayerPromptReply::Number { .. }
-            | crate::player_wire::PlayerPromptReply::CardName { .. } => {}
+            | crate::player_wire::PlayerPromptReply::CardName { .. }
+            | crate::player_wire::PlayerPromptReply::Text { .. } => {}
         },
         PlayerChoice::Objects { objects } | PlayerChoice::Ordering { ordered: objects } => {
             out.extend(objects);
@@ -297,7 +298,8 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
         | PlayerAction::Suspend { source, .. }
         | PlayerAction::Plot { source, .. }
         | PlayerAction::PlayLandWithEntryColor { source, .. }
-        | PlayerAction::PlayLand { source } => {
+        | PlayerAction::PlayLand { source }
+        | PlayerAction::DiscardSpecialAction { source } => {
             out.insert(source);
         }
         PlayerAction::PlayLandWithEntryReveal { source, reveal } => {

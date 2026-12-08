@@ -212,6 +212,8 @@ pub struct PreparationRoom {
     #[serde(default)]
     pub planechase_enabled: bool,
     #[serde(default)]
+    pub playing_for_ante: bool,
+    #[serde(default)]
     pub range_of_influence: Option<u8>,
 }
 /// Exact222 source terms, shared later by preparation and original execution.

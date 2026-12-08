@@ -291,6 +291,7 @@ impl SelectedRoot {
                 let expected = match card.zone {
                     super::NativeInitialZone::Library => "main",
                     super::NativeInitialZone::Command => "commander",
+                    super::NativeInitialZone::OutsideTheGame => "sideboard",
                 };
                 if section != expected {
                     return Err(NativeInitialError::ForeignSource);

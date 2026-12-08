@@ -58,6 +58,10 @@ pub struct NativeProgramOverlay {
 }
 
 impl NativeProgramOverlay {
+    /// Borrow compiled custom card programs in this overlay for conjure catalog registration.
+    pub(super) fn programs(&self) -> impl Iterator<Item = &Program> {
+        self.programs.values().map(Arc::as_ref)
+    }
     /// Recompile and verify every frozen custom card snapshot against `vocabulary`.
     ///
     /// Fails closed if any card fails Stage 2 playability, mismatches its recorded `rules_sha256`,

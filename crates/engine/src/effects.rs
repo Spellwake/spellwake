@@ -3732,6 +3732,15 @@ impl EffectWindow {
         }
         Ok(())
     }
+    /// Attach a shared pre-validated named-card conjure catalog to this window.
+    pub fn set_conjure_catalog(&mut self, catalog: Arc<BTreeMap<String, Program>>) {
+        self.conjure_catalog = catalog;
+    }
+    /// Whether `name` resolves in this window's conjure catalog or seeded card programs.
+    #[must_use]
+    pub fn has_conjure_program(&self, name: &str) -> bool {
+        self.lookup_conjure_program(name).is_some()
+    }
     /// Resolve a card name for `PlayerMutation::ConjureCards`: first consult the explicit
     /// `conjure_catalog`, then fall back to any matching printed `Program` already in the game.
     pub(crate) fn lookup_conjure_program(&self, name: &str) -> Option<Program> {

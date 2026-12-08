@@ -1910,7 +1910,11 @@ impl Projection<'_, '_> {
                     PlayerDomain::CombatDamage { sources },
                 )
             }
-            RuleFrame::Opening(OpeningDecision::Declare { can_mulligan, .. }) => {
+            RuleFrame::Opening(OpeningDecision::Declare {
+                player,
+                can_mulligan,
+                ..
+            }) => {
                 let mut options = vec![self.option(
                     NativeReference::Mulligan(MulliganChoice::Keep),
                     "Keep".into(),
@@ -1920,6 +1924,12 @@ impl Projection<'_, '_> {
                         NativeReference::Mulligan(MulliganChoice::Mulligan),
                         "Mulligan".into(),
                     )?);
+                    if self.scope.has_mulligan_exile_hand_draw(*player) {
+                        options.push(self.option(
+                            NativeReference::Mulligan(MulliganChoice::ExileHandAndDraw),
+                            "Exile hand and draw".into(),
+                        )?);
+                    }
                 }
                 (
                     DecisionKind::Mulligan,
@@ -2293,10 +2303,12 @@ impl Projection<'_, '_> {
                     ChoiceCategory::Search => PlayerPromptCategory::Search,
                     ChoiceCategory::Tribute => PlayerPromptCategory::Tribute,
                     ChoiceCategory::Clash => PlayerPromptCategory::Clash,
-                    ChoiceCategory::Custom(_)
-                    | ChoiceCategory::TabletopHonorSystem
-                    | ChoiceCategory::Subgame
-                    | ChoiceCategory::PhysicalFlip => PlayerPromptCategory::Custom,
+                    ChoiceCategory::TabletopHonorSystem => {
+                        PlayerPromptCategory::TabletopHonorSystem
+                    }
+                    ChoiceCategory::Subgame => PlayerPromptCategory::Subgame,
+                    ChoiceCategory::PhysicalFlip => PlayerPromptCategory::PhysicalFlip,
+                    ChoiceCategory::Custom(_) => PlayerPromptCategory::Custom,
                 };
                 let prompt = match &frame.domain {
                     ResolvedPromptDomain::Objects {
@@ -2477,10 +2489,14 @@ impl Projection<'_, '_> {
                             total: *total,
                         }
                     }
-                    ResolvedPromptDomain::Artist
-                    | ResolvedPromptDomain::ArtistExcluding(_)
-                    | ResolvedPromptDomain::Text { .. } => {
-                        return Err(NativeBridgeError::Unsupported.into());
+                    ResolvedPromptDomain::Text { prompt } => PlayerPromptDomain::Text {
+                        prompt: prompt.clone(),
+                    },
+                    ResolvedPromptDomain::Artist => PlayerPromptDomain::Artist,
+                    ResolvedPromptDomain::ArtistExcluding(excluded) => {
+                        PlayerPromptDomain::ArtistExcluding {
+                            excluded: excluded.clone(),
+                        }
                     }
                 };
                 (
