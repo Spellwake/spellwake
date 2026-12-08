@@ -4807,6 +4807,7 @@ pub(crate) fn lower_static_into_program(
                         exclude_source: false,
                         count_expr: None,
                         share_card_type: false,
+                distinct_names: false,
                     }
                 }
                 _ => {
@@ -7154,6 +7155,20 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
+        v2::StaticAbility::MayActivateAbilitiesFromZone {
+            player,
+            subject: v2::SubjectRef::SelfObject,
+            zone,
+        } if zone.zone == v2::ZoneKind::Hand => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::MayActivateAbilitiesFromHand {
+                    owner_only: matches!(player, v2::PlayerRef::ItsOwner),
+                },
+            },
+            None,
+        ),
         v2::StaticAbility::ActivateAugmentAsInstant
         | v2::StaticAbility::CanPlayOnlyFirstCardOfProgram(_)
         | v2::StaticAbility::AnimateLibrary { .. }
@@ -16145,9 +16160,9 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::PlaysWithHandRevealed => {
             let scope = match player {
                 v2::PlayerRef::You => PlayerRelation::Controller,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                    PlayerRelation::Opponent
-                }
+                v2::PlayerRef::AnyOpponent
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::ThatPlayer => PlayerRelation::Opponent,
                 v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                     PlayerRelation::AnyParticipant
                 }
@@ -16424,9 +16439,9 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::CantCycle => {
             let rel = match player {
                 v2::PlayerRef::You => PlayerRelation::Controller,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                    PlayerRelation::Opponent
-                }
+                v2::PlayerRef::AnyOpponent
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::ThatPlayer => PlayerRelation::Opponent,
                 v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                     PlayerRelation::AnyParticipant
                 }
@@ -16583,8 +16598,13 @@ fn lower_player_restriction_into_program(
                 "v2:static-attack-only-chosen-direction",
             ));
         }
+        v2::PlayerRestrictionKind::CantCastSelf => StaticContinuousAbility::Modifier {
+            id: ctx.alloc_static_id(),
+            rule: StaticModifierRule::CantCastSource {
+                holder_only: matches!(player, v2::PlayerRef::ThatPlayer),
+            },
+        },
         v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. }
-        | v2::PlayerRestrictionKind::CantCastSelf
         | v2::PlayerRestrictionKind::CantAttack
         | v2::PlayerRestrictionKind::CantBlock => {
             return Err(LoweringError::Unsupported(
@@ -24192,6 +24212,14 @@ fn lower_temp_player_restriction(
                 },
             }
         }
+        v2::PlayerRestrictionKind::CantAttack => TemporaryRuleKind::TemporaryPlayerRestriction {
+            players,
+            kind: spellwake_engine::program::TempPlayerRestrictionKind::CantAttack,
+        },
+        v2::PlayerRestrictionKind::CantBlock => TemporaryRuleKind::TemporaryPlayerRestriction {
+            players,
+            kind: spellwake_engine::program::TempPlayerRestrictionKind::CantBlock,
+        },
         v2::PlayerRestrictionKind::CastOnlyAsSorcery
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
         | v2::PlayerRestrictionKind::NoMaxHandSize
@@ -24212,9 +24240,7 @@ fn lower_temp_player_restriction(
         | v2::PlayerRestrictionKind::CantCastSelf
         | v2::PlayerRestrictionKind::MayDrawFromAnywhereInLibrary
         | v2::PlayerRestrictionKind::IgnoreSorceryActivationRestriction
-        | v2::PlayerRestrictionKind::CantAttackWithCreatureCountParity { .. }
-        | v2::PlayerRestrictionKind::CantAttack
-        | v2::PlayerRestrictionKind::CantBlock => {
+        | v2::PlayerRestrictionKind::CantAttackWithCreatureCountParity { .. } => {
             return Err(LoweringError::Unsupported("v2:temp-player-restriction"));
         }
     };

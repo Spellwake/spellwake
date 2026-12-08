@@ -395,6 +395,8 @@ pub enum SourceStateExpr {
     DonorControlledByController,
     /// `1` if the source spell/permanent was kicked with printed kicker index `usize`, else `0`.
     KickedIndex(usize),
+    /// `1` if the ability source is in a hand belonging to an opponent of its owner, else `0` (e.g. `X`).
+    InOwnersOpponentHand,
 }
 
 /// Coarse turn phase tested by [`PlayerStatExpr::IsInPhase`].
@@ -2146,7 +2148,8 @@ impl ValueExpr {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer
-                    | super::AffectedPlayers::YourTeam => true,
+                    | super::AffectedPlayers::YourTeam
+                    | super::AffectedPlayers::StonedPlayers => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => world_player(*p),
@@ -2619,7 +2622,8 @@ impl ValueExpr {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer
-                    | super::AffectedPlayers::YourTeam => true,
+                    | super::AffectedPlayers::YourTeam
+                    | super::AffectedPlayers::StonedPlayers => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => trig_player(*p),

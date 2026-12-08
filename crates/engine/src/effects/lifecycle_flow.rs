@@ -199,6 +199,7 @@ impl EffectWindow {
                     crate::program::AffectedPlayers::YourTeam => {
                         crate::variants::are_teammates(&self.seat_teams, rule_ctrl, active)
                     }
+                    crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(active),
                     crate::program::AffectedPlayers::EachPlayer => true,
                     _ => false,
                 }),
@@ -303,6 +304,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachOpponent => rule_ctrl != active,
                         crate::program::AffectedPlayers::YourTeam => {
                             crate::variants::are_teammates(&self.seat_teams, rule_ctrl, active)
+                        }
+                        crate::program::AffectedPlayers::StonedPlayers => {
+                            self.is_player_stoned(active)
                         }
                         crate::program::AffectedPlayers::EachPlayer => true,
                         _ => false,
@@ -667,6 +671,7 @@ impl EffectWindow {
                 next.characteristics.expire_at_end_step_start(active);
                 next.temporary_rules
                     .retain(|rule| !rule.duration.expires_at_end_step_start(active));
+                next.sync_stoned_players();
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,
@@ -678,6 +683,7 @@ impl EffectWindow {
                 next.characteristics.expire_at_upkeep_start(active);
                 next.temporary_rules
                     .retain(|rule| !rule.duration.expires_at_upkeep_start(active));
+                next.sync_stoned_players();
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,
@@ -690,6 +696,7 @@ impl EffectWindow {
                 next.characteristics.expire_at_upkeep_end(active, turn_no);
                 next.temporary_rules
                     .retain(|rule| !rule.duration.expires_at_upkeep_end(active, turn_no));
+                next.sync_stoned_players();
             }
         }
         if let Some(ended) = previous.filter(|_| {
@@ -905,6 +912,7 @@ impl EffectWindow {
             }
             next.temporary_rules
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
+            next.sync_stoned_players();
             next.triggers
                 .expire_delayed_event_triggers_at_turn_start(active, position.number);
             next.timed_skip_steps
@@ -1415,6 +1423,7 @@ impl EffectWindow {
         next.characteristics.expire_at_end_of_combat();
         next.temporary_rules
             .retain(|rule| !rule.duration.expires_at_end_of_combat());
+        next.sync_stoned_players();
         next.triggers
             .expire_delayed_event_triggers_at_end_of_combat();
         next.emit_from(

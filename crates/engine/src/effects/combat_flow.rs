@@ -389,7 +389,7 @@ impl EffectWindow {
                     kind: crate::program::TempPlayerRestrictionKind::CantAttack,
                     ..
                 }
-            ) && active.resolved_players.contains(&actor)
+            ) && self.temporary_rule_applies_to_player(active, actor)
         }) {
             return Ok(Vec::new());
         }

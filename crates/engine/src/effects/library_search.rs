@@ -881,6 +881,7 @@ impl EffectWindow {
                 AffectedPlayers::YourTeam => {
                     crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
                 }
+                AffectedPlayers::StonedPlayers => self.is_player_stoned(searcher),
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
@@ -934,6 +935,7 @@ impl EffectWindow {
             AffectedPlayers::YourTeam => {
                 crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
             }
+            AffectedPlayers::StonedPlayers => self.is_player_stoned(searcher),
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
             | AffectedPlayers::OpponentsOf(_)

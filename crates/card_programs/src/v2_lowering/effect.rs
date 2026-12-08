@@ -1116,6 +1116,344 @@ fn try_lower_push_your_luck_coin_flip(
     Ok(Some(effects.len()))
 }
 
+/// Lower a Tabletop Honor System "call someone and ask them to choose one; if they don't answer,
+/// an opponent chooses one" modal sequence (`Phone a Friend`):
+/// `[AskPersonOutsideTheGame { CallAndChooseMode }, BranchCondition(BystanderAnswered { expected: false }), mode_effects...]`.
+fn try_lower_call_and_choose_mode_sequence(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if effects.len() < 3 {
+        return Ok(None);
+    }
+    if !matches!(
+        &effects[0],
+        v2::Effect::AskPersonOutsideTheGame {
+            prompt: v2::BystanderPromptKind::CallAndChooseMode
+        }
+    ) {
+        return Ok(None);
+    }
+    let v2::Effect::BranchCondition {
+        condition: v2::ConditionExpr::BystanderAnswered { expected: false },
+        then_body,
+        else_body,
+    } = &effects[1]
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty()
+        || !matches!(
+            then_body.as_slice(),
+            [v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::AnyOpponent,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(_)),
+            }]
+        )
+    {
+        return Ok(None);
+    }
+    ctx.require_tabletop_honor_system()?;
+
+    // Group trailing modal effects into discrete mode bodies: a `ChooseObject` followed by
+    // an anaphoric effect (`CreateToken(CopyOf(It))`, etc.) belongs to the same mode.
+    let tail = &effects[2..];
+    let mut mode_slices: Vec<&[v2::Effect]> = Vec::new();
+    let mut i = 0;
+    while i < tail.len() {
+        if matches!(
+            &tail[i],
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(_),
+                ..
+            }
+        ) && i + 1 < tail.len()
+        {
+            mode_slices.push(&tail[i..i + 2]);
+            i += 2;
+        } else {
+            mode_slices.push(&tail[i..i + 1]);
+            i += 1;
+        }
+    }
+    if mode_slices.is_empty() {
+        return Ok(None);
+    }
+
+    // Rewrite `TargetObject` inside a deferred resolution-time mode branch into a `PromptChoice`
+    // over matching battlefield permanents (since the mode isn't known until resolution time).
+    let mut mode_bodies: Vec<ExecutableBody> = Vec::with_capacity(mode_slices.len());
+    let mut labels: Vec<String> = Vec::with_capacity(mode_slices.len());
+    for (idx, slice) in mode_slices.iter().enumerate() {
+        let label = ((b'A' + (idx as u8)) as char).to_string();
+        labels.push(label);
+        let mut branch_acc = BodyAcc::new();
+        let saved_moved = ctx.last_moved_binding;
+        let saved_has_obj = ctx.has_object_target;
+        let mut rewritten: Vec<v2::Effect> = Vec::with_capacity(slice.len());
+        for eff in *slice {
+            match eff {
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::TargetObject { filter, .. },
+                    mutation,
+                    duration,
+                } => {
+                    let eng_flt = filter::lower_object_filter(filter, ctx)?;
+                    let pick_slot = ctx.alloc_binding()?;
+                    branch_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Objects {
+                            query: ObjectQuery::zone(QueryZone::Battlefield, eng_flt),
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: pick_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    ctx.last_moved_binding = Some(pick_slot);
+                    rewritten.push(v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        mutation: mutation.clone(),
+                        duration: duration.clone(),
+                    });
+                }
+                v2::Effect::PromptChoice {
+                    chooser,
+                    kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetObject { filter, .. }),
+                } => {
+                    let eng_flt = filter::lower_object_filter(filter, ctx)?;
+                    let pick_slot = ctx.alloc_binding()?;
+                    let ps = lower_player_selector(*chooser, &mut branch_acc, ctx)?;
+                    branch_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: ps,
+                        domain: PromptDomain::Objects {
+                            query: ObjectQuery::zone(QueryZone::Battlefield, eng_flt),
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: pick_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    ctx.last_moved_binding = Some(pick_slot);
+                }
+                other => rewritten.push(other.clone()),
+            }
+        }
+        lower_effects_into(&rewritten, &mut branch_acc, ctx)?;
+        ctx.last_moved_binding = saved_moved;
+        ctx.has_object_target = saved_has_obj;
+        mode_bodies.push(branch_acc.into_body()?);
+    }
+
+    let answered_slot = ctx.alloc_binding()?;
+    let answered_mode_slot = ctx.alloc_binding()?;
+    let opp_pick_slot = ctx.alloc_binding()?;
+    let opp_mode_slot = ctx.alloc_binding()?;
+
+    let base_idx = acc.instructions.len();
+    // base_idx + 0: THS Yes/No prompt -> answered_slot
+    // base_idx + 1: BranchCondition(BoundBool(answered_slot)) -> if false jump to base_idx + 4
+    // base_idx + 2: Controller records friend's chosen mode (THS) with option_branches
+    // base_idx + 3: BranchCondition(Always(false)) -> jump to base_idx + 6 (end)
+    // base_idx + 4: Pick an opponent (auto_resolve_trivial: true) -> opp_pick_slot
+    // base_idx + 5: Chosen opponent chooses mode (Generic) with option_branches
+    let unanswered_idx = base_idx + 4;
+    let end_idx = base_idx + 6;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::yes_no("Call someone outside the game. Did they answer?"),
+        category: ChoiceCategory::TabletopHonorSystem,
+        bind_to: answered_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::BoundBool(answered_slot)),
+        destination: unanswered_idx,
+    });
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::Options {
+            labels: labels.clone(),
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::TabletopHonorSystem,
+        bind_to: answered_mode_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: mode_bodies.clone(),
+    })));
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Always(false)),
+        destination: end_idx,
+    });
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::player(true),
+        category: ChoiceCategory::Generic,
+        bind_to: opp_pick_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: true,
+        option_branches: Vec::new(),
+    })));
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Bound(opp_pick_slot),
+        domain: PromptDomain::Options {
+            labels,
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: opp_mode_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: mode_bodies,
+    })));
+    ctx.bindings.last_bystander_binding = Some(answered_slot);
+    ctx.bindings.last_tabletop_yes_no_binding = Some(answered_slot);
+    Ok(Some(effects.len()))
+}
+
+/// Collapse `[PromptChoice(ChooseBranch([branch_a, [GrantPlayPermission(cast_only: true, subject, free: false)]])),
+/// BranchCondition(PriorActionMatched(CastThisWay) -> [GrantPlayPermission(cast_only: true, It, free: true)])]`
+/// (`X`: "You may play a land or cast a spell from the hand X is in. If you cast a spell this way,
+/// you cast it without paying its mana cost.") into a `ChooseBranch` where the cast-spell branch
+/// directly grants `free: true` (and propagates the hand zone onto the land-play branch if unset).
+fn try_lower_choose_branch_cast_free_sequence(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if effects.len() < 2 {
+        return Ok(None);
+    }
+    let v2::Effect::PromptChoice {
+        chooser,
+        kind: v2::ChoiceKind::ChooseBranch(branches),
+    } = &effects[0]
+    else {
+        return Ok(None);
+    };
+    let v2::Effect::BranchCondition {
+        condition:
+            v2::ConditionExpr::PriorActionMatched {
+                action: v2::PriorActionKind::CastThisWay,
+                ..
+            },
+        then_body,
+        else_body,
+    } = &effects[1]
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty()
+        || !matches!(
+            then_body.as_slice(),
+            [v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::GrantPlayPermission {
+                    cast_only: true,
+                    subject,
+                    free: true,
+                },
+                ..
+            }] if matches!(subject.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+        )
+    {
+        return Ok(None);
+    }
+    let mut upgraded = branches.clone();
+    let mut cast_zones: Vec<v2::ZoneRef> = Vec::new();
+    let mut upgraded_any = false;
+    for branch in &mut upgraded {
+        for eff in branch.iter_mut() {
+            if let v2::Effect::MutatePlayer {
+                mutation:
+                    v2::PlayerMutation::GrantPlayPermission {
+                        cast_only: true,
+                        subject,
+                        free,
+                    },
+                ..
+            } = eff
+            {
+                *free = true;
+                upgraded_any = true;
+                if let v2::SubjectRef::Group(flt) = subject.as_ref()
+                    && !flt.zones.is_empty()
+                {
+                    cast_zones = flt.zones.clone();
+                }
+            }
+        }
+    }
+    if !upgraded_any {
+        return Ok(None);
+    }
+    if !cast_zones.is_empty() {
+        for branch in &mut upgraded {
+            for eff in branch.iter_mut() {
+                if let v2::Effect::Optional { body, .. } = eff {
+                    for inner in body.iter_mut() {
+                        if let v2::Effect::MutatePlayer {
+                            mutation:
+                                v2::PlayerMutation::GrantPlayPermission {
+                                    cast_only: false,
+                                    subject,
+                                    ..
+                                },
+                            ..
+                        } = inner
+                            && let v2::SubjectRef::Group(flt) = subject.as_mut()
+                            && flt.zones.is_empty()
+                        {
+                            flt.zones = cast_zones.clone();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let combined = v2::Effect::PromptChoice {
+        chooser: *chooser,
+        kind: v2::ChoiceKind::ChooseBranch(upgraded),
+    };
+    lower_one_effect(&combined, acc, ctx)?;
+    Ok(Some(2))
+}
+
 pub(crate) fn lower_effects_into(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
@@ -1140,6 +1478,12 @@ pub(crate) fn lower_effects_into(
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let Some(consumed) = try_lower_push_your_luck_coin_flip(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_call_and_choose_mode_sequence(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_choose_branch_cast_free_sequence(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let [
@@ -14442,12 +14786,16 @@ fn lower_one_effect(
             acc,
             ctx,
         ),
-        v2::Effect::ChooseOneOfFaceDownCards { chooser } => lower_prompt_choice(
-            *chooser,
-            &v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))),
-            acc,
-            ctx,
-        ),
+        v2::Effect::ChooseOneOfFaceDownCards { chooser } => {
+            lower_prompt_choice(
+                *chooser,
+                &v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))),
+                acc,
+                ctx,
+            )?;
+            ctx.bindings.last_chosen_face_down_binding = ctx.last_moved_binding;
+            Ok(())
+        }
         v2::Effect::AdvanceCrankAndCrank { actor } => {
             let ps = atoms::lower_player_ref(*actor, acc, ctx)?;
             acc.push(Instruction::SideDeckOp(Box::new(
@@ -15751,6 +16099,160 @@ fn lower_deal_damage_body(
             acc,
             ctx,
         );
+    }
+    // Tabletop Honor System: "any target without a hat" / "any target with a hat"
+    // (`Goblin Girder Gang`): Compound([TargetObject(HasHat), PlayerWithCondition(TargetPlayer, SubjectMatches(ThatPlayer, HasHat))]).
+    if divided_by.is_none()
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let v2::SubjectRef::Compound(parts) = target
+        && parts.len() == 2
+        && let (
+            v2::SubjectRef::TargetObject {
+                filter: obj_flt,
+                count: v2::TargetCount::Exact(1),
+                another: false,
+            },
+            v2::SubjectRef::PlayerWithCondition {
+                player: v2::PlayerRef::TargetPlayer,
+                condition,
+            },
+        ) = (&parts[0], &parts[1])
+        && let v2::ConditionExpr::SubjectMatches {
+            subject: cond_subj,
+            filter: cond_flt,
+        } = condition.as_ref()
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        )
+        && let Some(negated) = cond_flt.predicates.iter().find_map(|p| match p {
+            v2::FilterPredicate::HasHat { negated } => Some(*negated),
+            _ => None,
+        })
+    {
+        ctx.require_tabletop_honor_system()?;
+        let permanent = filter::lower_object_filter(obj_flt, ctx)?;
+        let slot_id = ctx.alloc_binding()?;
+        acc.register_multi_slot(TargetSlotSpec::single(
+            SingleTargetKind::PermanentOrPlayer {
+                permanent,
+                opponents_only: false,
+            },
+            slot_id,
+        ))?;
+        ctx.has_object_target = true;
+        let amt = value::lower_value_expr(amount, ctx)?;
+        let src_query = match source {
+            v2::SubjectRef::SelfObject => DamageSourceQuery::EntrySource,
+            other => DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?),
+        };
+        let deal_instr = Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            src_query,
+            DamageTargetQuery::BoundTargets(slot_id),
+            DamageAmountSpec::Expr(amt),
+        )));
+        let hat_slot = ctx.alloc_binding()?;
+        let is_permanent = EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Bound(
+                slot_id,
+            )))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        };
+        let hat_ok = if negated {
+            EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(hat_slot)))
+        } else {
+            EngineConditionExpr::BoundBool(hat_slot)
+        };
+        // BranchCondition jumps to `destination` when `condition` is FALSE:
+        // - base_idx + 0: if !is_permanent jump to base_idx + 3 (player hat attestation)
+        // - base_idx + 1: deal_instr (for permanent target; PrintingFilter::HasHat already validated it)
+        // - base_idx + 2: Always(false) -> jump to base_idx + 6 (end)
+        // - base_idx + 3: THS Yes/No prompt "Is the targeted player wearing a hat?" -> hat_slot
+        // - base_idx + 4: if !hat_ok jump to base_idx + 6 (end)
+        // - base_idx + 5: deal_instr (for player target passing hat check)
+        let base_idx = acc.instructions.len();
+        let player_idx = base_idx + 3;
+        let end_idx = base_idx + 6;
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(is_permanent),
+            destination: player_idx,
+        });
+        acc.push(deal_instr.clone());
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Always(false)),
+            destination: end_idx,
+        });
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::yes_no("Is the targeted player wearing a hat?"),
+            category: ChoiceCategory::TabletopHonorSystem,
+            bind_to: hat_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })));
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(hat_ok),
+            destination: end_idx,
+        });
+        acc.push(deal_instr);
+        ctx.last_damage_was_self = matches!(source, v2::SubjectRef::SelfObject);
+        return Ok(());
+    }
+    // Multi-group compound damage targets (e.g. The Ultimate Nightmare of Wizards of the Coast
+    // Customer Service: "deals X damage to each of Y target creatures and Z target players or planeswalkers").
+    if divided_by.is_none()
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let v2::SubjectRef::Compound(parts) = target
+        && parts.len() == 2
+        && let v2::SubjectRef::TargetObject {
+            filter: flt_a,
+            count: cnt_a,
+            another: another_a,
+        } = &parts[0]
+        && let Some((perm_b, opp_only_b, cnt_b)) =
+            mutation::try_extract_permanent_or_player_target(&parts[1], ctx)?
+    {
+        let (bt_a, tc_a) = atoms::lower_subject_to_target(&parts[0], ctx)?;
+        if let Some(kind_a) = SingleTargetKind::from_body_target(&bt_a) {
+            let (min_a, max_a) = atoms::lower_target_count_bounds(tc_a)?;
+            let (min_b, max_b) = atoms::lower_target_count_bounds(cnt_b)?;
+            let _ = (flt_a, cnt_a, another_a);
+            let slot_a = ctx.alloc_binding()?;
+            let slot_b = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::new(kind_a, min_a, max_a, slot_a))?;
+            acc.register_multi_slot(TargetSlotSpec::new(
+                SingleTargetKind::PermanentOrPlayer {
+                    permanent: perm_b,
+                    opponents_only: opp_only_b,
+                },
+                min_b,
+                max_b,
+                slot_b,
+            ))?;
+            ctx.has_object_target = true;
+            let amt = value::lower_value_expr(amount, ctx)?;
+            let src_query = match source {
+                v2::SubjectRef::SelfObject => DamageSourceQuery::EntrySource,
+                other => {
+                    DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?)
+                }
+            };
+            acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                src_query.clone(),
+                DamageTargetQuery::BoundTargets(slot_a),
+                DamageAmountSpec::Expr(amt.clone()),
+            ))));
+            acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                src_query,
+                DamageTargetQuery::BoundTargets(slot_b),
+                DamageAmountSpec::Expr(amt),
+            ))));
+            ctx.last_damage_was_self = matches!(source, v2::SubjectRef::SelfObject);
+            return Ok(());
+        }
     }
     // CR 701.12 / The Great Aerie: "choose up to one target creature you control and up to one
     // target creature an opponent controls. Each of those creatures deals damage equal to its
@@ -41031,6 +41533,7 @@ fn rewrite_query_zone_target_refs(z: &mut QueryZone, slot: BindingId, is_player_
         | QueryZone::Stack
         | QueryZone::Command
         | QueryZone::Ante
+        | QueryZone::HandContainingSource
         | QueryZone::AllZones => {}
     }
 }

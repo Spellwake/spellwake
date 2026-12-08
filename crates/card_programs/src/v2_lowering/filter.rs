@@ -5671,11 +5671,17 @@ fn apply_predicates_to_clause(
                 }
                 clause.printing = Some(pf);
             }
-            v2::FilterPredicate::IsHaunted
-            | v2::FilterPredicate::FirstAlphabeticallyAmong(_)
+            v2::FilterPredicate::IsHaunted => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::IS_HAUNTED);
+            }
+            v2::FilterPredicate::StuckTogetherFormingSelf => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::STUCK_TOGETHER_FORMING_SOURCE);
+            }
+            v2::FilterPredicate::FirstAlphabeticallyAmong(_)
             | v2::FilterPredicate::AdjacentTo(_)
-            | v2::FilterPredicate::IdenticalManaCostToAttached
-            | v2::FilterPredicate::StuckTogetherFormingSelf => {
+            | v2::FilterPredicate::IdenticalManaCostToAttached => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
             }
             v2::FilterPredicate::TouchedBy {

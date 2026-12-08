@@ -1153,6 +1153,7 @@ impl EffectWindow {
                     crate::program::AffectedPlayers::YourTeam => {
                         crate::variants::are_teammates(&self.seat_teams, ctrl, player)
                     }
+                    crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
                     crate::program::AffectedPlayers::EachPlayer
                     | crate::program::AffectedPlayers::One(_)
                     | crate::program::AffectedPlayers::OpponentsOf(_)

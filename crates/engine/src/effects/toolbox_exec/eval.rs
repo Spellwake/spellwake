@@ -1162,6 +1162,13 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerSelector::Group(AffectedPlayers::StonedPlayers) => {
+                for seat in self.window.apnap_players()? {
+                    if self.is_player_stoned(seat) && !out.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+            }
             PlayerSelector::Group(AffectedPlayers::OpponentsOf(role)) => {
                 let base = self.resolving_player_at(*role, cursor)?;
                 out.extend(
@@ -1425,6 +1432,24 @@ impl EffectWindow {
                 .filter(|obj| obj.zone() == ObjectZone::Exile)
                 .map(GameObject::id)
                 .collect()),
+            QueryZone::HandContainingSource => {
+                let target_hand = self
+                    .entry_source_object(entry)
+                    .and_then(|src| cards.get(src))
+                    .and_then(|obj| match obj.zone() {
+                        ObjectZone::Hand(holder) => Some(ObjectZone::Hand(holder)),
+                        _ => None,
+                    });
+                if let Some(hand_zone) = target_hand {
+                    Ok(cards
+                        .iter()
+                        .filter(|obj| obj.zone() == hand_zone)
+                        .map(GameObject::id)
+                        .collect())
+                } else {
+                    Ok(Vec::new())
+                }
+            }
             QueryZone::ExileOwnedBy(players) => {
                 let seats: BTreeSet<SeatId> = self
                     .eval_player_selector_at(controller, entry, players, cursor)?
@@ -2353,12 +2378,13 @@ impl EffectWindow {
                 }
             }
             ObjectQuery::AttachedHost => source_id
-                .and_then(|src| self.attachment_host_for_ability(src))
-                .and_then(|target| match target {
+                .map(|src| self.attachment_hosts_for_ability(src))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|target| match target {
                     TargetRef::Object(host) => Some(host),
                     _ => None,
                 })
-                .into_iter()
                 .collect(),
             ObjectQuery::StateTrackObjects { key, index } => {
                 let resolved_keys = self.eval_state_track_keys(controller, entry, key, cursor)?;

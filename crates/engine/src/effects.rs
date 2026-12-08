@@ -13480,18 +13480,23 @@ impl EffectWindow {
             SourceRelation::ChosenBySource => ability_source
                 .is_some_and(|src| self.characteristics.entry_chosen_permanent(src) == Some(id)),
             SourceRelation::AttachedToSelf => ability_source.is_some_and(|src| {
-                self.characteristics.attachments.get(&src)
-                    == Some(&crate::targets::TargetRef::Object(id))
+                self.characteristics
+                    .all_attached_hosts(src)
+                    .contains(&crate::targets::TargetRef::Object(id))
             }),
             SourceRelation::OtherThanAttachedHost => ability_source.is_none_or(|src| {
-                self.characteristics.attachments.get(&src)
-                    != Some(&crate::targets::TargetRef::Object(id))
+                !self
+                    .characteristics
+                    .all_attached_hosts(src)
+                    .contains(&crate::targets::TargetRef::Object(id))
             }),
             SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
                 ability_source.is_none_or(|src| {
                     id != src
-                        && self.characteristics.attachments.get(&src)
-                            != Some(&crate::targets::TargetRef::Object(id))
+                        && !self
+                            .characteristics
+                            .all_attached_hosts(src)
+                            .contains(&crate::targets::TargetRef::Object(id))
                 })
             }
             SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
@@ -15801,6 +15806,24 @@ impl EffectWindow {
                 .ring_bearer
                 .values()
                 .any(|&bearer| bearer == id)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::IS_HAUNTED)
+            && !self
+                .characteristics
+                .haunting_target
+                .values()
+                .any(|&haunted| haunted == id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::STUCK_TOGETHER_FORMING_SOURCE)
+            && !source
+                .id
+                .is_some_and(|src| self.characteristics.is_stuck_together_with(id, src))
         {
             return false;
         }

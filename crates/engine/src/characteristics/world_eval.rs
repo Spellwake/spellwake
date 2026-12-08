@@ -1097,6 +1097,12 @@ fn resolve_world_affected_players(
             .copied()
             .filter(|&p| crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, p))
             .collect(),
+        AffectedPlayers::StonedPlayers => ctx
+            .participants
+            .iter()
+            .copied()
+            .filter(|p| ctx.state.stoned_players.contains(p))
+            .collect(),
         AffectedPlayers::BoundSlot(_) => Vec::new(),
         AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role) => {
             if let Some(base) = resolve_world_player(ctx, role) {
@@ -1883,15 +1889,20 @@ fn matches_world_clause_with_loop(
                 })
         }
         SourceRelation::SelfObject => id == ctx.source,
-        SourceRelation::AttachedToSelf => {
-            ctx.state.attachments.get(&ctx.source) == Some(&TargetRef::Object(id))
-        }
-        SourceRelation::OtherThanAttachedHost => {
-            ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
-        }
+        SourceRelation::AttachedToSelf => ctx
+            .state
+            .all_attached_hosts(ctx.source)
+            .contains(&TargetRef::Object(id)),
+        SourceRelation::OtherThanAttachedHost => !ctx
+            .state
+            .all_attached_hosts(ctx.source)
+            .contains(&TargetRef::Object(id)),
         SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
             id != ctx.source
-                && ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
+                && !ctx
+                    .state
+                    .all_attached_hosts(ctx.source)
+                    .contains(&TargetRef::Object(id))
         }
         SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
             id != ctx.source
@@ -3510,6 +3521,18 @@ fn matches_world_clause_with_loop(
     }
     if clause.flags.contains(ObjectFilterFlags::IS_RING_BEARER)
         && !ctx.state.ring_bearer.values().any(|&rb| rb == id)
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::IS_HAUNTED)
+        && !ctx.state.haunting_target.values().any(|&h| h == id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::STUCK_TOGETHER_FORMING_SOURCE)
+        && !ctx.state.is_stuck_together_with(id, ctx.source)
     {
         return false;
     }
@@ -5661,6 +5684,12 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     )
                 });
                 i64::from(in_z).into()
+            }
+            SourceStateExpr::InOwnersOpponentHand => {
+                let in_opp_hand = ctx.objects.get(&ctx.source).is_some_and(
+                    |o| matches!(o.zone, ObjectZone::Hand(holder) if holder != o.owner),
+                );
+                i64::from(in_opp_hand).into()
             }
             SourceStateExpr::IsRingBearer => i64::from(
                 ctx.state.ring_bearer.get(&ctx.controller) == Some(&ctx.source)
@@ -8178,6 +8207,12 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::PlayersBeingAttacked(players) => {
                 let allowed: BTreeSet<SeatId> = match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => BTreeSet::new(),
+                    crate::program::AffectedPlayers::StonedPlayers => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .filter(|p| ctx.state.stoned_players.contains(p))
+                        .collect(),
                     crate::program::AffectedPlayers::EachPlayer => {
                         ctx.participants.iter().copied().collect()
                     }
@@ -8541,6 +8576,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let mut total = RulesInteger::from(0);
                 match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => {}
+                    crate::program::AffectedPlayers::StonedPlayers => {
+                        for &seat in ctx.participants {
+                            if ctx.state.stoned_players.contains(&seat) {
+                                total = total.plus(&seat_count(seat));
+                            }
+                        }
+                    }
                     crate::program::AffectedPlayers::EachPlayer => {
                         for &seat in ctx.participants {
                             total = total.plus(&seat_count(seat));
@@ -9894,6 +9936,16 @@ fn matches_selector_state_flags(
     }
     if flags.contains(ObjectFilterFlags::IS_RING_BEARER)
         && !state.is_some_and(|st| st.ring_bearer.values().any(|&bearer| bearer == id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::IS_HAUNTED)
+        && !state.is_some_and(|st| st.haunting_target.values().any(|&haunted| haunted == id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::STUCK_TOGETHER_FORMING_SOURCE)
+        && !state.is_some_and(|st| st.is_stuck_together_with(id, source))
     {
         return false;
     }

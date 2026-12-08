@@ -1280,6 +1280,7 @@ impl EffectWindow {
                 exclude_source,
                 count_expr,
                 share_card_type,
+                distinct_names,
             } => {
                 let needed = if let Some(expr) = count_expr {
                     self.resolve_value_expr_with_source(actor, expr, None, source)?
@@ -1359,6 +1360,9 @@ impl EffectWindow {
                         if shared.is_none_or(|s| s.is_empty()) {
                             return Err(EffectError::InvalidCastResource);
                         }
+                    }
+                    if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                        return Err(EffectError::InvalidCastResource);
                     }
                     ids
                 };

@@ -23,6 +23,46 @@ impl EffectWindow {
         }
     }
 
+    /// Read all live attachments (including `EnchantRestriction::Multiple` secondary hosts)
+    /// or the last host of the exact departed source.
+    pub(super) fn attachment_hosts_for_ability(&self, source: ObjectId) -> Vec<TargetRef> {
+        if self
+            .window
+            .cards()
+            .get(source)
+            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+        {
+            self.characteristics.all_attached_hosts(source)
+        } else {
+            self.growth_last_known
+                .get(&source)
+                .and_then(|appearance| appearance.attached_to)
+                .into_iter()
+                .collect()
+        }
+    }
+
+    /// Attach a multi-host Aura (`EnchantRestriction::Multiple`, e.g. Soulmates) to multiple hosts.
+    pub fn attach_multiple(&mut self, attachment: ObjectId, hosts: Vec<TargetRef>) {
+        if let Some((&first, rest)) = hosts.split_first() {
+            self.characteristics.attachments.insert(attachment, first);
+            if rest.is_empty() {
+                self.characteristics
+                    .secondary_attachments
+                    .remove(&attachment);
+            } else {
+                self.characteristics
+                    .secondary_attachments
+                    .insert(attachment, rest.to_vec());
+            }
+        }
+    }
+
+    /// Stick two permanents together into a single combined creature (e.g. `S.N.O.T.`).
+    pub fn stick_objects_together(&mut self, a: ObjectId, b: ObjectId) {
+        self.characteristics.stick_objects_together(a, b);
+    }
+
     /// Resolve the player currently enchanted by `source` (or its last known enchanted player if departed).
     /// Returns `None` when `source` is absent or not attached to a player.
     pub(super) fn enchanted_player_of(&self, source: Option<ObjectId>) -> Option<SeatId> {

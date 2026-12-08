@@ -194,7 +194,7 @@ impl EffectWindow {
                     kind: crate::program::TempPlayerRestrictionKind::CantBlock,
                     ..
                 }
-            ) && active.resolved_players.contains(&actor)
+            ) && self.temporary_rule_applies_to_player(active, actor)
         });
         let blockers: Vec<_> = if player_cant_block {
             Vec::new()

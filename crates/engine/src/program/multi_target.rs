@@ -1047,6 +1047,7 @@ fn collect_query_zone_bindings(zone: &QueryZone, out: &mut BTreeSet<BindingId>) 
         | QueryZone::Stack
         | QueryZone::Command
         | QueryZone::Ante
+        | QueryZone::HandContainingSource
         | QueryZone::AllZones => {}
     }
 }

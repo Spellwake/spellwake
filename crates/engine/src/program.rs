@@ -1054,6 +1054,8 @@ pub enum AffectedPlayers {
     EachPlayerExcept(ResolvingPlayer),
     /// All players on the resolving controller's team (CR 102.3 / CR 805.2), in APNAP order.
     YourTeam,
+    /// All players currently turned to stone (e.g. Stone-Cold Basilisk).
+    StonedPlayers,
 }
 /// Alias for player-agnostic zone kind used across casting/cost/replacement specs.
 pub type ZoneKind = SourceZoneKind;
@@ -1072,6 +1074,7 @@ impl AffectedPlayers {
             | Self::EachOtherPlayer
             | Self::EachOpponent
             | Self::YourTeam
+            | Self::StonedPlayers
             | Self::BoundSlot(_) => Ok(None),
         }
     }
@@ -2054,6 +2057,10 @@ pub enum TemporaryRuleKind {
         players: AffectedPlayers,
         nonmana_only: bool,
     },
+    /// Affected players are turned to stone for the rule's duration (e.g. Stone-Cold Basilisk).
+    TurnedToStone {
+        players: AffectedPlayers,
+    },
     /// CR 116.2 / CR 611.2: While active, affected `players` may pay `mana_cost` as a special
     /// action any time they have priority (as though casting an instant) to apply `action`
     /// (e.g. Guardian Angel).
@@ -2393,6 +2400,7 @@ impl TemporaryRuleKind {
             Self::PlayerCantGainLife { players }
             | Self::TemporaryPlayerRestriction { players, .. }
             | Self::CantActivateAbilities { players, .. }
+            | Self::TurnedToStone { players }
             | Self::PlayerGrantKeyword { players, .. }
             | Self::CastMaxMoreSpellsThisTurn { players, .. } => players_use_target(*players),
             Self::CantCastSpells {
@@ -5093,6 +5101,7 @@ fn validate_toolbox_zone(
         | QueryZone::Stack
         | QueryZone::Command
         | QueryZone::Ante
+        | QueryZone::HandContainingSource
         | QueryZone::AllZones => Ok(None),
     }
 }
@@ -10981,6 +10990,7 @@ impl ExecutableBody {
             TemporaryRuleKind::PlayerCantGainLife { players }
             | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
             | TemporaryRuleKind::CantActivateAbilities { players, .. }
+            | TemporaryRuleKind::TurnedToStone { players }
             | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
                 players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
@@ -11404,6 +11414,8 @@ impl ExecutableBody {
             | StaticModifierRule::ShareCountersAndStickersWith(_)
             | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
             | StaticModifierRule::MayEnterStuckTo { .. }
+            | StaticModifierRule::MayActivateAbilitiesFromHand { .. }
+            | StaticModifierRule::CantCastSource { .. }
             | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
             | StaticModifierRule::ChangeAllChosenNumberInstancesInText
             | StaticModifierRule::EntersAsCopyOfXDifferentCreatures

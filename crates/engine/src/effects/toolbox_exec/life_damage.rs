@@ -1933,6 +1933,7 @@ impl EffectWindow {
                                         AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
                                         AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
                                         AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
+            AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
                                         AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
                                         AffectedPlayers::EachPlayer
                                         | AffectedPlayers::One(_)
@@ -2945,6 +2946,7 @@ impl EffectWindow {
                 self.spells_cast_by_player.clear();
                 self.activated_this_turn.clear();
                 self.temporary_rules.clear();
+                self.sync_stoned_players();
                 self.goaded.clear();
                 self.permanent_goaded.clear();
                 self.timed_goads.clear();

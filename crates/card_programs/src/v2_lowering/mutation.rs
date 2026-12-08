@@ -1548,6 +1548,34 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::BecomeCopy { source, exceptions } => {
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            if let v2::SubjectRef::Group(flt) = source.as_ref()
+                && flt.zones.is_empty()
+                && flt.any_card
+                && flt
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::OfChosenName))
+            {
+                let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+                let eng_exceptions =
+                    crate::v2_lowering::token::lower_copy_exceptions(exceptions, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec {
+                        selector: Some(target_query),
+                        duration: dur,
+                        payload: ContinuousPayload::BecomeCopyOfChosenName {
+                            name_binding: ctx.bindings.last_chosen_card_name_binding,
+                            exceptions: Box::new(eng_exceptions),
+                        },
+                        condition: None,
+                        as_emblem: None,
+                        emblem_label: None,
+                        one_shot: false,
+                        record_chosen_player: None,
+                    },
+                )));
+                return Ok(());
+            }
             if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
                 && matches!(subject, v2::SubjectRef::TargetObject { .. })
                 && matches!(source.as_ref(), v2::SubjectRef::TargetObject { .. })
@@ -5587,6 +5615,7 @@ fn lower_player_mutation_inner(
                 auto_resolve_trivial: false,
                 option_branches: Vec::new(),
             })));
+            ctx.bindings.last_chosen_card_name_binding = Some(bind_to);
             Ok(())
         }
         v2::PlayerMutation::LoseFinger => {
@@ -5648,29 +5677,12 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::TurnedToStone => {
             let dur = atoms::lower_duration(duration)?;
             let players = atoms::lower_affected_players(player, acc, ctx)?;
-            for rule in [
-                TemporaryRuleKind::TemporaryPlayerRestriction {
-                    players,
-                    kind: spellwake_engine::program::TempPlayerRestrictionKind::CantAttack,
-                },
-                TemporaryRuleKind::TemporaryPlayerRestriction {
-                    players,
-                    kind: spellwake_engine::program::TempPlayerRestrictionKind::CantBlock,
-                },
-                TemporaryRuleKind::CantCastSpells {
-                    players,
-                    zone: None,
-                    filter: None,
-                },
-                TemporaryRuleKind::CantActivateAbilities {
-                    players,
-                    nonmana_only: false,
-                },
-            ] {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::temporary_rule(rule, dur.clone()),
-                )));
-            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TurnedToStone { players },
+                    dur,
+                ),
+            )));
             Ok(())
         }
         v2::PlayerMutation::PlaneswalkTo { .. }

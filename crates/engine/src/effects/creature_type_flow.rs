@@ -3535,6 +3535,13 @@ impl EffectWindow {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
                             .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
@@ -3810,6 +3817,13 @@ impl EffectWindow {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
                             .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
@@ -4069,6 +4083,13 @@ impl EffectWindow {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
                             .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?
@@ -4253,6 +4274,13 @@ impl EffectWindow {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
                             .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?
@@ -4322,6 +4350,13 @@ impl EffectWindow {
                             .filter(|&p| {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
                             .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
@@ -5572,6 +5607,13 @@ impl EffectWindow {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
                             .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
@@ -6270,6 +6312,13 @@ impl EffectWindow {
                             .filter(|&p| {
                                 crate::variants::are_teammates(self.seat_teams(), controller, p)
                             })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
                             .collect(),
                         crate::program::AffectedPlayers::One(role) => {
                             let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -7554,6 +7603,13 @@ impl EffectWindow {
                 .iter()
                 .copied()
                 .filter(|&p| crate::variants::are_teammates(self.seat_teams(), controller, p))
+                .collect(),
+            AffectedPlayers::StonedPlayers => self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&p| self.is_player_stoned(p))
                 .collect(),
             AffectedPlayers::EachOpponent => self
                 .combat_rules

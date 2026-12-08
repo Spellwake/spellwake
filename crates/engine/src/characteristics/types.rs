@@ -357,6 +357,9 @@ pub enum ResolvedDuration {
     /// and enchanted by at least one Aura (CR 611.2b).
     WhileTargetEnchanted,
     /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// and haunted (CR 702.55 / Kaya, Ghost Haunter).
+    WhileTargetHaunted,
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
     /// and tapped (CR 611.2b).
     WhileTargetTapped,
     /// Authored duration lasting while each affected permanent remains under its current
@@ -418,6 +421,7 @@ impl ResolvedDuration {
             self,
             Self::WhileTargetHasCounter(_)
                 | Self::WhileTargetEnchanted
+                | Self::WhileTargetHaunted
                 | Self::WhileTargetTapped
                 | Self::WhileBound(
                     ResolvedBoundDuration::WhileAttached { .. }
@@ -448,6 +452,7 @@ impl ResolvedDuration {
             | Self::WhileTargetHasCounter(_)
             | Self::WhilePlayerHasCounter { .. }
             | Self::WhileTargetEnchanted
+            | Self::WhileTargetHaunted
             | Self::WhileTargetTapped
             | Self::WhileTargetUnderCurrentControl
             | Self::WhileObjectInZone { .. }

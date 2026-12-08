@@ -1338,6 +1338,7 @@ impl EffectWindow {
                     count: Some(nz),
                     exclude_source: _,
                     count_expr: None,
+                    distinct_names,
                     ..
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
@@ -1378,6 +1379,9 @@ impl EffectWindow {
                         {
                             return Err(EffectError::InvalidCastResource);
                         }
+                    }
+                    if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                        return Err(EffectError::InvalidCastResource);
                     }
                     let moves: Vec<_> = ids
                         .iter()

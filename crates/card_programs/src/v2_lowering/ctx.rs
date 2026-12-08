@@ -378,6 +378,12 @@ pub(crate) struct BindingEnv {
     /// Values enumerated by preceding `RolledAnyOf` branches in the same body (`Spark Fiend`),
     /// so `RolledAnyOtherTotal` is deterministically `!(last_die_roll in enumerated)`.
     pub last_rolled_any_of_values: Vec<u32>,
+    /// Binding holding objects shuffled face down by `ShuffleObjectsFaceDown` (`Jalum Grifter`).
+    pub last_shuffled_face_down_binding: Option<BindingId>,
+    /// Binding holding the object chosen by `ChooseOneOfFaceDownCards` (`Jalum Grifter`).
+    pub last_chosen_face_down_binding: Option<BindingId>,
+    /// Binding holding the card name chosen by `ChooseFilteredCardName` (`Killer Cosplay`).
+    pub last_chosen_card_name_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so

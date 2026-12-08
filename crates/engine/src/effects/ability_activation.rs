@@ -725,7 +725,7 @@ impl EffectWindow {
                 if let crate::program::TemporaryRuleKind::CantActivateAbilities { .. } =
                     &active.rule
                 {
-                    active.resolved_players.contains(&actor)
+                    self.temporary_rule_applies_to_player(active, actor)
                 } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
                     rule,
                     ..
@@ -1373,6 +1373,12 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Battlefield || card.controller() == Some(actor) {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
+            } else if matches!(card.zone(), ObjectZone::Hand(_))
+                && card.base_program(&self.programs).is_some_and(|prog| {
+                    self.source_allows_hand_activation(source, actor, card, prog)
+                })
+            {
+                // Permitted by active `MayActivateAbilitiesFromHand` static rule (e.g. `X`).
             } else if !restriction.as_ref().is_some_and(|r| r.is_any_player())
                 || card.zone() != ObjectZone::Battlefield
             {

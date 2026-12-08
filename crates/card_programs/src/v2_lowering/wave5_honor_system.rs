@@ -3123,12 +3123,15 @@ fn lower_effect_wave5_round3(
                 },
             ))));
             ctx.last_moved_binding = Some(shuffled_slot);
+            ctx.bindings.last_shuffled_face_down_binding = Some(shuffled_slot);
             Ok(())
         }
 
         v2::Effect::TurnFaceDownCardsUp => {
             let query = ctx
-                .last_moved_binding
+                .bindings
+                .last_shuffled_face_down_binding
+                .or(ctx.last_moved_binding)
                 .map(ObjectQuery::Bound)
                 .unwrap_or(ObjectQuery::Source);
             acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(

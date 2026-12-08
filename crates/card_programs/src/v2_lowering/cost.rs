@@ -1838,7 +1838,14 @@ pub(crate) fn lower_extra_cost_atom(
         } => {
             let zone = lower_cost_exile_zone(from, filter)?;
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
-            let obj_filter = lower_object_filter(filter, ctx)?;
+            let (obj_filter, distinct_names) =
+                if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                    let mut cleaned = filter.clone();
+                    cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                    (lower_object_filter(&cleaned, ctx)?, true)
+                } else {
+                    (lower_object_filter(filter, ctx)?, false)
+                };
             let (opt_count, count_expr) =
                 if let Ok(c) = value_to_opt_nonzero_u8(count, "v2:cost:exile-count") {
                     (c, None)
@@ -1857,6 +1864,7 @@ pub(crate) fn lower_extra_cost_atom(
                 exclude_source,
                 count_expr,
                 share_card_type: false,
+                distinct_names,
             })
         }
         v2::Cost::ExileTop { zone, count } => {
@@ -1880,6 +1888,7 @@ pub(crate) fn lower_extra_cost_atom(
                         exclude_source: false,
                         count_expr: None,
                         share_card_type: false,
+                        distinct_names: false,
                     })
                 }
                 _ => Err(LoweringError::Unsupported("v2:cost:exile-top-zone")),
@@ -2139,6 +2148,7 @@ pub(crate) fn lower_extra_cost_atom(
                 exclude_source: false,
                 count_expr: None,
                 share_card_type: false,
+                distinct_names: false,
             })
         }
         v2::Cost::PayObjectManaCost { .. } => {
@@ -2628,6 +2638,7 @@ pub(crate) fn lower_additional_cast_costs(
                     exclude_source: true,
                     count_expr: None,
                     share_card_type: false,
+                    distinct_names: false,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
@@ -2636,6 +2647,7 @@ pub(crate) fn lower_additional_cast_costs(
                     exclude_source: false,
                     count_expr: None,
                     share_card_type: false,
+                    distinct_names: false,
                 }),
             ));
             idx += 2;
@@ -2746,6 +2758,7 @@ fn lower_alternative_cast_cost_parts(
                     exclude_source: true,
                     count_expr: None,
                     share_card_type: false,
+                    distinct_names: false,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
@@ -2754,6 +2767,7 @@ fn lower_alternative_cast_cost_parts(
                     exclude_source: false,
                     count_expr: None,
                     share_card_type: false,
+                    distinct_names: false,
                 }),
             ));
             idx += 2;

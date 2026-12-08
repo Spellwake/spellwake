@@ -1281,6 +1281,101 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::BecomeCopyOfChosenName {
+                name_binding,
+                exceptions,
+            } => {
+                let chosen_name: Option<String> = name_binding
+                    .and_then(|slot| {
+                        self.resolution_cursor()
+                            .and_then(|c| c.env.get(slot))
+                            .and_then(|v| match v {
+                                crate::toolbox::ExecValue::CardName(n) => Some(n.clone()),
+                                _ => None,
+                            })
+                    })
+                    .or_else(|| {
+                        source_object
+                            .and_then(|src| self.characteristics.named_cards.get(&src).cloned())
+                    });
+                let base_prog = chosen_name.as_deref().and_then(|name| {
+                    let target_lower = name.to_ascii_lowercase();
+                    self.window.cards().iter().find_map(|obj| {
+                        let prog = self.copiable_program(obj.id())?;
+                        if prog
+                            .names
+                            .iter()
+                            .any(|n| n.as_str().to_ascii_lowercase() == target_lower)
+                        {
+                            Some(prog.clone())
+                        } else {
+                            None
+                        }
+                    })
+                });
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
+                    && let Some(base) = base_prog
+                {
+                    let receivers: Vec<ObjectId> = locked_objects
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|id| {
+                            self.window
+                                .cards()
+                                .get(*id)
+                                .is_some_and(|obj| obj.zone() == ObjectZone::Battlefield)
+                        })
+                        .collect();
+                    if !receivers.is_empty() {
+                        let before = self.rules_snapshot(None)?;
+                        let mut created = Vec::new();
+                        for recv_id in receivers {
+                            let mut copied = base.clone();
+                            self.apply_copy_exceptions_with_entry(
+                                &mut copied,
+                                exceptions,
+                                self.copiable_program(recv_id),
+                                Some(entry),
+                            );
+                            let effect = self.characteristics.add_effect_with_condition(
+                                entry.id(),
+                                recv_id,
+                                None,
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Copy(Box::new(copied)),
+                                ]),
+                                resolved_dur.clone(),
+                            )?;
+                            created.push(effect);
+                        }
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |old, new, _| {
+                                let mut occs = Vec::with_capacity(created.len());
+                                for effect in created {
+                                    let appearances =
+                                        occurrence_flow::characteristic_appearance_changes(
+                                            old,
+                                            new,
+                                            effect.affected.iter().copied(),
+                                        )?;
+                                    occs.push(RulesOccurrence::ContinuousEffectCreated {
+                                        effect,
+                                        appearances,
+                                    });
+                                }
+                                Ok(occs)
+                            },
+                        )?;
+                    }
+                }
+            }
             ContinuousPayload::ExchangeStat {
                 other,
                 first_toughness,

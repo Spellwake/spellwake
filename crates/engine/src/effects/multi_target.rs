@@ -132,6 +132,10 @@ impl EffectWindow {
                 .into_iter()
                 .filter(|&s| crate::variants::are_teammates(&self.seat_teams, actor, s))
                 .collect(),
+            AffectedPlayers::StonedPlayers => apnap
+                .into_iter()
+                .filter(|&s| self.is_player_stoned(s))
+                .collect(),
             AffectedPlayers::EachOpponent => {
                 let opponents: BTreeSet<SeatId> = self
                     .combat_rules

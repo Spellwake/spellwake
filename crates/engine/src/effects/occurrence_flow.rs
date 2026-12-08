@@ -1366,6 +1366,9 @@ impl EffectWindow {
                                         player,
                                     )
                                 }
+                                crate::program::AffectedPlayers::StonedPlayers => {
+                                    self.is_player_stoned(player)
+                                }
                                 crate::program::AffectedPlayers::EachPlayer
                                 | crate::program::AffectedPlayers::One(_)
                                 | crate::program::AffectedPlayers::OpponentsOf(_)
@@ -1558,6 +1561,9 @@ impl EffectWindow {
                                 active.controller,
                                 player,
                             )
+                        }
+                        crate::program::AffectedPlayers::StonedPlayers => {
+                            self.is_player_stoned(player)
                         }
                         crate::program::AffectedPlayers::EachPlayer
                         | crate::program::AffectedPlayers::One(_)

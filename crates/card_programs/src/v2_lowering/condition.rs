@@ -1261,7 +1261,9 @@ fn lower_object_state_filter(state: v2::ObjectStateKind) -> LowerResult<EngineOb
             clause.token = Some(true);
             Ok(EngineObjectFilter::Clause(clause))
         }
-        v2::ObjectStateKind::Haunted => Err(LoweringError::Unsupported("v2:state:haunted")),
+        v2::ObjectStateKind::Haunted => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::IS_HAUNTED))
+        }
     }
 }
 
@@ -2226,6 +2228,21 @@ pub(crate) fn lower_condition_expr(
                 .expect("checked is_some");
             Ok(EngineConditionExpr::Not(Box::new(
                 EngineConditionExpr::BoundBool(slot),
+            )))
+        }
+        v2::ConditionExpr::ChosenFaceDownCardIsSelf => {
+            let Some(chosen_slot) = ctx
+                .bindings
+                .last_chosen_face_down_binding
+                .or(ctx.last_moved_binding)
+            else {
+                return Err(LoweringError::Unsupported("v2:cond:wave5"));
+            };
+            Ok(EngineConditionExpr::from_resolution(rc_ge_one(
+                EngineValueExpr::QueryCount(Box::new(ObjectQuery::Intersect(
+                    Box::new(ObjectQuery::Bound(chosen_slot)),
+                    Box::new(ObjectQuery::Source),
+                ))),
             )))
         }
         v2::ConditionExpr::BystanderChoseSameObject { .. } => {
@@ -3622,6 +3639,14 @@ pub(crate) fn lower_resolution_condition(
                     },
                     min_count,
                 ));
+            }
+            if zone.zone == v2::ZoneKind::Hand
+                && zone.owner == v2::ZoneOwner::SelfOwnersOpponent
+                && is_resolved_self_subject(subject, ctx)
+            {
+                return Ok(rc_ge_one(EngineValueExpr::SourceState(
+                    SourceStateExpr::InOwnersOpponentHand,
+                )));
             }
             if !matches!(
                 zone.owner,

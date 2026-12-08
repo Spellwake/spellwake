@@ -1552,6 +1552,14 @@ impl GameState {
     pub fn execution(&self) -> &EffectWindow {
         &self.execution
     }
+    /// Stick two permanents together into a single combined creature (e.g. `S.N.O.T.`).
+    pub fn stick_objects_together(&mut self, a: ObjectId, b: ObjectId) {
+        self.execution.stick_objects_together(a, b);
+    }
+    /// Attach a multi-host Aura (`EnchantRestriction::Multiple`, e.g. `Soulmates`) to multiple hosts.
+    pub fn attach_multiple(&mut self, attachment: ObjectId, hosts: Vec<crate::targets::TargetRef>) {
+        self.execution.attach_multiple(attachment, hosts);
+    }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
     }

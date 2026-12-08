@@ -2229,6 +2229,15 @@ pub enum StaticModifierRule {
     MayEnterStuckTo {
         card_name: Box<str>,
     },
+    /// Allow activating this card's abilities while it is in a hand (e.g. `X`: owner may activate
+    /// abilities while in an opponent's hand).
+    MayActivateAbilitiesFromHand {
+        owner_only: bool,
+    },
+    /// Prevent casting this card (e.g. `X`: the opponent holding it in hand can't cast it).
+    CantCastSource {
+        holder_only: bool,
+    },
     /// Unhinged (`Curse of the Fire Penguin`): consumes and confuses enchanted creature.
     ConsumesAndConfusesEnchantedCreature,
     /// Unhinged (`Look at Me, I'm R&D`): change all instances of first chosen number to second.
@@ -3077,6 +3086,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ShareCountersAndStickersWith(_)
                         | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
                         | StaticModifierRule::MayEnterStuckTo { .. }
+                        | StaticModifierRule::MayActivateAbilitiesFromHand { .. }
+                        | StaticModifierRule::CantCastSource { .. }
                         | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
                         | StaticModifierRule::ChangeAllChosenNumberInstancesInText
                         | StaticModifierRule::EntersAsCopyOfXDifferentCreatures

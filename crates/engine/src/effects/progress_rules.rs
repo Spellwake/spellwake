@@ -1260,6 +1260,9 @@ impl EffectWindow {
                                     draw_player,
                                 )
                             }
+                            crate::program::AffectedPlayers::StonedPlayers => {
+                                self.is_player_stoned(draw_player)
+                            }
                             _ => false,
                         };
                         if !player_ok {
@@ -3546,6 +3549,7 @@ impl EffectWindow {
                         | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
                         | TemporaryRuleKind::CantCastSpells { players, .. }
                         | TemporaryRuleKind::CantActivateAbilities { players, .. }
+                        | TemporaryRuleKind::TurnedToStone { players }
                         | TemporaryRuleKind::PayCostAnyTimeAsInstant { players, .. }
                         | TemporaryRuleKind::CantPlayLands { players, .. }
                         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
@@ -3719,6 +3723,7 @@ impl EffectWindow {
                                         }
                                     ))
                             });
+                            self.sync_stoned_players();
                         }
                     }
                     if let TemporaryRuleKind::NextSpellModifier {
@@ -3853,10 +3858,150 @@ impl EffectWindow {
                         spell_cast_baselines,
                         chosen_card_name,
                     });
+                    self.sync_stoned_players();
                 }
             }
         }
         Ok(())
+    }
+
+    /// Whether `seat` is currently turned to stone (e.g. `Stone-Cold Basilisk`).
+    #[must_use]
+    pub fn is_player_stoned(&self, seat: SeatId) -> bool {
+        self.temporary_rules.iter().any(|active| {
+            matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TurnedToStone { .. }
+            ) && active.resolved_players.contains(&seat)
+        })
+    }
+
+    /// Synchronize `characteristics.stoned_players` from active `TurnedToStone` temporary rules.
+    pub(super) fn sync_stoned_players(&mut self) {
+        self.characteristics.stoned_players.clear();
+        for active in &self.temporary_rules {
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TurnedToStone { .. }
+            ) {
+                self.characteristics
+                    .stoned_players
+                    .extend(active.resolved_players.iter().copied());
+            }
+        }
+    }
+
+    /// Whether a player-targeted temporary rule applies to `seat` right now (dynamically
+    /// resolving `AffectedPlayers::StonedPlayers` against active `TurnedToStone` rules).
+    #[must_use]
+    pub(super) fn temporary_rule_applies_to_player(
+        &self,
+        active: &super::ActiveTemporaryRule,
+        seat: SeatId,
+    ) -> bool {
+        let is_dynamic_stoned = matches!(
+            active.rule,
+            crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                players: crate::program::AffectedPlayers::StonedPlayers,
+                ..
+            } | crate::program::TemporaryRuleKind::CantCastSpells {
+                players: crate::program::AffectedPlayers::StonedPlayers,
+                ..
+            } | crate::program::TemporaryRuleKind::CantActivateAbilities {
+                players: crate::program::AffectedPlayers::StonedPlayers,
+                ..
+            }
+        );
+        if is_dynamic_stoned {
+            self.is_player_stoned(seat)
+        } else {
+            active.resolved_players.contains(&seat)
+        }
+    }
+
+    /// Whether `source` carries an active `StaticModifierRule::MayActivateAbilitiesFromHand`
+    /// permitting `actor` to activate its abilities while it is in a hand (e.g. `X`).
+    #[must_use]
+    pub(super) fn source_allows_hand_activation(
+        &self,
+        source: ObjectId,
+        actor: SeatId,
+        card: &GameObject,
+        program: &Program,
+    ) -> bool {
+        if !matches!(card.zone(), ObjectZone::Hand(_)) {
+            return false;
+        }
+        program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    id,
+                    rule:
+                        crate::characteristics::StaticModifierRule::MayActivateAbilitiesFromHand {
+                            owner_only,
+                        },
+                } = ab
+                else {
+                    return false;
+                };
+                if *owner_only && actor != card.owner() {
+                    return false;
+                }
+                program.static_conditions.get(id).is_none_or(|cond| {
+                    self.eval_condition_expr_with_source(
+                        card.owner(),
+                        None,
+                        cond,
+                        None,
+                        Some(source),
+                        None,
+                    )
+                    .unwrap_or(false)
+                })
+            })
+    }
+
+    /// Whether `spell` carries an active `StaticModifierRule::CantCastSource` preventing `actor`
+    /// from casting it (e.g. `X`: the opponent holding it in hand can't cast it).
+    #[must_use]
+    pub(super) fn source_forbids_cast_by(
+        &self,
+        spell: ObjectId,
+        actor: SeatId,
+        card: &GameObject,
+        program: &Program,
+    ) -> bool {
+        program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    id,
+                    rule:
+                        crate::characteristics::StaticModifierRule::CantCastSource { holder_only },
+                } = ab
+                else {
+                    return false;
+                };
+                if *holder_only && !matches!(card.zone(), ObjectZone::Hand(h) if h == actor) {
+                    return false;
+                }
+                program.static_conditions.get(id).is_none_or(|cond| {
+                    self.eval_condition_expr_with_source(
+                        card.owner(),
+                        None,
+                        cond,
+                        None,
+                        Some(spell),
+                        None,
+                    )
+                    .unwrap_or(false)
+                })
+            })
     }
 
     pub(super) fn apply_combat_action(
