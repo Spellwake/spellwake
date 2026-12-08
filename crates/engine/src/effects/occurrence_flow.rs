@@ -434,7 +434,7 @@ impl EffectWindow {
                     .and_then(|p| p.permanent())
                     .and_then(|p| p.entry_tap);
                 match printed_entry_tap {
-                    None => match self.entry_choices.get(&movement.after.id()).copied() {
+                    None => match self.entry_choices.get(&movement.after.id()).cloned() {
                         Some(crate::land::EntryChoice::OptionIndex(0)) => {
                             extra.plus_one =
                                 extra.plus_one.plus(&RulesInteger::from_usize(riot_count));
@@ -4591,6 +4591,43 @@ impl EffectWindow {
                         .characteristics
                         .dice_rolled_this_turn
                         .entry(*player)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                RulesOccurrence::StatusChange { change, .. } => {
+                    if change.before.zone() == ObjectZone::Battlefield
+                        && change.after.zone() == ObjectZone::Battlefield
+                        && change.before.id() == change.after.id()
+                        && change.before.tapped() == Some(false)
+                        && change.after.tapped() == Some(true)
+                        && let Some(seat) = change.after.controller()
+                    {
+                        self.characteristics.tapped_permanent_this_turn.insert(seat);
+                        let is_land = self.copiable_program(change.after.id()).is_some_and(|p| {
+                            p.card_types.contains(&crate::program::CardType::Land)
+                        });
+                        if !is_land {
+                            self.characteristics.tapped_nonland_this_turn.insert(seat);
+                        }
+                    }
+                }
+                RulesOccurrence::HandCardRevealed { object }
+                | RulesOccurrence::LibraryCardRevealed { object }
+                | RulesOccurrence::FaceDownRevealed { object } => {
+                    let seat = object.controller().unwrap_or(object.owner());
+                    let count = self
+                        .characteristics
+                        .cards_revealed_this_turn
+                        .entry(seat)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                RulesOccurrence::MiracleRevealed { object } => {
+                    let seat = object.object.controller().unwrap_or(object.object.owner());
+                    let count = self
+                        .characteristics
+                        .cards_revealed_this_turn
+                        .entry(seat)
                         .or_insert(0);
                     *count = count.saturating_add(1);
                 }

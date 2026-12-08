@@ -717,6 +717,15 @@ impl EffectWindow {
                 moved_ids = selected;
             }
             ZoneDest::RevealOnly => {
+                if !selected.is_empty() {
+                    let count = u32::try_from(selected.len()).unwrap_or(u32::MAX);
+                    let entry = self
+                        .characteristics
+                        .cards_revealed_this_turn
+                        .entry(controller)
+                        .or_insert(0);
+                    *entry = entry.saturating_add(count);
+                }
                 if selected.is_empty() {
                     if query_scans_library(&spec.source)
                         && let Some(cur) = self.resolution_cursor_mut()

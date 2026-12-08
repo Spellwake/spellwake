@@ -2205,6 +2205,18 @@ pub(crate) fn lower_condition_expr(
                 EngineValueExpr::literal(if *on { 1 } else { 0 }),
             ))
         }
+        v2::ConditionExpr::BystanderChoseSameObject { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let (Some(p_slot), Some(b_slot)) = (
+                ctx.bindings.last_player_chosen_object_binding,
+                ctx.last_moved_binding,
+            ) else {
+                return Err(LoweringError::Unsupported("v2:cond:wave5"));
+            };
+            Ok(EngineConditionExpr::from_resolution(rc_ge_one(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::BoundObjectsOverlap(p_slot, b_slot)),
+            )))
+        }
         v2::ConditionExpr::BystanderAnswered { expected } => {
             ctx.require_tabletop_honor_system()?;
             let Some(slot) = ctx
@@ -5800,27 +5812,185 @@ pub(crate) fn lower_resolution_condition(
             ))?;
             Ok(iter.fold(first, rc_or))
         }
+        v2::ConditionExpr::ObjectArtBy { subject, artist } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            let expected = match artist {
+                v2::ArtistSpec::Named(s) => Some(s.clone()),
+                v2::ArtistSpec::Chosen => None,
+                v2::ArtistSpec::OfYourChoice => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:wave3-player-choice-condition",
+                    ));
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ObjectPrintingPredicate {
+                    subject: obj_ref,
+                    predicate: spellwake_engine::program::ObjectPrintingPredicate::ArtBy(expected),
+                },
+            )))
+        }
+        v2::ConditionExpr::ObjectHasWatermark { subject, watermark } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            let expected = match watermark {
+                v2::WatermarkSpec::Named(s) => Some(s.clone()),
+                v2::WatermarkSpec::Chosen => None,
+                v2::WatermarkSpec::Any => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:wave3-player-choice-condition",
+                    ));
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ObjectPrintingPredicate {
+                    subject: obj_ref,
+                    predicate: spellwake_engine::program::ObjectPrintingPredicate::HasWatermark(
+                        expected,
+                    ),
+                },
+            )))
+        }
+        v2::ConditionExpr::ControlDistinctCreaturesFromList { player, count } => {
+            let Some(subtypes) = ctx.card_preceding_subtype_list.clone() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::ControlDistinctCreatureTypesFromList {
+                        player: rp,
+                        subtypes,
+                    },
+                ),
+                comparison: Comparison::GreaterOrEqual,
+                right: lower_value_expr(count, ctx)?,
+            })
+        }
+        v2::ConditionExpr::ObjectRefersToAnyCounter(subject) => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::RefersToAnyCounter,
+            }))
+        }
+        v2::ConditionExpr::ObjectHasRarity { subject, rarities } => {
+            if rarities.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            }
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            let mut mask = 0u8;
+            for r in rarities {
+                let er = match r {
+                    v2::CardRarity::Common => spellwake_engine::program::CardRarity::Common,
+                    v2::CardRarity::Uncommon => spellwake_engine::program::CardRarity::Uncommon,
+                    v2::CardRarity::Rare => spellwake_engine::program::CardRarity::Rare,
+                    v2::CardRarity::MythicRare => spellwake_engine::program::CardRarity::Mythic,
+                };
+                mask |= er.mask_bit();
+            }
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::HasRarityMask(mask),
+            }))
+        }
+        v2::ConditionExpr::DoesntShareExpansionSymbolWith { subject, others } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            let mut check_battlefield = false;
+            let mut check_graveyard = false;
+            for f in others {
+                if f.zones.is_empty() || f.zones.iter().any(|z| z.zone == v2::ZoneKind::Battlefield)
+                {
+                    check_battlefield = true;
+                }
+                if f.zones.iter().any(|z| z.zone == v2::ZoneKind::Graveyard) {
+                    check_graveyard = true;
+                }
+            }
+            if !check_battlefield && !check_graveyard {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            }
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ObjectPrintingPredicate {
+                    subject: obj_ref,
+                    predicate: spellwake_engine::program::ObjectPrintingPredicate::DoesntShareExpansionSymbolWithController {
+                        check_battlefield,
+                        check_graveyard,
+                    },
+                },
+            )))
+        }
+        v2::ConditionExpr::PlayerHasNoCardsWithChosenNameInHand(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            let mut clause = spellwake_engine::program::ObjectClause::any();
+            clause.flags = clause
+                .flags
+                .union(spellwake_engine::program::ObjectFilterFlags::MATCHES_CHOSEN_NAME);
+            let flt = EngineObjectFilter::from_clause(clause);
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::Count {
+                    zone: ValueZone::Hand(rp),
+                    filter: Box::new(flt),
+                    controller_scope: None,
+                },
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(0),
+            })
+        }
+        v2::ConditionExpr::PlayerDidNotRevealHand(_) => Ok(ResolutionCondition {
+            left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(0),
+        }),
+        v2::ConditionExpr::PlayerDidNotTapPermanentThisTurn { player, filter } => {
+            let nonland_only = filter.forbidden_types == ast::CardTypeMask::LAND;
+            let only_basic = filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && (filter.forbidden_types.is_empty()
+                    || filter.forbidden_types == ast::CardTypeMask::LAND)
+                && filter.subtypes.is_empty()
+                && filter.predicates.is_empty();
+            if !only_basic {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            }
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::PlayerStat(PlayerStatExpr::TappedPermanentThisTurn {
+                    player: rp,
+                    nonland_only,
+                }),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(0),
+            })
+        }
+        v2::ConditionExpr::ItemInArt { item } => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::ObjectPrintingPredicate {
+                subject: ValueObjectRef::LastMoved,
+                predicate: spellwake_engine::program::ObjectPrintingPredicate::HasArtTag(
+                    item.clone(),
+                ),
+            },
+        ))),
+        v2::ConditionExpr::DieRollResultNotStoredOnSource => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::DieRollResultNotStoredOnSource),
+        )),
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
         | v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn { .. }
         | v2::ConditionExpr::BountyTargetDealtCombatDamageThisTurn(_)
-        | v2::ConditionExpr::ObjectArtBy { .. }
-        | v2::ConditionExpr::ObjectHasWatermark { .. }
-        | v2::ConditionExpr::ControlDistinctCreaturesFromList { .. }
-        | v2::ConditionExpr::ObjectRefersToAnyCounter(_)
         | v2::ConditionExpr::ZoneCardCount { .. }
-        | v2::ConditionExpr::ObjectHasRarity { .. }
-        | v2::ConditionExpr::DoesntShareExpansionSymbolWith { .. }
         | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors
-        | v2::ConditionExpr::PlayerHasNoCardsWithChosenNameInHand(_)
-        | v2::ConditionExpr::PlayerDidNotRevealHand(_)
         | v2::ConditionExpr::RevealedTotalManaValue { .. }
-        | v2::ConditionExpr::PlayerDidNotTapPermanentThisTurn { .. }
         | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
         | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. }
         | v2::ConditionExpr::ObjectCreatureTypeOnBuddyList
-        | v2::ConditionExpr::ItemInArt { .. }
-        | v2::ConditionExpr::NotedLetterNotAlreadyNoted
-        | v2::ConditionExpr::DieRollResultNotStoredOnSource => Err(LoweringError::Unsupported(
+        | v2::ConditionExpr::NotedLetterNotAlreadyNoted => Err(LoweringError::Unsupported(
             "v2:cond:wave3-player-choice-condition",
         )),
         v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
@@ -5875,24 +6045,116 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::literal(if *on { 1 } else { 0 }),
             })
         }
+        v2::ConditionExpr::CurrentSeason(season) => {
+            ctx.require_tabletop_honor_system()?;
+            let eng = match season {
+                v2::Season::Spring => spellwake_engine::characteristics::CalendarSeason::Spring,
+                v2::Season::Summer => spellwake_engine::characteristics::CalendarSeason::Summer,
+                v2::Season::Autumn => spellwake_engine::characteristics::CalendarSeason::Autumn,
+                v2::Season::Winter => spellwake_engine::characteristics::CalendarSeason::Winter,
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CurrentSeasonIs(eng),
+            )))
+        }
+        v2::ConditionExpr::SinglePlayerWonMostGamesToday => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SinglePlayerWonMostGamesToday,
+            )))
+        }
+        v2::ConditionExpr::PlayerWearingHat { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(rp),
+                    flag: spellwake_engine::program::TabletopPlayerFlag::WearingHat,
+                    negated: false,
+                },
+            )))
+        }
+        v2::ConditionExpr::ObjectHasHat { subject } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::HasHat,
+            }))
+        }
+        v2::ConditionExpr::PlayerStanding { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(rp),
+                    flag: spellwake_engine::program::TabletopPlayerFlag::Standing,
+                    negated: false,
+                },
+            )))
+        }
+        v2::ConditionExpr::PlayerEating { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(rp),
+                    flag: spellwake_engine::program::TabletopPlayerFlag::Eating,
+                    negated: false,
+                },
+            )))
+        }
+        v2::ConditionExpr::DarkOutdoors => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DarkOutdoors,
+            )))
+        }
+        v2::ConditionExpr::HeldAboveBattlefield { subject } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::HeldAboveBattlefield,
+            }))
+        }
+        v2::ConditionExpr::PlayerHeightComparison {
+            player,
+            other,
+            taller,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            let other_rp = match other {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => None,
+                o => Some(lower_world_resolving_player(*o, ctx)?),
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerHeightComparison {
+                    player: rp,
+                    other: other_rp,
+                    taller: *taller,
+                },
+            )))
+        }
+        v2::ConditionExpr::CanSeePlayerFromSeat { viewer, target } => {
+            ctx.require_tabletop_honor_system()?;
+            let v_rp = lower_world_resolving_player(*viewer, ctx)?;
+            let t_rp = lower_world_resolving_player(*target, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopCanSeePlayer {
+                    viewer: v_rp,
+                    target: t_rp,
+                },
+            )))
+        }
         v2::ConditionExpr::ChosenFaceDownCardIsSelf
         | v2::ConditionExpr::AllChecklistItemsMarked { .. }
         | v2::ConditionExpr::RolledAnyOtherTotal
         | v2::ConditionExpr::RolledNotedTotal
         | v2::ConditionExpr::NamedCardsCorrectly
-        | v2::ConditionExpr::CurrentSeason(_)
-        | v2::ConditionExpr::SinglePlayerWonMostGamesToday
-        | v2::ConditionExpr::PlayerWearingHat { .. }
-        | v2::ConditionExpr::ObjectHasHat { .. }
-        | v2::ConditionExpr::PlayerStanding { .. }
-        | v2::ConditionExpr::PlayerEating { .. }
-        | v2::ConditionExpr::DarkOutdoors
-        | v2::ConditionExpr::HeldAboveBattlefield { .. }
-        | v2::ConditionExpr::PlayerHeightComparison { .. }
         | v2::ConditionExpr::BystanderAnswered { .. }
         | v2::ConditionExpr::BystanderChoseSameObject { .. }
-        | v2::ConditionExpr::BystanderGuessInCardName
-        | v2::ConditionExpr::CanSeePlayerFromSeat { .. } => {
+        | v2::ConditionExpr::BystanderGuessInCardName => {
             Err(LoweringError::Unsupported("v2:cond:wave5"))
         }
         v2::ConditionExpr::FlipTurnedOver {
@@ -5911,15 +6173,57 @@ pub(crate) fn lower_resolution_condition(
                 Ok(rc_ge_one(expr))
             }
         }
+        v2::ConditionExpr::MorePeopleInRoomOfDifferentGender { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(rp),
+                    flag: spellwake_engine::program::TabletopPlayerFlag::MoreDifferentGenderInRoom,
+                    negated: false,
+                },
+            )))
+        }
+        v2::ConditionExpr::HandsTouchingAtLeast { target, min_hands } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(target, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::ObjectStat {
+                    subject: obj_ref,
+                    stat: ObjectStatKind::HandsTouchingCount,
+                },
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(i64::from(*min_hands)),
+            })
+        }
+        v2::ConditionExpr::PlayerTouchingOwnHand { player, negated } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = match player {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => None,
+                p => Some(lower_world_resolving_player(*p, ctx)?),
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: rp,
+                    flag: spellwake_engine::program::TabletopPlayerFlag::TouchingOwnHand,
+                    negated: *negated,
+                },
+            )))
+        }
+        v2::ConditionExpr::ArtCracksCompletelyCovered { subject } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::ArtCracksCovered,
+            }))
+        }
         v2::ConditionExpr::FlipTurnedOver { .. }
         | v2::ConditionExpr::CaughtWithOneHand { .. }
         | v2::ConditionExpr::PlayerTouchingCards { .. }
         | v2::ConditionExpr::PlayerSwatsTableWithinSeconds { .. }
         | v2::ConditionExpr::ExternalObjectHasTrait(_)
         | v2::ConditionExpr::BystanderLaughed
-        | v2::ConditionExpr::MorePeopleInRoomOfDifferentGender { .. }
-        | v2::ConditionExpr::HandsTouchingAtLeast { .. }
-        | v2::ConditionExpr::PlayerTouchingOwnHand { .. }
         | v2::ConditionExpr::DroppedCardsCompletelyCover { .. }
         | v2::ConditionExpr::ThrownCardTouches { .. }
         | v2::ConditionExpr::StackedDiceAtLeast { .. }
@@ -5928,7 +6232,6 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::OpponentGuessedWrong
         | v2::ConditionExpr::GuessedCorrectly { .. }
         | v2::ConditionExpr::SpelledWordCorrectly { .. }
-        | v2::ConditionExpr::ArtCracksCompletelyCovered { .. }
         | v2::ConditionExpr::PlayerSees { .. }
         | v2::ConditionExpr::SubjectHasNoBodyPart { .. } => Err(LoweringError::Unsupported(
             "v2:cond:wave3-player-choice-condition",

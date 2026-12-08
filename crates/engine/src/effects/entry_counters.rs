@@ -905,7 +905,7 @@ impl EffectWindow {
                     EntryTap::ReadAhead { .. } => false,
                     EntryTap::Tribute(_) => {
                         if matches!(
-                            self.entry_choices.get(&object).copied(),
+                            self.entry_choices.get(&object).cloned(),
                             Some(crate::land::EntryChoice::OptionIndex(0))
                         ) {
                             self.characteristics.tribute_paid.insert(object);
@@ -959,7 +959,7 @@ impl EffectWindow {
                             .map_or(0, |p| p.entry_choice_labels.len());
                         if count > 0 && label_count > 0 {
                             let Some(crate::land::EntryChoice::OptionIndex(idx)) =
-                                self.entry_choices.get(&object).copied()
+                                self.entry_choices.get(&object).cloned()
                             else {
                                 return Err(EffectError::SelectionRequired);
                             };
@@ -1042,7 +1042,7 @@ impl EffectWindow {
                             })
                             .map(|p| p.object)
                             .collect();
-                        let chosen = match self.entry_choices.get(&object).copied() {
+                        let chosen = match self.entry_choices.get(&object).cloned() {
                             Some(crate::land::EntryChoice::Reveal(Some(id))) => {
                                 if !eligible.contains(&id) {
                                     return Err(EffectError::IllegalTarget);
@@ -1089,7 +1089,7 @@ impl EffectWindow {
                     }
                     EntryTap::ChooseLinkedExileCard { creature_only } => {
                         let eligible = self.linked_exile_choice_candidates(object, creature_only);
-                        let chosen = match self.entry_choices.get(&object).copied() {
+                        let chosen = match self.entry_choices.get(&object).cloned() {
                             Some(crate::land::EntryChoice::Reveal(Some(id))) => {
                                 if !eligible.contains(&id) {
                                     return Err(EffectError::IllegalTarget);
@@ -1115,7 +1115,7 @@ impl EffectWindow {
                     }
                     EntryTap::ChooseOpponent => {
                         let Some(crate::land::EntryChoice::Opponent(player)) =
-                            self.entry_choices.get(&object).copied()
+                            self.entry_choices.get(&object).cloned()
                         else {
                             return Err(EffectError::SelectionRequired);
                         };
@@ -1129,7 +1129,7 @@ impl EffectWindow {
                     }
                     EntryTap::ChoosePlayer => {
                         let Some(crate::land::EntryChoice::Opponent(player)) =
-                            self.entry_choices.get(&object).copied()
+                            self.entry_choices.get(&object).cloned()
                         else {
                             return Err(EffectError::SelectionRequired);
                         };
@@ -1149,7 +1149,7 @@ impl EffectWindow {
                     | EntryTap::Unleash
                     | EntryTap::Riot => {
                         let Some(crate::land::EntryChoice::OptionIndex(idx)) =
-                            self.entry_choices.get(&object).copied()
+                            self.entry_choices.get(&object).cloned()
                         else {
                             return Err(EffectError::SelectionRequired);
                         };
@@ -1216,7 +1216,7 @@ impl EffectWindow {
                     }
                     EntryTap::ChooseModalFace => {
                         if let Some(crate::land::EntryChoice::OptionIndex(idx)) =
-                            self.entry_choices.get(&object).copied()
+                            self.entry_choices.get(&object).cloned()
                         {
                             if idx >= 2 {
                                 return Err(EffectError::IllegalTarget);
@@ -1241,7 +1241,7 @@ impl EffectWindow {
                     | EntryTap::ChooseNonlandCardName
                     | EntryTap::ChooseCreatureCardName => {
                         let Some(crate::land::EntryChoice::CardName(index)) =
-                            self.entry_choices.get(&object).copied()
+                            self.entry_choices.get(&object).cloned()
                         else {
                             return Err(EffectError::SelectionRequired);
                         };
@@ -1250,6 +1250,18 @@ impl EffectWindow {
                                 .named_cards
                                 .insert(object, card_name.as_str().to_owned());
                         }
+                        false
+                    }
+                    EntryTap::ChooseText(_) => {
+                        let Some(crate::land::EntryChoice::Text(text)) =
+                            self.entry_choices.get(&object).cloned()
+                        else {
+                            return Err(EffectError::SelectionRequired);
+                        };
+                        if text.trim().is_empty() {
+                            return Err(EffectError::IllegalTarget);
+                        }
+                        self.characteristics.record_entry_chosen_text(object, text);
                         false
                     }
                     EntryTap::ChooseCreatureType => {
@@ -1624,7 +1636,7 @@ impl EffectWindow {
                 }
                 EntryTap::Tribute(_) => {
                     if matches!(
-                        self.entry_choices.get(&object).copied(),
+                        self.entry_choices.get(&object).cloned(),
                         Some(crate::land::EntryChoice::OptionIndex(0))
                     ) {
                         self.characteristics.tribute_paid.insert(object);
@@ -1632,7 +1644,7 @@ impl EffectWindow {
                 }
                 EntryTap::Riot | EntryTap::Unleash => {
                     if let Some(crate::land::EntryChoice::OptionIndex(idx)) =
-                        self.entry_choices.get(&object).copied()
+                        self.entry_choices.get(&object).cloned()
                     {
                         if idx >= 2 {
                             return Err(EffectError::IllegalTarget);
@@ -2121,7 +2133,7 @@ impl EffectWindow {
             .into_iter()
             .chain(granted_taps.iter().copied())
         {
-            match (entry_tap, self.entry_choices.get(&object).copied()) {
+            match (entry_tap, self.entry_choices.get(&object).cloned()) {
                 (
                     crate::land::EntryTap::Unleash,
                     Some(crate::land::EntryChoice::OptionIndex(1)),

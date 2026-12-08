@@ -44,6 +44,75 @@ use crate::{
 use spellwake_contracts::RulesInteger;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Calendar season for opt-in Tabletop Honor System checks (e.g. Spirit of the Season).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CalendarSeason {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
+}
+
+/// Real-world room item counted via line-of-sight from a player's seat (Tabletop Honor System).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VisibleRoomItem {
+    ElectricalSocketInWallOrFloor,
+    FireExtinguisher,
+    MirrorOnWall,
+    TrashCan,
+    Door,
+}
+
+/// Opt-in Tabletop Honor System physical and environmental state, strictly isolated to
+/// non-base-format Un-set/casual cards (`!card.required_by_base_formats`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TabletopState {
+    /// Current calendar season (`Spirit of the Season`).
+    pub current_season: Option<CalendarSeason>,
+    /// Current wall-clock hour in 12-hour format (`1..=12`, `Elvish House Party`).
+    pub current_hour_twelve: Option<u8>,
+    /// Whether it is dark outdoors (`Old-Fashioned Vampire`).
+    pub dark_outdoors: bool,
+    /// Seats currently wearing a hat (`"Brims" Barone`, `Hat Trick`).
+    pub wearing_hat_seats: BTreeSet<SeatId>,
+    /// Seats currently standing (`Standing Army`).
+    pub standing_seats: BTreeSet<SeatId>,
+    /// Seats currently eating (`Fat Ass`).
+    pub eating_seats: BTreeSet<SeatId>,
+    /// Seats currently touching their physical hand of cards (`Deadhead`).
+    pub touching_own_hand_seats: BTreeSet<SeatId>,
+    /// Seats with more people in the room of a different gender (`Sex Appeal`).
+    pub more_different_gender_in_room_seats: BTreeSet<SeatId>,
+    /// Player heights in millimeters (for `Man of Measure` comparisons and `Avatar of Me`).
+    pub player_height_mm: BTreeMap<SeatId, u32>,
+    /// Player real-world age in years (`Granny's Payback`, `Avatar of Me`).
+    pub player_age_years: BTreeMap<SeatId, u16>,
+    /// Magic games won today per seat (`Ghazbán Ogress`).
+    pub games_won_today: BTreeMap<SeatId, u32>,
+    /// Magic games lost to an opponent since last win against them (`Gus`).
+    pub games_lost_since_last_win: BTreeMap<SeatId, u32>,
+    /// Objects currently held above the battlefield (`Hoisted Hireling`).
+    pub held_above_battlefield: BTreeSet<ObjectId>,
+    /// Number of physical hands touching an object (`A Real Handful`).
+    pub hands_touching_object: BTreeMap<ObjectId, u32>,
+    /// Objects whose art cracks are completely covered (`Astroquarium`).
+    pub art_cracks_covered: BTreeSet<ObjectId>,
+    /// Count of physical room items visible from each seat (`VisibleRoomItem`).
+    pub visible_from_seat: BTreeMap<(SeatId, VisibleRoomItem), u32>,
+    /// Number of people who have signed an object (`Autograph Book`).
+    pub signatures_on_object: BTreeMap<ObjectId, u32>,
+    /// Number of untouched items in an object's art (`Juggletron`).
+    pub untouched_items_in_art: BTreeMap<ObjectId, u32>,
+    /// Number of people who high-fived a player (`Gimme Five`).
+    pub people_who_high_fived: BTreeMap<SeatId, u32>,
+    /// Number of Magic-branded items worn by a player (`Souvenir T-Shirt`).
+    pub magic_branded_items_worn: BTreeMap<SeatId, u32>,
+    /// Objects with a hat via physical/art sticker (`Hat Trick`, `"Brims" Barone`).
+    pub objects_with_hat: BTreeSet<ObjectId>,
+    /// Pairs `(viewer, target)` where `viewer` can see `target` from their seat (`Gobsmacked`).
+    pub can_see_seat: BTreeSet<(SeatId, SeatId)>,
+}
+
 /// Unlocked door state for a Duskmourn Room enchantment on the battlefield (CR 709.5).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomDoors {
@@ -691,6 +760,20 @@ pub(crate) struct CharacteristicState {
         BTreeMap<ObjectId, Vec<(CharacteristicTimestamp, crate::program::StickerPtRow)>>,
     /// Stored die roll results `(sides, value)` attached to permanents (e.g. Centaur of Attention).
     pub(crate) stored_die_results: BTreeMap<ObjectId, Vec<(u16, u16)>>,
+    /// Free-text entry choices (word, artist, watermark, keyword/ability word, counter kind) keyed by ObjectId.
+    pub(crate) entry_chosen_texts: BTreeMap<ObjectId, String>,
+    /// Number of cards revealed by each seat during the current turn (cleared at turn start).
+    pub(crate) cards_revealed_this_turn: BTreeMap<SeatId, u32>,
+    /// Seats that tapped any permanent during the current turn (cleared at turn start).
+    pub(crate) tapped_permanent_this_turn: BTreeSet<SeatId>,
+    /// Seats that tapped any nonland permanent during the current turn (cleared at turn start).
+    pub(crate) tapped_nonland_this_turn: BTreeSet<SeatId>,
+    /// Number of folds recorded on a folded permanent (e.g. Contortionist / Octo Opus).
+    pub(crate) permanent_fold_counts: BTreeMap<ObjectId, u32>,
+    /// Bitmask of mana values `1..=9` (bits `0..9`) with chip counters on a B-I-N-G-O grid permanent.
+    pub(crate) bingo_marked_mana_values: BTreeMap<ObjectId, u16>,
+    /// Opt-in Tabletop Honor System physical/environmental state (strictly isolated to non-base-format cards).
+    pub tabletop: TabletopState,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
     indestructible_grants: BTreeMap<ObjectId, ContinuousEffectId>,
     keyword_counter_grants: BTreeMap<(ObjectId, crate::effects::CounterKind), ContinuousEffectId>,
@@ -1067,6 +1150,13 @@ impl Default for CharacteristicState {
             ability_stickers: BTreeMap::new(),
             pt_stickers: BTreeMap::new(),
             stored_die_results: BTreeMap::new(),
+            entry_chosen_texts: BTreeMap::new(),
+            cards_revealed_this_turn: BTreeMap::new(),
+            tapped_permanent_this_turn: BTreeSet::new(),
+            tapped_nonland_this_turn: BTreeSet::new(),
+            permanent_fold_counts: BTreeMap::new(),
+            bingo_marked_mana_values: BTreeMap::new(),
+            tabletop: TabletopState::default(),
             indestructible_counters: BTreeMap::new(),
             indestructible_grants: BTreeMap::new(),
             keyword_counter_grants: BTreeMap::new(),
@@ -1931,6 +2021,36 @@ impl CharacteristicState {
         }
         best
     }
+    /// Number of completed 3-in-a-row lines (rows, columns, diagonals) on a 3x3 B-I-N-G-O grid
+    /// where bits `0..9` correspond to mana values `1..=9`.
+    #[must_use]
+    pub fn bingo_rows_completed(&self, object: ObjectId) -> u32 {
+        let mask = self
+            .bingo_marked_mana_values
+            .get(&object)
+            .copied()
+            .unwrap_or(0);
+        const LINES: [u16; 8] = [
+            0b000_000_111, // 1-2-3
+            0b000_111_000, // 4-5-6
+            0b111_000_000, // 7-8-9
+            0b001_001_001, // 1-4-7
+            0b010_010_010, // 2-5-8
+            0b100_100_100, // 3-6-9
+            0b100_010_001, // 1-5-9
+            0b001_010_100, // 3-5-7
+        ];
+        LINES.iter().filter(|&&line| (mask & line) == line).count() as u32
+    }
+    /// Entry-chosen freeform text (word, artist, watermark, etc.) stored for `object`.
+    #[must_use]
+    pub fn entry_chosen_text(&self, object: ObjectId) -> Option<&str> {
+        self.entry_chosen_texts.get(&object).map(String::as_str)
+    }
+    /// Record an entry-chosen freeform text value for `object`.
+    pub(crate) fn record_entry_chosen_text(&mut self, object: ObjectId, text: String) {
+        self.entry_chosen_texts.insert(object, text);
+    }
     pub(crate) fn object_timestamp(&self, object: ObjectId) -> Option<CharacteristicTimestamp> {
         self.object_timestamps.get(&object).copied()
     }
@@ -2055,6 +2175,9 @@ impl CharacteristicState {
         self.lands_entered_this_turn.clear();
         self.nontoken_permanents_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
+        self.cards_revealed_this_turn.clear();
+        self.tapped_permanent_this_turn.clear();
+        self.tapped_nonland_this_turn.clear();
         self.coin_flips_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
         self.attacked_battle_this_turn.clear();

@@ -1,0 +1,1000 @@
+//! Stage 2 Round 2 Lane 4 behavioral and fail-closed tests:
+//! - `v2:wave6:choose-word`: `EntryTap::ChooseText` / `EntryChoice::Text` & `PromptDomain::Text`
+//! - `v2:cond:wave5`: Tabletop Honor System environmental/physical conditions (`Standing Army`,
+//!   `Old-Fashioned Vampire`, `Spirit of the Season`, `Man of Measure`, `Hoisted Hireling`,
+//!   `Fat Ass`, `Ghazbán Ogress`, `"Brims" Barone`, `Hat Trick`, `The Superlatorium`)
+//! - `v2:cond:wave3-player-choice-condition`: deterministic printing-metadata & turn-history
+//!   conditions (`Well Done`, `Very Cryptic Command`, `S.N.E.A.K. Dispatcher`, `Selfie Preservation`,
+//!   `Everythingamajig`, `Giant Fan`, `Auspicious Aquarium`, `Burning Cinder Fury`, `Smart Ass`)
+//!   and Tabletop Honor System conditions (`A Real Handful`, `Deadhead`, `Astroquarium`, `Sex Appeal`,
+//!   `Land Aid '04`, `Phone a Friend`)
+//! - `v2:value:fresh-die-roll`: deterministic printing-metadata & game-history value expressions
+//!   (`capital offense`, `Punctuate`, `Pygmy Giant`, `Symbol Status`, `Druid of the Sacred Beaker`,
+//!   `Knight of the Widget`, `Goblin Girder Gang`, `Infernius Spawnington III, Esq.`, `B-I-N-G-O`,
+//!   `Octo Opus`, `Meet and Greet "Sisay"`) and Tabletop Honor System value expressions
+//!   (`Granny's Payback`, `Elvish House Party`, `Amped Up`, `Mistakes Were Made`, `Autograph Book`,
+//!   `Gimme Five`, `Gus`, `Juggletron`, `Carnival Barker`, `Squirrel Stack`)
+//! - Strict fail-closed guardrails:
+//!   1. Black-border base-format cards (`required_by_base_formats == true`) MUST NEVER lower
+//!      Tabletop Honor System conditions/values (`v2:honor-system:black-border-forbidden`).
+//!   2. Fractional quantities (`HalfUnits`, `Pi`) MUST remain fail-closed (no integer truncation).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use spellwake_card_programs::v2_lowering::compile_v2_with_reason;
+use spellwake_content::{CatalogFace, InventoryCard};
+use spellwake_contracts::{
+    RulesInteger,
+    creature_types::CreatureTypeVocabulary,
+    names::{EnglishCardName, NameRules, ObjectNames},
+};
+use spellwake_engine::{
+    characteristics::{CalendarSeason, KeywordAbility, VisibleRoomItem},
+    combat::CombatRules,
+    effects::{DecisionReply, SeedCard},
+    game::{GameCommand, GameContext, GameId, GameInput, GameState, NativeCandidate},
+    land::{EntryChoice, EntryTap, EntryTextChoiceKind},
+    mana::{CastingPayment, FloatingMana, ManaPayment, ManaSpend, ManaType},
+    object_identity::{CardId, GameObject, ObjectDestination, ObjectId, ObjectZone},
+    priority::{PriorityPhase, SeatId},
+    program::{CardRarity, PrintingMetadata, Program},
+    setup::GameSeed,
+    shuffle::EntropyTape,
+    stack_window::WindowPhase,
+    targets::TargetRef,
+    turn::{Step, TurnStart},
+};
+
+const ALICE: SeatId = SeatId(0);
+const BOB: SeatId = SeatId(1);
+
+fn test_vocab() -> Arc<CreatureTypeVocabulary> {
+    let mut members: Vec<String> = vec![
+        "Alien",
+        "Ape",
+        "Avatar",
+        "Bear",
+        "Bird",
+        "Brushwagg",
+        "Child",
+        "Clamfolk",
+        "Clown",
+        "Crab",
+        "Crocodile",
+        "Cyborg",
+        "Deer",
+        "Demon",
+        "Dog",
+        "Donkey",
+        "Druid",
+        "Elf",
+        "Elemental",
+        "Employee",
+        "Fish",
+        "Gamer",
+        "Giant",
+        "Goblin",
+        "Grandchild",
+        "Guest",
+        "Gus",
+        "Homarid",
+        "Human",
+        "Jellyfish",
+        "Knight",
+        "Kraken",
+        "Leviathan",
+        "Lobster",
+        "Merfolk",
+        "Monkey",
+        "Nautilus",
+        "Octopus",
+        "Ogre",
+        "Otter",
+        "Oyster",
+        "Performer",
+        "Robot",
+        "Rogue",
+        "Seal",
+        "Serpent",
+        "Shaman",
+        "Shark",
+        "Shrimp",
+        "Soldier",
+        "Spirit",
+        "Sponge",
+        "Spy",
+        "Squid",
+        "Squirrel",
+        "Starfish",
+        "Treefolk",
+        "Trilobite",
+        "Turtle",
+        "Vampyre",
+        "Walrus",
+        "Whale",
+        "Wizard",
+        "Zombie",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    members.sort();
+    members.dedup();
+    Arc::new(
+        CreatureTypeVocabulary::new("stage2-r2-lane4-test".into(), [0u8; 32], members)
+            .expect("vocab"),
+    )
+}
+
+fn make_card(
+    name: &str,
+    type_line: &str,
+    mana_cost: Option<&str>,
+    pt: Option<(&str, &str)>,
+    oracle_text: &str,
+    required_by_base_formats: bool,
+) -> InventoryCard {
+    InventoryCard {
+        scryfall_id: format!("test-{name}"),
+        oracle_id: Some(format!("oracle-{name}")),
+        name: name.to_owned(),
+        layout: "normal".to_owned(),
+        faces: vec![CatalogFace {
+            name: name.to_owned(),
+            type_line: Some(type_line.to_owned()),
+            oracle_text: Some(oracle_text.to_owned()),
+            mana_cost: mana_cost.map(str::to_owned),
+            power: pt.map(|(p, _)| p.to_owned()),
+            toughness: pt.map(|(_, t)| t.to_owned()),
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats,
+        program_evidence: "test",
+    }
+}
+
+fn compile_un_card(
+    vocab: &CreatureTypeVocabulary,
+    name: &str,
+    type_line: &str,
+    mana_cost: Option<&str>,
+    pt: Option<(&str, &str)>,
+    oracle_text: &str,
+) -> Program {
+    let card = make_card(name, type_line, mana_cost, pt, oracle_text, false);
+    let program = compile_v2_with_reason(&card, vocab)
+        .unwrap_or_else(|e| panic!("failed to compile Un-card {name}: {e:?}"));
+    program
+        .validate(vocab)
+        .unwrap_or_else(|e| panic!("failed to validate Un-card {name}: {e:?}"));
+    program
+}
+
+fn start_game(
+    vocab: Arc<CreatureTypeVocabulary>,
+    mut cards: Vec<SeedCard>,
+    mana: &[(SeatId, ManaType, i64)],
+) -> GameState {
+    for (seat_idx, &seat) in [ALICE, BOB].iter().enumerate() {
+        let base = 1000 * (seat_idx as u64 + 1);
+        for i in 0..8 {
+            cards.push(SeedCard {
+                card: CardId(base + i),
+                destination: ObjectDestination::LibraryTop(seat),
+                owner: seat,
+                program: Program::vanilla_land(
+                    ObjectNames::single(EnglishCardName::new("Plains").unwrap()),
+                    spellwake_engine::land::LandType::Plains,
+                ),
+            });
+        }
+    }
+    let mut floating = BTreeMap::new();
+    for &(seat, mt, amt) in mana {
+        let pool = floating.entry(seat).or_insert_with(FloatingMana::default);
+        pool.add(mt, RulesInteger::from(amt));
+    }
+    let seed = GameSeed {
+        id: GameId(904),
+        participants: vec![ALICE, BOB],
+        starting_player: ALICE,
+        starting_life: RulesInteger::from(20),
+        cards,
+        floating_mana: floating,
+        combat_rules: CombatRules::standard(),
+        creature_vocabulary: vocab,
+        name_rules: NameRules::default(),
+    };
+    let mut state = GameState::start_at(
+        seed,
+        TurnStart {
+            active: ALICE,
+            step: Step::PrecombatMain,
+            phase: PriorityPhase::Open,
+            window: WindowPhase::Open,
+        },
+    )
+    .expect("start game");
+    state.set_entropy_tape(EntropyTape::from_bytes(vec![1, 2, 3, 4, 5, 6, 7, 8]));
+    state
+}
+
+fn pass(game: &GameState) -> GameState {
+    let actor = game.active_priority_player().expect("priority player");
+    game.apply(GameInput {
+        context: GameContext::from_state(game),
+        actor,
+        command: GameCommand::PassPriority,
+    })
+    .expect("pass")
+    .into_state()
+}
+
+fn pay_mana(spec: &[(ManaType, i64)]) -> ManaPayment {
+    let mut spends = Vec::new();
+    for &(mt, amt) in spec {
+        spends.push(ManaSpend {
+            kind: mt,
+            amount: RulesInteger::from(amt),
+        });
+    }
+    ManaPayment { spends }
+}
+
+fn find_obj(game: &GameState, card_id: u64) -> &GameObject {
+    game.objects()
+        .iter()
+        .find(|o| o.card_id() == Some(CardId(card_id)))
+        .unwrap_or_else(|| panic!("missing object for card {card_id}"))
+}
+
+#[test]
+fn honor_system_conditions_and_values_fail_closed_for_base_format_cards() {
+    let vocab = test_vocab();
+    let honor_cards = [
+        (
+            "Standing Army",
+            "Creature — Human Soldier",
+            Some("{2}{W}"),
+            Some(("2", "3")),
+            "As long as you're standing, this creature has vigilance.",
+        ),
+        (
+            "Fat Ass",
+            "Creature — Donkey Shaman",
+            Some("{2}{G}"),
+            Some(("2", "2")),
+            "This creature gets +2/+2 and has trample as long as you're eating.",
+        ),
+        (
+            "Old-Fashioned Vampire",
+            "Creature — Vampyre",
+            Some("{3}{B}"),
+            Some(("3", "3")),
+            "Flying\nThis creature gets +2/+2 and has deathtouch as long as it's dark outdoors.",
+        ),
+        (
+            "Hoisted Hireling",
+            "Creature — Zombie",
+            Some("{2}{B}"),
+            Some(("2", "2")),
+            "This creature has flying as long as it's being held above the battlefield.",
+        ),
+        (
+            "Man of Measure",
+            "Creature — Human Knight",
+            Some("{1}{W}"),
+            Some(("2", "2")),
+            "As long as you're shorter than an opponent, Man of Measure gets +0/+1 and has first strike.\nAs long as you're taller than an opponent, Man of Measure gets +1/+0.",
+        ),
+        (
+            "A Real Handful",
+            "Creature — Alien Child Guest",
+            Some("{2}{W}"),
+            Some(("2", "2")),
+            "As long as one or more hands are touching this creature, it gets +2/+2.\nAs long as two or more hands are touching this creature, it has menace.\nAs long as three or more hands are touching this creature, it has lifelink.",
+        ),
+        (
+            "Deadhead",
+            "Creature — Zombie",
+            Some("{2}{B}"),
+            Some(("3", "3")),
+            "{0}: Return this card from your graveyard to the battlefield. Activate only if an opponent isn't touching their hand (of cards).",
+        ),
+        (
+            "Granny's Payback",
+            "Sorcery",
+            Some("{7}{G}"),
+            None,
+            "You gain life equal to your age.",
+        ),
+        (
+            "Elvish House Party",
+            "Creature — Elf Rogue",
+            Some("{4}{G}{G}"),
+            Some(("*", "*")),
+            "Elvish House Party's power and toughness are each equal to the current hour, using the twelve-hour system.",
+        ),
+        (
+            "Amped Up",
+            "Sorcery",
+            Some("{4}{R}"),
+            None,
+            "This spell costs {1} less to cast for each electrical socket in a wall or floor you can see from your seat.\nGain control of target creature until end of turn. Untap that creature. Until end of turn, it gets +3/+0 and gains haste.",
+        ),
+    ];
+
+    for (name, ty, mc, pt, text) in honor_cards {
+        // 1. MUST FAIL CLOSED for base-format black-border cards!
+        let base_card = make_card(name, ty, mc, pt, text, true);
+        let base_err = compile_v2_with_reason(&base_card, &vocab).expect_err(&format!(
+            "{name} MUST fail closed when required_by_base_formats=true"
+        ));
+        assert_eq!(
+            base_err.blocker_reason(),
+            "v2:honor-system:black-border-forbidden",
+            "{name} must fail with v2:honor-system:black-border-forbidden"
+        );
+
+        // 2. MUST SUCCEED & VALIDATE for non-base-format Un-set cards!
+        let un_prog = compile_un_card(&vocab, name, ty, mc, pt, text);
+        assert!(
+            un_prog.validate(&vocab).is_ok(),
+            "{name} failed validation as Un-card"
+        );
+    }
+}
+
+#[test]
+fn fractional_half_units_and_pi_remain_fail_closed() {
+    let vocab = test_vocab();
+    let fractional_cards = [
+        (
+            "Sauté",
+            "Instant",
+            Some("{3}{R}"),
+            None,
+            "Sauté deals 3½ damage to any target.",
+        ),
+        (
+            "Wet Willie of the Damned",
+            "Sorcery",
+            Some("{2}{B}"),
+            None,
+            "Wet Willie of the Damned deals 2½ damage to any target and you gain 2½ life.",
+        ),
+        (
+            "Just Desserts",
+            "Instant",
+            Some("{1}{R}"),
+            None,
+            "Just Desserts deals π damage to target creature.",
+        ),
+        (
+            "City of Ass",
+            "Land",
+            None,
+            None,
+            "This land enters tapped.\n{T}: Add one and one-half mana of any one color.",
+        ),
+    ];
+    for (name, ty, mc, pt, text) in fractional_cards {
+        let card = make_card(name, ty, mc, pt, text, false);
+        assert!(
+            compile_v2_with_reason(&card, &vocab).is_err(),
+            "{name} must remain fail-closed rather than approximating fractional quantities"
+        );
+    }
+}
+
+#[test]
+fn choose_word_entry_choice_records_and_validates_text() {
+    let vocab = test_vocab();
+    let censorship = compile_un_card(
+        &vocab,
+        "Censorship",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "As this enchantment enters, choose a word.\nWhenever a player says the chosen word, this enchantment deals 2 damage to that player.",
+    );
+    assert_eq!(
+        censorship.permanent().and_then(|p| p.entry_tap),
+        Some(EntryTap::ChooseText(EntryTextChoiceKind::Word))
+    );
+
+    let game = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            destination: ObjectDestination::Hand(ALICE),
+            owner: ALICE,
+            program: censorship,
+        }],
+        &[(ALICE, ManaType::White, 2)],
+    );
+
+    let spell_id = find_obj(&game, 1).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: spell_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::White, 1)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast censorship")
+        .into_state();
+    // Both players pass -> resolution pauses for EntryChoice::Text.
+    let game = pass(&pass(&game));
+    assert!(
+        game.pending_decision().is_some(),
+        "Censorship entry must pause for word choice"
+    );
+
+    // Blank text must be rejected.
+    let blank_res = game.apply(GameInput {
+        context: GameContext::from_state(&game),
+        actor: ALICE,
+        command: GameCommand::ReplyDecision {
+            reply: DecisionReply::EntryChoice(EntryChoice::Text("   ".to_owned())),
+        },
+    });
+    assert!(blank_res.is_err(), "blank chosen word must be rejected");
+
+    // Valid word succeeds and persists on the entering permanent.
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::ReplyDecision {
+                reply: DecisionReply::EntryChoice(EntryChoice::Text("counter".to_owned())),
+            },
+        })
+        .expect("accept chosen word")
+        .into_state();
+
+    let perm = find_obj(&game, 1);
+    assert_eq!(perm.zone(), ObjectZone::Battlefield);
+    assert_eq!(game.entry_chosen_text(perm.id()), Some("counter"));
+}
+
+#[test]
+fn tabletop_honor_system_static_conditions_evaluate_live() {
+    let vocab = test_vocab();
+    let standing_army = compile_un_card(
+        &vocab,
+        "Standing Army",
+        "Creature — Human Soldier",
+        Some("{2}{W}"),
+        Some(("2", "3")),
+        "As long as you're standing, this creature has vigilance.",
+    );
+    let vampire = compile_un_card(
+        &vocab,
+        "Old-Fashioned Vampire",
+        "Creature — Vampyre",
+        Some("{3}{B}"),
+        Some(("3", "3")),
+        "Flying\nThis creature gets +2/+2 and has deathtouch as long as it's dark outdoors.",
+    );
+    let handful = compile_un_card(
+        &vocab,
+        "A Real Handful",
+        "Creature — Alien Child Guest",
+        Some("{2}{W}"),
+        Some(("2", "2")),
+        "As long as one or more hands are touching this creature, it gets +2/+2.\nAs long as two or more hands are touching this creature, it has menace.\nAs long as three or more hands are touching this creature, it has lifelink.",
+    );
+    let measure = compile_un_card(
+        &vocab,
+        "Man of Measure",
+        "Creature — Human Knight",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "As long as you're shorter than an opponent, Man of Measure gets +0/+1 and has first strike.\nAs long as you're taller than an opponent, Man of Measure gets +1/+0.",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: standing_army,
+            },
+            SeedCard {
+                card: CardId(2),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: vampire,
+            },
+            SeedCard {
+                card: CardId(3),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: handful,
+            },
+            SeedCard {
+                card: CardId(4),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: measure,
+            },
+        ],
+        &[],
+    );
+
+    let army_id = find_obj(&game, 1).id();
+    let vamp_id = find_obj(&game, 2).id();
+    let hand_id = find_obj(&game, 3).id();
+    let meas_id = find_obj(&game, 4).id();
+
+    // Baseline: none of the tabletop flags are set.
+    let eval = game.evaluated_characteristics().expect("eval");
+    assert!(!eval.objects[&army_id].has_keyword(KeywordAbility::Vigilance));
+    assert_eq!(
+        eval.objects[&vamp_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into()
+    );
+    assert!(!eval.objects[&vamp_id].has_keyword(KeywordAbility::Deathtouch));
+    assert_eq!(
+        eval.objects[&hand_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        2.into()
+    );
+    assert!(!eval.objects[&hand_id].has_keyword(KeywordAbility::Menace));
+    assert!(!eval.objects[&hand_id].has_keyword(KeywordAbility::Lifelink));
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        2.into()
+    );
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        2.into()
+    );
+
+    // Toggle tabletop states on!
+    game.tabletop_state_mut().standing_seats.insert(ALICE);
+    game.tabletop_state_mut().dark_outdoors = true;
+    game.tabletop_state_mut()
+        .hands_touching_object
+        .insert(hand_id, 2);
+    game.tabletop_state_mut()
+        .player_height_mm
+        .insert(ALICE, 1700);
+    game.tabletop_state_mut().player_height_mm.insert(BOB, 1850);
+
+    let eval = game.evaluated_characteristics().expect("eval2");
+    assert!(eval.objects[&army_id].has_keyword(KeywordAbility::Vigilance));
+    assert_eq!(
+        eval.objects[&vamp_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        5.into()
+    );
+    assert!(eval.objects[&vamp_id].has_keyword(KeywordAbility::Deathtouch));
+    assert_eq!(
+        eval.objects[&hand_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into()
+    );
+    assert!(eval.objects[&hand_id].has_keyword(KeywordAbility::Menace));
+    assert!(!eval.objects[&hand_id].has_keyword(KeywordAbility::Lifelink));
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        2.into()
+    );
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        3.into()
+    );
+    assert!(eval.objects[&meas_id].has_keyword(KeywordAbility::FirstStrike));
+
+    // Raise hands to 3 and make Alice taller than Bob.
+    game.tabletop_state_mut()
+        .hands_touching_object
+        .insert(hand_id, 3);
+    game.tabletop_state_mut()
+        .player_height_mm
+        .insert(ALICE, 1950);
+    let eval = game.evaluated_characteristics().expect("eval3");
+    assert!(eval.objects[&hand_id].has_keyword(KeywordAbility::Lifelink));
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into()
+    );
+    assert_eq!(
+        eval.objects[&meas_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        2.into()
+    );
+    assert!(!eval.objects[&meas_id].has_keyword(KeywordAbility::FirstStrike));
+}
+
+#[test]
+fn well_done_and_capital_offense_use_real_printing_metadata() {
+    let vocab = test_vocab();
+    let well_done = compile_un_card(
+        &vocab,
+        "Well Done",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Well Done deals 5 damage to target creature. If that creature is rare or mythic rare, Well Done deals 3 damage to that creature's controller.",
+    );
+    let capital_offense = compile_un_card(
+        &vocab,
+        "capital offense",
+        "Instant",
+        Some("{2}{B}{B}"),
+        None,
+        "target creature gets -x/-x until end of turn, where x is the number of times a capital letter appears in its rules text. (ignore reminder text and flavor text.)",
+    );
+
+    let mut rare_bear = Program::vanilla_creature(
+        ObjectNames::single(EnglishCardName::new("Rare Bear").unwrap()),
+        vec![vocab.resolve_label("Bear").unwrap()],
+        RulesInteger::from(6),
+        RulesInteger::from(6),
+    );
+    rare_bear.printing_metadata = Some(Box::new(PrintingMetadata {
+        rarity: Some(CardRarity::Rare),
+        // 3 capital letters outside parentheses ('F', 'W', 'T'); 'I' inside reminder text ignored.
+        rules_text: Some("Flying (Ignore this.)\nWhen This enters, draw a card.".to_owned()),
+        ..PrintingMetadata::default()
+    }));
+
+    let mut common_bear = Program::vanilla_creature(
+        ObjectNames::single(EnglishCardName::new("Common Bear").unwrap()),
+        vec![vocab.resolve_label("Bear").unwrap()],
+        RulesInteger::from(6),
+        RulesInteger::from(6),
+    );
+    common_bear.printing_metadata = Some(Box::new(PrintingMetadata {
+        rarity: Some(CardRarity::Common),
+        ..PrintingMetadata::default()
+    }));
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: well_done.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: well_done,
+            },
+            SeedCard {
+                card: CardId(3),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: capital_offense,
+            },
+            SeedCard {
+                card: CardId(10),
+                destination: ObjectDestination::Battlefield(BOB),
+                owner: BOB,
+                program: rare_bear,
+            },
+            SeedCard {
+                card: CardId(11),
+                destination: ObjectDestination::Battlefield(BOB),
+                owner: BOB,
+                program: common_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6), (ALICE, ManaType::Black, 4)],
+    );
+
+    // 1. Cast Well Done targeting Common Bear -> Bob takes 0 damage.
+    let wd1 = find_obj(&game, 1).id();
+    let common_id = find_obj(&game, 11).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: wd1,
+                target: Some(TargetRef::Object(common_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 3)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast well done on common")
+        .into_state();
+    let game = pass(&pass(&game));
+    assert_eq!(game.life(BOB), Some(&RulesInteger::from(20)));
+
+    // 2. Cast Well Done targeting Rare Bear -> Bob takes 3 damage!
+    let wd2 = find_obj(&game, 2).id();
+    let rare_id = find_obj(&game, 10).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: wd2,
+                target: Some(TargetRef::Object(rare_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 3)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast well done on rare")
+        .into_state();
+    let game = pass(&pass(&game));
+    assert_eq!(game.life(BOB), Some(&RulesInteger::from(17)));
+
+    // 3. Cast capital offense targeting Rare Bear (6/6 with 5 damage marked, 3 capitals -> 3/3 -> dies!).
+    let cap = find_obj(&game, 3).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: cap,
+                target: Some(TargetRef::Object(rare_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 4)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast capital offense")
+        .into_state();
+    let game = pass(&pass(&game));
+    assert_eq!(
+        find_obj(&game, 10).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Rare Bear (6/6 - 3/3 = 3/3 with 5 damage marked) must die to state-based actions"
+    );
+}
+
+#[test]
+fn spirit_of_the_season_and_grannys_payback_execute_faithfully() {
+    let vocab = test_vocab();
+    let spirit = compile_un_card(
+        &vocab,
+        "Spirit of the Season",
+        "Creature — Treefolk Spirit",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "When this creature enters, it gains haste if it's summer. Put a +1/+1 counter on it if it's autumn. You gain 5 life if it's winter. If it's spring, search your library for a basic land card, reveal it, put it into your hand, then shuffle.",
+    );
+    let payback = compile_un_card(
+        &vocab,
+        "Granny's Payback",
+        "Sorcery",
+        Some("{7}{G}"),
+        None,
+        "You gain life equal to your age.",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: spirit,
+            },
+            SeedCard {
+                card: CardId(2),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: payback,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 12)],
+    );
+
+    game.tabletop_state_mut().current_season = Some(CalendarSeason::Winter);
+    game.tabletop_state_mut().player_age_years.insert(ALICE, 42);
+
+    // Cast Spirit of the Season in Winter -> gains 5 life (20 -> 25).
+    let spirit_id = find_obj(&game, 1).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: spirit_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 3)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast spirit")
+        .into_state();
+    // Resolve creature + ETB trigger.
+    let game = pass(&pass(&pass(&pass(&game))));
+    assert_eq!(game.life(ALICE), Some(&RulesInteger::from(25)));
+
+    // Cast Granny's Payback -> gains 42 life (25 -> 67).
+    let payback_id = find_obj(&game, 2).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: payback_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 8)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast payback")
+        .into_state();
+    let game = pass(&pass(&game));
+    assert_eq!(game.life(ALICE), Some(&RulesInteger::from(67)));
+}
+
+#[test]
+fn symbol_status_and_printing_metadata_helpers_compute_exact_counts() {
+    let vocab = test_vocab();
+    let symbol_status = compile_un_card(
+        &vocab,
+        "Symbol Status",
+        "Sorcery",
+        Some("{2}{G}{G}"),
+        None,
+        "Create a 1/1 colorless Expansion-Symbol creature token for each different expansion symbol among permanents you control.",
+    );
+
+    let make_bear_with_set = |name: &str, set: &str| {
+        let mut p = Program::vanilla_creature(
+            ObjectNames::single(EnglishCardName::new(name).unwrap()),
+            vec![vocab.resolve_label("Bear").unwrap()],
+            RulesInteger::from(2),
+            RulesInteger::from(2),
+        );
+        p.printing_metadata = Some(Box::new(PrintingMetadata {
+            set_code: Some(set.to_owned()),
+            ..PrintingMetadata::default()
+        }));
+        p
+    };
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                destination: ObjectDestination::Hand(ALICE),
+                owner: ALICE,
+                program: symbol_status,
+            },
+            SeedCard {
+                card: CardId(10),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: make_bear_with_set("Alpha Bear", "lea"),
+            },
+            SeedCard {
+                card: CardId(11),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: make_bear_with_set("Alpha Bear 2", "LEA"),
+            },
+            SeedCard {
+                card: CardId(12),
+                destination: ObjectDestination::Battlefield(ALICE),
+                owner: ALICE,
+                program: make_bear_with_set("Unhinged Bear", "unh"),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4)],
+    );
+
+    let spell_id = find_obj(&game, 1).id();
+    let game = game
+        .apply(GameInput {
+            context: GameContext::from_state(&game),
+            actor: ALICE,
+            command: GameCommand::CastSpell {
+                spell: spell_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 4)]),
+                    ..CastingPayment::default()
+                },
+            },
+        })
+        .expect("cast symbol status")
+        .into_state();
+    let game = pass(&pass(&game));
+
+    // 2 distinct expansion symbols ("lea" and "unh") -> 2 Expansion-Symbol tokens created!
+    let token_count = game
+        .objects()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.card_id().is_none())
+        .count();
+    assert_eq!(token_count, 2);
+
+    // Direct unit check on PrintingMetadata helpers (punctuation, numbers, counters, art tags).
+    let meta = PrintingMetadata {
+        rules_text: Some(
+            "Tap: Deal 7 damage! (Really, 12?)\nPut a +1/+1 counter on it.".to_owned(),
+        ),
+        flavor_text: Some("\"Hello, world!\"".to_owned()),
+        art_tags: BTreeSet::from(["Tree".to_owned(), "Hat".to_owned()]),
+        ..PrintingMetadata::default()
+    };
+    assert_eq!(meta.lines_of_rules_text(), 2);
+    assert_eq!(meta.lines_of_flavor_text(), 1);
+    assert_eq!(meta.capital_letters_in_rules_text(), 3); // T, D, P (R in parens ignored)
+    assert_eq!(meta.max_number_in_text_box(), 12);
+    assert!(meta.refers_to_any_counter());
+    assert!(meta.has_art_tag("tree"));
+    assert!(meta.has_art_tag("HAT"));
+    assert!(!meta.has_art_tag("chair"));
+}

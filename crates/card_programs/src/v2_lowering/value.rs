@@ -722,6 +722,21 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::WordsInName
                     | ObjectStatKind::UniqueVowelsInName
                     | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_)
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution
@@ -2618,41 +2633,237 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
             }
         }
+        v2::ValueExpr::LinesOfRulesText(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::LinesOfRulesText,
+            })
+        }
+        v2::ValueExpr::LinesOfFlavorText(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::LinesOfFlavorText,
+            })
+        }
+        v2::ValueExpr::CapitalLettersInRulesText(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::CapitalLettersInRulesText,
+            })
+        }
+        v2::ValueExpr::PunctuationMarksInTextBox(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::PunctuationMarksInTextBox,
+            })
+        }
+        v2::ValueExpr::NumberInTextBox(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::MaxNumberInTextBox,
+            })
+        }
+        v2::ValueExpr::CountWatermarks { watermark, filter } => {
+            if filter.controller != Some(ast::ControllerRelation::You)
+                || !filter.all_types.is_empty()
+                || !filter.any_types.is_empty()
+                || !filter.forbidden_types.is_empty()
+                || !filter.subtypes.is_empty()
+                || !filter.predicates.is_empty()
+            {
+                return Err(LoweringError::Unsupported("v2:value:fresh-die-roll"));
+            }
+            let wm = match watermark {
+                v2::WatermarkSpec::Named(s) => Some(s.clone()),
+                v2::WatermarkSpec::Chosen => None,
+                v2::WatermarkSpec::Any => {
+                    return Err(LoweringError::Unsupported("v2:value:fresh-die-roll"));
+                }
+            };
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CountWatermarkAmongControlled { watermark: wm },
+            ))
+        }
+        v2::ValueExpr::DistinctExpansionSymbols(filter) => {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    obj_filter,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctExpansionSymbols,
+            })
+        }
+        v2::ValueExpr::DistinctArtists(filter) => {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    obj_filter,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctArtists,
+            })
+        }
+        v2::ValueExpr::BingoRowsWithCounter(_) => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::BingoRowsCompleted,
+        }),
+        v2::ValueExpr::StoredDieResultsOnSource => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::StoredDieResultsCount,
+        }),
+        v2::ValueExpr::CardsRevealedThisTurn { player } => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CardsRevealedThisTurn(rp),
+            ))
+        }
+        v2::ValueExpr::FoldsOnNamedPermanent { name } => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::FoldsOnNamedPermanent(name.clone()),
+        )),
+        // --- Strictly isolated Tabletop Honor System ValueExprs (!required_by_base_formats) ---
+        v2::ValueExpr::CurrentHourTwelveHour => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CurrentHourTwelveHour,
+            ))
+        }
+        v2::ValueExpr::GamesLostToOpponentSinceLastWin => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: ResolvingPlayer::Controller,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::GamesLostSinceLastWin,
+                },
+            ))
+        }
+        v2::ValueExpr::PlayerAge { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::AgeYears,
+                },
+            ))
+        }
+        v2::ValueExpr::PlayerAgeInDecades { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::AgeDecades,
+                },
+            ))
+        }
+        v2::ValueExpr::VisibleFromSeatCount { item } => {
+            ctx.require_tabletop_honor_system()?;
+            let eng_item = match item {
+                v2::VisibleSeatItem::ElectricalSocketInWallOrFloor => {
+                    spellwake_engine::characteristics::VisibleRoomItem::ElectricalSocketInWallOrFloor
+                }
+                v2::VisibleSeatItem::FireExtinguisher => {
+                    spellwake_engine::characteristics::VisibleRoomItem::FireExtinguisher
+                }
+                v2::VisibleSeatItem::MirrorOnWall => {
+                    spellwake_engine::characteristics::VisibleRoomItem::MirrorOnWall
+                }
+                v2::VisibleSeatItem::TrashCan => {
+                    spellwake_engine::characteristics::VisibleRoomItem::TrashCan
+                }
+                v2::VisibleSeatItem::Door => {
+                    spellwake_engine::characteristics::VisibleRoomItem::Door
+                }
+            };
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: ResolvingPlayer::Controller,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::VisibleRoomItem(
+                        eng_item,
+                    ),
+                },
+            ))
+        }
+        v2::ValueExpr::CountPeopleWhoSigned { subject } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::SignaturesCount,
+            })
+        }
+        v2::ValueExpr::UntouchedItemsInArt { subject } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::UntouchedItemsInArtCount,
+            })
+        }
+        v2::ValueExpr::PeopleWhoHighFived { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::PeopleWhoHighFived,
+                },
+            ))
+        }
+        v2::ValueExpr::MagicBrandedItemsWorn { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::MagicBrandedItemsWorn,
+                },
+            ))
+        }
+        v2::ValueExpr::OutsidePeopleWhoApplauded => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx.bindings.last_tabletop_number_binding else {
+                return Err(LoweringError::Unsupported("v2:value:fresh-die-roll"));
+            };
+            Ok(EngineValueExpr::BoundInt(slot))
+        }
+        v2::ValueExpr::DiceStackedAbove { threshold, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx.bindings.last_tabletop_number_binding else {
+                return Err(LoweringError::Unsupported("v2:value:fresh-die-roll"));
+            };
+            let thresh = EngineValueExpr::literal(i64::from(*threshold));
+            Ok(EngineValueExpr::Conditional {
+                left: Box::new(EngineValueExpr::BoundInt(slot)),
+                comparison: spellwake_engine::program::Comparison::Greater,
+                right: Box::new(thresh.clone()),
+                then_value: Box::new(EngineValueExpr::Sub(
+                    Box::new(EngineValueExpr::BoundInt(slot)),
+                    Box::new(thresh),
+                )),
+                else_value: Box::new(EngineValueExpr::literal(0)),
+            })
+        }
+        // Fail-closed: fractional quantities (`HalfUnits`, `Pi`, half-rounded height/shoe size)
+        // and unbuilt exotic value expressions MUST NOT be approximated as truncated integers.
         v2::ValueExpr::FreshDieRoll { .. }
         | v2::ValueExpr::HalfUnits(_)
         | v2::ValueExpr::ManaPaidForTax
-        | v2::ValueExpr::LinesOfRulesText(_)
-        | v2::ValueExpr::CountWatermarks { .. }
         | v2::ValueExpr::CountInThatBand
-        | v2::ValueExpr::LinesOfFlavorText(_)
         | v2::ValueExpr::Pi
-        | v2::ValueExpr::CapitalLettersInRulesText(_)
-        | v2::ValueExpr::PunctuationMarksInTextBox(_)
-        | v2::ValueExpr::NumberInTextBox(_)
-        | v2::ValueExpr::DistinctExpansionSymbols(_)
-        | v2::ValueExpr::BingoRowsWithCounter(_)
-        | v2::ValueExpr::StoredDieResultsOnSource
-        | v2::ValueExpr::CurrentHourTwelveHour
         | v2::ValueExpr::Squared(_)
         | v2::ValueExpr::LettersInSpelledWord
-        | v2::ValueExpr::GamesLostToOpponentSinceLastWin
-        | v2::ValueExpr::CardsRevealedThisTurn { .. }
-        | v2::ValueExpr::PlayerAge { .. }
-        | v2::ValueExpr::FoldsOnNamedPermanent { .. }
-        | v2::ValueExpr::VisibleFromSeatCount { .. }
-        | v2::ValueExpr::CountPeopleWhoSigned { .. }
-        | v2::ValueExpr::PlayerAgeInDecades { .. }
         | v2::ValueExpr::PlayerHeightInFeet { .. }
         | v2::ValueExpr::PlayerAmericanShoeSize { .. }
-        | v2::ValueExpr::MagicBrandedItemsWorn { .. }
         | v2::ValueExpr::ChosenDieResult { .. }
-        | v2::ValueExpr::DiceStackedAbove { .. }
-        | v2::ValueExpr::UntouchedItemsInArt { .. }
-        | v2::ValueExpr::PeopleWhoHighFived { .. }
         | v2::ValueExpr::DiceInStack { .. }
-        | v2::ValueExpr::OutsidePeopleWhoApplauded
-        | v2::ValueExpr::DeckChoiceSlotCount(_)
-        | v2::ValueExpr::DistinctArtists(_) => {
+        | v2::ValueExpr::DeckChoiceSlotCount(_) => {
             Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
         }
     }

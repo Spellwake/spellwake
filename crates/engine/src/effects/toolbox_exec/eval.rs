@@ -57,6 +57,21 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::WordsInName
         | ObjectStatKind::UniqueVowelsInName
         | ObjectStatKind::ChosenLetterCountInName(_)
+        | ObjectStatKind::LinesOfRulesText
+        | ObjectStatKind::LinesOfFlavorText
+        | ObjectStatKind::CapitalLettersInRulesText
+        | ObjectStatKind::PunctuationMarksInTextBox
+        | ObjectStatKind::MaxNumberInTextBox
+        | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::HasHat
+        | ObjectStatKind::HeldAboveBattlefield
+        | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::ArtCracksCovered
+        | ObjectStatKind::SignaturesCount
+        | ObjectStatKind::UntouchedItemsInArtCount
+        | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::BingoRowsCompleted
+        | ObjectStatKind::HasRarityMask(_)
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution
@@ -135,6 +150,21 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::ModesChosen
         | ObjectStatKind::ChosenLetterCountInName(_)
+        | ObjectStatKind::LinesOfRulesText
+        | ObjectStatKind::LinesOfFlavorText
+        | ObjectStatKind::CapitalLettersInRulesText
+        | ObjectStatKind::PunctuationMarksInTextBox
+        | ObjectStatKind::MaxNumberInTextBox
+        | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::HasHat
+        | ObjectStatKind::HeldAboveBattlefield
+        | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::ArtCracksCovered
+        | ObjectStatKind::SignaturesCount
+        | ObjectStatKind::UntouchedItemsInArtCount
+        | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::BingoRowsCompleted
+        | ObjectStatKind::HasRarityMask(_)
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution
@@ -3436,6 +3466,42 @@ impl EffectWindow {
                     }
                 }
                 RulesInteger::from_usize(total)
+            }
+            QueryAggregateOp::DistinctExpansionSymbols => {
+                let mut sets: BTreeSet<String> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(code) =
+                            crate::characteristics::world_eval::printing_metadata_for(
+                                oid,
+                                self.window.cards(),
+                                &self.programs,
+                            )
+                            .and_then(|m| m.set_code.as_deref())
+                        && !code.trim().is_empty()
+                    {
+                        sets.insert(code.to_ascii_lowercase());
+                    }
+                }
+                RulesInteger::from_usize(sets.len())
+            }
+            QueryAggregateOp::DistinctArtists => {
+                let mut artists: BTreeSet<String> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(artist) =
+                            crate::characteristics::world_eval::printing_metadata_for(
+                                oid,
+                                self.window.cards(),
+                                &self.programs,
+                            )
+                            .and_then(|m| m.artist.as_deref())
+                        && !artist.trim().is_empty()
+                    {
+                        artists.insert(artist.to_ascii_lowercase());
+                    }
+                }
+                RulesInteger::from_usize(artists.len())
             }
             QueryAggregateOp::DistinctColors => {
                 let mut colors: BTreeSet<Color> = BTreeSet::new();

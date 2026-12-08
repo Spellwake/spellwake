@@ -2869,6 +2869,24 @@ fn lower_face_v2_inner(
     let mut program = build_base_program(card, face, opts, vocab)?;
     let mut ctx = LowerCtx::new(vocab, &card.name, &face.name);
     ctx.allow_tabletop_honor_system = !card.required_by_base_formats;
+    ctx.card_preceding_subtype_list = compiled.statics.iter().find_map(|st| {
+        if let v2::StaticAbility::ContinuousModifyPT {
+            subject: v2::SubjectRef::Group(filter),
+            ..
+        } = st
+            && filter.subtypes.len() >= 2
+        {
+            let ids: Vec<_> = filter
+                .subtypes
+                .iter()
+                .filter_map(|s| vocab.resolve_label(s))
+                .collect();
+            if ids.len() >= 2 {
+                return Some(ids);
+            }
+        }
+        None
+    });
     ctx.source_has_player_choice = compiled.abilities.iter().any(|ab| {
         matches!(
             ab,

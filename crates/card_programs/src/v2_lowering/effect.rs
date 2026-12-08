@@ -17288,9 +17288,7 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::Direction => {
                     PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()])
                 }
-                v2::CharacteristicKind::Word => {
-                    return Err(LoweringError::Unsupported("v2:wave6:choose-word"));
-                }
+                v2::CharacteristicKind::Word => PromptDomain::text("Choose a word"),
                 v2::CharacteristicKind::Letter => PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(1)),
                     max: Box::new(EngineValueExpr::literal(26)),
@@ -17311,16 +17309,31 @@ fn lower_prompt_choice(
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
                 v2::CharacteristicKind::PrintedCounterKind => PromptDomain::PrintedCounterKind,
-                v2::CharacteristicKind::Artist
-                | v2::CharacteristicKind::Watermark
-                | v2::CharacteristicKind::Rarity
-                | v2::CharacteristicKind::Border
-                | v2::CharacteristicKind::KeywordOrAbilityWord
-                | v2::CharacteristicKind::TurnPhase => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice:un-set-characteristic",
-                    ));
+                v2::CharacteristicKind::Artist => PromptDomain::Artist,
+                v2::CharacteristicKind::Watermark => PromptDomain::text("Choose a watermark"),
+                v2::CharacteristicKind::Rarity => PromptDomain::labeled_option(vec![
+                    "Common".to_string(),
+                    "Uncommon".to_string(),
+                    "Rare".to_string(),
+                    "Mythic".to_string(),
+                ]),
+                v2::CharacteristicKind::Border => PromptDomain::labeled_option(vec![
+                    "Black".to_string(),
+                    "White".to_string(),
+                    "Silver".to_string(),
+                    "Gold".to_string(),
+                    "Borderless".to_string(),
+                ]),
+                v2::CharacteristicKind::KeywordOrAbilityWord => {
+                    PromptDomain::text("Choose a keyword ability or ability word")
                 }
+                v2::CharacteristicKind::TurnPhase => PromptDomain::labeled_option(vec![
+                    "Beginning".to_string(),
+                    "Precombat Main".to_string(),
+                    "Combat".to_string(),
+                    "Postcombat Main".to_string(),
+                    "Ending".to_string(),
+                ]),
             };
             let is_number_choice = matches!(
                 ck,
@@ -17344,6 +17357,8 @@ fn lower_prompt_choice(
                 ctx.bindings.last_chosen_letter = Some(bind_to);
             } else if matches!(ck, v2::CharacteristicKind::PrintedCounterKind) {
                 ctx.last_chosen_counter_kind_binding = Some(bind_to);
+            } else if matches!(ck, v2::CharacteristicKind::Word) {
+                ctx.bindings.last_chosen_word = Some(bind_to);
             }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: chooser_sel,
@@ -18653,6 +18668,7 @@ fn lower_prompt_choice(
                 option_branches: Vec::new(),
             })));
             ctx.last_moved_binding = Some(bind_to);
+            ctx.bindings.last_player_chosen_object_binding = Some(bind_to);
             ctx.last_unchosen_binding = Some(bind_unchosen);
             Ok(())
         }
@@ -23538,6 +23554,47 @@ pub(super) fn lower_branch_condition(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // Emit an inline Tabletop Honor System attestation prompt when a branch directly checks
+    // `SangSongWhileSearchingAndShuffling` (e.g. Land Aid '04) or `BystanderAnswered` (e.g. Phone
+    // a Friend) without a preceding yes/no prompt binding.
+    if let v2::ConditionExpr::SangSongWhileSearchingAndShuffling { player } = cond
+        && ctx.bindings.last_tabletop_yes_no_binding.is_none()
+        && ctx.bindings.last_bystander_binding.is_none()
+    {
+        ctx.require_tabletop_honor_system()?;
+        let chooser = atoms::lower_player_ref(*player, acc, ctx)?;
+        let slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser,
+            domain: PromptDomain::yes_no(
+                "Did you sing a song the whole time you were searching and shuffling?",
+            ),
+            category: ChoiceCategory::TabletopHonorSystem,
+            bind_to: slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })));
+        ctx.bindings.last_tabletop_yes_no_binding = Some(slot);
+    } else if matches!(cond, v2::ConditionExpr::BystanderAnswered { .. })
+        && ctx.bindings.last_bystander_binding.is_none()
+        && ctx.bindings.last_tabletop_yes_no_binding.is_none()
+    {
+        ctx.require_tabletop_honor_system()?;
+        let slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::yes_no("Did the person outside the game answer?"),
+            category: ChoiceCategory::TabletopHonorSystem,
+            bind_to: slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })));
+        ctx.bindings.last_bystander_binding = Some(slot);
+    }
     // CR 201.5 / 601.2c / 602.2b: "Target player/opponent dealt [combat] damage by this creature
     // this turn <effect>" must enforce the damage-history predicate at target-selection time using
     // this exact source object's ObjectId rather than accepting any player and checking by name.

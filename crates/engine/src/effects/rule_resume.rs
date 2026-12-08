@@ -1033,7 +1033,7 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();
@@ -1045,7 +1045,8 @@ impl EffectWindow {
                     crate::land::EntryChoice::Players(_)
                     | crate::land::EntryChoice::CardName(_)
                     | crate::land::EntryChoice::PayLife(_)
-                    | crate::land::EntryChoice::OptionIndex(_) => {
+                    | crate::land::EntryChoice::OptionIndex(_)
+                    | crate::land::EntryChoice::Text(_) => {
                         next.resolution_entry_choices.insert(bound.object, choice);
                     }
                     crate::land::EntryChoice::Opponent(_) => {
@@ -1094,7 +1095,7 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();
@@ -1142,7 +1143,7 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();

@@ -52,6 +52,9 @@ pub(crate) struct LowerCtx<'a> {
     /// True only for non-base-format tabletop/Un-set/Acorn/casual cards (`!card.required_by_base_formats`).
     /// Black-border base-format cards must NEVER emit Tabletop Honor System primitives.
     pub allow_tabletop_honor_system: bool,
+    /// Creature subtypes listed in a preceding static ability on the same face (e.g. Auspicious Aquarium).
+    pub card_preceding_subtype_list:
+        Option<Vec<spellwake_contracts::creature_types::CreatureTypeId>>,
     pub next_mana_id: u64,
     pub next_activated_id: u64,
     pub next_triggered_id: u64,
@@ -343,6 +346,10 @@ pub(crate) struct BindingEnv {
     pub last_bystander_binding: Option<BindingId>,
     /// Binding holding the integer result of the most recent Tabletop Honor System numeric prompt.
     pub last_tabletop_number_binding: Option<BindingId>,
+    /// Binding holding the freeform word chosen via `CharacteristicKind::Word` in the current body.
+    pub last_chosen_word: Option<BindingId>,
+    /// Binding holding the object(s) most recently chosen by a player via `ChoiceKind::ChooseObject`.
+    pub last_player_chosen_object_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -375,6 +382,7 @@ impl<'a> LowerCtx<'a> {
             vocab,
             face_name,
             allow_tabletop_honor_system: false,
+            card_preceding_subtype_list: None,
             next_mana_id: 1_000,
             next_activated_id: 1_000,
             next_triggered_id: 1_000,

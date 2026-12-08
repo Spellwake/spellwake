@@ -779,6 +779,39 @@ impl GameState {
         self.execution.table_variant()
     }
 
+    /// Read-only access to opt-in Tabletop Honor System physical/environmental state.
+    #[must_use]
+    pub fn tabletop_state(&self) -> &crate::characteristics::TabletopState {
+        self.execution.tabletop_state()
+    }
+
+    /// Mutable access to opt-in Tabletop Honor System physical/environmental state.
+    pub fn tabletop_state_mut(&mut self) -> &mut crate::characteristics::TabletopState {
+        self.execution.tabletop_state_mut()
+    }
+
+    /// Entry-chosen freeform text (word, artist, watermark, etc.) stored for `object`.
+    #[must_use]
+    pub fn entry_chosen_text(&self, object: ObjectId) -> Option<&str> {
+        self.execution.entry_chosen_text(object)
+    }
+
+    /// Set the number of folds recorded on a folded permanent (e.g. Contortionist / Octo Opus).
+    pub fn set_permanent_fold_count(&mut self, object: ObjectId, folds: u32) {
+        self.execution.set_permanent_fold_count(object, folds);
+    }
+
+    /// Mark a mana value (`1..=9`) with a chip counter on a B-I-N-G-O permanent.
+    pub fn mark_bingo_mana_value(&mut self, object: ObjectId, mana_value: u8) {
+        self.execution.mark_bingo_mana_value(object, mana_value);
+    }
+
+    /// Number of cards revealed by `seat` during the current turn.
+    #[must_use]
+    pub fn cards_revealed_this_turn(&self, seat: SeatId) -> u32 {
+        self.execution.cards_revealed_this_turn(seat)
+    }
+
     /// Register a validated card program in this game's named-card conjure catalog under `name`.
     ///
     /// # Errors
@@ -1797,7 +1830,8 @@ impl GameState {
                                     | crate::land::EntryChoice::CreatureType(_)
                                     | crate::land::EntryChoice::CardName(_)
                                     | crate::land::EntryChoice::PayLife(_)
-                                    | crate::land::EntryChoice::OptionIndex(_) => {
+                                    | crate::land::EntryChoice::OptionIndex(_)
+                                    | crate::land::EntryChoice::Text(_) => {
                                         return Err(EffectError::WrongDecisionKind.into());
                                     }
                                 }

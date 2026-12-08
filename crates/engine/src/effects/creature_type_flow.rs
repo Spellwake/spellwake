@@ -101,6 +101,33 @@ impl EffectWindow {
                 self.battlefield_marked_damage(id)
                     .unwrap_or_else(|| 0.into()),
             ),
+            other @ (ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)) => {
+                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                    id,
+                    self.window.cards(),
+                    &self.programs,
+                );
+                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                    other,
+                    id,
+                    meta,
+                    &self.characteristics,
+                )
+            }
             ObjectStatKind::ChosenLetterCountInName(_)
             | ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
@@ -168,6 +195,21 @@ impl EffectWindow {
             | ObjectStatKind::ExcessDamageDealtThisResolution
             | ObjectStatKind::MarkedDamage
             | ObjectStatKind::ChosenLetterCountInName(_)
+            | ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)
             | ObjectStatKind::ModesChosen => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
@@ -306,6 +348,33 @@ impl EffectWindow {
             ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
                 crate::program::count_unique_vowels_in_names(&app.current_names),
             )),
+            other @ (ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)) => {
+                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                    app.object.id(),
+                    self.window.cards(),
+                    &self.programs,
+                );
+                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                    other,
+                    app.object.id(),
+                    meta,
+                    &self.characteristics,
+                )
+            }
             ObjectStatKind::ChosenLetterCountInName(_)
             | ObjectStatKind::TotalToxic
             | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -1932,6 +2001,34 @@ impl EffectWindow {
                                         .map_or(0, |o| crate::program::count_unique_vowels_in_names(&o.current_names)),
                                 )
                             }
+                            other @ (ObjectStatKind::LinesOfRulesText
+                            | ObjectStatKind::LinesOfFlavorText
+                            | ObjectStatKind::CapitalLettersInRulesText
+                            | ObjectStatKind::PunctuationMarksInTextBox
+                            | ObjectStatKind::MaxNumberInTextBox
+                            | ObjectStatKind::RefersToAnyCounter
+                            | ObjectStatKind::HasHat
+                            | ObjectStatKind::HeldAboveBattlefield
+                            | ObjectStatKind::HandsTouchingCount
+                            | ObjectStatKind::ArtCracksCovered
+                            | ObjectStatKind::SignaturesCount
+                            | ObjectStatKind::UntouchedItemsInArtCount
+                            | ObjectStatKind::StoredDieResultsCount
+                            | ObjectStatKind::BingoRowsCompleted
+                            | ObjectStatKind::HasRarityMask(_)) => {
+                                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                    source_id,
+                                    self.window.cards(),
+                                    &self.programs,
+                                );
+                                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                    *other,
+                                    source_id,
+                                    meta,
+                                    &self.characteristics,
+                                )
+                                .unwrap_or_else(|| 0.into())
+                            }
                             ObjectStatKind::ChosenLetterCountInName(slot) => {
                                 let letter = slot
                                     .and_then(|s| cursor.and_then(|c| c.env.int(s)))
@@ -2209,6 +2306,36 @@ impl EffectWindow {
                                 }),
                             ))
                         }
+                        other @ (ObjectStatKind::LinesOfRulesText
+                        | ObjectStatKind::LinesOfFlavorText
+                        | ObjectStatKind::CapitalLettersInRulesText
+                        | ObjectStatKind::PunctuationMarksInTextBox
+                        | ObjectStatKind::MaxNumberInTextBox
+                        | ObjectStatKind::RefersToAnyCounter
+                        | ObjectStatKind::HasHat
+                        | ObjectStatKind::HeldAboveBattlefield
+                        | ObjectStatKind::HandsTouchingCount
+                        | ObjectStatKind::ArtCracksCovered
+                        | ObjectStatKind::SignaturesCount
+                        | ObjectStatKind::UntouchedItemsInArtCount
+                        | ObjectStatKind::StoredDieResultsCount
+                        | ObjectStatKind::BingoRowsCompleted
+                        | ObjectStatKind::HasRarityMask(_)) => {
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            Ok(
+                                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                    *other,
+                                    id,
+                                    meta,
+                                    &self.characteristics,
+                                )
+                                .unwrap_or_else(|| 0.into()),
+                            )
+                        }
                         ObjectStatKind::ChosenLetterCountInName(slot) => {
                             let letter = slot
                                 .and_then(|s| {
@@ -2452,7 +2579,22 @@ impl EffectWindow {
                     ObjectStatKind::HasNonKeywordAbilities
                     | ObjectStatKind::WordsInName
                     | ObjectStatKind::UniqueVowelsInName
-                    | ObjectStatKind::ChosenLetterCountInName(_),
+                    | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_),
                 ) => {
                     let entry = self
                         .window
@@ -2533,7 +2675,20 @@ impl EffectWindow {
                                 |(ch, n)| crate::program::count_letter_occurrences_in_names(n, ch),
                             )))
                         }
-                        _ => Err(EffectError::InconsistentProgram),
+                        other => {
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                target_id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *other,
+                                target_id,
+                                meta,
+                                &self.characteristics,
+                            )
+                            .ok_or(EffectError::InconsistentProgram)
+                        }
                     }
                 }
                 (
@@ -2702,10 +2857,25 @@ impl EffectWindow {
                     {
                         return Ok(mv.clone().max(0.into()));
                     }
-                    if let Some(lki) = payload.sacrificed_lki.as_deref()
-                        && let Some(val) = Self::read_lki_chars_stat(lki, *stat)
-                    {
-                        return Ok(val);
+                    if let Some(lki) = payload.sacrificed_lki.as_deref() {
+                        let meta = crate::characteristics::world_eval::printing_metadata_for(
+                            lki.object,
+                            self.window.cards(),
+                            &self.programs,
+                        );
+                        if let Some(val) =
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *stat,
+                                lki.object,
+                                meta,
+                                &self.characteristics,
+                            )
+                        {
+                            return Ok(val);
+                        }
+                        if let Some(val) = Self::read_lki_chars_stat(lki, *stat) {
+                            return Ok(val);
+                        }
                     }
                     Err(EffectError::InconsistentProgram)
                 }
@@ -2830,7 +3000,22 @@ impl EffectWindow {
                     ValueObjectRef::TriggeringSpell,
                     ObjectStatKind::WordsInName
                     | ObjectStatKind::UniqueVowelsInName
-                    | ObjectStatKind::ChosenLetterCountInName(_),
+                    | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_),
                 ) => {
                     let binding = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
@@ -2869,7 +3054,21 @@ impl EffectWindow {
                                 crate::program::count_letter_occurrences_in_names(names, ch)
                             })))
                         }
-                        _ => Err(EffectError::InconsistentProgram),
+                        other => {
+                            let spell_id = spell.spell().object.id();
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                spell_id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *other,
+                                spell_id,
+                                meta,
+                                &self.characteristics,
+                            )
+                            .ok_or(EffectError::InconsistentProgram)
+                        }
                     }
                 }
                 (ValueObjectRef::FinalSaga, ObjectStatKind::ManaValue) => {
@@ -4727,6 +4926,328 @@ impl EffectWindow {
                         .copied()
                         .unwrap_or(false);
                     Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::CardsRevealedThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(i64::from(self.cards_revealed_this_turn(seat)).into())
+                }
+                PlayerStatExpr::TappedPermanentThisTurn {
+                    player,
+                    nonland_only,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let tapped = if *nonland_only {
+                        self.characteristics
+                            .tapped_nonland_this_turn
+                            .contains(&seat)
+                    } else {
+                        self.characteristics
+                            .tapped_permanent_this_turn
+                            .contains(&seat)
+                    };
+                    Ok(i64::from(tapped).into())
+                }
+                PlayerStatExpr::SinglePlayerWonMostGamesToday => Ok(i64::from(
+                    crate::characteristics::world_eval::eval_single_player_won_most_games_today(
+                        self.window.participants(),
+                        &self.characteristics,
+                    ),
+                )
+                .into()),
+                PlayerStatExpr::CurrentSeasonIs(season) => Ok(i64::from(
+                    self.characteristics.tabletop.current_season == Some(*season),
+                )
+                .into()),
+                PlayerStatExpr::CurrentHourTwelveHour => Ok(i64::from(
+                    self.characteristics
+                        .tabletop
+                        .current_hour_twelve
+                        .unwrap_or(12),
+                )
+                .into()),
+                PlayerStatExpr::DarkOutdoors => {
+                    Ok(i64::from(self.characteristics.tabletop.dark_outdoors).into())
+                }
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player,
+                    flag,
+                    negated,
+                } => {
+                    let ok = match player {
+                        Some(rp) => {
+                            let seat = if *rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*rp, cursor)?
+                            };
+                            crate::characteristics::world_eval::eval_tabletop_flag(
+                                *flag,
+                                seat,
+                                &self.characteristics,
+                            ) ^ *negated
+                        }
+                        None => self.window.participants().iter().any(|&seat| {
+                            seat != controller
+                                && (crate::characteristics::world_eval::eval_tabletop_flag(
+                                    *flag,
+                                    seat,
+                                    &self.characteristics,
+                                ) ^ *negated)
+                        }),
+                    };
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::TabletopPlayerHeightComparison {
+                    player,
+                    other,
+                    taller,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let other_seat = match other {
+                        Some(o) if *o == crate::program::ResolvingPlayer::Controller => {
+                            Some(controller)
+                        }
+                        Some(o) => Some(self.resolving_player_at(*o, cursor)?),
+                        None => None,
+                    };
+                    Ok(
+                        i64::from(crate::characteristics::world_eval::eval_height_comparison(
+                            seat,
+                            other_seat,
+                            self.window.participants(),
+                            *taller,
+                            &self.characteristics,
+                        ))
+                        .into(),
+                    )
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    let v = if *viewer == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*viewer, cursor)?
+                    };
+                    let t = if *target == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*target, cursor)?
+                    };
+                    Ok(
+                        i64::from(self.characteristics.tabletop.can_see_seat.contains(&(v, t)))
+                            .into(),
+                    )
+                }
+                PlayerStatExpr::TabletopPlayerCount { player, metric } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(crate::characteristics::world_eval::eval_tabletop_metric(
+                        *metric,
+                        seat,
+                        &self.characteristics,
+                    )
+                    .into())
+                }
+                PlayerStatExpr::FoldsOnNamedPermanent(name) => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let total: u32 = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.current_names
+                                    .iter()
+                                    .any(|n| n.as_str().eq_ignore_ascii_case(name))
+                        })
+                        .map(|o| {
+                            self.characteristics
+                                .permanent_fold_counts
+                                .get(&o.object)
+                                .copied()
+                                .unwrap_or(0)
+                        })
+                        .sum();
+                    Ok(i64::from(total).into())
+                }
+                PlayerStatExpr::DieRollResultNotStoredOnSource => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let rolled = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| c.results.last_die_roll.as_ref())
+                        .and_then(RulesInteger::to_usize);
+                    let not_stored = rolled.is_some_and(|val| {
+                        !self
+                            .characteristics
+                            .stored_die_results(src)
+                            .iter()
+                            .any(|&(_, stored)| usize::from(stored) == val)
+                    });
+                    Ok(i64::from(not_stored).into())
+                }
+                PlayerStatExpr::ObjectPrintingPredicate { subject, predicate } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let evaluated = self.evaluated_characteristics()?;
+                    let subject_id: Option<ObjectId> = match subject {
+                        ValueObjectRef::AbilitySource | ValueObjectRef::TriggerSource => Some(src),
+                        ValueObjectRef::AttachedHost => {
+                            evaluated
+                                .objects
+                                .get(&src)
+                                .and_then(|o| match o.attached_to {
+                                    Some(TargetRef::Object(id)) => Some(id),
+                                    _ => None,
+                                })
+                        }
+                        ValueObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|b| match b.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|e| e.id() == sid)
+                                    .and_then(|e| match e.kind() {
+                                        StackKind::CardSpell(id) => Some(*id),
+                                        _ => None,
+                                    }),
+                                TargetRef::Player(_) => None,
+                            }),
+                        ValueObjectRef::TriggeringSpell => cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|c| match &c.related {
+                                crate::occurrence::TriggerRelated::SpellCast(spell) => {
+                                    Some(spell.spell().object.id())
+                                }
+                                _ => None,
+                            }),
+                        ValueObjectRef::LastMoved => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| c.results.last_moved_objects.first().copied()),
+                        _ => None,
+                    };
+                    let ok = subject_id.is_some_and(|oid| {
+                        crate::characteristics::world_eval::eval_printing_predicate_on_object(
+                            oid,
+                            src,
+                            controller,
+                            predicate,
+                            self.window.cards(),
+                            &self.programs,
+                            &self.characteristics,
+                            &evaluated.objects,
+                        )
+                    });
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::CountWatermarkAmongControlled { watermark } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let target_wm = watermark
+                        .as_deref()
+                        .or_else(|| self.characteristics.entry_chosen_text(src));
+                    let evaluated = self.evaluated_characteristics()?;
+                    let count = target_wm.map_or(0usize, |want| {
+                        evaluated
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(controller)
+                                    && crate::characteristics::world_eval::printing_metadata_for(
+                                        o.object,
+                                        self.window.cards(),
+                                        &self.programs,
+                                    )
+                                    .and_then(|m| m.watermark.as_deref())
+                                    .is_some_and(|have| have.eq_ignore_ascii_case(want))
+                            })
+                            .count()
+                    });
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::ControlDistinctCreatureTypesFromList { player, subtypes } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut seen_types = BTreeSet::new();
+                    let mut matching_creatures: usize = 0;
+                    for obj in evaluated.objects.values() {
+                        if obj.zone == ObjectZone::Battlefield
+                            && obj.controller == Some(seat)
+                            && obj.current_types.contains(&CardType::Creature)
+                        {
+                            let mut matched = false;
+                            for &st in subtypes {
+                                if obj.current_creature_subtypes.contains(&st) {
+                                    seen_types.insert(st);
+                                    matched = true;
+                                }
+                            }
+                            if matched {
+                                matching_creatures += 1;
+                            }
+                        }
+                    }
+                    Ok(RulesInteger::from_usize(
+                        seen_types.len().min(matching_creatures),
+                    ))
+                }
+                PlayerStatExpr::BoundObjectsOverlap(a, b) => {
+                    let cur = cursor.or_else(|| self.resolution_cursor());
+                    let overlap = cur.is_some_and(|c| {
+                        let objs_a = c.env.objects(*a);
+                        let objs_b = c.env.objects(*b);
+                        objs_a.iter().any(|id| objs_b.contains(id))
+                    });
+                    Ok(i64::from(overlap).into())
                 }
                 PlayerStatExpr::StartingLibraryOverMinimum { player, excess } => {
                     let seat = if *player == crate::program::ResolvingPlayer::Controller {

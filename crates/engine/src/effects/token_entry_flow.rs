@@ -1659,7 +1659,8 @@ impl EffectWindow {
                 | crate::land::EntryTap::UnlessPayLife(_)
                 | crate::land::EntryTap::MayEnterTapped
                 | crate::land::EntryTap::ChooseProgramOptions { .. }
-                | crate::land::EntryTap::ChooseLinkedExileCard { .. } => Vec::new(),
+                | crate::land::EntryTap::ChooseLinkedExileCard { .. }
+                | crate::land::EntryTap::ChooseText(_) => Vec::new(),
                 crate::land::EntryTap::ChoosePermanent { .. } => {
                     let evaluated = self.evaluated_characteristics()?;
                     let filter = member.definition.entry_choice_filter.as_deref().copied();
@@ -1766,7 +1767,7 @@ impl EffectWindow {
         if actor != frame.chooser {
             return Err(EffectError::WrongChooser);
         }
-        match (frame.rule, choice) {
+        match (frame.rule, choice.clone()) {
             (
                 crate::land::EntryTap::ChosenOpponentControls,
                 crate::land::EntryChoice::Opponent(seat),
@@ -1808,6 +1809,8 @@ impl EffectWindow {
                 crate::land::EntryTap::ChooseProgramOptions { .. },
                 crate::land::EntryChoice::OptionIndex(idx),
             ) if usize::from(idx) < frame.preview.definition.entry_choice_labels.len() => {}
+            (crate::land::EntryTap::ChooseText(_), crate::land::EntryChoice::Text(ref text))
+                if !text.trim().is_empty() => {}
             (
                 crate::land::EntryTap::ChoosePermanent { optional: true, .. },
                 crate::land::EntryChoice::Reveal(None),
@@ -2251,6 +2254,12 @@ impl EffectWindow {
                 }
                 crate::land::EntryChoice::CreatureType(kind) => {
                     self.entry_creature_type_choices.insert(id, kind);
+                }
+                crate::land::EntryChoice::Text(text) => {
+                    self.characteristics
+                        .record_entry_chosen_text(id, text.clone());
+                    self.entry_choices
+                        .insert(id, crate::land::EntryChoice::Text(text));
                 }
             }
         }

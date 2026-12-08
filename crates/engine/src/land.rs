@@ -35,9 +35,19 @@ impl std::fmt::Debug for NonlandCardNames {
     }
 }
 
+/// Category of freeform text chosen as a permanent enters the battlefield (CR 614.1c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryTextChoiceKind {
+    Word,
+    Artist,
+    Watermark,
+    KeywordOrAbilityWord,
+    PrintedCounterKind,
+}
+
 /// A decision made by the controller before a permanent enters the battlefield.
 /// `Reveal(None)` is an explicit choice to decline the optional reveal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryChoice {
     /// Starting chapter chosen for read ahead.
     Chapter(u8),
@@ -53,6 +63,8 @@ pub enum EntryChoice {
     PayLife(bool),
     /// Index into a fixed closed option set for an entry choice (e.g. card type, basic land type, odd/even, Khans/Dragons).
     OptionIndex(u8),
+    /// Freeform text chosen as this permanent enters (word, artist, watermark, keyword/ability word, counter kind).
+    Text(String),
 }
 
 /// Ordered pairs of distinct basic land types for "choose two basic land types" entry choices
@@ -190,6 +202,9 @@ pub enum EntryTap {
     /// CR 614.1c: controller may choose to have this permanent enter tapped; if they do,
     /// `Program::entry_tap_riders` execute synchronously as it enters.
     MayEnterTapped,
+    /// CR 614.1c: choose a freeform text value (word, artist, watermark, keyword/ability word,
+    /// or printed counter kind) as this permanent enters.
+    ChooseText(EntryTextChoiceKind),
 }
 
 /// Synchronous CR 614.1c rider executed when a controller chooses to have a permanent

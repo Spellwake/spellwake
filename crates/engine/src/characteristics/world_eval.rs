@@ -114,6 +114,287 @@ pub(crate) struct WorldEvalCtx<'a> {
     pub mana: Option<&'a BTreeMap<(SeatId, crate::mana::ManaType), RulesInteger>>,
 }
 
+/// Read printed metadata for `id` from `cards` and `programs`, if present.
+pub(crate) fn printing_metadata_for<'a>(
+    id: ObjectId,
+    cards: &GameObjects,
+    programs: &'a BTreeMap<CardId, Program>,
+) -> Option<&'a crate::program::PrintingMetadata> {
+    let cid = cards.get(id)?.card_id()?;
+    programs.get(&cid)?.printing_metadata.as_deref()
+}
+
+/// Evaluate printing-metadata and Tabletop Honor System `ObjectStatKind` variants.
+/// Returns `Some(value)` when `stat` belongs to this family, `None` otherwise.
+pub(crate) fn eval_printing_or_tabletop_stat(
+    stat: ObjectStatKind,
+    id: ObjectId,
+    meta: Option<&crate::program::PrintingMetadata>,
+    state: &CharacteristicState,
+) -> Option<RulesInteger> {
+    match stat {
+        ObjectStatKind::LinesOfRulesText => Some(RulesInteger::from_usize(
+            meta.map_or(0, |m| m.lines_of_rules_text()),
+        )),
+        ObjectStatKind::LinesOfFlavorText => Some(RulesInteger::from_usize(
+            meta.map_or(0, |m| m.lines_of_flavor_text()),
+        )),
+        ObjectStatKind::CapitalLettersInRulesText => Some(RulesInteger::from_usize(
+            meta.map_or(0, |m| m.capital_letters_in_rules_text()),
+        )),
+        ObjectStatKind::PunctuationMarksInTextBox => Some(RulesInteger::from_usize(
+            meta.map_or(0, |m| m.punctuation_marks_in_text_box()),
+        )),
+        ObjectStatKind::MaxNumberInTextBox => Some(RulesInteger::from(
+            meta.map_or(0, |m| m.max_number_in_text_box()),
+        )),
+        ObjectStatKind::RefersToAnyCounter => Some(RulesInteger::from(i64::from(
+            meta.is_some_and(|m| m.refers_to_any_counter()),
+        ))),
+        ObjectStatKind::HasHat => {
+            let has = state.tabletop.objects_with_hat.contains(&id)
+                || meta.is_some_and(|m| m.has_art_tag("hat"));
+            Some(RulesInteger::from(i64::from(has)))
+        }
+        ObjectStatKind::HeldAboveBattlefield => Some(RulesInteger::from(i64::from(
+            state.tabletop.held_above_battlefield.contains(&id),
+        ))),
+        ObjectStatKind::HandsTouchingCount => Some(RulesInteger::from(i64::from(
+            state
+                .tabletop
+                .hands_touching_object
+                .get(&id)
+                .copied()
+                .unwrap_or(0),
+        ))),
+        ObjectStatKind::ArtCracksCovered => Some(RulesInteger::from(i64::from(
+            state.tabletop.art_cracks_covered.contains(&id),
+        ))),
+        ObjectStatKind::SignaturesCount => Some(RulesInteger::from(i64::from(
+            state
+                .tabletop
+                .signatures_on_object
+                .get(&id)
+                .copied()
+                .unwrap_or(0),
+        ))),
+        ObjectStatKind::UntouchedItemsInArtCount => Some(RulesInteger::from(i64::from(
+            state
+                .tabletop
+                .untouched_items_in_art
+                .get(&id)
+                .copied()
+                .unwrap_or(0),
+        ))),
+        ObjectStatKind::StoredDieResultsCount => {
+            Some(RulesInteger::from_usize(state.stored_die_results(id).len()))
+        }
+        ObjectStatKind::BingoRowsCompleted => Some(RulesInteger::from(i64::from(
+            state.bingo_rows_completed(id),
+        ))),
+        ObjectStatKind::HasRarityMask(mask) => {
+            let ok = meta
+                .and_then(|m| m.rarity)
+                .is_some_and(|r| (r.mask_bit() & mask) != 0);
+            Some(RulesInteger::from(i64::from(ok)))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn eval_tabletop_flag(
+    flag: crate::program::TabletopPlayerFlag,
+    seat: SeatId,
+    state: &CharacteristicState,
+) -> bool {
+    match flag {
+        crate::program::TabletopPlayerFlag::WearingHat => {
+            state.tabletop.wearing_hat_seats.contains(&seat)
+        }
+        crate::program::TabletopPlayerFlag::Standing => {
+            state.tabletop.standing_seats.contains(&seat)
+        }
+        crate::program::TabletopPlayerFlag::Eating => state.tabletop.eating_seats.contains(&seat),
+        crate::program::TabletopPlayerFlag::TouchingOwnHand => {
+            state.tabletop.touching_own_hand_seats.contains(&seat)
+        }
+        crate::program::TabletopPlayerFlag::MoreDifferentGenderInRoom => state
+            .tabletop
+            .more_different_gender_in_room_seats
+            .contains(&seat),
+    }
+}
+
+pub(crate) fn eval_tabletop_metric(
+    metric: crate::program::TabletopPlayerMetric,
+    seat: SeatId,
+    state: &CharacteristicState,
+) -> i64 {
+    match metric {
+        crate::program::TabletopPlayerMetric::AgeYears => i64::from(
+            state
+                .tabletop
+                .player_age_years
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        ),
+        crate::program::TabletopPlayerMetric::AgeDecades => i64::from(
+            state
+                .tabletop
+                .player_age_years
+                .get(&seat)
+                .copied()
+                .unwrap_or(0)
+                / 10,
+        ),
+        crate::program::TabletopPlayerMetric::GamesLostSinceLastWin => i64::from(
+            state
+                .tabletop
+                .games_lost_since_last_win
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        ),
+        crate::program::TabletopPlayerMetric::PeopleWhoHighFived => i64::from(
+            state
+                .tabletop
+                .people_who_high_fived
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        ),
+        crate::program::TabletopPlayerMetric::MagicBrandedItemsWorn => i64::from(
+            state
+                .tabletop
+                .magic_branded_items_worn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        ),
+        crate::program::TabletopPlayerMetric::VisibleRoomItem(item) => i64::from(
+            state
+                .tabletop
+                .visible_from_seat
+                .get(&(seat, item))
+                .copied()
+                .unwrap_or(0),
+        ),
+    }
+}
+
+pub(crate) fn eval_single_player_won_most_games_today(
+    participants: &[SeatId],
+    state: &CharacteristicState,
+) -> bool {
+    let mut best: u32 = 0;
+    let mut leaders: usize = 0;
+    for &seat in participants {
+        let wins = state
+            .tabletop
+            .games_won_today
+            .get(&seat)
+            .copied()
+            .unwrap_or(0);
+        if wins > best {
+            best = wins;
+            leaders = 1;
+        } else if wins == best && wins > 0 {
+            leaders += 1;
+        }
+    }
+    best > 0 && leaders == 1
+}
+
+pub(crate) fn eval_height_comparison(
+    seat: SeatId,
+    other: Option<SeatId>,
+    participants: &[SeatId],
+    taller: bool,
+    state: &CharacteristicState,
+) -> bool {
+    let Some(&my_h) = state.tabletop.player_height_mm.get(&seat) else {
+        return false;
+    };
+    let cmp = |opp_h: u32| if taller { my_h > opp_h } else { my_h < opp_h };
+    match other {
+        Some(o) => state
+            .tabletop
+            .player_height_mm
+            .get(&o)
+            .is_some_and(|&h| cmp(h)),
+        None => participants.iter().any(|&p| {
+            p != seat
+                && state
+                    .tabletop
+                    .player_height_mm
+                    .get(&p)
+                    .is_some_and(|&h| cmp(h))
+        }),
+    }
+}
+
+pub(crate) fn eval_printing_predicate_on_object(
+    subject_id: ObjectId,
+    source_id: ObjectId,
+    controller: SeatId,
+    predicate: &crate::program::ObjectPrintingPredicate,
+    cards: &GameObjects,
+    programs: &BTreeMap<CardId, Program>,
+    state: &CharacteristicState,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+) -> bool {
+    let meta = printing_metadata_for(subject_id, cards, programs);
+    match predicate {
+        crate::program::ObjectPrintingPredicate::ArtBy(expected) => {
+            let target_artist = expected
+                .as_deref()
+                .or_else(|| state.entry_chosen_text(source_id));
+            match (target_artist, meta.and_then(|m| m.artist.as_deref())) {
+                (Some(want), Some(have)) => have.eq_ignore_ascii_case(want),
+                _ => false,
+            }
+        }
+        crate::program::ObjectPrintingPredicate::HasWatermark(expected) => {
+            let target_wm = expected
+                .as_deref()
+                .or_else(|| state.entry_chosen_text(source_id));
+            match (target_wm, meta.and_then(|m| m.watermark.as_deref())) {
+                (Some(want), Some(have)) => have.eq_ignore_ascii_case(want),
+                _ => false,
+            }
+        }
+        crate::program::ObjectPrintingPredicate::HasArtTag(tag) => {
+            meta.is_some_and(|m| m.has_art_tag(tag))
+        }
+        crate::program::ObjectPrintingPredicate::DoesntShareExpansionSymbolWithController {
+            check_battlefield,
+            check_graveyard,
+        } => {
+            let Some(subj_set) = meta.and_then(|m| m.set_code.as_deref()) else {
+                return true;
+            };
+            for (&oid, obj) in objects {
+                if oid == subject_id {
+                    continue;
+                }
+                let in_scope = (*check_battlefield
+                    && obj.zone == ObjectZone::Battlefield
+                    && obj.controller == Some(controller))
+                    || (*check_graveyard && obj.zone == ObjectZone::Graveyard(controller));
+                if in_scope
+                    && let Some(other_set) = printing_metadata_for(oid, cards, programs)
+                        .and_then(|m| m.set_code.as_deref())
+                    && other_set.eq_ignore_ascii_case(subj_set)
+                {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
 /// CR 700.8: compute maximum bipartite matching of controlled creatures onto the four party roles
 /// (`[Cleric, Rogue, Warrior, Wizard]`), returning an exact count in `0..=4`.
 pub(crate) fn compute_party_size<'a>(
@@ -201,6 +482,15 @@ fn eval_world_value_expr_with_overlay(
             .die_roll_result
             .map(|r| RulesInteger::from(i64::from(r)))
             .unwrap_or_else(|| eval_world_value_expr(ctx, expr)),
+        ValueExpr::PlayerStat(PlayerStatExpr::DieRollResultNotStoredOnSource) => {
+            let not_stored = overlay.die_roll_result.is_some_and(|val| {
+                !ctx.state
+                    .stored_die_results(ctx.source)
+                    .iter()
+                    .any(|&(_, stored)| stored == val)
+            });
+            RulesInteger::from(i64::from(not_stored))
+        }
         ValueExpr::Scale {
             expr: inner,
             factor,
@@ -4506,6 +4796,24 @@ fn eval_world_object_stat(
                 });
             Some(RulesInteger::from_usize(count))
         }
+        other @ (ObjectStatKind::LinesOfRulesText
+        | ObjectStatKind::LinesOfFlavorText
+        | ObjectStatKind::CapitalLettersInRulesText
+        | ObjectStatKind::PunctuationMarksInTextBox
+        | ObjectStatKind::MaxNumberInTextBox
+        | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::HasHat
+        | ObjectStatKind::HeldAboveBattlefield
+        | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::ArtCracksCovered
+        | ObjectStatKind::SignaturesCount
+        | ObjectStatKind::UntouchedItemsInArtCount
+        | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::BingoRowsCompleted
+        | ObjectStatKind::HasRarityMask(_)) => {
+            let meta = printing_metadata_for(o.object, ctx.cards, ctx.programs);
+            eval_printing_or_tabletop_stat(other, o.object, meta, ctx.state)
+        }
         ObjectStatKind::SharedCardTypesWithSourceExiled => {
             let mut exiled_types = BTreeSet::new();
             for list in [
@@ -7046,6 +7354,177 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .unwrap_or(false);
                 i64::from(ok).into()
             }
+            PlayerStatExpr::CardsRevealedThisTurn(role) => {
+                let count = resolve_world_player(ctx, *role)
+                    .and_then(|seat| ctx.state.cards_revealed_this_turn.get(&seat).copied())
+                    .unwrap_or(0);
+                i64::from(count).into()
+            }
+            PlayerStatExpr::TappedPermanentThisTurn {
+                player,
+                nonland_only,
+            } => {
+                let tapped = resolve_world_player(ctx, *player).is_some_and(|seat| {
+                    if *nonland_only {
+                        ctx.state.tapped_nonland_this_turn.contains(&seat)
+                    } else {
+                        ctx.state.tapped_permanent_this_turn.contains(&seat)
+                    }
+                });
+                i64::from(tapped).into()
+            }
+            PlayerStatExpr::SinglePlayerWonMostGamesToday => i64::from(
+                eval_single_player_won_most_games_today(ctx.participants, ctx.state),
+            )
+            .into(),
+            PlayerStatExpr::CurrentSeasonIs(season) => {
+                i64::from(ctx.state.tabletop.current_season == Some(*season)).into()
+            }
+            PlayerStatExpr::CurrentHourTwelveHour => {
+                i64::from(ctx.state.tabletop.current_hour_twelve.unwrap_or(12)).into()
+            }
+            PlayerStatExpr::DarkOutdoors => i64::from(ctx.state.tabletop.dark_outdoors).into(),
+            PlayerStatExpr::TabletopPlayerFlag {
+                player,
+                flag,
+                negated,
+            } => {
+                let ok = match player {
+                    Some(rp) => resolve_world_player(ctx, *rp)
+                        .is_some_and(|seat| eval_tabletop_flag(*flag, seat, ctx.state) ^ *negated),
+                    None => ctx.participants.iter().any(|&seat| {
+                        seat != ctx.controller
+                            && (eval_tabletop_flag(*flag, seat, ctx.state) ^ *negated)
+                    }),
+                };
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::TabletopPlayerHeightComparison {
+                player,
+                other,
+                taller,
+            } => {
+                let ok = resolve_world_player(ctx, *player).is_some_and(|seat| {
+                    let other_seat = other.and_then(|o| resolve_world_player(ctx, o));
+                    if other.is_some() && other_seat.is_none() {
+                        return false;
+                    }
+                    eval_height_comparison(seat, other_seat, ctx.participants, *taller, ctx.state)
+                });
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                let ok = match (
+                    resolve_world_player(ctx, *viewer),
+                    resolve_world_player(ctx, *target),
+                ) {
+                    (Some(v), Some(t)) => ctx.state.tabletop.can_see_seat.contains(&(v, t)),
+                    _ => false,
+                };
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::TabletopPlayerCount { player, metric } => {
+                let val = resolve_world_player(ctx, *player)
+                    .map_or(0, |seat| eval_tabletop_metric(*metric, seat, ctx.state));
+                val.into()
+            }
+            PlayerStatExpr::FoldsOnNamedPermanent(name) => {
+                let total: u32 = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.current_names
+                                .iter()
+                                .any(|n| n.as_str().eq_ignore_ascii_case(name))
+                    })
+                    .map(|o| {
+                        ctx.state
+                            .permanent_fold_counts
+                            .get(&o.object)
+                            .copied()
+                            .unwrap_or(0)
+                    })
+                    .sum();
+                i64::from(total).into()
+            }
+            PlayerStatExpr::DieRollResultNotStoredOnSource => 0.into(),
+            PlayerStatExpr::ObjectPrintingPredicate { subject, predicate } => {
+                let obj_id = match subject {
+                    ValueObjectRef::AbilitySource | ValueObjectRef::TriggerSource => {
+                        Some(ctx.source)
+                    }
+                    ValueObjectRef::AttachedHost => {
+                        ctx.objects
+                            .get(&ctx.source)
+                            .and_then(|s| match s.attached_to {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                    }
+                    ValueObjectRef::TriggerSubject | ValueObjectRef::TriggeringSpell => {
+                        ctx.trigger_subject
+                    }
+                    _ => None,
+                };
+                let ok = obj_id.is_some_and(|oid| {
+                    eval_printing_predicate_on_object(
+                        oid,
+                        ctx.source,
+                        ctx.controller,
+                        predicate,
+                        ctx.cards,
+                        ctx.programs,
+                        ctx.state,
+                        ctx.objects,
+                    )
+                });
+                i64::from(ok).into()
+            }
+            PlayerStatExpr::CountWatermarkAmongControlled { watermark } => {
+                let target_wm = watermark
+                    .as_deref()
+                    .or_else(|| ctx.state.entry_chosen_text(ctx.source));
+                let count = target_wm.map_or(0usize, |want| {
+                    ctx.objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(ctx.controller)
+                                && printing_metadata_for(o.object, ctx.cards, ctx.programs)
+                                    .and_then(|m| m.watermark.as_deref())
+                                    .is_some_and(|have| have.eq_ignore_ascii_case(want))
+                        })
+                        .count()
+                });
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::ControlDistinctCreatureTypesFromList { player, subtypes } => {
+                let count = resolve_world_player(ctx, *player).map_or(0usize, |seat| {
+                    let mut seen_types: BTreeSet<CreatureTypeId> = BTreeSet::new();
+                    let mut matching_creatures: usize = 0;
+                    for obj in ctx.objects.values() {
+                        if obj.zone == ObjectZone::Battlefield
+                            && obj.controller == Some(seat)
+                            && obj.current_types.contains(&CardType::Creature)
+                        {
+                            let mut matched = false;
+                            for &st in subtypes {
+                                if obj.current_creature_subtypes.contains(&st) {
+                                    seen_types.insert(st);
+                                    matched = true;
+                                }
+                            }
+                            if matched {
+                                matching_creatures += 1;
+                            }
+                        }
+                    }
+                    seen_types.len().min(matching_creatures)
+                });
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::BoundObjectsOverlap(_, _) => 0.into(),
             PlayerStatExpr::StartingLibraryOverMinimum { player, excess } => {
                 let over = resolve_world_player(ctx, *player).is_some_and(|seat| {
                     let lib = ctx
@@ -7983,6 +8462,22 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::DraftRemovedWithKeyword { .. }
             | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(_)
             | PlayerStatExpr::PhysicalFlipTurnedOver
+            | PlayerStatExpr::CardsRevealedThisTurn(_)
+            | PlayerStatExpr::TappedPermanentThisTurn { .. }
+            | PlayerStatExpr::SinglePlayerWonMostGamesToday
+            | PlayerStatExpr::CurrentSeasonIs(_)
+            | PlayerStatExpr::CurrentHourTwelveHour
+            | PlayerStatExpr::DarkOutdoors
+            | PlayerStatExpr::TabletopPlayerFlag { .. }
+            | PlayerStatExpr::TabletopPlayerHeightComparison { .. }
+            | PlayerStatExpr::TabletopCanSeePlayer { .. }
+            | PlayerStatExpr::TabletopPlayerCount { .. }
+            | PlayerStatExpr::FoldsOnNamedPermanent(_)
+            | PlayerStatExpr::DieRollResultNotStoredOnSource
+            | PlayerStatExpr::ObjectPrintingPredicate { .. }
+            | PlayerStatExpr::CountWatermarkAmongControlled { .. }
+            | PlayerStatExpr::ControlDistinctCreatureTypesFromList { .. }
+            | PlayerStatExpr::BoundObjectsOverlap(_, _)
             | PlayerStatExpr::StartingLibraryOverMinimum { .. }
             | PlayerStatExpr::HasLostGameThisMatch(_)
             | PlayerStatExpr::IsWayBehind(_)
@@ -9446,6 +9941,30 @@ fn eval_world_query_aggregate_op(
                 total = total.saturating_add(ctx.state.greatest_stored_die_result_mode(id));
             }
             RulesInteger::from_usize(total)
+        }
+        QueryAggregateOp::DistinctExpansionSymbols => {
+            let mut sets: BTreeSet<String> = BTreeSet::new();
+            for &id in ids {
+                if let Some(code) = printing_metadata_for(id, ctx.cards, ctx.programs)
+                    .and_then(|m| m.set_code.as_deref())
+                    && !code.trim().is_empty()
+                {
+                    sets.insert(code.to_ascii_lowercase());
+                }
+            }
+            RulesInteger::from_usize(sets.len())
+        }
+        QueryAggregateOp::DistinctArtists => {
+            let mut artists: BTreeSet<String> = BTreeSet::new();
+            for &id in ids {
+                if let Some(artist) = printing_metadata_for(id, ctx.cards, ctx.programs)
+                    .and_then(|m| m.artist.as_deref())
+                    && !artist.trim().is_empty()
+                {
+                    artists.insert(artist.to_ascii_lowercase());
+                }
+            }
+            RulesInteger::from_usize(artists.len())
         }
         QueryAggregateOp::DistinctCardTypes => {
             let mut types: BTreeSet<CardType> = BTreeSet::new();
