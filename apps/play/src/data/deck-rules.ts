@@ -10,6 +10,7 @@ export type FormatDeckRules = {
   readonly allowsCommander: boolean;
   readonly allowsPlaneswalkerCommander: boolean;
   readonly allowsUncommonCommander: boolean;
+  readonly maxManaValue: number | null;
 };
 
 const FORMAT_SCRYFALL_KEY: Readonly<Record<string, string>> = {
@@ -33,7 +34,12 @@ const FORMAT_SCRYFALL_KEY: Readonly<Record<string, string>> = {
   standard: "standard",
   "standard brawl": "standardbrawl",
   timeless: "timeless",
+  "tiny leaders reborn": "tlr",
+  "tiny leaders": "tlr",
+  tlr: "tlr",
   vintage: "vintage",
+  "future standard": "future",
+  future: "future",
 };
 
 const SINGLETON_FORMATS = new Set([
@@ -46,6 +52,9 @@ const SINGLETON_FORMATS = new Set([
   "standard brawl",
   "canadian highlander",
   "gladiator",
+  "tiny leaders reborn",
+  "tiny leaders",
+  "tlr",
 ]);
 
 const COMMANDER_FORMATS = new Set([
@@ -56,12 +65,24 @@ const COMMANDER_FORMATS = new Set([
   "oathbreaker",
   "brawl",
   "standard brawl",
+  "tiny leaders reborn",
+  "tiny leaders",
+  "tlr",
 ]);
 
 const PLANESWALKER_COMMANDER_FORMATS = new Set([
   "oathbreaker",
   "brawl",
   "standard brawl",
+  "tiny leaders reborn",
+  "tiny leaders",
+  "tlr",
+]);
+
+const MAX_MANA_VALUE_3_FORMATS = new Set([
+  "tiny leaders reborn",
+  "tiny leaders",
+  "tlr",
 ]);
 
 const WORD_NUMBERS: Readonly<Record<string, number>> = {
@@ -118,6 +139,7 @@ export function formatRulesFor(formatName: string): FormatDeckRules {
     allowsCommander: COMMANDER_FORMATS.has(key),
     allowsPlaneswalkerCommander: PLANESWALKER_COMMANDER_FORMATS.has(key),
     allowsUncommonCommander: key === "pauper commander",
+    maxManaValue: MAX_MANA_VALUE_3_FORMATS.has(key) ? 3 : null,
   };
 }
 
@@ -229,18 +251,27 @@ export function canBeCompanion(
 
 /** Whether a card can serve as a Commander (or Background partner) in this format. */
 export function canBeCommander(
-  card: Pick<BuilderCard, "type" | "rules" | "rarity"> | undefined,
+  card: Pick<BuilderCard, "type" | "rules" | "rarity"> &
+    Partial<Pick<BuilderCard, "manaValue">> | undefined,
   formatName: string,
 ): boolean {
   if (!card) return false;
   const rules = formatRulesFor(formatName);
   if (!rules.allowsCommander) return false;
+  if (
+    rules.maxManaValue !== null &&
+    typeof card.manaValue === "number" &&
+    card.manaValue > rules.maxManaValue
+  ) {
+    return false;
+  }
 
   const [superAndTypes = "", subTypes = ""] = card.type.split(" — ");
   const isLegendary = /\bLegendary\b/.test(superAndTypes);
   const isCreature = /\bCreature\b/.test(superAndTypes);
   const isPlaneswalker = /\bPlaneswalker\b/.test(superAndTypes);
   const isBackground = /\bBackground\b/.test(subTypes);
+  const isVehicleOrSpacecraft = /\b(Vehicle|Spacecraft)\b/.test(subTypes);
 
   if (rules.allowsUncommonCommander) {
     // Pauper Commander (PDH): any uncommon creature (or uncommon Background partner) may be your commander.
@@ -249,6 +280,9 @@ export function canBeCommander(
   }
   if (isLegendary && isCreature) return true;
   if (rules.allowsPlaneswalkerCommander && isLegendary && isPlaneswalker) {
+    return true;
+  }
+  if (rules.maxManaValue !== null && isLegendary && isVehicleOrSpacecraft) {
     return true;
   }
   if (/\bcan be your commander\b/i.test(card.rules)) return true;
@@ -417,6 +451,12 @@ const EXACT_100_FORMATS = new Set([
 
 const EXACT_60_COMMANDER_FORMATS = new Set(["standard brawl", "oathbreaker"]);
 
+const EXACT_50_COMMANDER_FORMATS = new Set([
+  "tiny leaders reborn",
+  "tiny leaders",
+  "tlr",
+]);
+
 const MIN_100_FORMATS = new Set(["canadian highlander", "gladiator"]);
 
 const BASIC_SUBTYPE_COLOR: Readonly<Record<string, string>> = {
@@ -524,6 +564,15 @@ export function evaluateDeckLegality({
     if (sideboardCount > 0) {
       issues.push(`${formatName} does not use a sideboard.`);
     }
+  } else if (EXACT_50_COMMANDER_FORMATS.has(key)) {
+    if (deckSize !== 50) {
+      issues.push(
+        `${formatName} decks need exactly 50 cards (${deckSize}/50).`,
+      );
+    }
+    if (sideboardCount > 10) {
+      issues.push(`Sideboard can have at most 10 cards (${sideboardCount}/10).`);
+    }
   } else if (MIN_100_FORMATS.has(key)) {
     if (mainCount < 100) {
       issues.push(
@@ -546,6 +595,7 @@ export function evaluateDeckLegality({
   const illegalNames: string[] = [];
   const overCopyNames: string[] = [];
   const offColorNames: string[] = [];
+  const overManaValueNames: string[] = [];
   const seenNames = new Set<string>();
 
   const commanderColors = new Set<string>();
@@ -590,6 +640,14 @@ export function evaluateDeckLegality({
         }
       }
     }
+
+    if (
+      rules.maxManaValue !== null &&
+      card &&
+      card.manaValue > rules.maxManaValue
+    ) {
+      overManaValueNames.push(entry.name);
+    }
   }
 
   if (illegalNames.length === 1) {
@@ -616,6 +674,18 @@ export function evaluateDeckLegality({
     issues.push(
       `${offColorNames.length} cards are outside your commander’s color identity.`,
     );
+  }
+
+  if (rules.maxManaValue !== null) {
+    if (overManaValueNames.length === 1) {
+      issues.push(
+        `${overManaValueNames[0]} exceeds ${formatName}’s mana value ${rules.maxManaValue} limit.`,
+      );
+    } else if (overManaValueNames.length > 1) {
+      issues.push(
+        `${overManaValueNames.length} cards exceed ${formatName}’s mana value ${rules.maxManaValue} limit.`,
+      );
+    }
   }
 
   // 4. Canadian Highlander points budget

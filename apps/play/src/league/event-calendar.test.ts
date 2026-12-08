@@ -23,10 +23,10 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 4 weeks * 38 weekly slots (152) + 12 prerelease - 3 overlapping weekend slots + 3 phantom preview = 164
-    expect(events.length).toBe(164);
+    // 4 weeks * 39 weekly slots (156) + 12 prerelease - 4 overlapping weekend slots + 3 phantom preview = 167
+    expect(events.length).toBe(167);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(164);
+    expect(uniqueKeys.size).toBe(167);
 
     // Non-overlapping 30-minute open-window invariant holds across every scheduled pair.
     for (let i = 1; i < events.length; i++) {
@@ -73,6 +73,11 @@ describe("event-calendar", () => {
     );
     expect(canlander).toBeDefined();
     expect(new Date(canlander!.startsAtIso).getUTCHours()).toBe(18);
+    const tlr = events.find(
+      (e) => e.weekday === "sunday" && e.formatKey === "tlr",
+    );
+    expect(tlr).toBeDefined();
+    expect(new Date(tlr!.startsAtIso).getUTCHours()).toBe(21);
 
     const prerelease = events.find(
       (e) => e.kind === "quarterly_prerelease_sealed",

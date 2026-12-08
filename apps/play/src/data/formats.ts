@@ -29,6 +29,7 @@ export const CONSTRUCTED_FORMAT_NAMES = [
   "PreDH",
   "Premodern",
   "Standard",
+  "Tiny Leaders Reborn",
   "Vintage",
 ] as const;
 

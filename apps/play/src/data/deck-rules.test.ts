@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { BuilderCard } from "./builder-catalogue";
 import type { DeckLine } from "./deck-draft";
 import {
+  canBeCommander,
   canPairAsCommanders,
   copyLimitBlockReason,
   copyLimitForCard,
+  evaluateDeckLegality,
   evaluateRoleAssignment,
+  formatRulesFor,
   isCardLegalInFormat,
 } from "./deck-rules";
 
@@ -158,5 +161,87 @@ describe("deck-rules commander, partner, and companion", () => {
       label: "Set as Companion",
       block: null,
     });
+  });
+
+  test("enforces Tiny Leaders Reborn (tlr) 50-card singleton, <=10 sideboard, and MV <= 3 rules", () => {
+    const rules = formatRulesFor("Tiny Leaders Reborn");
+    expect(rules).toMatchObject({
+      scryfallKey: "tlr",
+      defaultCopyLimit: 1,
+      allowsCommander: true,
+      allowsPlaneswalkerCommander: true,
+      maxManaValue: 3,
+    });
+
+    const geist = makeCard({
+      name: "Geist of Saint Traft",
+      type: "Legendary Creature — Spirit Cleric",
+      manaValue: 3,
+      colors: ["W", "U"],
+      colorIdentity: ["W", "U"],
+      legality: { tlr: "legal" },
+    });
+    const jace = makeCard({
+      name: "Jace, the Mind Sculptor",
+      type: "Legendary Planeswalker — Jace",
+      manaValue: 4,
+      colors: ["U"],
+      colorIdentity: ["U"],
+      legality: { tlr: "not_legal" },
+    });
+    const island = makeCard({
+      name: "Island",
+      type: "Basic Land — Island",
+      manaValue: 0,
+      colors: [],
+      colorIdentity: ["U"],
+      legality: { tlr: "legal" },
+    });
+    const wrath = makeCard({
+      name: "Day of Judgment",
+      type: "Sorcery",
+      manaValue: 4,
+      colors: ["W"],
+      colorIdentity: ["W"],
+      legality: { tlr: "legal" },
+    });
+
+    expect(canBeCommander(geist, "Tiny Leaders Reborn")).toBe(true);
+    expect(canBeCommander(jace, "Tiny Leaders Reborn")).toBe(false);
+
+    const lookup = (name: string) =>
+      [geist, jace, island, wrath].find((c) => c.name === name);
+
+    const validReport = evaluateDeckLegality({
+      entries: [
+        line("c1", geist.name, "1", "commander"),
+        line("m1", island.name, "49", "main"),
+        line("s1", island.name, "10", "sideboard"),
+      ],
+      formatName: "Tiny Leaders Reborn",
+      lookup,
+    });
+    expect(validReport).toEqual({ isLegal: true, issues: [] });
+
+    const invalidReport = evaluateDeckLegality({
+      entries: [
+        line("c1", geist.name, "1", "commander"),
+        line("m1", island.name, "47", "main"),
+        line("m2", wrath.name, "1", "main"),
+        line("s1", island.name, "11", "sideboard"),
+      ],
+      formatName: "Tiny Leaders Reborn",
+      lookup,
+    });
+    expect(invalidReport.isLegal).toBe(false);
+    expect(invalidReport.issues).toContain(
+      "Tiny Leaders Reborn decks need exactly 50 cards (49/50).",
+    );
+    expect(invalidReport.issues).toContain(
+      "Sideboard can have at most 10 cards (11/10).",
+    );
+    expect(invalidReport.issues).toContain(
+      "Day of Judgment exceeds Tiny Leaders Reborn’s mana value 3 limit.",
+    );
   });
 });

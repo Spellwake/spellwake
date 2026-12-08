@@ -1,6 +1,6 @@
 //! Dated Oracle-catalogue inventory, not card compilation or engine qualification.
 //! Additional provider fields are deliberately ignored; required identity/name/layout,
-//! the six core base formats, the eight extended Scryfall-native paper formats,
+//! the six core base formats, the nine extended Scryfall-native paper formats,
 //! the isolated `future` preview format, and `game_changer` are validated/normalized
 //! rather than inferred legal.
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,8 @@ pub const FORMATS: [&str; 6] = [
     "vintage",
 ];
 
-/// Eight additional Scryfall-native paper formats supported directly from Scryfall legalities.
-pub const EXTENDED_PAPER_FORMATS: [&str; 8] = [
+/// Nine additional Scryfall-native paper formats supported directly from Scryfall legalities.
+pub const EXTENDED_PAPER_FORMATS: [&str; 9] = [
     "pauper",
     "penny",
     "premodern",
@@ -34,6 +34,7 @@ pub const EXTENDED_PAPER_FORMATS: [&str; 8] = [
     "duel",
     "oldschool",
     "oathbreaker",
+    "tlr",
 ];
 
 /// Curated computed paper formats derived from all-printings set membership or points manifests.
@@ -1091,6 +1092,7 @@ mod tests {
         card["legalities"]["duel"] = serde_json::json!("banned");
         card["legalities"]["oldschool"] = serde_json::json!("not_legal");
         card["legalities"]["oathbreaker"] = serde_json::json!("legal");
+        card["legalities"]["tlr"] = serde_json::json!("legal");
         card["legalities"]["alchemy"] = serde_json::json!("legal");
 
         let report = run(card.to_string()).unwrap();
@@ -1106,6 +1108,7 @@ mod tests {
             report.extended_legality("gc-1", "oathbreaker"),
             Legality::Legal
         );
+        assert_eq!(report.extended_legality("gc-1", "tlr"), Legality::Legal);
         // Zero-Alchemy policy: digital formats never resolve through extended_legality.
         assert_eq!(
             report.extended_legality("gc-1", "alchemy"),

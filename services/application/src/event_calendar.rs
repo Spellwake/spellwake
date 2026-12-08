@@ -221,6 +221,7 @@ pub const fn evaluate_automated_release_phase(
 pub struct ScheduledEventEntry {
     pub entry_coins: u64,
     pub burn_coins: u64,
+    pub house_bonus_coins: u64,
     pub required_sealed_product_kind: Option<String>,
     pub required_sealed_product_qty: u32,
 }
@@ -347,25 +348,29 @@ fn push_weekday_flights(
 pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
     let swiss_entry = ScheduledEventEntry {
         entry_coins: 500,
-        burn_coins: 75,
+        burn_coins: 0,
+        house_bonus_coins: 150,
         required_sealed_product_kind: None,
         required_sealed_product_qty: 0,
     };
     let keeper_draft_entry = ScheduledEventEntry {
         entry_coins: 600,
-        burn_coins: 200,
+        burn_coins: 0,
+        house_bonus_coins: 200,
         required_sealed_product_kind: Some("play_booster".to_owned()),
         required_sealed_product_qty: 3,
     };
     let flashback_draft_entry = ScheduledEventEntry {
         entry_coins: 600,
-        burn_coins: 200,
+        burn_coins: 0,
+        house_bonus_coins: 200,
         required_sealed_product_kind: Some("draft_booster".to_owned()),
         required_sealed_product_qty: 3,
     };
     let sealed_entry = ScheduledEventEntry {
         entry_coins: 600,
-        burn_coins: 200,
+        burn_coins: 0,
+        house_bonus_coins: 250,
         required_sealed_product_kind: Some("play_booster".to_owned()),
         required_sealed_product_qty: 6,
     };
@@ -378,7 +383,7 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
         .map(|(_, title)| (*title).to_owned())
         .collect();
 
-    let mut slots = Vec::with_capacity(38);
+    let mut slots = Vec::with_capacity(39);
     push_weekday_flights(
         &mut slots,
         "mon-pauper",
@@ -635,6 +640,22 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
         min_players: 8,
         max_players: 64,
         trophy_title: "Commander Bracket 4 Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-tlr-pm".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 21,
+        flight_label: Some("Weekend Prime".to_owned()),
+        kind: ScheduledEventKind::WeeklySwiss,
+        title: "Tiny Leaders Reborn".to_owned(),
+        format_key: "tlr".to_owned(),
+        commander_bracket: None,
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Tiny Leaders Reborn Champion".to_owned(),
     });
     slots.push(WeeklyCalendarSlot {
         slot_key: "sun-commander-b5".to_owned(),
@@ -1081,7 +1102,8 @@ pub fn schedule_system_event_week(
                 magic_era: Some(MagicEra::ModernPlay2020Plus),
                 entry: ScheduledEventEntry {
                     entry_coins: 400,
-                    burn_coins: 100,
+                    burn_coins: 0,
+                    house_bonus_coins: 150,
                     required_sealed_product_kind: None,
                     required_sealed_product_qty: 0,
                 },
@@ -1121,7 +1143,8 @@ pub fn schedule_system_event_week(
                     magic_era: None,
                     entry: ScheduledEventEntry {
                         entry_coins: 600,
-                        burn_coins: 200,
+                        burn_coins: 0,
+                        house_bonus_coins: 200,
                         required_sealed_product_kind: req_kind,
                         required_sealed_product_qty: req_qty,
                     },
@@ -1146,7 +1169,8 @@ pub fn schedule_system_event_week(
                     magic_era: picked.magic_era,
                     entry: ScheduledEventEntry {
                         entry_coins: 600,
-                        burn_coins: 200,
+                        burn_coins: 0,
+                        house_bonus_coins: 200,
                         required_sealed_product_kind: Some(picked.product_kind),
                         required_sealed_product_qty: 3,
                     },
@@ -1194,7 +1218,8 @@ fn push_prerelease_day(
             magic_era: Some(MagicEra::ModernPlay2020Plus),
             entry: ScheduledEventEntry {
                 entry_coins: 600,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 250,
                 required_sealed_product_kind: Some("prerelease_pack".to_owned()),
                 required_sealed_product_qty: 1,
             },
@@ -1219,7 +1244,8 @@ fn push_prerelease_day(
             magic_era: Some(MagicEra::ModernPlay2020Plus),
             entry: ScheduledEventEntry {
                 entry_coins: 600,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 200,
                 required_sealed_product_kind: Some("play_booster".to_owned()),
                 required_sealed_product_qty: 3,
             },
@@ -1244,7 +1270,8 @@ fn push_prerelease_day(
             magic_era: Some(MagicEra::ModernPlay2020Plus),
             entry: ScheduledEventEntry {
                 entry_coins: 600,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 250,
                 required_sealed_product_kind: Some("prerelease_pack".to_owned()),
                 required_sealed_product_qty: 1,
             },
@@ -1355,8 +1382,8 @@ mod tests {
         };
 
         let events = materialize_collection_calendar_window(monday_day, 28, Some(&pre));
-        // 4 weeks * 38 weekly slots (152) + 9 prerelease - 3 overlapping weekend slots = 158.
-        assert_eq!(events.len(), 158);
+        // 4 weeks * 39 weekly slots (156) + 9 prerelease - 4 overlapping weekend slots = 161.
+        assert_eq!(events.len(), 161);
         assert_eq!(format_unix_day_iso(monday_day), "2026-11-30");
 
         // No two events may have overlapping 30-minute open windows.
@@ -1410,6 +1437,13 @@ mod tests {
         let canlander_hour =
             (canlander_eu.unwrap().starts_at_unix_seconds - sunday_day * 86_400) / 3_600;
         assert_eq!(canlander_hour, 18);
+
+        let tlr_pm = events
+            .iter()
+            .find(|e| e.unix_day == sunday_day && e.format_key == "tlr");
+        assert!(tlr_pm.is_some());
+        let tlr_hour = (tlr_pm.unwrap().starts_at_unix_seconds - sunday_day * 86_400) / 3_600;
+        assert_eq!(tlr_hour, 21);
 
         // Prerelease events that do not collide with occupied 30-min windows require 1 prerelease_pack.
         let prereleases: Vec<_> = events

@@ -222,7 +222,8 @@ const FORMAT_SLUG_LABELS: Record<string, string> = {
   alchemy: "Alchemy",
   penny: "Penny Dreadful",
   oathbreaker: "Oathbreaker",
-  future: "Future",
+  tlr: "Tiny Leaders Reborn",
+  future: "Future Standard",
 };
 
 export function formatDisplayNameFromSlug(slug: string): string {
@@ -244,6 +245,9 @@ const FORMAT_NAME_ALIASES: Record<string, readonly string[]> = {
   "pauper commander": ["paupercommander", "pauper-commander"],
   "pre-fire modern": ["pre-fire-modern", "prefiremodern"],
   "canadian highlander": ["canadian-highlander", "canadianhighlander", "vintage"],
+  "tiny leaders reborn": ["tlr", "tinyleadersreborn", "tiny-leaders-reborn"],
+  "tiny leaders": ["tlr"],
+  "future standard": ["future"],
 };
 
 /**

@@ -44,7 +44,8 @@ describe("format classification", () => {
     ]);
   });
 
-  test("canonical constructed catalog contains only constructed formats", () => {
+  test("canonical constructed catalog contains only constructed formats including Tiny Leaders Reborn", () => {
+    expect(CONSTRUCTED_FORMAT_NAMES).toContain("Tiny Leaders Reborn");
     for (const name of CONSTRUCTED_FORMAT_NAMES) {
       expect(isConstructedFormat(name)).toBe(true);
       expect(isLimitedFormat(name)).toBe(false);

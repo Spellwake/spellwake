@@ -300,6 +300,7 @@ export function buildUpcomingCollectionCalendar(
       push("sun-sealed-challenge", 17, "Weekend Prime", "sealed_challenge", "Keeper Sealed Challenge", "sealed", null, DEFAULT_LIMITED_SET_CODE, 600, 0, 250, "play_booster", 6, "Sealed Champion");
       push("sun-canlander-eu", 18, "Europe Prime", "weekly_swiss", "Canadian Highlander Weekly", "canadian-highlander", null, null, 500, 0, 150, null, 0, "Canadian Highlander Champion");
       push("sun-commander-b4", 19, "Bracket 4", "commander_bracket_showcase", "Commander Bracket 4", "commander", 4, null, 500, 0, 150, null, 0, "Commander Bracket 4 Champion");
+      push("sun-tlr-pm", 21, "Weekend Prime", "weekly_swiss", "Tiny Leaders Reborn", "tlr", null, null, 500, 0, 150, null, 0, "Tiny Leaders Reborn Champion");
       push("sun-commander-b5", 22, "Bracket 5 · cEDH", "commander_bracket_showcase", "cEDH (Bracket 5)", "commander", 5, null, 500, 0, 150, null, 0, "cEDH Bracket 5 Champion");
     }
 

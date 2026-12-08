@@ -110,6 +110,7 @@ const FORMAT_FALLBACK_SET: Record<string, string> = {
   commander: "CMM",
   "canadian-highlander": "CMM",
   future: "FDN",
+  tlr: "ISD",
 };
 
 function scryfallFormatForKey(formatKey: string): string {
@@ -158,77 +159,6 @@ function useEventShowcaseMedia(event: DisplayEvent | null): EventShowcaseMedia {
   };
 }
 
-function defaultEntryForKind(kind: string): {
-  entryCoins: number;
-  burnCoins: number;
-  houseBonusCoins: number;
-  requiredProductKind: string | null;
-  requiredProductQty: number;
-} {
-  switch (kind) {
-    case "spotlight_flashback_draft":
-      return {
-        entryCoins: 600,
-        burnCoins: 0,
-        houseBonusCoins: 200,
-        requiredProductKind: "draft_booster",
-        requiredProductQty: 3,
-      };
-    case "friday_night_draft":
-    case "quarterly_prerelease_draft":
-      return {
-        entryCoins: 600,
-        burnCoins: 0,
-        houseBonusCoins: 200,
-        requiredProductKind: "play_booster",
-        requiredProductQty: 3,
-      };
-    case "sealed_challenge":
-      return {
-        entryCoins: 600,
-        burnCoins: 0,
-        houseBonusCoins: 250,
-        requiredProductKind: "play_booster",
-        requiredProductQty: 6,
-      };
-    case "quarterly_prerelease_sealed":
-    case "quarterly_prerelease_two_headed_giant":
-      return {
-        entryCoins: 600,
-        burnCoins: 0,
-        houseBonusCoins: 250,
-        requiredProductKind: "prerelease_pack",
-        requiredProductQty: 1,
-      };
-    case "phantom_preview_constructed":
-      return {
-        entryCoins: 400,
-        burnCoins: 0,
-        houseBonusCoins: 150,
-        requiredProductKind: null,
-        requiredProductQty: 0,
-      };
-    case "weekend_major_swiss":
-      return {
-        entryCoins: 500,
-        burnCoins: 0,
-        houseBonusCoins: 250,
-        requiredProductKind: null,
-        requiredProductQty: 0,
-      };
-    case "weekly_swiss":
-    case "commander_bracket_showcase":
-    default:
-      return {
-        entryCoins: 500,
-        burnCoins: 0,
-        houseBonusCoins: 150,
-        requiredProductKind: null,
-        requiredProductQty: 0,
-      };
-  }
-}
-
 function summarizeEntry(entry: {
   entryCoins: number;
   requiredProductKind: string | null;
@@ -265,8 +195,22 @@ function normalizeFormatSlug(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, "-");
 }
 
+const FORMAT_DISPLAY_NAMES: Record<string, string> = {
+  "canadian-highlander": "Canadian Highlander",
+  "pre-fire-modern": "Pre-FIRE Modern",
+  tlr: "Tiny Leaders Reborn",
+  oldschool: "Old School 93/94",
+  predh: "PreDH",
+  paupercommander: "Pauper Commander",
+  duel: "Duel Commander",
+  penny: "Penny Dreadful",
+  future: "Future Standard",
+};
+
 function formatDisplayName(formatKey: string): string {
-  if (formatKey === "canadian-highlander") return "Canadian Highlander";
+  const normalized = formatKey.trim().toLowerCase();
+  const explicit = FORMAT_DISPLAY_NAMES[normalized];
+  if (explicit) return explicit;
   return formatKey
     .split(/[-_\s]+/)
     .filter(Boolean)
@@ -397,17 +341,12 @@ function eventPhase(ev: DisplayEvent, nowMs: number): EventPhase {
 }
 
 function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
-  const defaults = defaultEntryForKind(o.eventKind);
-  const entryCoins = o.entryCoins ?? defaults.entryCoins;
-  const burnCoins = o.burnCoins ?? defaults.burnCoins;
-  const houseBonusCoins = o.houseBonusCoins ?? defaults.houseBonusCoins;
+  const entryCoins = o.entryCoins ?? 0;
+  const burnCoins = o.burnCoins ?? 0;
+  const houseBonusCoins = o.houseBonusCoins ?? 0;
   const houseBonusMaxPlayers = o.houseBonusMaxPlayers ?? 64;
-  const requiredProductKind =
-    o.requiredProductKind !== undefined
-      ? o.requiredProductKind
-      : defaults.requiredProductKind;
-  const requiredProductQty =
-    o.requiredProductQty ?? defaults.requiredProductQty;
+  const requiredProductKind = o.requiredProductKind ?? null;
+  const requiredProductQty = o.requiredProductQty ?? 0;
   return {
     id: o.id,
     title: o.title,
@@ -1048,23 +987,21 @@ export function EventsPage(): ReactElement {
   }, [calendarQuery.data, isDemo]);
 
   const weekEvents = useMemo<readonly DisplayEvent[]>(() => {
+    const weekKeySet = new Set(weekDays.map((d) => d.key));
+    if (!isDemo) {
+      return serverEvents
+        .filter((ev) => {
+          const d = new Date(ev.startsAt);
+          return !Number.isNaN(d.getTime()) && weekKeySet.has(localDateKey(d));
+        })
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    }
+
     const startUtc = new Date(weekMonday.getTime() - 86_400_000);
     const generatedRaw = buildUpcomingCollectionCalendar(
       utcDateKey(startUtc),
       10,
     );
-
-    const weekKeySet = new Set(weekDays.map((d) => d.key));
-    const serverInWeek = serverEvents.filter((ev) => {
-      const d = new Date(ev.startsAt);
-      return !Number.isNaN(d.getTime()) && weekKeySet.has(localDateKey(d));
-    });
-
-    if (!isDemo && serverInWeek.length > 0) {
-      return [...serverInWeek].sort(
-        (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
-      );
-    }
 
     const horizonEndMs = startOfLocalWeek(todayDate, 2).getTime();
     const inWeek = generatedRaw
@@ -1145,10 +1082,9 @@ export function EventsPage(): ReactElement {
     event: DisplayEvent;
     phase: EventPhase;
   } | null>(() => {
-    const pool =
-      !isDemo && serverEvents.length > 0
-        ? serverEvents
-        : (() => {
+    const pool = !isDemo
+      ? serverEvents
+      : (() => {
             const raw = buildUpcomingCollectionCalendar(
               utcDateKey(new Date(currentWeekMonday.getTime() - 86_400_000)),
               14,
@@ -1868,8 +1804,9 @@ export function EventsPage(): ReactElement {
             Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
             selectedEvent.houseBonusCoins;
           const podPool = poolPerPlayer * 8;
-          const firstPrize = Math.round(podPool * 0.5);
-          const secondPrize = Math.round(podPool * 0.25);
+          const secondPrize = Math.floor((podPool * 40) / 100 / 3);
+          const oneTwoEach = Math.floor((podPool * 10) / 100 / 3);
+          const firstPrize = podPool - secondPrize * 3 - oneTwoEach * 3;
           const canJoinSelected = Boolean(
             selectedEvent.unifiedEventId ||
               (limited
@@ -2015,6 +1952,19 @@ export function EventsPage(): ReactElement {
                         <span>/</span>
                         <span>{secondPrize.toLocaleString()}</span>
                       </>
+                    ) : selectedEvent.entryCoins > 0 &&
+                      selectedEvent.houseBonusCoins > 0 ? (
+                      <>
+                        <span>Entries +</span>
+                        <InlineCoin amount={selectedEvent.houseBonusCoins} />
+                        <span>
+                          / player (
+                          {Math.round(
+                            (poolPerPlayer / selectedEvent.entryCoins) * 100,
+                          )}
+                          %)
+                        </span>
+                      </>
                     ) : selectedEvent.entryCoins > 0 ? (
                       <span>
                         {Math.round(
@@ -2027,16 +1977,6 @@ export function EventsPage(): ReactElement {
                     )}
                   </dd>
                 </div>
-                {selectedEvent.houseBonusCoins > 0 && (
-                  <div className={s.summaryRow}>
-                    <dt>Bonus</dt>
-                    <dd className={s.summaryVal}>
-                      <span>+</span>
-                      <InlineCoin amount={selectedEvent.houseBonusCoins} />
-                      <span>/ player</span>
-                    </dd>
-                  </div>
-                )}
               </dl>
 
               {(selectedPhase === "open" || selectedPhase === "full") &&
@@ -2186,10 +2126,11 @@ export function EventsPage(): ReactElement {
                         />
                       </>
                     ) : (
-                      <span>
-                        Join ({selectedEvent.entryCoins.toLocaleString()} +{" "}
-                        {supplyPacksNeeded}× packs)
-                      </span>
+                      <>
+                        <span>Join for</span>
+                        <InlineCoin amount={selectedEvent.entryCoins} />
+                        <span>+ {supplyPacksNeeded}× packs</span>
+                      </>
                     )}
                   </button>
                 ) : selectedPhase === "full" ? (
