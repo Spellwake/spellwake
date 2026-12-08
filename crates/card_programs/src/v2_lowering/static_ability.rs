@@ -10967,7 +10967,7 @@ fn lower_non_battlefield_keyword_grants(
             (v2::KeywordKind::Undeathtouch, None)
                 if matches!(zone_scope, SelectorZoneScope::Graveyard(_)) =>
             {
-                return Err(LoweringError::Unsupported("v2:keyword:unsupported"));
+                granted_keywords.insert(KeywordAbility::Undeathtouch);
             }
             (v2::KeywordKind::Flash, None) => {
                 granted_keywords.insert(KeywordAbility::Flash);

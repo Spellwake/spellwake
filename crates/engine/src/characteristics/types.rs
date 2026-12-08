@@ -625,6 +625,8 @@ pub enum AbilityRemoval {
     Flying,
     /// Removes static damage-prevention abilities (e.g. Glittering Lion / Glittering Lynx).
     DamagePrevention,
+    /// Removes all keyword abilities while keeping non-keyword abilities (e.g. Modular Monstrosity).
+    AllKeywords,
     All,
     NonMana,
 }
@@ -764,6 +766,7 @@ impl ProtectionClause {
     pub const FLAG_WORD_COUNT_IN_NAME: u64 = 1 << 40;
     pub const FLAG_WORDY: u64 = 1 << 41;
     pub const FLAG_OPEN_MOUTH_ART: u64 = 1 << 42;
+    pub const FLAG_NAMES_STARTING_WITH_STICKER_LETTER: u64 = 1 << 43;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -886,6 +889,8 @@ pub enum KeywordAbility {
     LegendaryLandwalk,
     /// Landwalk for a snow land.
     SnowLandwalk,
+    /// Landwalk for a snow Plains (Old Fogey: snow-covered plainswalk).
+    SnowPlainswalk,
     /// Landwalk for a snow Forest.
     SnowForestwalk,
     /// Landwalk for a snow Swamp.
@@ -898,6 +903,9 @@ pub enum KeywordAbility {
     TrampleOverPlaneswalkers,
     /// A positive amount of damage from this source counts as lethal to a creature.
     Deathtouch,
+    /// Unstable (`Over My Dead Bodies`): if a source with undeathtouch would deal damage to a
+    /// creature card, exile that creature card instead.
+    Undeathtouch,
     /// Damage dealt by this source causes its controller or owner to gain that much life.
     Lifelink,
     /// Prevents destruction of this permanent.
@@ -1058,6 +1066,7 @@ impl KeywordAbility {
                 | Self::NonbasicLandwalk
                 | Self::LegendaryLandwalk
                 | Self::SnowLandwalk
+                | Self::SnowPlainswalk
                 | Self::SnowForestwalk
                 | Self::SnowSwampwalk
                 | Self::ArtifactLandwalk
@@ -1637,6 +1646,13 @@ pub enum ResolvedPartSpec {
     ChosenColor {
         add: bool,
     },
+    /// Set or add the set of colors bound in `ExecEnv` (e.g. Greater Morphling: "colors of your choice").
+    BoundColors {
+        binding: crate::toolbox::BindingId,
+        add: bool,
+    },
+    /// Set the object's name to the card name bound in `ExecEnv` (e.g. `_____`).
+    BoundCardName(crate::toolbox::BindingId),
     /// Set or add the basic land type chosen earlier during resolution via `Instruction::PromptChoice`.
     ChosenBasicLandType {
         add: bool,
@@ -1721,11 +1737,15 @@ impl ResolvedPartSpec {
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
             Self::Control(_) => CharacteristicBucket::Control,
-            Self::Text(_) | Self::WordTextChange(_) | Self::Names(_) => CharacteristicBucket::Text,
+            Self::Text(_) | Self::WordTextChange(_) | Self::Names(_) | Self::BoundCardName(_) => {
+                CharacteristicBucket::Text
+            }
             Self::Type(_) | Self::TypeWithSubtypes { .. } | Self::ChosenBasicLandType { .. } => {
                 CharacteristicBucket::Type
             }
-            Self::Color(_) | Self::ChosenColor { .. } => CharacteristicBucket::Color,
+            Self::Color(_) | Self::ChosenColor { .. } | Self::BoundColors { .. } => {
+                CharacteristicBucket::Color
+            }
             Self::GrantTrigger(_)
             | Self::GrantActivated(_)
             | Self::GrantActivatedRestricted { .. }
@@ -3128,6 +3148,41 @@ impl ResolvedPartsSpec {
                             ColorOperation::Set(set)
                         })
                     }
+                    ResolvedPartSpec::BoundColors { binding, add } => {
+                        let mask = env
+                            .and_then(|e| e.colors(*binding))
+                            .unwrap_or(crate::program::ColorMask::EMPTY);
+                        let mut set = BTreeSet::new();
+                        for color in [
+                            Color::White,
+                            Color::Blue,
+                            Color::Black,
+                            Color::Red,
+                            Color::Green,
+                        ] {
+                            if mask.contains(color) {
+                                set.insert(color);
+                            }
+                        }
+                        ResolvedPart::Color(if *add {
+                            ColorOperation::Add(set)
+                        } else {
+                            ColorOperation::Set(set)
+                        })
+                    }
+                    ResolvedPartSpec::BoundCardName(binding) => {
+                        let raw = env
+                            .and_then(|e| {
+                                e.card_name(*binding)
+                                    .or_else(|| e.text(*binding))
+                                    .map(str::trim)
+                            })
+                            .filter(|s| !s.is_empty())
+                            .ok_or(CharacteristicInvariantError::NoEligibleComponent)?;
+                        let name = spellwake_contracts::names::EnglishCardName::new(raw.to_owned())
+                            .map_err(|_| CharacteristicInvariantError::NoEligibleComponent)?;
+                        ResolvedPart::Names(NameOperation::Set(ObjectNames::single(name)))
+                    }
                     ResolvedPartSpec::ChosenBasicLandType { add } => {
                         let lt = chosen_basic_land_type
                             .ok_or(CharacteristicInvariantError::NoEligibleComponent)?;
@@ -3666,7 +3721,8 @@ impl PrintedAbilityRoster {
             AbilityRemoval::Banding
             | AbilityRemoval::BandsWithOther
             | AbilityRemoval::Flying
-            | AbilityRemoval::DamagePrevention => {
+            | AbilityRemoval::DamagePrevention
+            | AbilityRemoval::AllKeywords => {
                 return;
             }
             AbilityRemoval::All => self.mana.clear(),

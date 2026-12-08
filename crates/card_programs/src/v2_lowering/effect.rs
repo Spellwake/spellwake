@@ -19406,6 +19406,7 @@ fn lower_prompt_choice(
                         ("LegendaryLandwalk", KeywordAbility::LegendaryLandwalk),
                         ("ArtifactLandwalk", KeywordAbility::ArtifactLandwalk),
                         ("SnowLandwalk", KeywordAbility::SnowLandwalk),
+                        ("SnowPlainswalk", KeywordAbility::SnowPlainswalk),
                         ("SnowForestwalk", KeywordAbility::SnowForestwalk),
                         ("SnowSwampwalk", KeywordAbility::SnowSwampwalk),
                     ] {

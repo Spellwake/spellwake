@@ -426,6 +426,23 @@ pub enum ObjectStateMarkerOp {
         clear_first: bool,
         install_latest: bool,
     },
+    /// Store up to `count` chosen die roll results from the most recent roll onto selected object(s)
+    /// (Unfinity: `Souvenir T-Shirt`). When `choice_binding` holds 1-based comma/space-separated
+    /// indices into the rolled results, those exact results are stored in the player's chosen order.
+    StoreChosenDieResults {
+        count: u8,
+        choice_binding: Option<BindingId>,
+    },
+    /// Selected card/permanent becomes a copy of the card named in `name_binding` (Unfinity: `Standard Procedure`).
+    BecomeChosenCard {
+        name_binding: BindingId,
+        until_end_of_turn: bool,
+    },
+    /// Change a permanent's expansion symbol to the text bound in `symbol_binding` (Unhinged: `Greater Morphling`).
+    SetExpansionSymbol {
+        symbol_binding: BindingId,
+        until_end_of_turn: bool,
+    },
     /// Atomically switch a selected hand card with the first permanent in `battlefield_object` (Unstable: Mary O'Kill).
     SwitchHandWithBattlefield {
         battlefield_object: Box<ObjectQuery>,
@@ -566,7 +583,10 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::CombineIntoOne
                 | ObjectStateMarkerOp::GrantKeywordFromTextBinding(_)
                 | ObjectStateMarkerOp::AdvanceFourFacedStage
-                | ObjectStateMarkerOp::EquipmentSwap,
+                | ObjectStateMarkerOp::EquipmentSwap
+                | ObjectStateMarkerOp::StoreChosenDieResults { .. }
+                | ObjectStateMarkerOp::BecomeChosenCard { .. }
+                | ObjectStateMarkerOp::SetExpansionSymbol { .. },
             ) => false,
             Self::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
                 player.uses_target()
@@ -736,7 +756,10 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::CombineIntoOne
                 | ObjectStateMarkerOp::GrantKeywordFromTextBinding(_)
                 | ObjectStateMarkerOp::AdvanceFourFacedStage
-                | ObjectStateMarkerOp::EquipmentSwap,
+                | ObjectStateMarkerOp::EquipmentSwap
+                | ObjectStateMarkerOp::StoreChosenDieResults { .. }
+                | ObjectStateMarkerOp::BecomeChosenCard { .. }
+                | ObjectStateMarkerOp::SetExpansionSymbol { .. },
             ) => Ok(()),
             Self::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
                 player.validate_vocabulary(vocabulary)

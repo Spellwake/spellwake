@@ -8941,6 +8941,7 @@ fn ability_part(value: &AbilityChange) -> Value {
         AbilityRemoval::Banding => "Banding",
         AbilityRemoval::BandsWithOther => "BandsWithOther",
         AbilityRemoval::DamagePrevention => "DamagePrevention",
+        AbilityRemoval::AllKeywords => "AllKeywords",
     });
     let mut projected = json!({"tag":"Abilities","removal":removal,"granted_keywords":keywords(&value.granted_keywords)});
     if !value.granted_triggers.is_empty() {
@@ -9084,6 +9085,12 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 }
                 ResolvedPartSpec::ModifyPTHalf { power_halves, toughness_halves } => {
                     json!({"tag":"ModifyPTHalf","power_halves":power_halves,"toughness_halves":toughness_halves})
+                }
+                ResolvedPartSpec::BoundColors { binding, add } => {
+                    json!({"tag":"BoundColors","binding":binding.0,"add":add})
+                }
+                ResolvedPartSpec::BoundCardName(binding) => {
+                    json!({"tag":"BoundCardName","binding":binding.0})
                 }
             })
             .collect::<Vec<_>>()

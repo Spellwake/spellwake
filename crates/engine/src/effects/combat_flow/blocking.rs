@@ -544,6 +544,9 @@ fn landwalk_abilities(
         }
         if land.current_supertypes.contains(&Supertype::Snow) {
             evasion.insert(SnowLandwalk);
+            if land.current_land_subtypes.contains(&LandType::Plains) {
+                evasion.insert(SnowPlainswalk);
+            }
             if land.current_land_subtypes.contains(&LandType::Forest) {
                 evasion.insert(SnowForestwalk);
             }
@@ -615,6 +618,7 @@ fn landwalk_ignore_target(keyword: KeywordAbility) -> Option<BlockingKeywordIgno
         | KeywordAbility::NonbasicLandwalk
         | KeywordAbility::LegendaryLandwalk
         | KeywordAbility::SnowLandwalk
+        | KeywordAbility::SnowPlainswalk
         | KeywordAbility::SnowForestwalk
         | KeywordAbility::SnowSwampwalk
         | KeywordAbility::ArtifactLandwalk => Some(BlockingKeywordIgnore::Landwalk(None)),

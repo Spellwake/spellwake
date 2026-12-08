@@ -221,6 +221,21 @@ pub(crate) fn evaluate(
             .ok_or(CharacteristicInvariantError::MissingDefinition(
                 physical.id(),
             ))?;
+        let mut named_copy_name_override: Option<spellwake_contracts::names::ObjectNames> = None;
+        if let Some(copy_name) = world.state.effective_named_card_copy(physical.id()) {
+            if let Some(matched_prog) = world.programs.values().find(|p| {
+                p.names
+                    .iter()
+                    .any(|n| n.as_str().eq_ignore_ascii_case(copy_name))
+            }) {
+                program = matched_prog;
+            } else if let Ok(card_name) =
+                spellwake_contracts::names::EnglishCardName::new(copy_name.to_owned())
+            {
+                named_copy_name_override =
+                    Some(spellwake_contracts::names::ObjectNames::single(card_name));
+            }
+        }
         if physical.zone() == ObjectZone::Battlefield
             && physical.face_down().is_none()
             && let Some((copied_program, ts)) = layer1_copy_overrides.remove(&physical.id())
@@ -444,7 +459,7 @@ pub(crate) fn evaluate(
             object: physical.id(),
             zone: physical.zone(),
             current_types: defined.types.clone(),
-            current_names: defined.names.clone(),
+            current_names: named_copy_name_override.unwrap_or_else(|| defined.names.clone()),
             current_supertypes: defined.supertypes.clone(),
             current_creature_subtypes: defined.creature_subtypes.clone(),
             current_land_subtypes: defined.land_subtypes.clone(),
@@ -3858,6 +3873,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::SignaturesCount
                             | crate::program::ObjectStatKind::UntouchedItemsInArtCount
                             | crate::program::ObjectStatKind::StoredDieResultsCount
+                            | crate::program::ObjectStatKind::StoredDieResultAt(_)
                             | crate::program::ObjectStatKind::BingoRowsCompleted
                             | crate::program::ObjectStatKind::HasRarityMask(_)
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -3912,6 +3928,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::SignaturesCount
                             | crate::program::ObjectStatKind::UntouchedItemsInArtCount
                             | crate::program::ObjectStatKind::StoredDieResultsCount
+                            | crate::program::ObjectStatKind::StoredDieResultAt(_)
                             | crate::program::ObjectStatKind::BingoRowsCompleted
                             | crate::program::ObjectStatKind::HasRarityMask(_)
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -6688,6 +6705,11 @@ fn apply_part(
                         .additional_battlefield_abilities
                         .retain(|id| !removed_ids.contains(id));
                 }
+            } else if change.removal == Some(AbilityRemoval::AllKeywords) {
+                object.keywords.clear();
+                object.toxic_value = None;
+                object.granted_exalted.clear();
+                object.granted_combat_keywords.clear();
             } else if let Some(
                 removal @ (AbilityRemoval::Banding | AbilityRemoval::BandsWithOther),
             ) = change.removal
@@ -6812,16 +6834,7 @@ fn apply_part(
                         || change
                             .remove_families
                             .contains(&super::KeywordFamily::Landwalk))
-                        && matches!(
-                            keyword,
-                            KeywordAbility::Plainswalk
-                                | KeywordAbility::Islandwalk
-                                | KeywordAbility::Swampwalk
-                                | KeywordAbility::Mountainwalk
-                                | KeywordAbility::Forestwalk
-                                | KeywordAbility::NonbasicLandwalk
-                                | KeywordAbility::AnyLandwalk
-                        )
+                        && (keyword.is_landwalk() || matches!(keyword, KeywordAbility::AnyLandwalk))
                     {
                         return false;
                     }

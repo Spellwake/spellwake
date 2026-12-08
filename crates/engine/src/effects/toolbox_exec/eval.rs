@@ -71,6 +71,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount
         | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::StoredDieResultAt(_)
         | ObjectStatKind::BingoRowsCompleted
         | ObjectStatKind::HasRarityMask(_)
         | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -165,6 +166,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount
         | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::StoredDieResultAt(_)
         | ObjectStatKind::BingoRowsCompleted
         | ObjectStatKind::HasRarityMask(_)
         | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -2339,7 +2341,13 @@ impl EffectWindow {
                         t.causes
                             .members()
                             .iter()
-                            .filter_map(|cause| cause.subject_object_id())
+                            .flat_map(|cause| match &cause.related {
+                                crate::occurrence::TriggerRelated::AttackGroup {
+                                    creatures,
+                                    ..
+                                } => creatures.clone(),
+                                _ => cause.subject_object_id().into_iter().collect(),
+                            })
                             .collect()
                     })
                     .unwrap_or_default();

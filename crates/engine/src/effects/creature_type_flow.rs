@@ -115,6 +115,7 @@ impl EffectWindow {
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
             | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
             | ObjectStatKind::BingoRowsCompleted
             | ObjectStatKind::HasRarityMask(_)) => {
                 let meta = crate::characteristics::world_eval::printing_metadata_for(
@@ -210,6 +211,7 @@ impl EffectWindow {
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
             | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
             | ObjectStatKind::BingoRowsCompleted
             | ObjectStatKind::HasRarityMask(_)
             | ObjectStatKind::ModesChosen => Some(0.into()),
@@ -364,6 +366,7 @@ impl EffectWindow {
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
             | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
             | ObjectStatKind::BingoRowsCompleted
             | ObjectStatKind::HasRarityMask(_)) => {
                 let meta = crate::characteristics::world_eval::printing_metadata_for(
@@ -2088,6 +2091,7 @@ impl EffectWindow {
                             | ObjectStatKind::SignaturesCount
                             | ObjectStatKind::UntouchedItemsInArtCount
                             | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
                             | ObjectStatKind::BingoRowsCompleted
                             | ObjectStatKind::HasRarityMask(_)) => {
                                 let meta = crate::characteristics::world_eval::printing_metadata_for(
@@ -2394,6 +2398,7 @@ impl EffectWindow {
                         | ObjectStatKind::SignaturesCount
                         | ObjectStatKind::UntouchedItemsInArtCount
                         | ObjectStatKind::StoredDieResultsCount
+                        | ObjectStatKind::StoredDieResultAt(_)
                         | ObjectStatKind::BingoRowsCompleted
                         | ObjectStatKind::HasRarityMask(_)) => {
                             let meta = crate::characteristics::world_eval::printing_metadata_for(
@@ -2669,6 +2674,7 @@ impl EffectWindow {
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
                     | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
                     | ObjectStatKind::BingoRowsCompleted
                     | ObjectStatKind::HasRarityMask(_),
                 ) => {
@@ -3091,6 +3097,7 @@ impl EffectWindow {
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
                     | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
                     | ObjectStatKind::BingoRowsCompleted
                     | ObjectStatKind::HasRarityMask(_),
                 ) => {
@@ -5193,6 +5200,23 @@ impl EffectWindow {
                         .sum();
                     Ok(i64::from(total).into())
                 }
+                PlayerStatExpr::DeckChoiceSlotCount(slot) => {
+                    if let Some(chosen_expr) = self
+                        .characteristics
+                        .ext
+                        .deck_choice_slot_values
+                        .get(&(controller, *slot))
+                        .cloned()
+                        && !matches!(
+                            chosen_expr,
+                            ValueExpr::PlayerStat(PlayerStatExpr::DeckChoiceSlotCount(_))
+                        )
+                    {
+                        self.resolve_value_expr(controller, &chosen_expr)
+                    } else {
+                        Ok(0.into())
+                    }
+                }
                 PlayerStatExpr::DieRollResultNotStoredOnSource => {
                     let src = self
                         .window
@@ -6655,6 +6679,25 @@ impl EffectWindow {
                 Ok(i64::from(matched).into())
             }
             ValueExpr::EventValue(kind) => match kind {
+                EventValueKind::AttackGroupCount => {
+                    let trigger = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref());
+                    let count = trigger.map_or(0usize, |t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .map(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::AttackGroup {
+                                    creatures,
+                                    ..
+                                } => creatures.len(),
+                                _ => 0,
+                            })
+                            .sum()
+                    });
+                    Ok(RulesInteger::from_usize(count))
+                }
                 EventValueKind::ManaPaidForTax => {
                     let amount = cursor
                         .and_then(|c| self.execution_bindings(c.entry))

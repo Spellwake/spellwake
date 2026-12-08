@@ -326,6 +326,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                                     | crate::toolbox::StickerKind::PowerToughness,
                                 ..
                             }
+                            | crate::toolbox::ObjectStateMarkerOp::StoreChosenDieResults { .. },
                         )
                 ) && match &spec.op {
                     crate::toolbox::ObjectMutation::Control(
@@ -512,6 +513,8 @@ struct InlineReplacementEnv {
     created_tokens: Vec<ObjectId>,
     revealed: Vec<ObjectId>,
     last_action_count: Option<usize>,
+    last_die_rolls: Vec<(u16, u16)>,
+    text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
     entry_redirect: Option<crate::program::PublicZoneDestination>,
 }
 
@@ -5470,6 +5473,10 @@ impl EffectWindow {
                             }
                         }
                     }
+                    crate::toolbox::PromptDomain::YesNo { .. } => {
+                        inline_env.bool_bindings.insert(spec.bind_to, false);
+                    }
+                    crate::toolbox::PromptDomain::Text { .. } => {}
                     _ => return Err(EffectError::InconsistentProgram),
                 },
                 Instruction::DealDamage(spec) => {
@@ -5827,6 +5834,9 @@ impl EffectWindow {
                                 self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
                                     Ok(occs.clone())
                                 })?;
+                                inline_env
+                                    .last_die_rolls
+                                    .extend(rolls.iter().map(|&val| (sides.get(), val)));
                                 let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
                                 let odd_cnt = rolls.len().saturating_sub(even_cnt);
                                 self.state_tracks.set(
@@ -6386,6 +6396,28 @@ impl EffectWindow {
                                 })?;
                             }
                             inline_env.last_action_count = Some(stickered_ids.len());
+                        }
+                        crate::toolbox::ObjectMutation::StateMarker(
+                            crate::toolbox::ObjectStateMarkerOp::StoreChosenDieResults {
+                                count,
+                                choice_binding,
+                            },
+                        ) => {
+                            let choice_text = choice_binding
+                                .and_then(|slot| inline_env.text_bindings.get(&slot))
+                                .map(String::as_str);
+                            let chosen = super::toolbox_exec::mutate::select_chosen_die_results(
+                                &inline_env.last_die_rolls,
+                                usize::from(*count),
+                                choice_text,
+                            );
+                            for id in targets {
+                                self.characteristics.clear_stored_die_results(id);
+                                for &(sides, val) in &chosen {
+                                    self.characteristics.store_die_results(id, sides, &[val]);
+                                }
+                            }
+                            inline_env.last_action_count = Some(chosen.len());
                         }
                         _ => {}
                     }

@@ -3930,6 +3930,9 @@ impl EffectWindow {
                             ))),
                         );
                         if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results
+                                .last_die_roll_history
+                                .extend(rolls.iter().map(|&val| (sides.get(), val)));
                             cur.results.reset_die_roll_state();
                             cur.results.last_die_rolls.clear();
                             cur.results.last_die_roll = Some(final_result_int.clone());
@@ -4339,6 +4342,9 @@ impl EffectWindow {
                         let mut next_roller_to_suspend: Option<SeatId> = None;
                         let mut finished_winner: Option<Vec<SeatId>> = None;
                         if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results
+                                .last_die_roll_history
+                                .extend(rolls.iter().map(|&val| (sides.get(), val)));
                             cur.results.reset_die_roll_state();
                             cur.results.last_die_rolls.clear();
                             cur.results.tiebreak_round_results.push((roller, kept));

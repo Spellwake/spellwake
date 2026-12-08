@@ -3083,6 +3083,60 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeChosenCard {
+                name_binding,
+                until_end_of_turn,
+            }) => {
+                let card_name = self.resolution_cursor().and_then(|c| {
+                    c.env
+                        .card_name(*name_binding)
+                        .or_else(|| c.env.text(*name_binding))
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                });
+                if let Some(name) = card_name {
+                    for id in selected {
+                        if *until_end_of_turn {
+                            self.characteristics
+                                .eot_named_card_copy_overrides
+                                .insert(id, name.clone());
+                        } else {
+                            self.characteristics
+                                .named_card_copy_overrides
+                                .insert(id, name.clone());
+                        }
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::SetExpansionSymbol {
+                symbol_binding,
+                until_end_of_turn,
+            }) => {
+                let symbol = self.resolution_cursor().and_then(|c| {
+                    c.env
+                        .text(*symbol_binding)
+                        .or_else(|| c.env.card_name(*symbol_binding))
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .filter(|s| !s.is_empty())
+                });
+                if let Some(sym) = symbol {
+                    for id in selected {
+                        if *until_end_of_turn {
+                            self.characteristics
+                                .eot_expansion_symbol_overrides
+                                .insert(id, sym.clone());
+                        } else {
+                            self.characteristics
+                                .permanent_expansion_symbol_overrides
+                                .insert(id, sym.clone());
+                        }
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
                 let seats = self.eval_player_selector_at(
                     controller,
@@ -3385,6 +3439,7 @@ impl EffectWindow {
             ObjectMutation::StateMarker(
                 op @ (ObjectStateMarkerOp::ExileHaunting { .. }
                 | ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::StoreChosenDieResults { .. }
                 | ObjectStateMarkerOp::SwitchHandWithBattlefield { .. }),
             ) => {
                 succeeded = self.execute_mutate_object_wave5_r3(
@@ -3528,15 +3583,61 @@ impl EffectWindow {
                 clear_first,
                 install_latest,
             } => {
-                let latest = self
-                    .resolution_cursor()
-                    .and_then(|c| c.results.last_die_rolls.last().copied());
+                let latest = self.resolution_cursor().and_then(|c| {
+                    c.results.last_die_roll_history.last().copied().or_else(|| {
+                        c.results
+                            .last_die_rolls
+                            .last()
+                            .copied()
+                            .map(|v| (6u16, v))
+                            .or_else(|| {
+                                c.results
+                                    .last_die_roll
+                                    .as_ref()
+                                    .and_then(|v| v.to_usize())
+                                    .and_then(|n| u16::try_from(n).ok())
+                                    .map(|v| (6u16, v))
+                            })
+                    })
+                });
                 for id in selected {
                     if *clear_first {
                         self.characteristics.clear_stored_die_results(id);
                     }
-                    if *install_latest && let Some(val) = latest {
-                        self.characteristics.store_die_results(id, 6, &[val]);
+                    if *install_latest && let Some((sides, val)) = latest {
+                        self.characteristics.store_die_results(id, sides, &[val]);
+                    }
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::StoreChosenDieResults {
+                count,
+                choice_binding,
+            } => {
+                let rolls: Vec<(u16, u16)> = self
+                    .resolution_cursor()
+                    .map(|c| {
+                        if !c.results.last_die_roll_history.is_empty() {
+                            c.results.last_die_roll_history.clone()
+                        } else {
+                            c.results
+                                .last_die_rolls
+                                .iter()
+                                .map(|&v| (6u16, v))
+                                .collect()
+                        }
+                    })
+                    .unwrap_or_default();
+                let choice_text = choice_binding
+                    .and_then(|slot| self.resolution_cursor().and_then(|c| c.env.text(slot)))
+                    .map(str::to_owned);
+                let chosen =
+                    select_chosen_die_results(&rolls, usize::from(*count), choice_text.as_deref());
+                for id in selected {
+                    self.characteristics.clear_stored_die_results(id);
+                    for &(sides, val) in &chosen {
+                        self.characteristics.store_die_results(id, sides, &[val]);
                     }
                     mutated.push(id);
                 }
@@ -3617,4 +3718,44 @@ impl EffectWindow {
         }
         Ok(succeeded)
     }
+}
+
+/// Select up to `count` rolled `(sides, value)` pairs. When `choice_text` supplies distinct
+/// 1-based indices into `rolls`, returns those exact rolls in the player's chosen order;
+/// otherwise preserves rolled order when `rolls.len() <= count` or takes the top `count` rolls.
+pub(in crate::effects) fn select_chosen_die_results(
+    rolls: &[(u16, u16)],
+    count: usize,
+    choice_text: Option<&str>,
+) -> Vec<(u16, u16)> {
+    let target = count.min(rolls.len());
+    if target == 0 {
+        return Vec::new();
+    }
+    if let Some(text) = choice_text {
+        let mut chosen = Vec::with_capacity(target);
+        let mut used = BTreeSet::new();
+        for tok in text.split(|c: char| c == ',' || c.is_whitespace()) {
+            if tok.is_empty() {
+                continue;
+            }
+            if let Ok(idx) = tok.parse::<usize>()
+                && idx >= 1
+                && idx <= rolls.len()
+                && used.insert(idx - 1)
+            {
+                chosen.push(rolls[idx - 1]);
+                if chosen.len() == target {
+                    return chosen;
+                }
+            }
+        }
+    }
+    if rolls.len() <= target {
+        return rolls.to_vec();
+    }
+    let mut ranked: Vec<(usize, (u16, u16))> = rolls.iter().copied().enumerate().collect();
+    ranked.sort_unstable_by_key(|&(idx, (_, val))| (std::cmp::Reverse(val), idx));
+    ranked.truncate(target);
+    ranked.into_iter().map(|(_, pair)| pair).collect()
 }

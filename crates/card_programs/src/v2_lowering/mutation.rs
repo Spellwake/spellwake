@@ -660,9 +660,20 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
-        v2::ObjectMutation::RemoveAllKeywordAbilities => Err(LoweringError::Unsupported(
-            "v2:mutation:remove-all-keyword-abilities",
-        )),
+        v2::ObjectMutation::RemoveAllKeywordAbilities => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
+                        AbilityRemoval::AllKeywords,
+                    ))]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::RemoveAllAbilities => {
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
@@ -3722,11 +3733,161 @@ pub(crate) fn lower_object_mutation(
             ))));
             Ok(())
         }
-        v2::ObjectMutation::BecomeModalDoubleFacedCard
-        | v2::ObjectMutation::BecomeChosenCardName
-        | v2::ObjectMutation::BecomeChosenCard
-        | v2::ObjectMutation::BecomeColorsOfChoice
-        | v2::ObjectMutation::BecomeExpansionSymbolOfChoice => {
+        v2::ObjectMutation::BecomeChosenCardName => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let name_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::CardName {
+                    nonland_only: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: name_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BoundCardName(name_slot)]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeChosenCard => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let until_end_of_turn = matches!(dur, ResolvedDuration::UntilEndOfTurn);
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let existing_name_slot = acc.instructions.iter().rev().find_map(|inst| match inst {
+                Instruction::PromptChoice(p)
+                    if matches!(
+                        p.domain,
+                        PromptDomain::CardName { .. } | PromptDomain::Text { .. }
+                    ) =>
+                {
+                    Some(p.bind_to)
+                }
+                _ => None,
+            });
+            let name_slot = if let Some(slot) = existing_name_slot {
+                slot
+            } else {
+                ctx.require_tabletop_honor_system()?;
+                let slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::CardName {
+                        nonland_only: false,
+                    },
+                    category: ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                slot
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeChosenCard {
+                    name_binding: name_slot,
+                    until_end_of_turn,
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeColorsOfChoice => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let colors_slot = ctx.alloc_binding()?;
+            let opt_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: colors_slot,
+                value: Box::new(ExecValue::Colors(EngineColorMask::EMPTY)),
+            });
+            let color_choices = [
+                ("White", Color::White),
+                ("Blue", Color::Blue),
+                ("Black", Color::Black),
+                ("Red", Color::Red),
+                ("Green", Color::Green),
+            ];
+            let labels = color_choices.iter().map(|(l, _)| (*l).to_owned()).collect();
+            let option_branches = color_choices
+                .iter()
+                .map(|(_, c)| {
+                    ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::BindEnv {
+                            binding: colors_slot,
+                            value: Box::new(ExecValue::UnionBoundColor(*c)),
+                        }],
+                    )
+                })
+                .collect();
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Options {
+                    labels,
+                    min: 0,
+                    max: 5,
+                    allow_repeat: false,
+                    secret: false,
+                    exclude_used_on_source: false,
+                    dynamic_count: None,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: opt_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches,
+            })));
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BoundColors {
+                        binding: colors_slot,
+                        add: false,
+                    }]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeExpansionSymbolOfChoice => {
+            ctx.require_tabletop_honor_system()?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let until_end_of_turn = matches!(dur, ResolvedDuration::UntilEndOfTurn);
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let sym_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Text {
+                    prompt: "Choose an expansion symbol".to_owned(),
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: sym_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::SetExpansionSymbol {
+                    symbol_binding: sym_slot,
+                    until_end_of_turn,
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeModalDoubleFacedCard => {
             Err(LoweringError::Unsupported("v2:object-mutation:contraption"))
         }
     }

@@ -192,6 +192,13 @@ pub(crate) fn eval_printing_or_tabletop_stat(
         ObjectStatKind::StoredDieResultsCount => {
             Some(RulesInteger::from_usize(state.stored_die_results(id).len()))
         }
+        ObjectStatKind::StoredDieResultAt(index) => {
+            let val = usize::from(index)
+                .checked_sub(1)
+                .and_then(|idx| state.stored_die_results(id).get(idx))
+                .map_or(0, |&(_, v)| i64::from(v));
+            Some(RulesInteger::from(val))
+        }
         ObjectStatKind::BingoRowsCompleted => Some(RulesInteger::from(i64::from(
             state.bingo_rows_completed(id),
         ))),
@@ -392,7 +399,10 @@ pub(crate) fn eval_printing_predicate_on_object(
             check_battlefield,
             check_graveyard,
         } => {
-            let Some(subj_set) = meta.and_then(|m| m.set_code.as_deref()) else {
+            let Some(subj_set) = state
+                .effective_expansion_symbol(subject_id)
+                .or_else(|| meta.and_then(|m| m.set_code.as_deref()))
+            else {
                 return true;
             };
             for (&oid, obj) in objects {
@@ -404,8 +414,10 @@ pub(crate) fn eval_printing_predicate_on_object(
                     && obj.controller == Some(controller))
                     || (*check_graveyard && obj.zone == ObjectZone::Graveyard(controller));
                 if in_scope
-                    && let Some(other_set) = printing_metadata_for(oid, cards, programs)
-                        .and_then(|m| m.set_code.as_deref())
+                    && let Some(other_set) = state.effective_expansion_symbol(oid).or_else(|| {
+                        printing_metadata_for(oid, cards, programs)
+                            .and_then(|m| m.set_code.as_deref())
+                    })
                     && other_set.eq_ignore_ascii_case(subj_set)
                 {
                     return false;
@@ -5045,6 +5057,7 @@ fn eval_world_object_stat(
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount
         | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::StoredDieResultAt(_)
         | ObjectStatKind::BingoRowsCompleted
         | ObjectStatKind::HasRarityMask(_)) => {
             let meta = printing_metadata_for(o.object, ctx.cards, ctx.programs);
@@ -7825,6 +7838,22 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .sum();
                 i64::from(total).into()
             }
+            PlayerStatExpr::DeckChoiceSlotCount(slot) => {
+                if let Some(chosen_expr) = ctx
+                    .state
+                    .ext
+                    .deck_choice_slot_values
+                    .get(&(ctx.controller, *slot))
+                    && !matches!(
+                        chosen_expr,
+                        ValueExpr::PlayerStat(PlayerStatExpr::DeckChoiceSlotCount(_))
+                    )
+                {
+                    eval_world_value_expr(ctx, chosen_expr)
+                } else {
+                    0.into()
+                }
+            }
             PlayerStatExpr::DieRollResultNotStoredOnSource => 0.into(),
             PlayerStatExpr::NotedLetterNotAlreadyNoted(_) => 0.into(),
             PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => ctx
@@ -8877,6 +8906,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::TabletopCanSeePlayer { .. }
             | PlayerStatExpr::TabletopPlayerCount { .. }
             | PlayerStatExpr::FoldsOnNamedPermanent(_)
+            | PlayerStatExpr::DeckChoiceSlotCount(_)
             | PlayerStatExpr::DieRollResultNotStoredOnSource
             | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
             | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -10375,8 +10405,11 @@ fn eval_world_query_aggregate_op(
         QueryAggregateOp::DistinctExpansionSymbols => {
             let mut sets: BTreeSet<String> = BTreeSet::new();
             for &id in ids {
-                if let Some(code) = printing_metadata_for(id, ctx.cards, ctx.programs)
-                    .and_then(|m| m.set_code.as_deref())
+                let code = ctx.state.effective_expansion_symbol(id).or_else(|| {
+                    printing_metadata_for(id, ctx.cards, ctx.programs)
+                        .and_then(|m| m.set_code.as_deref())
+                });
+                if let Some(code) = code
                     && !code.trim().is_empty()
                 {
                     sets.insert(code.to_ascii_lowercase());

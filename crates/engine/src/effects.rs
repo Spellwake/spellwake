@@ -2249,6 +2249,7 @@ struct ResolutionResults {
     returned_target_permanent: Option<ObjectId>,
     last_die_roll: Option<RulesInteger>,
     last_die_rolls: Vec<u16>,
+    last_die_roll_history: Vec<(u16, u16)>,
     die_roll_ready: bool,
     die_roll_ignore_chosen: usize,
     die_roll_reroll_index: Option<usize>,
@@ -2358,6 +2359,7 @@ impl Default for ResolutionResults {
             returned_target_permanent: None,
             last_die_roll: None,
             last_die_rolls: Vec::new(),
+            last_die_roll_history: Vec::new(),
             die_roll_ready: false,
             die_roll_ignore_chosen: 0,
             die_roll_reroll_index: None,
@@ -3861,6 +3863,28 @@ impl EffectWindow {
             .ext
             .deck_choice_slot_filters
             .insert((source, slot), filter);
+    }
+    /// Record a deck-construction choice count expression for `seat` and `slot` (`Convention Maro`).
+    pub fn set_deck_choice_slot_value(
+        &mut self,
+        seat: SeatId,
+        slot: u8,
+        value: crate::program::ValueExpr,
+    ) {
+        self.characteristics
+            .ext
+            .deck_choice_slot_values
+            .insert((seat, slot), value);
+    }
+    /// Effective expansion symbol override currently active on `object` (e.g. Greater Morphling).
+    #[must_use]
+    pub fn effective_expansion_symbol(&self, object: ObjectId) -> Option<&str> {
+        self.characteristics.effective_expansion_symbol(object)
+    }
+    /// Effective named-card copy override currently active on `object` (e.g. Standard Procedure).
+    #[must_use]
+    pub fn effective_named_card_copy(&self, object: ObjectId) -> Option<&str> {
+        self.characteristics.effective_named_card_copy(object)
     }
     /// Record a noted letter on `source` (`Abstract Iguanart`); returns `true` if newly noted.
     pub fn record_noted_letter(&mut self, source: ObjectId, letter: u8) -> bool {
@@ -6817,6 +6841,8 @@ impl EffectWindow {
         next.characteristics.players_dealt_damage_this_turn.clear();
         next.characteristics.eot_chosen_artists.clear();
         next.characteristics.eot_artist_overrides.clear();
+        next.characteristics.eot_named_card_copy_overrides.clear();
+        next.characteristics.eot_expansion_symbol_overrides.clear();
         next.characteristics.eot_log_groups.clear();
         next.characteristics.floating_tap_symbols.clear();
         next.characteristics.aggressive_only_next_combat = false;
@@ -11612,6 +11638,8 @@ impl EffectWindow {
             );
             self.characteristics
                 .transfer_stickers(movement.before.id(), movement.after.id());
+            self.characteristics
+                .transfer_stored_die_results(movement.before.id(), movement.after.id());
             self.object_tags
                 .transfer_sticker_tags(movement.before.id(), movement.after.id());
             for (parts, dur) in carried_as_enters_effects {
@@ -18542,10 +18570,14 @@ impl EffectWindow {
                     crate::program::PrintingFilter::HasChosenSetExpansionSymbol(Some(slot)) => {
                         let chosen = self.resolution_cursor().and_then(|c| c.env.text(slot));
                         chosen.is_some_and(|set_choice| {
-                            let cand_set = p
-                                .printing_metadata
-                                .as_deref()
-                                .and_then(|m| m.set_code.as_deref())
+                            let cand_set = self
+                                .characteristics
+                                .effective_expansion_symbol(p.object)
+                                .or_else(|| {
+                                    p.printing_metadata
+                                        .as_deref()
+                                        .and_then(|m| m.set_code.as_deref())
+                                })
                                 .or_else(|| {
                                     p.extended_printing_metadata
                                         .as_deref()

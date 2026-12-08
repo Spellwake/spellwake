@@ -1167,6 +1167,13 @@ pub enum ExtraActivationCost {
     MarkUnmarkedNodeOfSelf,
     PayLife(ExtraLifeCost),
     PayEnergy(crate::program::ValueExpr),
+    /// Unsanctioned (`Acornelia, Fashionable Filcher`): pay `ValueExpr` acorn counters (`{A}`).
+    PayAcorn(crate::program::ValueExpr),
+    /// Unstable (`Socketed Sprocketer`): uninstall a stored die result from the source permanent
+    /// (matching `value` when `Some(v)`, or any stored die result when `None`).
+    UninstallDieResult {
+        value: Option<u16>,
+    },
     /// Have an opponent or each other player gain `amount` life as a cost (Invigorate, Reverent Silence, Skyshroud Cutter).
     HavePlayerGainLife {
         recipient: LifeGainCostRecipient,
@@ -1338,7 +1345,7 @@ impl ExtraActivationCost {
             | Self::RevealHand { filter, .. }
             | Self::ChooseObject { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::PayEnergy(expr) => {
+            Self::PayEnergy(expr) | Self::PayAcorn(expr) => {
                 if expr.is_chosen_x() {
                     Ok(())
                 } else {
@@ -1385,6 +1392,7 @@ impl ExtraActivationCost {
             | Self::Forage
             | Self::Blight(_)
             | Self::ProcessExiledCard
+            | Self::UninstallDieResult { .. }
             | Self::Unattach { .. } => Ok(()),
         }
     }
@@ -1409,7 +1417,7 @@ impl ExtraActivationCost {
             | Self::ChooseObject { filter, .. }
             | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.rewrite_creature_type(from, to),
-            Self::PayEnergy(expr) => expr.rewrite_creature_type(from, to),
+            Self::PayEnergy(expr) | Self::PayAcorn(expr) => expr.rewrite_creature_type(from, to),
             Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.rewrite_creature_type(from, to),
             Self::Either(a, b) => {
                 a.rewrite_creature_type(from, to);
@@ -1506,6 +1514,8 @@ impl ExtraActivationCost {
             | Self::RevealSource(_)
             | Self::PayLife(_)
             | Self::PayEnergy(_)
+            | Self::PayAcorn(_)
+            | Self::UninstallDieResult { .. }
             | Self::HavePlayerGainLife { .. }
             | Self::ExileObjects {
                 zone: CostExileZone::GraveyardTopMatching,
@@ -1577,7 +1587,7 @@ impl ExtraActivationCost {
             | Self::Blight(None) => true,
             Self::Waterbend { x_symbols, .. } => *x_symbols > 0,
             Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.is_chosen_x(),
-            Self::PayEnergy(expr) => expr.is_chosen_x(),
+            Self::PayEnergy(expr) | Self::PayAcorn(expr) => expr.is_chosen_x(),
             Self::Either(a, b) => a.uses_chosen_x() || b.uses_chosen_x(),
             _ => false,
         }

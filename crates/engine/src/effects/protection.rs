@@ -578,6 +578,37 @@ impl EffectWindow {
                 return false;
             }
         }
+        if (clause.flags & PC::FLAG_NAMES_STARTING_WITH_STICKER_LETTER) != 0 {
+            let matched = window.is_some_and(|w| {
+                defender_object.is_some_and(|def| {
+                    let Some(stickers) = w.characteristics.name_stickers.get(&def.object) else {
+                        return false;
+                    };
+                    let Some(source_names) = source.names.as_ref() else {
+                        return false;
+                    };
+                    stickers.iter().any(|sticker| {
+                        let Some(sticker_first) = sticker
+                            .chars()
+                            .find(char::is_ascii_alphabetic)
+                            .map(|c| c.to_ascii_lowercase())
+                        else {
+                            return false;
+                        };
+                        source_names.iter().any(|name| {
+                            name.as_str()
+                                .chars()
+                                .find(char::is_ascii_alphabetic)
+                                .map(|c| c.to_ascii_lowercase())
+                                == Some(sticker_first)
+                        })
+                    })
+                })
+            });
+            if !matched {
+                return false;
+            }
+        }
         true
     }
     pub(super) fn dynamic_protection_matches(

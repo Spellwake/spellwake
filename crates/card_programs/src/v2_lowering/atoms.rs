@@ -1875,6 +1875,7 @@ fn lower_landwalk_filter(f: &v2::ObjectFilter) -> LowerResult<KeywordAbility> {
             (false, spellwake_engine::land::LandType::Mountain) => Ok(KeywordAbility::Mountainwalk),
             (false, spellwake_engine::land::LandType::Forest) => Ok(KeywordAbility::Forestwalk),
             (false, spellwake_engine::land::LandType::Desert) => Ok(KeywordAbility::Desertwalk),
+            (true, spellwake_engine::land::LandType::Plains) => Ok(KeywordAbility::SnowPlainswalk),
             (true, spellwake_engine::land::LandType::Forest) => Ok(KeywordAbility::SnowForestwalk),
             (true, spellwake_engine::land::LandType::Swamp) => Ok(KeywordAbility::SnowSwampwalk),
             _ => Err(LoweringError::Unsupported("v2:keyword:landwalk-subtype")),

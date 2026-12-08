@@ -380,10 +380,12 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 value.rewrite_creature_type(change.from, change.to);
             }
             ResolvedPartSpec::Names(_)
+            | ResolvedPartSpec::BoundCardName(_)
             | ResolvedPartSpec::Control(_)
             | ResolvedPartSpec::Color(_)
             | ResolvedPartSpec::ModifyPTHalf { .. }
             | ResolvedPartSpec::ChosenColor { .. }
+            | ResolvedPartSpec::BoundColors { .. }
             | ResolvedPartSpec::CannotAttackResolvingPlayer(_)
             | ResolvedPartSpec::OnlyBlockedByFlyingOrBoundPile { .. }
             | ResolvedPartSpec::ChosenBasicLandType { .. }

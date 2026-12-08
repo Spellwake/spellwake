@@ -587,6 +587,28 @@ impl EffectWindow {
                     value.paid_energy = Some(prev.plus(&needed));
                 }
             }
+            ExtraActivationCost::PayAcorn(expr) => {
+                let needed = if expr.is_chosen_x() {
+                    chosen_x.cloned().ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    self.resolve_value_expr_with_source(actor, expr, None, source)?
+                }
+                .max(0.into());
+                self.pay_player_counter_at_cut(
+                    actor,
+                    CounterKind::Acorn,
+                    needed,
+                    cause.clone(),
+                    turn,
+                    append,
+                )?;
+            }
+            ExtraActivationCost::UninstallDieResult { value } => {
+                let src = source.ok_or(EffectError::InvalidCastResource)?;
+                self.characteristics
+                    .remove_stored_die_result(src, *value)
+                    .ok_or(EffectError::InvalidCastResource)?;
+            }
             ExtraActivationCost::HavePlayerGainLife { recipient, amount } => {
                 let recipients: Vec<SeatId> = match recipient {
                     LifeGainCostRecipient::AnOpponent => self
@@ -2465,10 +2487,22 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        self.pay_player_counter_at_cut(actor, CounterKind::Energy, needed, cause, turn, append)
+    }
+
+    pub(super) fn pay_player_counter_at_cut(
+        &mut self,
+        actor: SeatId,
+        kind: CounterKind,
+        needed: RulesInteger,
+        cause: EventCause,
+        turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
         if !needed.is_positive() {
             return Ok(());
         }
-        let before = self.player_counters_of_kind(actor, CounterKind::Energy);
+        let before = self.player_counters_of_kind(actor, kind);
         if before < needed {
             return Err(EffectError::InvalidCastResource);
         }
@@ -2477,7 +2511,7 @@ impl EffectWindow {
         let map = self
             .characteristics
             .player_counters
-            .entry(CounterKind::Energy)
+            .entry(kind)
             .or_default();
         if after.is_positive() {
             map.insert(actor, after.clone());
@@ -2487,7 +2521,7 @@ impl EffectWindow {
         self.emit_from(cause, &snap, turn, append, |_, _, _| {
             Ok(vec![RulesOccurrence::PlayerCounterChanged {
                 player: actor,
-                kind: CounterKind::Energy,
+                kind,
                 before: before.clone(),
                 after: after.clone(),
             }])

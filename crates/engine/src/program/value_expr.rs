@@ -174,6 +174,9 @@ pub enum ObjectStatKind {
     UntouchedItemsInArtCount,
     /// Number of die roll results currently stored on this object (`Goblin Girder Gang`).
     StoredDieResultsCount,
+    /// 1-based chosen/stored die roll result value attached to the object (`Souvenir T-Shirt`),
+    /// returning 0 if no result is stored at that index.
+    StoredDieResultAt(u8),
     /// Number of completed 3-in-a-row lines on this object's B-I-N-G-O grid (`B-I-N-G-O`).
     BingoRowsCompleted,
     /// `1` if the object's printed rarity matches any bit in the [`crate::program::CardRarity::mask_bit`] mask (`Well Done`), else `0`.
@@ -839,6 +842,8 @@ pub enum PlayerStatExpr {
     },
     /// Total fold count across battlefield permanents with the given English card name (`Octo Opus`).
     FoldsOnNamedPermanent(String),
+    /// Dynamic count expression chosen during deck construction for `slot` (`Convention Maro`).
+    DeckChoiceSlotCount(u8),
     /// `1` if the triggering/last die roll result is NOT already stored on the ability source (`Goblin Girder Gang`), else `0`.
     DieRollResultNotStoredOnSource,
     /// `1` if the chosen letter (in `slot`) has not yet been noted on the resolving source, else `0` (`Abstract Iguanart`).
@@ -1014,6 +1019,9 @@ pub enum EventValueKind {
     CombatDamageToPlayer,
     /// Amount of extra mana paid for a tax that triggered the current ability (`Tax Taker`).
     ManaPaidForTax,
+    /// Number of creatures in the triggering `TriggerRelated::AttackGroup` (e.g. `Chatzuk, Mighty Guitarist`
+    /// attacking band count).
+    AttackGroupCount,
     DamageReceived,
     CreaturesDiedThisTurn,
     LastSacrificeSucceeded,
@@ -2274,6 +2282,7 @@ impl ValueExpr {
                 | PlayerStatExpr::CurrentHourTwelveHour
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -2745,6 +2754,7 @@ impl ValueExpr {
                 | PlayerStatExpr::CurrentHourTwelveHour
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -3267,6 +3277,7 @@ impl ValueExpr {
                     | PlayerStatExpr::CurrentHourTwelveHour
                     | PlayerStatExpr::DarkOutdoors
                     | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                    | PlayerStatExpr::DeckChoiceSlotCount(_)
                     | PlayerStatExpr::DieRollResultNotStoredOnSource
                     | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
                     | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -3634,6 +3645,7 @@ impl ValueExpr {
                 | PlayerStatExpr::CurrentHourTwelveHour
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -4161,6 +4173,7 @@ impl ValueExpr {
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
                     | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
                     | ObjectStatKind::BingoRowsCompleted
                     | ObjectStatKind::HasRarityMask(_)
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -4627,6 +4640,7 @@ impl ValueExpr {
                 | PlayerStatExpr::CurrentHourTwelveHour
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
+                | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
@@ -5045,7 +5059,7 @@ impl ValueExpr {
                         Err(DefinitionError::InvalidInstruction)
                     }
                 }
-                EventValueKind::ManaPaidForTax => Ok(()),
+                EventValueKind::ManaPaidForTax | EventValueKind::AttackGroupCount => Ok(()),
                 EventValueKind::CombatDamageToPlayer => {
                     if let BodyContext::TriggerBound {
                         condition,
@@ -5427,6 +5441,7 @@ impl ValueExpr {
                 | EventValueKind::TriggeringLifeChange
                 | EventValueKind::CombatDamageToPlayer
                 | EventValueKind::ManaPaidForTax
+                | EventValueKind::AttackGroupCount
                 | EventValueKind::DamageReceived
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast

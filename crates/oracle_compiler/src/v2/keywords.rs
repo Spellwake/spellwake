@@ -438,7 +438,7 @@ fn parse_landwalk_prefix(
             "legendary" => {
                 flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::LEGENDARY);
             }
-            "snow" => {
+            "snow" | "snow-covered" => {
                 flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::SNOW);
             }
             "artifact" => {
@@ -542,7 +542,7 @@ fn parse_keyword_spec_inner(
             let low1 = w1.to_ascii_lowercase();
             if matches!(
                 low1.as_str(),
-                "snow" | "nonbasic" | "legendary" | "artifact" | "basic"
+                "snow" | "snow-covered" | "nonbasic" | "legendary" | "artifact" | "basic"
             ) {
                 ts.next_word();
                 if let Some(w2) = ts.peek_word() {

@@ -251,6 +251,8 @@ pub(crate) struct ExtendedCharacteristicState {
     pub(crate) checklist_unmarked_types: BTreeMap<ObjectId, crate::program::CardTypeMask>,
     /// Selected deck-construction choice filter per `(source_id, slot_letter)` (`Convention Maro`).
     pub(crate) deck_choice_slot_filters: BTreeMap<(ObjectId, u8), crate::program::ObjectFilter>,
+    /// Selected deck-construction choice count expression per `(seat, slot_letter)` (`Convention Maro`).
+    pub(crate) deck_choice_slot_values: BTreeMap<(SeatId, u8), crate::program::ValueExpr>,
     /// Noted first letters of artist names per source object (`Abstract Iguanart`).
     pub(crate) noted_letters: BTreeMap<ObjectId, BTreeSet<u8>>,
     /// Buddy list of creature types per seat (`Champion of the Hareish`).
@@ -403,6 +405,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) permanent_artist_overrides: BTreeMap<ObjectId, String>,
     /// Named-card copy overrides applied to spells/permanents (e.g. Transcantation).
     pub(crate) named_card_copy_overrides: BTreeMap<ObjectId, String>,
+    /// Until-end-of-turn named-card copy overrides (e.g. Standard Procedure).
+    pub(crate) eot_named_card_copy_overrides: BTreeMap<ObjectId, String>,
+    /// Until-end-of-turn expansion symbol overrides (e.g. Greater Morphling).
+    pub(crate) eot_expansion_symbol_overrides: BTreeMap<ObjectId, String>,
+    /// Permanent expansion symbol overrides.
+    pub(crate) permanent_expansion_symbol_overrides: BTreeMap<ObjectId, String>,
     /// Creatures currently riding in a log together until end of turn (Unfinity: Log Flume).
     pub(crate) eot_log_groups: Vec<BTreeSet<ObjectId>>,
     /// Floating `{T}` tap symbols added by Sole Performer (spendable to pay `{T}` costs).
@@ -1055,6 +1063,9 @@ impl Default for CharacteristicState {
             eot_artist_overrides: BTreeMap::new(),
             permanent_artist_overrides: BTreeMap::new(),
             named_card_copy_overrides: BTreeMap::new(),
+            eot_named_card_copy_overrides: BTreeMap::new(),
+            eot_expansion_symbol_overrides: BTreeMap::new(),
+            permanent_expansion_symbol_overrides: BTreeMap::new(),
             eot_log_groups: Vec::new(),
             floating_tap_symbols: BTreeMap::new(),
             stolen_phases: Vec::new(),
@@ -2801,6 +2812,55 @@ impl CharacteristicState {
     /// Clear all stored die roll results on `object`.
     pub(crate) fn clear_stored_die_results(&mut self, object: ObjectId) {
         self.stored_die_results.remove(&object);
+    }
+    /// Transfer any stored die roll results placed during `as_enters_body` from the pre-entry
+    /// stack/source object ID to the newly entered battlefield permanent ID.
+    pub(crate) fn transfer_stored_die_results(&mut self, from: ObjectId, to: ObjectId) {
+        if let Some(results) = self.stored_die_results.remove(&from) {
+            self.stored_die_results
+                .entry(to)
+                .or_default()
+                .extend(results);
+        }
+    }
+    /// Remove (uninstall) one stored die roll result from `object` (matching `value` when `Some(v)`,
+    /// or the first stored result when `None`), returning the removed `(sides, value)` pair.
+    pub(crate) fn remove_stored_die_result(
+        &mut self,
+        object: ObjectId,
+        value: Option<u16>,
+    ) -> Option<(u16, u16)> {
+        let vec = self.stored_die_results.get_mut(&object)?;
+        let pos = match value {
+            Some(target) => vec.iter().position(|&(_, v)| v == target)?,
+            None => {
+                if vec.is_empty() {
+                    return None;
+                }
+                0
+            }
+        };
+        let removed = vec.remove(pos);
+        if vec.is_empty() {
+            self.stored_die_results.remove(&object);
+        }
+        Some(removed)
+    }
+    /// Effective expansion symbol override for `object` (checking EOT override before permanent).
+    #[must_use]
+    pub fn effective_expansion_symbol(&self, object: ObjectId) -> Option<&str> {
+        self.eot_expansion_symbol_overrides
+            .get(&object)
+            .or_else(|| self.permanent_expansion_symbol_overrides.get(&object))
+            .map(String::as_str)
+    }
+    /// Effective named-card copy override for `object` (checking EOT override before permanent).
+    #[must_use]
+    pub fn effective_named_card_copy(&self, object: ObjectId) -> Option<&str> {
+        self.eot_named_card_copy_overrides
+            .get(&object)
+            .or_else(|| self.named_card_copy_overrides.get(&object))
+            .map(String::as_str)
     }
     /// Replace the stored die roll value at `index` on `object` in place, preserving its die size.
     pub(crate) fn replace_stored_die_result(&mut self, object: ObjectId, index: usize, value: u16) {

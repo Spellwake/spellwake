@@ -2063,6 +2063,7 @@ impl EffectWindow {
         let mut defense_losses = BTreeMap::<ObjectId, RulesInteger>::new();
         let mut loyalty_losses = BTreeMap::<ObjectId, RulesInteger>::new();
         let mut deathtouch = BTreeSet::new();
+        let mut undeathtouch_exiles = BTreeSet::new();
         let mut gains = BTreeMap::new();
         let mut squirrellink_tokens = BTreeMap::<SeatId, RulesInteger>::new();
         let mut proliferatelink_counts = BTreeMap::<SeatId, RulesInteger>::new();
@@ -2161,6 +2162,18 @@ impl EffectWindow {
                         *total = total.plus(&fact.amount);
                     }
                     if !target.is_creature() {
+                        continue;
+                    }
+                    if keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Undeathtouch))
+                        && fact.amount.is_positive()
+                        && self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|o| o.card_id().is_some())
+                    {
+                        undeathtouch_exiles.insert(id);
+                        converted.insert(fact.attempt);
                         continue;
                     }
                     if self.characteristics.creature_damage_pairs.is_some()
@@ -2846,6 +2859,38 @@ impl EffectWindow {
                 EventCause::DamageResults { batch: id },
                 append,
             )?;
+        }
+        if !undeathtouch_exiles.is_empty() {
+            let moves: Vec<_> = undeathtouch_exiles
+                .into_iter()
+                .filter(|oid| self.window.cards().get(*oid).is_some())
+                .map(|oid| (oid, ObjectDestination::Exile))
+                .collect();
+            if !moves.is_empty() {
+                let snap = self.rules_snapshot(None)?;
+                let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                self.window = window;
+                self.emit_from(
+                    EventCause::DamageResults { batch: id },
+                    &snap,
+                    None,
+                    append,
+                    |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|movement| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    movement,
+                                    crate::occurrence::ZoneReason::ExiledByEffect,
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    },
+                )?;
+            }
         }
         let mut total_dealt = RulesInteger::from(0);
         let mut damaged_players: Vec<SeatId> = Vec::new();

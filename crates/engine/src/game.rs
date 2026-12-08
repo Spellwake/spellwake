@@ -1532,6 +1532,25 @@ impl GameState {
     ) {
         self.execution.set_entry_chosen_text(source, text);
     }
+    /// Record a deck-construction choice filter for `source` (`Convention Maro`).
+    pub fn set_deck_choice_slot_filter(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        slot: u8,
+        filter: crate::program::ObjectFilter,
+    ) {
+        self.execution
+            .set_deck_choice_slot_filter(source, slot, filter);
+    }
+    /// Record a deck-construction choice count expression for `seat` and `slot` (`Convention Maro`).
+    pub fn set_deck_choice_slot_value(
+        &mut self,
+        seat: SeatId,
+        slot: u8,
+        value: crate::program::ValueExpr,
+    ) {
+        self.execution.set_deck_choice_slot_value(seat, slot, value);
+    }
     /// Record a noted letter on `source` (`Abstract Iguanart`); returns `true` if newly noted.
     pub fn record_noted_letter(
         &mut self,

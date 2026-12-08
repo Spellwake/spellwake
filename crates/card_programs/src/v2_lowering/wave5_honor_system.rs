@@ -3437,29 +3437,62 @@ fn lower_effect_wave5_round3(
             Ok(())
         }
 
-        v2::Effect::RollAdditionalDicePer { player, sides, .. } => {
+        v2::Effect::RollAdditionalDicePer {
+            player,
+            sides,
+            count,
+        } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
-            emit_honor_yes_no(
+            let sides_u16 = u16::try_from(*sides)
+                .ok()
+                .and_then(std::num::NonZeroU16::new)
+                .ok_or(LoweringError::Unsupported("v2:effect:wave5-unsupported"))?;
+            let count_expr = value::lower_value_expr(count, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
                 ps,
-                format!(
-                    "Roll an additional {sides}-sided die for each qualifying item (honor system)"
+                EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDie {
+                        sides: sides_u16,
+                        count: count_expr,
+                        mode: spellwake_engine::program::DieRollMode::Sum,
+                        bonus: None,
+                        bands: Vec::new(),
+                    },
                 ),
-                acc,
-                ctx,
-            )?;
+            ))));
             Ok(())
         }
 
         v2::Effect::ChooseDieResults { player, count } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
-            emit_honor_text(
-                ps,
-                format!("Choose {count} of the rolled die results (honor system)"),
-                acc,
-                ctx,
-            )?;
+            let count_u8 = u8::try_from(*count)
+                .map_err(|_| LoweringError::Unsupported("v2:effect:wave5-unsupported"))?;
+            let choice_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Text {
+                    prompt: format!(
+                        "Choose {count_u8} of the rolled die results in order (1-based indices, e.g. 1,2)"
+                    ),
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: choice_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Source,
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::StoreChosenDieResults {
+                        count: count_u8,
+                        choice_binding: Some(choice_slot),
+                    },
+                ),
+            ))));
             Ok(())
         }
 

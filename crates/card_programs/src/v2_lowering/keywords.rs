@@ -5947,6 +5947,9 @@ fn lower_landwalk_filter(flt: &v2::ObjectFilter) -> LowerResult<KeywordAbility> 
             return Ok(KeywordAbility::Desertwalk);
         }
         if flt.required_supertypes == SupertypeMask::SNOW {
+            if sub.eq_ignore_ascii_case("Plains") {
+                return Ok(KeywordAbility::SnowPlainswalk);
+            }
             if sub.eq_ignore_ascii_case("Forest") {
                 return Ok(KeywordAbility::SnowForestwalk);
             }
@@ -6752,6 +6755,14 @@ pub(crate) fn lower_protection_param(
                 ..ProtectionClause::default()
             }),
         )]),
+        v2::KeywordParam::NamesStartingWithStickerLetter => {
+            Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Clause(ProtectionClause {
+                    flags: ProtectionClause::FLAG_NAMES_STARTING_WITH_STICKER_LETTER,
+                    ..ProtectionClause::default()
+                }),
+            )])
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-protection")),
     }
 }

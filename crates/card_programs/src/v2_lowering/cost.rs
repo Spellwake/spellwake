@@ -1567,11 +1567,14 @@ pub(crate) fn lower_extra_cost_atom(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExtraActivationCost> {
     match cost {
-        v2::Cost::PayAcorn(_)
-        | v2::Cost::ChooseLetterRange { .. }
-        | v2::Cost::UninstallDieResult { .. } => {
-            Err(LoweringError::Unsupported("v2:cost:pay-acorn"))
+        v2::Cost::PayAcorn(expr) => {
+            let val = lower_value_expr(expr, ctx)?;
+            Ok(ExtraActivationCost::PayAcorn(val))
         }
+        v2::Cost::UninstallDieResult { value } => Ok(ExtraActivationCost::UninstallDieResult {
+            value: Some(u16::from(*value)),
+        }),
+        v2::Cost::ChooseLetterRange { .. } => Err(LoweringError::Unsupported("v2:cost:pay-acorn")),
         v2::Cost::TapSelf => Ok(ExtraActivationCost::TapSource),
         v2::Cost::UntapSelf => Ok(ExtraActivationCost::SourceAction(
             SourceActivationCost::Untap,

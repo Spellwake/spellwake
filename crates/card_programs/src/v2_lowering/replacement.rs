@@ -9967,6 +9967,9 @@ fn is_supported_inline_replacement_body_with(
                                     | spellwake_engine::toolbox::StickerKind::PowerToughness,
                                 ..
                             }
+                            | spellwake_engine::toolbox::ObjectStateMarkerOp::StoreChosenDieResults {
+                                ..
+                            }
                         )
                 ) && match &spec.op {
                     ObjectMutation::Control(

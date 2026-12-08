@@ -6556,18 +6556,9 @@ pub(crate) fn keywords_match_ability(
                     | KeywordAbility::AnyProtection
             )
         }),
-        KeywordAbility::AnyLandwalk => keywords.iter().any(|k| {
-            matches!(
-                k,
-                KeywordAbility::Plainswalk
-                    | KeywordAbility::Islandwalk
-                    | KeywordAbility::Swampwalk
-                    | KeywordAbility::Mountainwalk
-                    | KeywordAbility::Forestwalk
-                    | KeywordAbility::NonbasicLandwalk
-                    | KeywordAbility::AnyLandwalk
-            )
-        }),
+        KeywordAbility::AnyLandwalk => keywords
+            .iter()
+            .any(|k| k.is_landwalk() || matches!(k, KeywordAbility::AnyLandwalk)),
         _ => keywords.contains(&kw),
     }
 }

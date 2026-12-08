@@ -742,6 +742,7 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
                     | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
                     | ObjectStatKind::BingoRowsCompleted
                     | ObjectStatKind::HasRarityMask(_)
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -2896,15 +2897,29 @@ pub(crate) fn lower_value_expr(
                 stat: ObjectStatKind::DiceInStack,
             })
         }
+        v2::ValueExpr::CountInThatBand => Ok(EngineValueExpr::EventValue(
+            EventValueKind::AttackGroupCount,
+        )),
+        v2::ValueExpr::ChosenDieResult { index } => {
+            let idx = u8::try_from(*index)
+                .map_err(|_| LoweringError::Unsupported("v2:value:fresh-die-roll"))?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: ValueObjectRef::AbilitySource,
+                stat: ObjectStatKind::StoredDieResultAt(idx),
+            })
+        }
+        v2::ValueExpr::DeckChoiceSlotCount(ch) if ch.is_ascii_alphabetic() => {
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DeckChoiceSlotCount(ch.to_ascii_uppercase() as u8),
+            ))
+        }
         // Fail-closed: fractional quantities (`HalfUnits`, `Pi`) must only be lowered through
         // fractional-aware consumers (`extract_half_units_expr`, `DamageAmountSpec::PiUnits`, etc.),
         // never truncated to integers.
         v2::ValueExpr::FreshDieRoll { .. }
         | v2::ValueExpr::HalfUnits(_)
-        | v2::ValueExpr::CountInThatBand
         | v2::ValueExpr::Pi
         | v2::ValueExpr::LettersInSpelledWord
-        | v2::ValueExpr::ChosenDieResult { .. }
         | v2::ValueExpr::DeckChoiceSlotCount(_) => {
             Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
         }
