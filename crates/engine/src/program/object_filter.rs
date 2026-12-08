@@ -1792,6 +1792,21 @@ pub enum ExactNameOrDraft {
     SourceDoubleAgendaOtherName,
     /// Physical dexterity flip: object was touched by the ability source's most recent physical flip.
     TouchedBySourceFlip,
+    /// Object's card type is currently unmarked on the source's checklist (`Bucket List`).
+    OfTypeShowingOnSource,
+    /// Object's mana cost, text box, power, or toughness contains the numeral indicated by the
+    /// source's doom counter track (`Baron Von Count`).
+    IndicatedNumeralInCharacteristics,
+    /// Spell matches the deck-construction choice selected for `slot` (`Convention Maro`).
+    MatchesDeckChoiceSlot(u8),
+    /// Creature is assigned to any Space Sculptor sector (`Space Beleren`).
+    InEachSector,
+    /// Creature is assigned to the chosen Space Sculptor sector (`Space Beleren`).
+    InChosenSector(Option<crate::toolbox::BindingId>),
+    /// Creature is hosted at the source Realm (`Immersturm Battlefield`).
+    IsHostedBySource,
+    /// Creature is adjacent (left or right) to the source in positioning order (`Defender of the Queue`).
+    AdjacentToSource,
 }
 
 impl ExactNameOrDraft {
@@ -1818,6 +1833,17 @@ impl ExactNameOrDraft {
                 Some(DraftOrAgendaFilter::SourceDoubleAgendaOtherName)
             }
             Self::TouchedBySourceFlip => Some(DraftOrAgendaFilter::TouchedBySourceFlip),
+            Self::OfTypeShowingOnSource => Some(DraftOrAgendaFilter::OfTypeShowingOnSource),
+            Self::IndicatedNumeralInCharacteristics => {
+                Some(DraftOrAgendaFilter::IndicatedNumeralInCharacteristics)
+            }
+            Self::MatchesDeckChoiceSlot(slot) => {
+                Some(DraftOrAgendaFilter::MatchesDeckChoiceSlot(slot))
+            }
+            Self::InEachSector => Some(DraftOrAgendaFilter::InEachSector),
+            Self::InChosenSector(slot) => Some(DraftOrAgendaFilter::InChosenSector(slot)),
+            Self::IsHostedBySource => Some(DraftOrAgendaFilter::IsHostedBySource),
+            Self::AdjacentToSource => Some(DraftOrAgendaFilter::AdjacentToSource),
         }
     }
 
@@ -1831,6 +1857,15 @@ impl ExactNameOrDraft {
             DraftOrAgendaFilter::SourceDoubleAgendaAnyName => Self::SourceDoubleAgendaAnyName,
             DraftOrAgendaFilter::SourceDoubleAgendaOtherName => Self::SourceDoubleAgendaOtherName,
             DraftOrAgendaFilter::TouchedBySourceFlip => Self::TouchedBySourceFlip,
+            DraftOrAgendaFilter::OfTypeShowingOnSource => Self::OfTypeShowingOnSource,
+            DraftOrAgendaFilter::IndicatedNumeralInCharacteristics => {
+                Self::IndicatedNumeralInCharacteristics
+            }
+            DraftOrAgendaFilter::MatchesDeckChoiceSlot(slot) => Self::MatchesDeckChoiceSlot(slot),
+            DraftOrAgendaFilter::InEachSector => Self::InEachSector,
+            DraftOrAgendaFilter::InChosenSector(slot) => Self::InChosenSector(slot),
+            DraftOrAgendaFilter::IsHostedBySource => Self::IsHostedBySource,
+            DraftOrAgendaFilter::AdjacentToSource => Self::AdjacentToSource,
         }
     }
 }
@@ -1852,6 +1887,21 @@ pub enum DraftOrAgendaFilter {
     SourceDoubleAgendaOtherName,
     /// Physical dexterity flip: object was touched by the ability source's most recent physical flip.
     TouchedBySourceFlip,
+    /// Object's card type is currently unmarked on the source's checklist (`Bucket List`).
+    OfTypeShowingOnSource,
+    /// Object's mana cost, text box, power, or toughness contains the numeral indicated by the
+    /// source's doom counter track (`Baron Von Count`).
+    IndicatedNumeralInCharacteristics,
+    /// Spell matches the deck-construction choice selected for `slot` (`Convention Maro`).
+    MatchesDeckChoiceSlot(u8),
+    /// Creature is assigned to any Space Sculptor sector (`Space Beleren`).
+    InEachSector,
+    /// Creature is assigned to the chosen Space Sculptor sector (`Space Beleren`).
+    InChosenSector(Option<crate::toolbox::BindingId>),
+    /// Creature is hosted at the source Realm (`Immersturm Battlefield`).
+    IsHostedBySource,
+    /// Creature is adjacent (left or right) to the source in positioning order (`Defender of the Queue`).
+    AdjacentToSource,
 }
 
 impl DynamicBoundValue {
@@ -2582,6 +2632,46 @@ impl RarityMask {
     }
 }
 
+/// Bitmask of card text regions searched by [`PrintingFilter::HasChosenWordInText`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WordMatchScope(u8);
+
+impl WordMatchScope {
+    pub const NAME: Self = Self(1 << 0);
+    pub const TYPE_LINE: Self = Self(1 << 1);
+    pub const RULES_TEXT: Self = Self(1 << 2);
+    pub const FLAVOR_TEXT: Self = Self(1 << 3);
+    pub const TEXT_BOX: Self = Self((1 << 2) | (1 << 3));
+
+    #[must_use]
+    pub const fn from_parts(
+        name: bool,
+        type_line: bool,
+        rules_text: bool,
+        flavor_text: bool,
+    ) -> Self {
+        let mut bits = 0u8;
+        if name {
+            bits |= Self::NAME.0;
+        }
+        if type_line {
+            bits |= Self::TYPE_LINE.0;
+        }
+        if rules_text {
+            bits |= Self::RULES_TEXT.0;
+        }
+        if flavor_text {
+            bits |= Self::FLAVOR_TEXT.0;
+        }
+        Self(bits)
+    }
+
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+}
+
 /// Printed/art/text/format filter predicate evaluated on [`ObjectClause`] and [`PermanentSelector`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PrintingFilter {
@@ -2648,6 +2738,17 @@ pub enum PrintingFilter {
     InWinningDeckOfEvent(AsciiTagFingerprint),
     /// Card is currently legal in the named format (`Standard Procedure`).
     CurrentlyLegalInFormat(AsciiTagFingerprint),
+    /// Card's specified text regions contain the chosen word (bound in `slot`, or source `entry_chosen_text` when `None`).
+    HasChosenWordInText {
+        slot: Option<crate::toolbox::BindingId>,
+        scope: WordMatchScope,
+    },
+    /// Card's expansion symbol / set matches the chosen Magic set (`World-Bottling Kit`).
+    HasChosenSetExpansionSymbol(Option<crate::toolbox::BindingId>),
+    /// Card has the chosen Magic character in its name, flavor text, or art (`Vorthos, Steward of Myth`).
+    ChosenCharacterInNameFlavorOrArt,
+    /// Spell has the keyword or ability word chosen before the game (`Inspirational Antelope`).
+    WithChosenKeywordOrAbilityWord,
 }
 
 impl PrintingFilter {
@@ -2667,6 +2768,10 @@ impl PrintingFilter {
                 | Self::CollectorNumberMatchesChosenValue
                 | Self::MostLinesInTextBox
                 | Self::LowestCollectorNumber
+                | Self::HasChosenWordInText { .. }
+                | Self::HasChosenSetExpansionSymbol(_)
+                | Self::ChosenCharacterInNameFlavorOrArt
+                | Self::WithChosenKeywordOrAbilityWord
         )
     }
 }
@@ -2792,7 +2897,11 @@ pub fn matches_static_printing_metadata(
         | PrintingFilter::DoesNotShareArtWithControlledPermanent
         | PrintingFilter::CollectorNumberMatchesChosenValue
         | PrintingFilter::MostLinesInTextBox
-        | PrintingFilter::LowestCollectorNumber => None,
+        | PrintingFilter::LowestCollectorNumber
+        | PrintingFilter::HasChosenWordInText { .. }
+        | PrintingFilter::HasChosenSetExpansionSymbol(_)
+        | PrintingFilter::ChosenCharacterInNameFlavorOrArt
+        | PrintingFilter::WithChosenKeywordOrAbilityWord => None,
     }
 }
 
@@ -2813,6 +2922,11 @@ pub enum TabletopObjectFilter {
     CompletelyCoveredByDroppedCards,
     /// Permanent in any game visible from seat (`Ass Whuppin'`).
     InAnyGameVisibleFromSeat,
+    /// Permanent physically touched by a rolled die (`Ol' Buzzbark`).
+    TouchedByPhysicalDie,
+    /// Permanent physically touching (`negated == false`) or not touching (`negated == true`)
+    /// the source permanent (`Slaying Mantis`, `Cramped Bunker`).
+    TouchedBySource { negated: bool, as_entered: bool },
 }
 
 /// Compact 8-bit overflow flags on [`ObjectClause`] (complementing the 256-bit [`ObjectFilterFlags`]).

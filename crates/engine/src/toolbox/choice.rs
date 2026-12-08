@@ -123,6 +123,8 @@ pub enum PromptDomain {
     CardName { nonland_only: bool },
     /// Choose an artist name (e.g. Fascist Art Director).
     Artist,
+    /// Choose an artist name other than the excluded artist (e.g. Persecute Artist).
+    ArtistExcluding(String),
     /// Partition all objects from `query` into `pile_count` disjoint piles (e.g. Fact or Fiction,
     /// Raging River, Space Beleren).
     Partition {
@@ -356,6 +358,7 @@ impl PromptDomain {
             | Self::Subtype { .. }
             | Self::CardName { .. }
             | Self::Artist
+            | Self::ArtistExcluding(_)
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
@@ -460,6 +463,7 @@ impl PromptDomain {
             | Self::CardType { .. }
             | Self::CardName { .. }
             | Self::Artist
+            | Self::ArtistExcluding(_)
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
@@ -941,6 +945,7 @@ pub enum ResolvedPromptDomain {
         nonland_only: bool,
     },
     Artist,
+    ArtistExcluding(String),
     Partition {
         candidates: Vec<ObjectId>,
         pile_count: u8,
@@ -1016,7 +1021,15 @@ pub fn validate_prompt_reply(
     frame: &PromptChoiceFrame,
     reply: &PromptChoiceReply,
 ) -> Result<(), EffectError> {
-    match (&frame.domain, reply) {
+    validate_prompt_domain_reply(&frame.domain, reply)
+}
+
+/// Validate a [`PromptChoiceReply`] directly against a [`ResolvedPromptDomain`].
+pub fn validate_prompt_domain_reply(
+    domain: &ResolvedPromptDomain,
+    reply: &PromptChoiceReply,
+) -> Result<(), EffectError> {
+    match (domain, reply) {
         (
             ResolvedPromptDomain::Objects {
                 candidates,
@@ -1134,6 +1147,13 @@ pub fn validate_prompt_reply(
         }
         (ResolvedPromptDomain::Artist, PromptChoiceReply::Artist(artist)) => {
             if artist.trim().is_empty() {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            Ok(())
+        }
+        (ResolvedPromptDomain::ArtistExcluding(excluded), PromptChoiceReply::Artist(artist)) => {
+            let trimmed = artist.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(excluded.trim()) {
                 return Err(EffectError::SelectionOutsideDomain);
             }
             Ok(())

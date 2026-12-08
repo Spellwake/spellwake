@@ -1837,6 +1837,12 @@ pub struct PermanentSelector {
     pub tabletop: Option<crate::program::TabletopObjectFilter>,
     /// Require this permanent to be a combined/augmented creature (`Grusilda, Monster Masher`).
     pub is_combined: bool,
+    /// Require this permanent to be hosted at the source Realm (`Immersturm Battlefield`).
+    pub is_hosted_by_source: bool,
+    /// Require this permanent to be adjacent to the source in positioning order (`Defender of the Queue`).
+    pub adjacent_to_source: bool,
+    /// Require this card to be on top of its owner's library (`Yet Another Aether Vortex`).
+    pub on_top_of_library: bool,
     /// Require this permanent not to have been cast from its controller's hand (including not cast at all).
     pub not_cast_from_hand: bool,
     /// Match token or nontoken permanents by their physical identity.
@@ -2013,6 +2019,9 @@ impl Default for PermanentSelector {
             printing: None,
             tabletop: None,
             is_combined: false,
+            is_hosted_by_source: false,
+            adjacent_to_source: false,
+            on_top_of_library: false,
             not_cast_from_hand: false,
             token: None,
             required_supertypes: BTreeSet::new(),

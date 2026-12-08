@@ -3012,7 +3012,11 @@ fn lower_replacement_with_condition(
             let fail_exec = if fail_body.is_empty() {
                 None
             } else {
-                Some(lower_effect_body(fail_body, ctx)?)
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let res = lower_effect_body(fail_body, ctx);
+                ctx.self_antecedent = prev_self;
+                Some(res?)
             };
             let mut ins = vec![Instruction::PromptChoice(Box::new(
                 spellwake_engine::toolbox::PromptChoiceSpec {
@@ -7121,6 +7125,7 @@ fn lower_replacement_to_static_ability_inner(
             let ef = lower_object_filter(filter, ctx)?;
             let mut sub_ctx = LowerCtx::new(ctx.vocab, ctx.face_name, ctx.face_name);
             sub_ctx.in_trigger = true;
+            sub_ctx.allow_tabletop_honor_system = ctx.allow_tabletop_honor_system;
             let mut sub_acc = BodyAcc::new();
             crate::v2_lowering::effect::lower_effects_into(
                 &instead[..instead.len() - 1],

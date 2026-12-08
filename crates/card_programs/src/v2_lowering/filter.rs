@@ -4997,11 +4997,26 @@ fn apply_predicates_to_clause(
                     return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
                 }
             }
+            v2::FilterPredicate::InEachSector => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::InEachSector,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+            }
+            v2::FilterPredicate::InSectorOfChoice => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::InChosenSector(
+                        ctx.bindings.last_chosen_sector,
+                    ),
+                ) {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
             | v2::FilterPredicate::DraftedNotInDeck
-            | v2::FilterPredicate::InSectorOfChoice
             | v2::FilterPredicate::InSameSector
             | v2::FilterPredicate::InPileWithChosenLabel
             | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
@@ -5028,7 +5043,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::RevealedBy(_)
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
-            | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenKind
             | v2::FilterPredicate::IsOpponentOfThatPlayer
@@ -5200,7 +5214,9 @@ fn apply_predicates_to_clause(
                         spellwake_engine::program::PrintingFilter::ArtistNamed(fp)
                     }
                     v2::ArtistSpec::Chosen | v2::ArtistSpec::OfYourChoice => {
-                        spellwake_engine::program::PrintingFilter::ArtistChosen(None)
+                        spellwake_engine::program::PrintingFilter::ArtistChosen(
+                            ctx.bindings.last_chosen_artist,
+                        )
                     }
                 };
                 if clause.printing.is_some() && clause.printing != Some(pf) {
@@ -5218,11 +5234,29 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::AnyOfFilters(subs) => {
                 deferred_any_of.push(subs);
             }
+            v2::FilterPredicate::HasChosenWordInText {
+                name,
+                type_line,
+                rules_text,
+            } => {
+                let pf = spellwake_engine::program::PrintingFilter::HasChosenWordInText {
+                    slot: ctx.bindings.last_chosen_text,
+                    scope: spellwake_engine::program::WordMatchScope::from_parts(
+                        *name,
+                        *type_line,
+                        *rules_text,
+                        false,
+                    ),
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
             v2::FilterPredicate::ControlledByPlayerWhoLastChose(_)
             | v2::FilterPredicate::NotInZone(_)
             | v2::FilterPredicate::ExactCopyCount(_)
-            | v2::FilterPredicate::OnTopOfLibrary
-            | v2::FilterPredicate::HasChosenWordInText { .. } => {
+            | v2::FilterPredicate::OnTopOfLibrary => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
             }
             v2::FilterPredicate::SharesCompleteWordInNameWith(subject)
@@ -5583,17 +5617,65 @@ fn apply_predicates_to_clause(
                 }
                 clause.tabletop = Some(tf);
             }
-            v2::FilterPredicate::IsHosted
-            | v2::FilterPredicate::IsHaunted
+            v2::FilterPredicate::IsHosted => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::IsHostedBySource,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+            }
+            v2::FilterPredicate::AdjacentTo(subj)
+                if matches!(subj.as_ref(), v2::SubjectRef::SelfObject) =>
+            {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::AdjacentToSource,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+            }
+            v2::FilterPredicate::HasChosenSetExpansionSymbol => {
+                let pf = spellwake_engine::program::PrintingFilter::HasChosenSetExpansionSymbol(
+                    ctx.bindings.last_chosen_text,
+                );
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::ChosenCharacterInNameFlavorOrArt => {
+                let pf =
+                    spellwake_engine::program::PrintingFilter::ChosenCharacterInNameFlavorOrArt;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::IndicatedNumeralInCharacteristics => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::IndicatedNumeralInCharacteristics,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+            }
+            v2::FilterPredicate::OfTypeShowingOnSource => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::OfTypeShowingOnSource,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+            }
+            v2::FilterPredicate::WithChosenKeywordOrAbilityWord => {
+                let pf = spellwake_engine::program::PrintingFilter::WithChosenKeywordOrAbilityWord;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::IsHaunted
             | v2::FilterPredicate::FirstAlphabeticallyAmong(_)
             | v2::FilterPredicate::AdjacentTo(_)
-            | v2::FilterPredicate::HasChosenSetExpansionSymbol
-            | v2::FilterPredicate::ChosenCharacterInNameFlavorOrArt
             | v2::FilterPredicate::IdenticalManaCostToAttached
-            | v2::FilterPredicate::IndicatedNumeralInCharacteristics
-            | v2::FilterPredicate::OfTypeShowingOnSource
-            | v2::FilterPredicate::StuckTogetherFormingSelf
-            | v2::FilterPredicate::WithChosenKeywordOrAbilityWord => {
+            | v2::FilterPredicate::StuckTogetherFormingSelf => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
             }
             v2::FilterPredicate::TouchedBy {
@@ -5740,11 +5822,57 @@ fn apply_predicates_to_clause(
                 }
                 clause.printing = Some(pf);
             }
+            v2::FilterPredicate::WithChosenItemInArt => {
+                let pf = spellwake_engine::program::PrintingFilter::ChosenArtTag;
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::TouchedByPhysicalDie => {
+                ctx.require_tabletop_honor_system()?;
+                let tf = spellwake_engine::program::TabletopObjectFilter::TouchedByPhysicalDie;
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::TouchedBy {
+                source,
+                negated,
+                as_entered,
+            } if matches!(source.as_ref(), v2::SubjectRef::SelfObject) => {
+                ctx.require_tabletop_honor_system()?;
+                let tf = spellwake_engine::program::TabletopObjectFilter::TouchedBySource {
+                    negated: *negated,
+                    as_entered: *as_entered,
+                };
+                if clause.tabletop.is_some() && clause.tabletop != Some(tf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::HasChosenWordInTextBox => {
+                let pf = spellwake_engine::program::PrintingFilter::HasChosenWordInText {
+                    slot: ctx.bindings.last_chosen_text,
+                    scope: spellwake_engine::program::WordMatchScope::TEXT_BOX,
+                };
+                if clause.printing.is_some() && clause.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+                clause.printing = Some(pf);
+            }
+            v2::FilterPredicate::MatchesDeckChoiceSlot(slot) if slot.is_ascii_alphabetic() => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::MatchesDeckChoiceSlot(
+                        (*slot as u8).to_ascii_uppercase(),
+                    ),
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+            }
             v2::FilterPredicate::TouchedBy { .. }
-            | v2::FilterPredicate::WithChosenItemInArt
-            | v2::FilterPredicate::TouchedByPhysicalDie
             | v2::FilterPredicate::NameLetterCountCompare { .. }
-            | v2::FilterPredicate::HasChosenWordInTextBox
             | v2::FilterPredicate::SharesCompleteWordInNameWith(_)
             | v2::FilterPredicate::LongestNameAmong
             | v2::FilterPredicate::MatchesDeckChoiceSlot(_) => {
@@ -12617,6 +12745,99 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     ));
                 }
                 sel.tabletop = Some(tf);
+            }
+            v2::FilterPredicate::HasWatermark(spec) => {
+                let pf = match spec {
+                    v2::WatermarkSpec::Any => {
+                        spellwake_engine::program::PrintingFilter::HasAnyWatermark
+                    }
+                    v2::WatermarkSpec::Chosen => {
+                        spellwake_engine::program::PrintingFilter::HasChosenWatermark
+                    }
+                    v2::WatermarkSpec::Named(name) => {
+                        let Some(fp) =
+                            spellwake_engine::program::AsciiTagFingerprint::from_tag(name)
+                        else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:selector:unsupported-predicate",
+                            ));
+                        };
+                        spellwake_engine::program::PrintingFilter::HasNamedWatermark(fp)
+                    }
+                };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasArtBy(spec) => {
+                let pf = match spec {
+                    v2::ArtistSpec::Named(name) => {
+                        let Some(fp) =
+                            spellwake_engine::program::AsciiTagFingerprint::from_tag(name)
+                        else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:selector:unsupported-predicate",
+                            ));
+                        };
+                        spellwake_engine::program::PrintingFilter::ArtistNamed(fp)
+                    }
+                    v2::ArtistSpec::Chosen | v2::ArtistSpec::OfYourChoice => {
+                        spellwake_engine::program::PrintingFilter::ArtistChosen(None)
+                    }
+                };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasChosenWordInText {
+                name,
+                type_line,
+                rules_text,
+            } => {
+                let pf = spellwake_engine::program::PrintingFilter::HasChosenWordInText {
+                    slot: None,
+                    scope: spellwake_engine::program::WordMatchScope::from_parts(
+                        *name,
+                        *type_line,
+                        *rules_text,
+                        false,
+                    ),
+                };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::HasChosenWordInTextBox => {
+                let pf = spellwake_engine::program::PrintingFilter::HasChosenWordInText {
+                    slot: None,
+                    scope: spellwake_engine::program::WordMatchScope::TEXT_BOX,
+                };
+                if sel.printing.is_some() && sel.printing != Some(pf) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.printing = Some(pf);
+            }
+            v2::FilterPredicate::IsHosted => {
+                sel.is_hosted_by_source = true;
+            }
+            v2::FilterPredicate::AdjacentTo(subj)
+                if matches!(subj.as_ref(), v2::SubjectRef::SelfObject) =>
+            {
+                sel.adjacent_to_source = true;
+            }
+            v2::FilterPredicate::OnTopOfLibrary => {
+                sel.on_top_of_library = true;
             }
             _ => {
                 return Err(LoweringError::Unsupported(

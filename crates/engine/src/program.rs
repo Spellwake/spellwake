@@ -547,11 +547,12 @@ pub use object_filter::{
     ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, PrintingFilter, RarityMask,
     RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
     StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
-    TabletopObjectFilter, ToughnessFilter, alphabet_letter_mask, count_ascii_letters_in_names,
-    count_letter_occurrences_in_names, count_letters_in_names, count_unique_vowels_in_names,
-    count_words_in_names, decode_chosen_letter, first_letter_of_names, first_word_contains_letter,
-    matches_static_printing_metadata, names_are_alliterative, names_contain_letter,
-    names_share_complete_word, names_start_with_letter,
+    TabletopObjectFilter, ToughnessFilter, WordMatchScope, alphabet_letter_mask,
+    count_ascii_letters_in_names, count_letter_occurrences_in_names, count_letters_in_names,
+    count_unique_vowels_in_names, count_words_in_names, decode_chosen_letter,
+    first_letter_of_names, first_word_contains_letter, matches_static_printing_metadata,
+    names_are_alliterative, names_contain_letter, names_share_complete_word,
+    names_start_with_letter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -9145,6 +9146,7 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::Subtype { .. }
                         | crate::toolbox::PromptDomain::CardName { .. }
                         | crate::toolbox::PromptDomain::Artist
+                        | crate::toolbox::PromptDomain::ArtistExcluding(_)
                         | crate::toolbox::PromptDomain::Letter { .. }
                         | crate::toolbox::PromptDomain::PrintedCounterKind
                         | crate::toolbox::PromptDomain::YesNo { .. }

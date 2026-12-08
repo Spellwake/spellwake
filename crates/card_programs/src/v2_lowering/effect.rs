@@ -7600,21 +7600,48 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                 }
             }
         }
-        if let v2::Effect::MutateObject {
-            subject: base_subject,
-            ..
-        } = &current
-            && matches!(
+        let base_mutate_subject_and_dur = match &current {
+            v2::Effect::MutateObject {
+                subject: base_subject,
+                ..
+            } if matches!(
                 base_subject,
                 v2::SubjectRef::SelfObject
                     | v2::SubjectRef::Group(_)
                     | v2::SubjectRef::All(_)
                     | v2::SubjectRef::Each(_)
-            )
-        {
+                    | v2::SubjectRef::TargetObject { .. }
+            ) =>
+            {
+                Some((base_subject.clone(), None))
+            }
+            v2::Effect::ScopedDuration {
+                duration: base_dur,
+                body,
+            } => body.first().and_then(|first| match first {
+                v2::Effect::MutateObject {
+                    subject: base_subject,
+                    ..
+                } if matches!(
+                    base_subject,
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Group(_)
+                        | v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::TargetObject { .. }
+                ) =>
+                {
+                    Some((base_subject.clone(), Some(base_dur.clone())))
+                }
+                _ => None,
+            }),
+            _ => None,
+        };
+        if let Some((base_subject, base_dur)) = base_mutate_subject_and_dur {
             for alt_eff in &mut merged_then {
                 if let v2::Effect::MutateObject {
                     subject: alt_subject,
+                    duration: alt_dur,
                     ..
                 } = alt_eff
                     && matches!(
@@ -7631,6 +7658,11 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                     )
                 {
                     *alt_subject = base_subject.clone();
+                    if let Some(ref dur) = base_dur
+                        && matches!(alt_dur, v2::Duration::Permanent)
+                    {
+                        *alt_dur = dur.clone();
+                    }
                 }
             }
         }
@@ -15422,6 +15454,16 @@ fn lower_deal_damage(
         });
         return Ok(());
     }
+    if matches!(source, v2::SubjectRef::Player(v2::PlayerRef::You)) {
+        return lower_deal_damage(
+            &v2::SubjectRef::SelfObject,
+            target,
+            amount,
+            divided_by,
+            acc,
+            ctx,
+        );
+    }
     let prev_damage_source = ctx.last_damage_source_binding;
     let res = (|| {
         emit_single_damage_source_choice_if_needed(amount, acc, ctx)?;
@@ -17501,9 +17543,22 @@ fn lower_prompt_choice(
         ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
     }
     match kind {
-        v2::ChoiceKind::ChooseArtistExcluding(_) | v2::ChoiceKind::ChooseBorderFrom(_) => {
-            Err(LoweringError::Unsupported("v2:choice:un-set"))
+        v2::ChoiceKind::ChooseArtistExcluding(excluded) => {
+            let bind_to = ctx.alloc_binding()?;
+            ctx.bindings.last_chosen_artist = Some(bind_to);
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain: PromptDomain::ArtistExcluding(excluded.clone()),
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
         }
+        v2::ChoiceKind::ChooseBorderFrom(_) => Err(LoweringError::Unsupported("v2:choice:un-set")),
         v2::ChoiceKind::ChooseCharacteristic(ck) => {
             let domain = match ck {
                 v2::CharacteristicKind::Color => PromptDomain::color(),
@@ -17638,6 +17693,9 @@ fn lower_prompt_choice(
                 ctx.last_chosen_counter_kind_binding = Some(bind_to);
             } else if matches!(ck, v2::CharacteristicKind::Word) {
                 ctx.bindings.last_chosen_word = Some(bind_to);
+                ctx.bindings.last_chosen_text = Some(bind_to);
+            } else if matches!(ck, v2::CharacteristicKind::Artist) {
+                ctx.bindings.last_chosen_artist = Some(bind_to);
             }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: chooser_sel,
@@ -23840,6 +23898,52 @@ pub(super) fn lower_branch_condition(
     if wave5_honor_system::try_lower_honor_branch_condition(cond, then_body, else_body, acc, ctx)? {
         return Ok(());
     }
+    if matches!(cond, v2::ConditionExpr::NotedLetterNotAlreadyNoted)
+        && let Some(letter_slot) = ctx.bindings.last_chosen_letter
+    {
+        let eng_cond = condition::lower_condition_expr(cond, ctx)?;
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(eng_cond),
+            destination: 0,
+        });
+        ctx.inside_control_flow_depth += 1;
+        let then_res = lower_effects_into(then_body, acc, ctx);
+        ctx.inside_control_flow_depth -= 1;
+        then_res?;
+        if else_body.is_empty() {
+            let after = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = after;
+            }
+        } else {
+            let jump_idx = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let else_start = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = else_start;
+            }
+            ctx.inside_control_flow_depth += 1;
+            let else_res = lower_effects_into(else_body, acc, ctx);
+            ctx.inside_control_flow_depth -= 1;
+            else_res?;
+            let after = acc.instructions.len();
+            if let Instruction::Jump { destination } = &mut acc.instructions[jump_idx] {
+                *destination = after;
+            }
+        }
+        acc.push(Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::toolbox::PlayerMutation::RecordNotedLetterFromSlot(letter_slot),
+            ),
+        )));
+        return Ok(());
+    }
     // Emit an inline Tabletop Honor System attestation prompt when a branch directly checks
     // `SangSongWhileSearchingAndShuffling` (e.g. Land Aid '04) or `BystanderAnswered` (e.g. Phone
     // a Friend) without a preceding yes/no prompt binding.
@@ -25034,6 +25138,10 @@ fn lower_unless(
     }
     match (cost, cond) {
         (None, Some(cond_expr)) => {
+            if wave5_honor_system::try_lower_honor_branch_condition(cond_expr, &[], body, acc, ctx)?
+            {
+                return Ok(());
+            }
             if condition::try_lower_unless_controller_chosen_color(body, cond_expr, acc, ctx)? {
                 return Ok(());
             }

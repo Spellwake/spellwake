@@ -6573,7 +6573,8 @@ pub(crate) fn next_free_creature_type_slot_ordinal(acc: &BodyAcc) -> u16 {
 fn is_player_applicable_keyword(kw: &KeywordAbility) -> bool {
     matches!(
         kw,
-        KeywordAbility::Hexproof
+        KeywordAbility::Flying
+            | KeywordAbility::Hexproof
             | KeywordAbility::HexproofFrom(_)
             | KeywordAbility::Shroud
             | KeywordAbility::ProtectionFromWhite

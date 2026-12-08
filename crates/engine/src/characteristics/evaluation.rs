@@ -3360,16 +3360,16 @@ pub(super) fn select_affected(
                 })
                 && (!selector.not_cast_from_hand || !object.cast_from_hand)
                 && (!selector.is_combined || object.is_combined)
+                && (!selector.is_hosted_by_source
+                    || state.is_some_and(|st| st.is_hosted_at(source, *id)))
+                && (!selector.adjacent_to_source
+                    || state.is_some_and(|st| st.is_adjacent_in_positioning(source, *id)))
+                && (!selector.on_top_of_library
+                    || cards.is_some_and(|g| g.library(object.owner).first() == Some(id)))
                 && selector.printing.is_none_or(|pf| {
                     if let Some(st) = state {
-                        st.matches_printing_metadata_with_source(
-                            pf,
-                            object.printing_metadata.as_deref(),
-                            object.extended_printing_metadata.as_deref(),
-                            Some(*id),
-                            Some(source),
-                        )
-                        .unwrap_or(true)
+                        st.matches_printing_object_with_source(pf, object, Some(source))
+                            .unwrap_or(false)
                     } else {
                         crate::program::matches_static_printing_metadata(
                             pf,
@@ -3381,11 +3381,12 @@ pub(super) fn select_affected(
                 })
                 && selector.tabletop.is_none_or(|tf| {
                     state.is_some_and(|st| {
-                        st.matches_tabletop_filter(
+                        st.matches_tabletop_filter_with_source(
                             tf,
                             Some(*id),
                             object.controller.or(Some(object.owner)),
                             &object.current_colors,
+                            Some(source),
                         )
                     })
                 })

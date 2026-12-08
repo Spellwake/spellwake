@@ -811,6 +811,9 @@ impl EffectWindow {
                 nonland_only: *nonland_only,
             },
             PromptDomain::Artist => ResolvedPromptDomain::Artist,
+            PromptDomain::ArtistExcluding(excluded) => {
+                ResolvedPromptDomain::ArtistExcluding(excluded.clone())
+            }
             PromptDomain::Letter { consonants_only } => {
                 let labels = if *consonants_only {
                     crate::toolbox::choice::CONSONANT_LABELS
@@ -1444,6 +1447,13 @@ impl EffectWindow {
                         .entry(source.id())
                         .or_default()
                         .insert(normalized);
+                    self.characteristics
+                        .entry_chosen_artists
+                        .insert(source.id(), artist.clone());
+                } else if let crate::stack_window::StackKind::CardSpell(src_id) = entry.kind() {
+                    self.characteristics
+                        .entry_chosen_artists
+                        .insert(*src_id, artist.clone());
                 }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env.bind(spec.bind_to, ExecValue::CardName(artist));
@@ -1489,6 +1499,19 @@ impl EffectWindow {
             }
             PromptChoiceReply::Text(text) => {
                 chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .ext
+                        .entry_chosen_text
+                        .insert(source.id(), text.clone());
+                } else if let crate::stack_window::StackKind::CardSpell(src_id) = entry.kind() {
+                    self.characteristics
+                        .ext
+                        .entry_chosen_text
+                        .insert(*src_id, text.clone());
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.last_action_count = Some(RulesInteger::from(1));
                     cur.results.last_action_succeeded = true;

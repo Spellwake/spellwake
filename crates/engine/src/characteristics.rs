@@ -224,6 +224,37 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
 }
 
+/// Heap-boxed extended choice/tracking state attached to [`CharacteristicState`] to keep
+/// `CharacteristicState` and `GameState` stack frames compact.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ExtendedCharacteristicState {
+    /// Text/word/character/set/keyword chosen for a source object (`Nocturno`, `Meddling Kids`, `Vorthos`, `Inspirational Antelope`).
+    pub(crate) entry_chosen_text: BTreeMap<ObjectId, String>,
+    /// Tabletop Honor System: permanents physically touched by a rolled die (`Ol' Buzzbark`).
+    pub(crate) tabletop_physical_die_touched: BTreeSet<ObjectId>,
+    /// Tabletop Honor System: permanents physically touching a source permanent (`Cramped Bunker`).
+    pub(crate) tabletop_source_touched: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Tabletop Honor System: permanents physically touched by a source permanent as it entered (`Slaying Mantis`).
+    pub(crate) tabletop_source_touched_as_entered: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Creatures hosted at a Realm permanent (`Immersturm Battlefield`).
+    pub(crate) hosted_by_realm: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Ordered left-to-right creature positioning per seat (`Defender of the Queue`).
+    pub(crate) creature_position_order: BTreeMap<SeatId, Vec<ObjectId>>,
+    /// Unmarked card types currently showing on a checklist permanent (`Bucket List`).
+    pub(crate) checklist_unmarked_types: BTreeMap<ObjectId, crate::program::CardTypeMask>,
+    /// Selected deck-construction choice filter per `(source_id, slot_letter)` (`Convention Maro`).
+    pub(crate) deck_choice_slot_filters: BTreeMap<(ObjectId, u8), crate::program::ObjectFilter>,
+    /// Noted first letters of artist names per source object (`Abstract Iguanart`).
+    pub(crate) noted_letters: BTreeMap<ObjectId, BTreeSet<u8>>,
+    /// Buddy list of creature types per seat (`Champion of the Hareish`).
+    pub(crate) buddy_list:
+        BTreeMap<SeatId, BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>>,
+    /// Custom or modified display names for players (`Stet, Draconic Proofreader`).
+    pub(crate) player_names: BTreeMap<SeatId, String>,
+    /// Tabletop Honor System: objects currently hidden from opponents (`Entirely Normal Armchair`).
+    pub(crate) tabletop_hidden_objects: BTreeSet<ObjectId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CharacteristicState {
     /// Physical commander designations used by rules that inspect the evaluated battlefield.
@@ -925,6 +956,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) tabletop_external_chooser_seat: Option<SeatId>,
     /// Tabletop Honor System: seats participating in visible/audible Un-games (`UnGamePlayer`).
     pub(crate) tabletop_un_game_seats: BTreeSet<SeatId>,
+    /// Boxed extended choice/positioning/buddy-list/tabletop state.
+    pub(crate) ext: Box<ExtendedCharacteristicState>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
@@ -1305,6 +1338,7 @@ impl Default for CharacteristicState {
             tabletop_dropped_card_covered: BTreeSet::new(),
             tabletop_external_chooser_seat: None,
             tabletop_un_game_seats: BTreeSet::new(),
+            ext: Box::new(ExtendedCharacteristicState::default()),
         }
     }
 }
@@ -1414,12 +1448,180 @@ impl CharacteristicState {
             }
             PrintingFilter::FlavorTextLinesChosenNumber(Some(_))
             | PrintingFilter::ArtistChosen(Some(_))
+            | PrintingFilter::HasChosenWordInText { slot: Some(_), .. }
+            | PrintingFilter::HasChosenSetExpansionSymbol(Some(_))
             | PrintingFilter::SharesArtistInGroup
             | PrintingFilter::DoesNotShareArtWithControlledPermanent
             | PrintingFilter::MostLinesInTextBox
             | PrintingFilter::LowestCollectorNumber => None,
+            PrintingFilter::HasChosenWordInText { slot: None, scope } => {
+                let word = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                Some(Self::text_matches_chosen_word(
+                    word, scope, None, None, pm, ext,
+                ))
+            }
+            PrintingFilter::HasChosenSetExpansionSymbol(None) => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                let cand_set = pm
+                    .and_then(|m| m.set_code.as_deref())
+                    .or_else(|| ext.and_then(|e| e.set_code.as_deref()));
+                Some(cand_set.is_some_and(|s| s.trim().eq_ignore_ascii_case(chosen.trim())))
+            }
+            PrintingFilter::ChosenCharacterInNameFlavorOrArt => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                Some(Self::matches_chosen_character(chosen, None, None, pm, ext))
+            }
+            PrintingFilter::WithChosenKeywordOrAbilityWord => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                Some(Self::matches_chosen_keyword_or_ability_word(
+                    chosen, None, None, pm, ext,
+                ))
+            }
             _ => Some(false),
         }
+    }
+
+    /// Case-insensitive word/substring check across selected card text regions.
+    #[must_use]
+    pub(crate) fn text_matches_chosen_word(
+        word: &str,
+        scope: crate::program::WordMatchScope,
+        candidate: Option<&ObjectCharacteristics>,
+        program: Option<&crate::program::Program>,
+        pm: Option<&crate::program::PrintingMetadata>,
+        ext: Option<&crate::program::ExtendedPrintingMetadata>,
+    ) -> bool {
+        let needle = word.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        let contains_word = |haystack: &str| {
+            haystack
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '\'' && c != '-')
+                .any(|tok| tok == needle)
+        };
+        if scope.contains(crate::program::WordMatchScope::NAME)
+            && (candidate
+                .is_some_and(|c| c.current_names.iter().any(|n| contains_word(n.as_str())))
+                || program.is_some_and(|p| p.names.iter().any(|n| contains_word(n.as_str()))))
+        {
+            return true;
+        }
+        if scope.contains(crate::program::WordMatchScope::TYPE_LINE) {
+            if let Some(c) = candidate
+                && (c
+                    .current_types
+                    .iter()
+                    .any(|ct| format!("{ct:?}").to_ascii_lowercase() == needle)
+                    || c.current_supertypes
+                        .iter()
+                        .any(|st| format!("{st:?}").to_ascii_lowercase() == needle))
+            {
+                return true;
+            }
+            if let Some(p) = program
+                && (p
+                    .card_types
+                    .iter()
+                    .any(|ct| format!("{ct:?}").to_ascii_lowercase() == needle)
+                    || p.supertypes
+                        .iter()
+                        .any(|st| format!("{st:?}").to_ascii_lowercase() == needle))
+            {
+                return true;
+            }
+        }
+        if scope.contains(crate::program::WordMatchScope::RULES_TEXT) {
+            let rt = pm
+                .and_then(|m| m.rules_text.as_deref())
+                .or_else(|| ext.and_then(|e| e.rules_text.as_deref()));
+            if rt.is_some_and(contains_word) {
+                return true;
+            }
+        }
+        if scope.contains(crate::program::WordMatchScope::FLAVOR_TEXT)
+            && pm
+                .and_then(|m| m.flavor_text.as_deref())
+                .is_some_and(contains_word)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Check if `character` appears in the candidate's name, flavor text, or art tags.
+    #[must_use]
+    pub(crate) fn matches_chosen_character(
+        character: &str,
+        candidate: Option<&ObjectCharacteristics>,
+        program: Option<&crate::program::Program>,
+        pm: Option<&crate::program::PrintingMetadata>,
+        ext: Option<&crate::program::ExtendedPrintingMetadata>,
+    ) -> bool {
+        let needle = character.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        if candidate.is_some_and(|c| {
+            c.current_names
+                .iter()
+                .any(|n| n.as_str().to_ascii_lowercase().contains(&needle))
+        }) || program.is_some_and(|p| {
+            p.names
+                .iter()
+                .any(|n| n.as_str().to_ascii_lowercase().contains(&needle))
+        }) {
+            return true;
+        }
+        if pm
+            .and_then(|m| m.flavor_text.as_deref())
+            .is_some_and(|ft| ft.to_ascii_lowercase().contains(&needle))
+        {
+            return true;
+        }
+        if pm.is_some_and(|m| {
+            m.art_tags
+                .iter()
+                .any(|t| t.to_ascii_lowercase().contains(&needle))
+        }) || ext.is_some_and(|e| {
+            e.art_tags
+                .iter()
+                .any(|t| t.to_ascii_lowercase().contains(&needle))
+        }) {
+            return true;
+        }
+        false
+    }
+
+    /// Check if `keyword_or_word` appears in the candidate's printed keywords or rules text.
+    #[must_use]
+    pub(crate) fn matches_chosen_keyword_or_ability_word(
+        keyword_or_word: &str,
+        candidate: Option<&ObjectCharacteristics>,
+        program: Option<&crate::program::Program>,
+        pm: Option<&crate::program::PrintingMetadata>,
+        ext: Option<&crate::program::ExtendedPrintingMetadata>,
+    ) -> bool {
+        let needle = keyword_or_word.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        if candidate.is_some_and(|c| {
+            c.keywords
+                .iter()
+                .any(|kw| format!("{kw:?}").to_ascii_lowercase() == needle)
+        }) || program.is_some_and(|p| {
+            p.printed_keywords
+                .iter()
+                .any(|kw| format!("{kw:?}").to_ascii_lowercase() == needle)
+        }) {
+            return true;
+        }
+        let rt = pm
+            .and_then(|m| m.rules_text.as_deref())
+            .or_else(|| ext.and_then(|e| e.rules_text.as_deref()));
+        rt.is_some_and(|text| text.to_ascii_lowercase().contains(&needle))
     }
 
     /// Evaluate a [`crate::program::PrintingFilter`] against a candidate object's [`crate::program::Program`],
@@ -1432,11 +1634,98 @@ impl CharacteristicState {
         candidate_id: Option<ObjectId>,
         source: Option<ObjectId>,
     ) -> Option<bool> {
+        use crate::program::PrintingFilter;
+        match filter {
+            PrintingFilter::HasChosenWordInText { slot: None, scope } => {
+                let word = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::text_matches_chosen_word(
+                    word,
+                    scope,
+                    None,
+                    Some(program),
+                    program.printing_metadata.as_deref(),
+                    program.extended_printing_metadata.as_deref(),
+                ));
+            }
+            PrintingFilter::ChosenCharacterInNameFlavorOrArt => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::matches_chosen_character(
+                    chosen,
+                    None,
+                    Some(program),
+                    program.printing_metadata.as_deref(),
+                    program.extended_printing_metadata.as_deref(),
+                ));
+            }
+            PrintingFilter::WithChosenKeywordOrAbilityWord => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::matches_chosen_keyword_or_ability_word(
+                    chosen,
+                    None,
+                    Some(program),
+                    program.printing_metadata.as_deref(),
+                    program.extended_printing_metadata.as_deref(),
+                ));
+            }
+            _ => {}
+        }
         self.matches_printing_metadata_with_source(
             filter,
             program.printing_metadata.as_deref(),
             program.extended_printing_metadata.as_deref(),
             candidate_id,
+            source,
+        )
+    }
+
+    /// Evaluate a [`crate::program::PrintingFilter`] against an evaluated [`ObjectCharacteristics`].
+    #[must_use]
+    pub(crate) fn matches_printing_object_with_source(
+        &self,
+        filter: crate::program::PrintingFilter,
+        candidate: &ObjectCharacteristics,
+        source: Option<ObjectId>,
+    ) -> Option<bool> {
+        use crate::program::PrintingFilter;
+        match filter {
+            PrintingFilter::HasChosenWordInText { slot: None, scope } => {
+                let word = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::text_matches_chosen_word(
+                    word,
+                    scope,
+                    Some(candidate),
+                    None,
+                    candidate.printing_metadata.as_deref(),
+                    candidate.extended_printing_metadata.as_deref(),
+                ));
+            }
+            PrintingFilter::ChosenCharacterInNameFlavorOrArt => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::matches_chosen_character(
+                    chosen,
+                    Some(candidate),
+                    None,
+                    candidate.printing_metadata.as_deref(),
+                    candidate.extended_printing_metadata.as_deref(),
+                ));
+            }
+            PrintingFilter::WithChosenKeywordOrAbilityWord => {
+                let chosen = source.and_then(|s| self.ext.entry_chosen_text.get(&s))?;
+                return Some(Self::matches_chosen_keyword_or_ability_word(
+                    chosen,
+                    Some(candidate),
+                    None,
+                    candidate.printing_metadata.as_deref(),
+                    candidate.extended_printing_metadata.as_deref(),
+                ));
+            }
+            _ => {}
+        }
+        self.matches_printing_metadata_with_source(
+            filter,
+            candidate.printing_metadata.as_deref(),
+            candidate.extended_printing_metadata.as_deref(),
+            Some(candidate.object),
             source,
         )
     }
@@ -1449,6 +1738,25 @@ impl CharacteristicState {
         candidate_id: Option<ObjectId>,
         controller_or_caster: Option<SeatId>,
         colors: &BTreeSet<Color>,
+    ) -> bool {
+        self.matches_tabletop_filter_with_source(
+            filter,
+            candidate_id,
+            controller_or_caster,
+            colors,
+            None,
+        )
+    }
+
+    /// Evaluate a [`crate::program::TabletopObjectFilter`] against a candidate object with optional source.
+    #[must_use]
+    pub(crate) fn matches_tabletop_filter_with_source(
+        &self,
+        filter: crate::program::TabletopObjectFilter,
+        candidate_id: Option<ObjectId>,
+        controller_or_caster: Option<SeatId>,
+        colors: &BTreeSet<Color>,
+        source: Option<ObjectId>,
     ) -> bool {
         use crate::program::TabletopObjectFilter;
         match filter {
@@ -1482,6 +1790,23 @@ impl CharacteristicState {
                         .is_some_and(|seat| self.tabletop_un_game_seats.contains(&seat))
                 }
             }
+            TabletopObjectFilter::TouchedByPhysicalDie => {
+                candidate_id.is_some_and(|id| self.ext.tabletop_physical_die_touched.contains(&id))
+            }
+            TabletopObjectFilter::TouchedBySource {
+                negated,
+                as_entered,
+            } => {
+                let map = if as_entered {
+                    &self.ext.tabletop_source_touched_as_entered
+                } else {
+                    &self.ext.tabletop_source_touched
+                };
+                let touched = candidate_id.is_some_and(|id| {
+                    source.is_some_and(|src| map.get(&src).is_some_and(|set| set.contains(&id)))
+                });
+                if negated { !touched } else { touched }
+            }
         }
     }
 
@@ -1492,6 +1817,173 @@ impl CharacteristicState {
         value: RulesInteger,
     ) {
         self.object_state_track_ints.insert((object, name), value);
+    }
+
+    /// True if `candidate` is immediately to the left or right of `source` in its controller's
+    /// locked left-to-right creature positioning order (`Positioning` / `Defender of the Queue`).
+    #[must_use]
+    pub(crate) fn is_adjacent_in_positioning(&self, source: ObjectId, candidate: ObjectId) -> bool {
+        if source == candidate {
+            return false;
+        }
+        self.ext.creature_position_order.values().any(|order| {
+            let Some(src_idx) = order.iter().position(|&id| id == source) else {
+                return false;
+            };
+            let left =
+                src_idx.checked_sub(1).and_then(|i| order.get(i).copied()) == Some(candidate);
+            let right = order.get(src_idx + 1).copied() == Some(candidate);
+            left || right
+        })
+    }
+
+    /// True if `candidate` is hosted at `realm` (`Immersturm Battlefield`).
+    #[must_use]
+    pub(crate) fn is_hosted_at(&self, realm: ObjectId, candidate: ObjectId) -> bool {
+        self.ext
+            .hosted_by_realm
+            .get(&realm)
+            .is_some_and(|hosted| hosted.contains(&candidate))
+    }
+
+    /// Check if `numeral` (e.g. 1..=5) appears in a candidate object's mana cost, rules text,
+    /// power, or toughness (`Baron Von Count`).
+    #[must_use]
+    pub(crate) fn characteristics_contain_numeral(
+        numeral: i64,
+        candidate: &ObjectCharacteristics,
+    ) -> bool {
+        let needle = numeral.to_string();
+        if let Some(ref pt) = candidate.power_toughness
+            && (pt
+                .derived
+                .power
+                .to_usize()
+                .is_some_and(|v| v.to_string().contains(&needle))
+                || pt
+                    .derived
+                    .toughness
+                    .to_usize()
+                    .is_some_and(|v| v.to_string().contains(&needle)))
+        {
+            return true;
+        }
+        let colored_total: usize = candidate
+            .defined
+            .colored_mana_symbols
+            .values()
+            .filter_map(RulesInteger::to_usize)
+            .sum();
+        let generic_mana = candidate
+            .defined
+            .mana_value
+            .to_usize()
+            .unwrap_or(0)
+            .saturating_sub(colored_total);
+        if generic_mana > 0 && generic_mana.to_string().contains(&needle) {
+            return true;
+        }
+        if let Some(rt) = candidate
+            .printing_metadata
+            .as_deref()
+            .and_then(|m| m.rules_text.as_deref())
+            .or_else(|| {
+                candidate
+                    .extended_printing_metadata
+                    .as_deref()
+                    .and_then(|e| e.rules_text.as_deref())
+            })
+            && rt.contains(&needle)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Stable partition ID for Space Sculptor sectors (`Space Beleren`).
+    pub const SPACE_SECTOR_PARTITION_ID: u16 = 0x5350;
+
+    /// Evaluate the extended [`crate::program::DraftOrAgendaFilter`] variants that depend on
+    /// `CharacteristicState` and optional `ObjectTags` / chosen sector index.
+    #[must_use]
+    pub(crate) fn matches_extended_draft_filter(
+        &self,
+        filter: crate::program::DraftOrAgendaFilter,
+        candidate: &ObjectCharacteristics,
+        source: Option<ObjectId>,
+        chosen_sector: Option<i64>,
+        object_tags: Option<&crate::toolbox::ObjectTagStore>,
+    ) -> bool {
+        use crate::program::DraftOrAgendaFilter;
+        match filter {
+            DraftOrAgendaFilter::OfTypeShowingOnSource => source.is_some_and(|src| {
+                let unmarked = self
+                    .ext
+                    .checklist_unmarked_types
+                    .get(&src)
+                    .copied()
+                    .unwrap_or(
+                        crate::program::CardTypeMask::ARTIFACT
+                            .union(crate::program::CardTypeMask::CREATURE)
+                            .union(crate::program::CardTypeMask::ENCHANTMENT)
+                            .union(crate::program::CardTypeMask::INSTANT)
+                            .union(crate::program::CardTypeMask::SORCERY),
+                    );
+                candidate
+                    .current_types
+                    .iter()
+                    .any(|&ct| unmarked.contains(ct))
+            }),
+            DraftOrAgendaFilter::IndicatedNumeralInCharacteristics => source.is_some_and(|src| {
+                let track_val = self
+                    .object_state_track_int(src, "track:doom")
+                    .to_usize()
+                    .and_then(|n| i64::try_from(n).ok())
+                    .unwrap_or(5);
+                let numeral = if (1..=5).contains(&track_val) {
+                    track_val
+                } else {
+                    5
+                };
+                Self::characteristics_contain_numeral(numeral, candidate)
+            }),
+            DraftOrAgendaFilter::MatchesDeckChoiceSlot(_) => {
+                // Evaluated directly against the candidate by `EffectWindow` / world evaluators
+                // using `ext.deck_choice_slot_filters`; fail closed when evaluated without a
+                // filter evaluator context.
+                false
+            }
+            DraftOrAgendaFilter::InEachSector => {
+                let key = crate::toolbox::TagKey::Partition(Self::SPACE_SECTOR_PARTITION_ID);
+                object_tags.is_some_and(|tags| tags.get(candidate.object, &key).is_some())
+            }
+            DraftOrAgendaFilter::InChosenSector(_) => {
+                let key = crate::toolbox::TagKey::Partition(Self::SPACE_SECTOR_PARTITION_ID);
+                let Some(sector) = chosen_sector.or_else(|| {
+                    source.and_then(|src| {
+                        self.object_state_track_int(src, "chosen_sector")
+                            .to_usize()
+                            .and_then(|n| i64::try_from(n).ok())
+                    })
+                }) else {
+                    return false;
+                };
+                object_tags.is_some_and(|tags| {
+                    matches!(
+                        tags.get(candidate.object, &key),
+                        Some(crate::toolbox::TagValue::Int(v))
+                            if v.to_usize().and_then(|n| i64::try_from(n).ok()) == Some(sector)
+                    )
+                })
+            }
+            DraftOrAgendaFilter::IsHostedBySource => {
+                source.is_some_and(|src| self.is_hosted_at(src, candidate.object))
+            }
+            DraftOrAgendaFilter::AdjacentToSource => {
+                source.is_some_and(|src| self.is_adjacent_in_positioning(src, candidate.object))
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn clear_object_state_track_key(&mut self, name: &str) {

@@ -1008,6 +1008,13 @@ pub(super) fn matches_evaluated_permanent(
                     .last_physical_flip_touched
                     .get(&src_id)
                     .is_some_and(|touched| touched.contains(&candidate.object)),
+                other => after.characteristics.matches_extended_draft_filter(
+                    other,
+                    candidate,
+                    Some(src_id),
+                    None,
+                    None,
+                ),
             };
             if !matched {
                 return false;
