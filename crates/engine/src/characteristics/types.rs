@@ -1596,9 +1596,9 @@ impl ResolvedPart {
             Self::SetPT(_) | Self::SetPTHalf { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
             }
-            Self::ModifyPT(_)
-            | Self::ModifyPTHalfUnits { .. }
-            | Self::ModifyPTHalf { .. } => CharacteristicBucket::ModifyPT,
+            Self::ModifyPT(_) | Self::ModifyPTHalfUnits { .. } | Self::ModifyPTHalf { .. } => {
+                CharacteristicBucket::ModifyPT
+            }
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
     }

@@ -30943,6 +30943,7 @@ fn lower_delayed_trigger(
                 chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                 domain: PromptDomain::YesNo {
                     prompt: "Record cross-game return trigger for upkeep on turn X of your next game with an opponent (honor system)".to_owned(),
+                    against: None,
                 },
                 category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
                 bind_to: slot,

@@ -1709,13 +1709,13 @@ impl EffectWindow {
                     let movements = self.move_zone_op_batch(&to_move)?;
                     moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
-                    self.record_zone_op_movements(
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
                         &before,
                         &movements,
-                        &mut created_events,
-                        &mut moved_lki,
-                        &mut moved_post_ids,
-                        None,
+                        ZoneReason::CommanderReturn,
+                        ctx.append,
                     )?;
                 }
             }
