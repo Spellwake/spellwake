@@ -422,9 +422,14 @@ export function useConnectedMatch(
           } else {
             const rec = await services.api.gameReconnect(
               bearer,
-              target.gameId,
-              target.contextId,
-              cursorRef.current,
+              {
+                receipts: {
+                  gameId: target.gameId,
+                  contextId: target.contextId,
+                  outstanding: [],
+                },
+                cursor: cursorRef.current,
+              },
               abort.signal,
             );
             if (stopped || abort.signal.aborted) return;

@@ -227,6 +227,13 @@ export const playerPromptReplySchema = z.discriminatedUnion("kind", [
     kind: z.literal("partition"),
     piles: z.array(handles).min(2).max(16),
   }),
+  z.strictObject({
+    kind: z.literal("distribution"),
+    allocations: z
+      .array(z.tuple([playerHandleSchema, z.number().int().min(0).max(65535)]))
+      .max(256)
+      .refine((xs) => uniquePlayerValues(xs, ([handle]) => handle)),
+  }),
 ]);
 export const playerChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -264,6 +271,7 @@ export const playerChoiceSchema = z.discriminatedUnion("kind", [
     reveals: z.array(z.strictObject({ object: playerHandleSchema, card: playerHandleSchema.nullable() })).max(PLAYER_ITEMS).refine(xs => uniquePlayerValues(xs, x => x.object)),
   }),
   z.strictObject({ kind: z.literal("search-hand-graveyard"), hand: playerHandleSchema.nullable(), graveyard: playerHandleSchema.nullable() }).refine((choice) => choice.hand === null || choice.hand !== choice.graveyard),
+  z.strictObject({ kind: z.literal("search-to-destination"), object: playerHandleSchema.nullable(), battlefield: z.boolean() }).refine((choice) => choice.object !== null || !choice.battlefield),
   z.strictObject({
     kind: z.literal("legend"),
     conflict: playerHandleSchema,

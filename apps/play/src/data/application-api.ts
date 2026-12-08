@@ -195,14 +195,16 @@ import {
   limitedDraftAckSchema,
   dmAttachmentMessageSchema,
   openingChoiceResponseSchema,
-  playerSnapshotSchema,
+  playerViewSchema,
   playerCommandAckSchema,
   playerStreamFrameSchema,
+  playerReconnectRequestSchema,
   playerReconnectSchema,
   playerHistoryPageSchema,
   playerReplayFrameSchema,
   playerReplayRequestSchema,
   playerHistoryQuerySchema,
+  playerReceiptQuerySchema,
   playerReceiptSchema,
   sealedProductCatalogResponseSchema,
   deckBracketBadgeSchema,
@@ -225,7 +227,11 @@ import {
   type PlayerCommand,
   type PlayerCursor,
   type PlayerHistoryQuery,
+  type PlayerReceipt,
+  type PlayerReceiptQuery,
+  type PlayerReconnectRequest,
   type PlayerReplayRequest,
+  type PlayerSnapshot,
   type PlayerStreamFrame,
 } from "@spellwake/application-contracts";
 
@@ -291,6 +297,10 @@ const ROOM_CONTROL_DISPOSITIONS: Record<
     forceStartDispositionSchema as z.ZodType<RoomControlDisposition>,
   ai: addAiDispositionSchema as z.ZodType<RoomControlDisposition>,
 };
+
+const playerReceiptsResponseSchema = z.strictObject({
+  receipts: z.array(playerReceiptSchema).max(100),
+});
 
 export class ApplicationApi {
   private constructor(
@@ -2032,19 +2042,22 @@ export class ApplicationApi {
   // -------------------------------------------------------------------------
   // Live gameplay, match history, replays & opening/between-game choices
   // -------------------------------------------------------------------------
-  gameView(
+  async gameView(
     bearer: string,
     gameId: string,
     contextId: string,
     signal?: AbortSignal,
-  ) {
-    return this.request(
+  ): Promise<ApiResponse<PlayerSnapshot>> {
+    const result = await this.request(
       `/v1/games/${encodeURIComponent(gameId)}/view`,
       bearer,
-      playerSnapshotSchema,
+      playerViewSchema,
       { gameId, contextId },
       signal,
     );
+    return result.status === "success"
+      ? { status: "success", data: result.data.snapshot }
+      : result;
   }
 
   gameCommand(
@@ -2135,18 +2148,22 @@ export class ApplicationApi {
 
   gameReconnect(
     bearer: string,
-    gameId: string,
-    contextId: string,
-    cursor: PlayerCursor | null = null,
+    request: PlayerReconnectRequest,
     signal?: AbortSignal,
   ) {
-    return this.request(
-      `/v1/games/${encodeURIComponent(gameId)}/reconnect`,
-      bearer,
-      playerReconnectSchema,
-      { gameId, contextId, cursor },
-      signal,
-    );
+    const parsed = playerReconnectRequestSchema.safeParse(request);
+    return parsed.success
+      ? this.request(
+          `/v1/games/${encodeURIComponent(parsed.data.receipts.gameId)}/reconnect`,
+          bearer,
+          playerReconnectSchema,
+          parsed.data,
+          signal,
+        )
+      : Promise.resolve<ApiResponse<z.infer<typeof playerReconnectSchema>>>({
+          status: "fail",
+          data: { request: "invalid" },
+        });
   }
 
   /** A page of a game's history for the player's own seat, read from its start or from a cursor. */
@@ -2189,17 +2206,22 @@ export class ApplicationApi {
 
   gameReceipts(
     bearer: string,
-    gameId: string,
-    input: Record<string, unknown>,
+    query: PlayerReceiptQuery,
     signal?: AbortSignal,
   ) {
-    return this.request(
-      `/v1/games/${encodeURIComponent(gameId)}/receipts`,
-      bearer,
-      playerReceiptSchema,
-      input,
-      signal,
-    );
+    const parsed = playerReceiptQuerySchema.safeParse(query);
+    return parsed.success
+      ? this.request(
+          `/v1/games/${encodeURIComponent(parsed.data.gameId)}/receipts`,
+          bearer,
+          playerReceiptsResponseSchema,
+          parsed.data,
+          signal,
+        )
+      : Promise.resolve<ApiResponse<{ receipts: PlayerReceipt[] }>>({
+          status: "fail",
+          data: { request: "invalid" },
+        });
   }
 
   gameOpeningChoice(

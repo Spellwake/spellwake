@@ -9,6 +9,9 @@ import {
   rulesIntegerSchema,
   playerCommandSchema,
   playerDecisionSchema,
+  playerDecisionReferences,
+  playerPromptDomainSchema,
+  playerPromptReplySchema,
   playerChoicePageSchema,
   playerChoiceQuerySchema,
   validPlayerDecision,
@@ -496,4 +499,270 @@ test("library search permits one offered card or a failed find, privately", () =
       }).success,
     ).toBe(false);
   }
+});
+
+test("prompt distribute, battlefield-or-hand search, trigger-modes allowRepeat, and madness-cast allowsX match Rust wire", () => {
+  const [viewer, opponent] = [
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000002",
+  ];
+  const roster = [viewer!, opponent!];
+  const basis = {
+    gameId: viewer!,
+    contextId: opponent!,
+    epoch: "0",
+    revision: "5",
+  };
+
+  // 1. PlayerPromptDomain::Distribute + PlayerPromptReply::Distribution
+  const distributeDomain = playerPromptDomainSchema.parse({
+    kind: "distribute",
+    candidates: ["target-a", "target-b"],
+    total: 3,
+  });
+  expect(distributeDomain.kind).toBe("distribute");
+  const validReply = playerPromptReplySchema.parse({
+    kind: "distribution",
+    allocations: [
+      ["target-a", 2],
+      ["target-b", 1],
+    ],
+  });
+  expect(validReply.kind).toBe("distribution");
+  expect(
+    playerPromptReplySchema.safeParse({
+      kind: "distribution",
+      allocations: [
+        ["target-a", 2],
+        ["target-a", 1],
+      ],
+    }).success,
+  ).toBe(false);
+
+  const distributeOffer = playerDecisionSchema.parse({
+    basis,
+    decision: "prompt-dist",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "prompt-choice",
+    deadlineAt: null,
+    domain: {
+      kind: "prompt-choice",
+      category: "generic",
+      prompt: distributeDomain,
+    },
+  });
+  expect(validPlayerDecision(distributeOffer, basis, viewer!, roster)).toBe(true);
+  expect(
+    playerDecisionReferences(
+      distributeOffer,
+      new Set(["target-a", "target-b"]),
+      new Set(),
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    playerDecisionReferences(
+      distributeOffer,
+      new Set(["target-a"]),
+      new Set(),
+      roster,
+    ),
+  ).toBe(false);
+  const makeDistCmd = (allocations: [string, number][]) =>
+    playerCommandSchema.parse({
+      requestId: viewer,
+      basis,
+      action: {
+        kind: "choose",
+        decision: "prompt-dist",
+        response: {
+          kind: "prompt-choice",
+          reply: { kind: "distribution", allocations },
+        },
+      },
+    });
+  expect(
+    validPlayerChoice(
+      distributeOffer,
+      makeDistCmd([
+        ["target-a", 2],
+        ["target-b", 1],
+      ]),
+      viewer!,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    validPlayerChoice(
+      distributeOffer,
+      makeDistCmd([["target-a", 2]]),
+      viewer!,
+      roster,
+    ),
+  ).toBe(false);
+  expect(
+    validPlayerChoice(
+      distributeOffer,
+      makeDistCmd([["unknown", 3]]),
+      viewer!,
+      roster,
+    ),
+  ).toBe(false);
+
+  // 2. PlayerSearchMode::BattlefieldOrHand ("battlefield-or-hand") + SearchToDestination
+  const searchOffer = playerDecisionSchema.parse({
+    basis,
+    decision: "search-dest",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "library-search",
+    deadlineAt: null,
+    domain: {
+      kind: "library-search",
+      mode: "battlefield-or-hand",
+      inspected: ["Forest"],
+      eligible: [{ handle: "forest-1", label: "Forest" }],
+    },
+  });
+  expect(validPlayerDecision(searchOffer, basis, viewer!, roster)).toBe(true);
+  expect(
+    validPlayerChoice(
+      searchOffer,
+      playerCommandSchema.parse({
+        requestId: viewer,
+        basis,
+        action: {
+          kind: "choose",
+          decision: "search-dest",
+          response: {
+            kind: "search-to-destination",
+            object: "forest-1",
+            battlefield: true,
+          },
+        },
+      }),
+      viewer!,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    validPlayerChoice(
+      searchOffer,
+      playerCommandSchema.parse({
+        requestId: viewer,
+        basis,
+        action: {
+          kind: "choose",
+          decision: "search-dest",
+          response: {
+            kind: "search-to-destination",
+            object: null,
+            battlefield: false,
+          },
+        },
+      }),
+      viewer!,
+      roster,
+    ),
+  ).toBe(true);
+  expect(
+    playerCommandSchema.safeParse({
+      requestId: viewer,
+      basis,
+      action: {
+        kind: "choose",
+        decision: "search-dest",
+        response: {
+          kind: "search-to-destination",
+          object: null,
+          battlefield: true,
+        },
+      },
+    }).success,
+  ).toBe(false);
+  expect(
+    validPlayerChoice(
+      searchOffer,
+      playerCommandSchema.parse({
+        requestId: viewer,
+        basis,
+        action: {
+          kind: "choose",
+          decision: "search-dest",
+          response: { kind: "objects", objects: ["forest-1"] },
+        },
+      }),
+      viewer!,
+      roster,
+    ),
+  ).toBe(false);
+
+  // 3. TriggerModes.allowRepeat and MadnessCast.allowsX
+  const triggerModesOffer = playerDecisionSchema.parse({
+    basis,
+    decision: "trigger-modes-1",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "modes",
+    deadlineAt: null,
+    domain: {
+      kind: "trigger-modes",
+      minimum: 1,
+      maximum: 2,
+      distinctTargets: false,
+      allowRepeat: true,
+      modes: [
+        { index: 0, targetRequired: false, targets: [] },
+        { index: 1, targetRequired: false, targets: [] },
+      ],
+    },
+  });
+  expect(validPlayerDecision(triggerModesOffer, basis, viewer!, roster)).toBe(true);
+
+  const madnessOffer = playerDecisionSchema.parse({
+    basis,
+    decision: "madness-1",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "optional-effect",
+    deadlineAt: null,
+    domain: {
+      kind: "madness-cast",
+      allowsX: true,
+      spell: "spell-1",
+      generic: "0",
+      required: [],
+      targetRequired: false,
+      targets: [],
+    },
+  });
+  expect(validPlayerDecision(madnessOffer, basis, viewer!, roster)).toBe(true);
+  const madnessWithX = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "choose",
+      decision: "madness-1",
+      response: {
+        kind: "madness-cast",
+        chosenX: "3",
+        target: null,
+        payment: null,
+      },
+    },
+  });
+  expect(validPlayerChoice(madnessOffer, madnessWithX, viewer!, roster)).toBe(true);
+  const madnessNoXOffer = playerDecisionSchema.parse({
+    ...madnessOffer,
+    domain: {
+      kind: "madness-cast",
+      spell: "spell-1",
+      generic: "0",
+      required: [],
+      targetRequired: false,
+      targets: [],
+    },
+  });
+  expect(validPlayerChoice(madnessNoXOffer, madnessWithX, viewer!, roster)).toBe(false);
 });
