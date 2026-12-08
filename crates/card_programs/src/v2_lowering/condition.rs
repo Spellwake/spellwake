@@ -5800,9 +5800,44 @@ pub(crate) fn lower_resolution_condition(
             ))?;
             Ok(iter.fold(first, rc_or))
         }
+        v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn { player, filter } => {
+            let rp = match player {
+                v2::PlayerRef::You => ResolvingPlayer::Controller,
+                v2::PlayerRef::ActivePlayer => ResolvingPlayer::ActivePlayer,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:wave3-player-choice-condition",
+                    ));
+                }
+            };
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ControlledCreatureAttackedAloneThisTurn {
+                    player: rp,
+                    filter: Box::new(ef),
+                },
+            )))
+        }
+        v2::ConditionExpr::BountyTargetDealtCombatDamageThisTurn(kind) => {
+            let mapped = match kind {
+                v2::BountyTargetKind::NearestOpponentLeft => {
+                    spellwake_engine::program::BountyTargetKind::NearestOpponentLeft
+                }
+                v2::BountyTargetKind::NearestOpponentRight => {
+                    spellwake_engine::program::BountyTargetKind::NearestOpponentRight
+                }
+                v2::BountyTargetKind::MostLifeOrTied => {
+                    spellwake_engine::program::BountyTargetKind::MostLifeOrTied
+                }
+                v2::BountyTargetKind::MostCardsInHandOrTied => {
+                    spellwake_engine::program::BountyTargetKind::MostCardsInHandOrTied
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::BountyTargetDealtCombatDamageThisTurn(mapped),
+            )))
+        }
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
-        | v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn { .. }
-        | v2::ConditionExpr::BountyTargetDealtCombatDamageThisTurn(_)
         | v2::ConditionExpr::ObjectArtBy { .. }
         | v2::ConditionExpr::ObjectHasWatermark { .. }
         | v2::ConditionExpr::ControlDistinctCreaturesFromList { .. }

@@ -7432,6 +7432,17 @@ pub(super) fn match_trigger_event(
                         }
                     }
                 }
+                PlayerTriggerAction::TookInitiative => {
+                    if let RulesOccurrence::TookInitiative { player: actor } = value
+                        && player_matches(*relation, controller, *actor, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*actor),
+                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                        });
+                    }
+                }
                 PlayerTriggerAction::AssembledContraption => {
                     if let RulesOccurrence::ContraptionAssembled {
                         player: actor,

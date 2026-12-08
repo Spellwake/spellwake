@@ -562,11 +562,15 @@ pub(super) fn try_parse_extended_post_modifier(
             ControllerRelation::EnchantedPlayer,
         ),
         (
-            &[&["a", "player", "casts"], &["players", "cast"]],
+            &[&["a", "player", "casts"]],
             ControllerRelation::ActivePlayer,
         ),
         (&[&["you", "already", "control"]], ControllerRelation::You),
     ];
+    if ts.eat_phrase(&["players", "cast"]) {
+        // Any player's cast spells: leave `flt.controller = None` (distinct from ActivePlayer).
+        return Ok(true);
+    }
     if let Some(ctrl) = eat_phrase_groups(ts, CTRL_REL_1) {
         flt.controller = Some(ctrl);
         return Ok(true);

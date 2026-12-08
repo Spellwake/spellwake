@@ -562,11 +562,11 @@ pub use trigger_spec::{
     TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
-    AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,
-    MatchObjectRef, ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric,
-    PlayerStatExpr, QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate,
-    StickerMetadataQuery, TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery,
-    UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
+    AttachedCountKind, BountyTargetKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind,
+    ManaSourceTrait, MatchObjectRef, ObjectStatKind, OpponentTurnStat, PhaseCheck,
+    PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr, SourceZoneKind,
+    StatAggregate, StickerMetadataQuery, TrackedPlayerStat, TurnEventAggregate, TurnEventMetric,
+    TurnEventQuery, UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -2070,6 +2070,8 @@ pub enum TemporaryRuleKind {
         extra: Option<Box<ZoneReplacementExtra>>,
     },
     DamageCantBePrevented,
+    /// CR 702.179: Temporary/permanent speed cap override (`Max speed is N`).
+    MaxSpeedCap(u8),
     /// Temporary exile replacement when matching permanents die or leave the battlefield,
     /// or when matching spells cast by `players` would be put into a graveyard on resolution.
     ExileReplacement {
@@ -2527,7 +2529,7 @@ impl TemporaryRuleKind {
                         .as_deref()
                         .is_some_and(crate::toolbox::ConditionExpr::uses_target)
             }
-            Self::DamageCantBePrevented => false,
+            Self::DamageCantBePrevented | Self::MaxSpeedCap(_) => false,
             Self::IgnoreShroudForPlayer { .. } => false,
             Self::PayCostAnyTimeAsInstant { action, .. } => matches!(
                 action,
@@ -8766,7 +8768,8 @@ impl ExecutableBody {
                                             }
                                             StaticContinuousAbility::CharacteristicDefining { .. }
                                             | StaticContinuousAbility::CommandZoneActive { .. }
-                    | StaticContinuousAbility::PregameRule { .. }
+                                            | StaticContinuousAbility::PregameRule { .. }
+                                            | StaticContinuousAbility::SupplementalRule { .. }
                                             | StaticContinuousAbility::Companion { .. }
                                             | StaticContinuousAbility::CommanderDeckRule { .. }
                                             | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -10855,6 +10858,12 @@ impl ExecutableBody {
                 }
                 players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
+            TemporaryRuleKind::MaxSpeedCap(cap) => {
+                if *cap == 0 {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                None
+            }
             TemporaryRuleKind::IgnoreShroudForPlayer { target, player, .. } => {
                 target
                     .validate_vocabulary(vocabulary)
@@ -11270,6 +11279,7 @@ impl ExecutableBody {
                     StaticContinuousAbility::CharacteristicDefining { .. }
                     | StaticContinuousAbility::CommandZoneActive { .. }
                     | StaticContinuousAbility::PregameRule { .. }
+                    | StaticContinuousAbility::SupplementalRule { .. }
                     | StaticContinuousAbility::Companion { .. }
                     | StaticContinuousAbility::CommanderDeckRule { .. }
                     | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -12497,6 +12507,8 @@ pub enum SupplementalSubtype {
     Fire,
     // Non-CR conspiracy subtypes
     SecretMission,
+    // CR 309 dungeon subtypes
+    Undercity,
 }
 
 impl SupplementalSubtype {
@@ -12536,6 +12548,7 @@ impl SupplementalSubtype {
             Self::ElementalSpell => "Elemental",
             Self::Fire => "Fire",
             Self::SecretMission => "Secret Mission",
+            Self::Undercity => "Undercity",
         }
     }
 
@@ -12629,6 +12642,15 @@ impl SupplementalSubtype {
     pub fn from_conspiracy_phrase(phrase: &str) -> Option<Self> {
         match phrase.trim() {
             "Secret Mission" => Some(Self::SecretMission),
+            _ => None,
+        }
+    }
+
+    /// Match a CR 309 dungeon subtype token.
+    #[must_use]
+    pub fn from_dungeon_token(token: &str) -> Option<Self> {
+        match token {
+            "Undercity" => Some(Self::Undercity),
             _ => None,
         }
     }

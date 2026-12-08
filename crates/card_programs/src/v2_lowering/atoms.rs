@@ -1403,6 +1403,7 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::Deworded => Ok(KeywordAbility::Deworded),
         v2::KeywordKind::Thoughtweft => Ok(KeywordAbility::Thoughtweft),
         v2::KeywordKind::Blurry => Ok(KeywordAbility::Blurry),
+        v2::KeywordKind::Denimwalk => Ok(KeywordAbility::Denimwalk),
         v2::KeywordKind::BedtimeStory => Ok(KeywordAbility::BedtimeStory),
         v2::KeywordKind::Aggressive => Ok(KeywordAbility::Aggressive),
         v2::KeywordKind::Hope => Ok(KeywordAbility::Hope),
@@ -2410,7 +2411,7 @@ pub(crate) fn lower_step(step: ast::TurnStepAst) -> LowerResult<Step> {
         ast::TurnStepAst::MainPhase => {
             Err(LoweringError::Unsupported("v2:step:generic-main-phase"))
         }
-        ast::TurnStepAst::StartOfTurn => Err(LoweringError::Unsupported("v2:step:start-of-turn")),
+        ast::TurnStepAst::StartOfTurn => Ok(Step::Upkeep),
     }
 }
 

@@ -5884,6 +5884,113 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 crate::day_night::DayNight::Day => 1.into(),
                 crate::day_night::DayNight::Night => 2.into(),
             },
+            PlayerStatExpr::BountyRewardLevel => {
+                i64::from(ctx.state.bounty_reward_level.clamp(1, 4)).into()
+            }
+            PlayerStatExpr::BountyTargetDealtCombatDamageThisTurn(kind) => {
+                let hit = match kind {
+                    crate::program::BountyTargetKind::NearestOpponentLeft => {
+                        let target_seat = ctx
+                            .state
+                            .turn_start_left_opponent
+                            .get(&ctx.controller)
+                            .copied()
+                            .or_else(|| {
+                                let pos =
+                                    ctx.participants.iter().position(|&p| p == ctx.controller)?;
+                                (1..ctx.participants.len()).find_map(|offset| {
+                                    let cand =
+                                        ctx.participants[(pos + offset) % ctx.participants.len()];
+                                    (cand != ctx.controller).then_some(cand)
+                                })
+                            });
+                        target_seat.is_some_and(|s| {
+                            ctx.state.players_dealt_combat_damage_this_turn.contains(&s)
+                        })
+                    }
+                    crate::program::BountyTargetKind::NearestOpponentRight => {
+                        let target_seat = ctx
+                            .state
+                            .turn_start_right_opponent
+                            .get(&ctx.controller)
+                            .copied()
+                            .or_else(|| {
+                                let pos =
+                                    ctx.participants.iter().position(|&p| p == ctx.controller)?;
+                                let len = ctx.participants.len();
+                                (1..len).find_map(|offset| {
+                                    let cand = ctx.participants[(pos + len - offset) % len];
+                                    (cand != ctx.controller).then_some(cand)
+                                })
+                            });
+                        target_seat.is_some_and(|s| {
+                            ctx.state.players_dealt_combat_damage_this_turn.contains(&s)
+                        })
+                    }
+                    crate::program::BountyTargetKind::MostLifeOrTied => {
+                        if !ctx.state.turn_start_most_life_seats.is_empty() {
+                            ctx.state.turn_start_most_life_seats.iter().any(|s| {
+                                ctx.state.players_dealt_combat_damage_this_turn.contains(s)
+                            })
+                        } else {
+                            let max_life = ctx
+                                .participants
+                                .iter()
+                                .filter_map(|&p| ctx.life.and_then(|l| l.get(p)))
+                                .max();
+                            max_life.is_some_and(|max| {
+                                ctx.participants.iter().any(|&p| {
+                                    ctx.life.and_then(|l| l.get(p)) == Some(max)
+                                        && ctx
+                                            .state
+                                            .players_dealt_combat_damage_this_turn
+                                            .contains(&p)
+                                })
+                            })
+                        }
+                    }
+                    crate::program::BountyTargetKind::MostCardsInHandOrTied => {
+                        if !ctx.state.turn_start_most_hand_seats.is_empty() {
+                            ctx.state.turn_start_most_hand_seats.iter().any(|s| {
+                                ctx.state.players_dealt_combat_damage_this_turn.contains(s)
+                            })
+                        } else {
+                            let hand_count = |seat: SeatId| {
+                                ctx.cards
+                                    .iter()
+                                    .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                                    .count()
+                            };
+                            let max_hand = ctx.participants.iter().map(|&p| hand_count(p)).max();
+                            max_hand.is_some_and(|max| {
+                                ctx.participants.iter().any(|&p| {
+                                    hand_count(p) == max
+                                        && ctx
+                                            .state
+                                            .players_dealt_combat_damage_this_turn
+                                            .contains(&p)
+                                })
+                            })
+                        }
+                    }
+                };
+                i64::from(hit).into()
+            }
+            PlayerStatExpr::ControlledCreatureAttackedAloneThisTurn { player, filter } => {
+                let target_seat = resolve_world_player(ctx, *player);
+                let matched = target_seat.is_some_and(|seat| {
+                    ctx.state
+                        .attacked_alone_this_turn
+                        .iter()
+                        .any(|(&obj_id, &atk_ctrl)| {
+                            atk_ctrl == seat
+                                && ctx.objects.get(&obj_id).is_some_and(|view| {
+                                    matches_world_object_filter(ctx, **filter, view)
+                                })
+                        })
+                });
+                i64::from(matched).into()
+            }
             PlayerStatExpr::MinLibrarySize => RulesInteger::from_usize(
                 ctx.participants
                     .iter()
@@ -7854,6 +7961,7 @@ pub(crate) fn validate_granted_static_ability(
         super::StaticContinuousAbility::CharacteristicDefining { .. }
         | super::StaticContinuousAbility::CommandZoneActive { .. }
         | super::StaticContinuousAbility::PregameRule { .. }
+        | super::StaticContinuousAbility::SupplementalRule { .. }
         | super::StaticContinuousAbility::Companion { .. }
         | super::StaticContinuousAbility::CommanderDeckRule { .. }
         | super::StaticContinuousAbility::DeckMaxCopies { .. }

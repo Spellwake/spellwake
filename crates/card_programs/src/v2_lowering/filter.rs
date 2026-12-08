@@ -9312,6 +9312,7 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         | v2::KeywordKind::Spark
         | v2::KeywordKind::AlphaStrike
         | v2::KeywordKind::Blurry
+        | v2::KeywordKind::Denimwalk
         | v2::KeywordKind::Rangeling
         | v2::KeywordKind::SuperHaste
         | v2::KeywordKind::ArtMenace

@@ -5158,6 +5158,10 @@ pub(crate) fn apply_face_keyword(
             program.printed_keywords.insert(KeywordAbility::Blurry);
             Ok(())
         }
+        v2::KeywordKind::Denimwalk if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Denimwalk);
+            Ok(())
+        }
         v2::KeywordKind::BedtimeStory if spec.param.is_none() => {
             program
                 .printed_keywords
@@ -5653,6 +5657,12 @@ fn lower_landwalk_filter(flt: &v2::ObjectFilter) -> LowerResult<KeywordAbility> 
             && flt.forbidden_supertypes.is_empty()
         {
             return Ok(KeywordAbility::ArtifactLandwalk);
+        }
+        if types == AstCardTypeMask::PLANESWALKER
+            && flt.required_supertypes.is_empty()
+            && flt.forbidden_supertypes.is_empty()
+        {
+            return Ok(KeywordAbility::Planeswalkerwalk);
         }
         if types == AstCardTypeMask::LAND {
             if flt.required_supertypes.is_empty()

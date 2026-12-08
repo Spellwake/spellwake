@@ -7255,7 +7255,7 @@ fn lower_player_action_trigger(
             PlayerTriggerAction::SetSchemeInMotion { non_ongoing_only },
         ),
         v2::PlayerTriggerKind::TakeInitiative => {
-            return Err(LoweringError::Unsupported("v2:trigger:take-initiative"));
+            player_action_spec(scope, PlayerTriggerAction::TookInitiative)
         }
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))

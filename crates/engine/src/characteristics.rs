@@ -292,6 +292,22 @@ pub(crate) struct CharacteristicState {
     pub(crate) eot_chosen_artists: BTreeMap<ObjectId, BTreeSet<String>>,
     /// Players currently wearing glasses (Unstable: `Blurry`).
     pub wearing_glasses_seats: BTreeSet<SeatId>,
+    /// Players currently wearing denim (Unglued: `Denimwalk`).
+    pub wearing_denim_seats: BTreeSet<SeatId>,
+    /// Current Commander Bounty (`Wanted!`) reward level (`1..=4`).
+    pub bounty_reward_level: u8,
+    /// Whether the active Commander Bounty was claimed during the current turn.
+    pub bounty_claimed_this_turn: bool,
+    /// Creatures that attacked alone this turn, mapped to their controller when declared.
+    pub(crate) attacked_alone_this_turn: BTreeMap<ObjectId, SeatId>,
+    /// Snapshot of player(s) with the most life (or tied) as the current turn began.
+    pub turn_start_most_life_seats: BTreeSet<SeatId>,
+    /// Snapshot of player(s) with the most cards in hand (or tied) as the current turn began.
+    pub turn_start_most_hand_seats: BTreeSet<SeatId>,
+    /// Snapshot of each player's nearest opponent to their left as the current turn began.
+    pub turn_start_left_opponent: BTreeMap<SeatId, SeatId>,
+    /// Snapshot of each player's nearest opponent to their right as the current turn began.
+    pub turn_start_right_opponent: BTreeMap<SeatId, SeatId>,
     /// Snapshot of players wearing glasses when a spell with `Blurry` was cast, keyed by ObjectId.
     pub(crate) blurry_cast_glasses_seats: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Set when the next additional combat phase is created by `KeywordAbility::Aggressive`.
@@ -867,6 +883,14 @@ impl Default for CharacteristicState {
             named_cards: BTreeMap::new(),
             eot_chosen_artists: BTreeMap::new(),
             wearing_glasses_seats: BTreeSet::new(),
+            wearing_denim_seats: BTreeSet::new(),
+            bounty_reward_level: 1,
+            bounty_claimed_this_turn: false,
+            attacked_alone_this_turn: BTreeMap::new(),
+            turn_start_most_life_seats: BTreeSet::new(),
+            turn_start_most_hand_seats: BTreeSet::new(),
+            turn_start_left_opponent: BTreeMap::new(),
+            turn_start_right_opponent: BTreeMap::new(),
             blurry_cast_glasses_seats: BTreeMap::new(),
             aggressive_only_next_combat: false,
             current_combat_aggressive_only: false,
@@ -2114,6 +2138,7 @@ impl CharacteristicState {
         self.dealt_damage_by_source_this_turn.clear();
         self.cycled_or_discarded_objects_this_turn.clear();
         self.declared_attackers_this_turn.clear();
+        self.attacked_alone_this_turn.clear();
         self.greatest_damage_dealt_to_creature_this_turn = 0;
         self.permanent_entered_face_down_this_turn.clear();
         self.exhaust_activated_this_turn.clear();

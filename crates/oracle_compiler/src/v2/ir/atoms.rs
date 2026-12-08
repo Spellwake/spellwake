@@ -407,6 +407,8 @@ pub enum KeywordKind {
     AlphaStrike,
     /// Un-set (`Blurry Beeble`): blurry evasion keyword.
     Blurry,
+    /// Un-set (`Hurloon Wrangler`): denimwalk evasion keyword.
+    Denimwalk,
     /// Un-set (`Nearby Planet`): has every land type (rangeling).
     Rangeling,
     /// Un-set (`Rocket-Powered Turbo Slug`): super haste keyword.

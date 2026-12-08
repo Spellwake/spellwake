@@ -364,6 +364,15 @@ pub enum PhaseCheck {
 }
 
 /// Turn-history statistic checked across active opponents.
+/// Turn-start Commander Bounty (`Wanted!`) target player selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BountyTargetKind {
+    NearestOpponentLeft,
+    NearestOpponentRight,
+    MostLifeOrTied,
+    MostCardsInHandOrTied,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpponentTurnStat {
     Discarded,
@@ -465,6 +474,17 @@ pub enum PlayerStatExpr {
     OpponentStatThisTurn(OpponentTurnStat),
     /// Global day/night state: `0 = Neither`, `1 = Day`, `2 = Night`.
     DayNightState,
+    /// Current Commander Bounty (`Wanted!`) reward level (`1..=4`).
+    BountyRewardLevel,
+    /// `1` if the turn-start Commander Bounty target player (`kind`) was dealt combat damage
+    /// this turn, otherwise `0`.
+    BountyTargetDealtCombatDamageThisTurn(BountyTargetKind),
+    /// `1` if a permanent matching `filter` controlled by `player` attacked alone this turn,
+    /// otherwise `0`.
+    ControlledCreatureAttackedAloneThisTurn {
+        player: ResolvingPlayer,
+        filter: Box<ObjectFilter>,
+    },
     /// Minimum number of cards in any active participant's library.
     MinLibrarySize,
     OpponentsLifeLostThisTurn,
@@ -4103,6 +4123,9 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentMaxCounter(_)
                 | PlayerStatExpr::OpponentStatThisTurn(_)
                 | PlayerStatExpr::DayNightState
+                | PlayerStatExpr::BountyRewardLevel
+                | PlayerStatExpr::BountyTargetDealtCombatDamageThisTurn(_)
+                | PlayerStatExpr::ControlledCreatureAttackedAloneThisTurn { .. }
                 | PlayerStatExpr::MinLibrarySize
                 | PlayerStatExpr::OpponentsLifeLostThisTurn
                 | PlayerStatExpr::CardsDrawnThisTurn

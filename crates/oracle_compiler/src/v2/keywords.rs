@@ -238,6 +238,7 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         "interplanar" => KeywordKind::Interplanar,
         "spark" => KeywordKind::Spark,
         "blurry" => KeywordKind::Blurry,
+        "denimwalk" => KeywordKind::Denimwalk,
         "rangeling" => KeywordKind::Rangeling,
         "morph" => KeywordKind::Morph,
         "megamorph" => KeywordKind::Megamorph,
@@ -418,8 +419,12 @@ fn parse_landwalk_prefix(
             flt.any_types = CardTypeMask::LAND;
         }
         other => {
-            let sub = vocab.lookup_subtype(other)?;
-            flt.subtypes.push(sub.to_string());
+            if let Some(ct) = lookup_card_type(other) {
+                flt.any_types = ct;
+            } else {
+                let sub = vocab.lookup_subtype(other)?;
+                flt.subtypes.push(sub.to_string());
+            }
         }
     }
     if let Some(m) = mod_word {

@@ -1063,6 +1063,9 @@ pub enum RulesOccurrence {
     CityBlessingGained {
         player: SeatId,
     },
+    TookInitiative {
+        player: SeatId,
+    },
     DayNightChanged {
         before: crate::day_night::DayNight,
         after: crate::day_night::DayNight,

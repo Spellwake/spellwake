@@ -830,6 +830,10 @@ pub enum KeywordAbility {
     Thoughtweft,
     /// Unstable (`Blurry Beeble`): can be blocked only if defending player was wearing glasses as it was cast.
     Blurry,
+    /// Unglued (`Hurloon Wrangler`): can't be blocked as long as defending player is wearing denim.
+    Denimwalk,
+    /// Playtest (`Plain Walker`): can't be blocked as long as defending player controls a planeswalker.
+    Planeswalkerwalk,
     /// Playtest (`Night of the Flying Merfolk`): Saga enters without a lore counter and gains a lore
     /// counter at the beginning of its controller's end step instead of precombat main phase.
     BedtimeStory,

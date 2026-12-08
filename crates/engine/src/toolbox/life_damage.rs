@@ -696,6 +696,9 @@ pub enum PlayerDesignationOp {
     SetDayNight(DayNight),
     /// Take the initiative and venture into Undercity (CR 725).
     TakeInitiative,
+    /// Claim the active Commander Bounty (`Wanted!`), resetting reward level to 1 and marking
+    /// the bounty as claimed this turn.
+    ClaimBounty,
     /// The Ring tempts you (CR 701.52).
     RingTemptsYou,
     /// Planeswalk to a new plane (CR 701.25).

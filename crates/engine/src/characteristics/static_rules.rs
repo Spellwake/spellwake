@@ -73,6 +73,56 @@ pub enum PregameRule {
     },
 }
 
+/// Typed Commander Bounty variant rule (`Wanted!` back face).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BountyVariantRuleKind {
+    PregameDeckSetup { min_unique: u8 },
+    RevealOnStartingPlayersNthTurn(u8),
+    ClaimDuringYourTurn,
+    OfferNextOrRestockEachTurn,
+    EscalateIfUnclaimedLastTurn,
+}
+
+/// One reward level row on a Commander Bounty `Wanted!` card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BountyRewardLevelSpec {
+    pub level: u8,
+    pub is_max: bool,
+    pub body: Box<crate::program::ExecutableBody>,
+}
+
+/// Typed supplemental/variant static rule for dungeons, speed caps, day/night reference cards,
+/// co-op Boss extra plays, and Commander Bounty `Wanted!` rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SupplementalVariantRule {
+    /// CR 309: Entry restriction requiring a specific venture action to enter this dungeon (`Undercity`).
+    EnterDungeonOnlyVia(super::DungeonId),
+    /// CR 702.179: Maximum speed cap (`Max speed is N`).
+    MaxSpeedCap(u8),
+    /// CR 730.2: Turn-based day/night state transition effect (`As it becomes day/night, ...`).
+    OnDayNightTransition {
+        becomes_night: bool,
+        body: Box<crate::program::ExecutableBody>,
+    },
+    /// CR 730.2b: Permanents with daybound enter the battlefield nightbound.
+    PermanentsEnterNightbound,
+    /// CR 730.2a: Turn-based day/night shift threshold rule.
+    DayNightShiftRule {
+        min_spells: Option<u8>,
+        max_spells: Option<u8>,
+        becomes_night: bool,
+    },
+    /// Co-op PvE / variant rule: `player` plays `extra` additional card(s) each turn.
+    AdditionalCardPlay {
+        player: crate::toolbox::PlayerSelector,
+        extra: u8,
+    },
+    /// Commander Bounty variant (`Wanted!`): deck setup and turn-based bounty offering/escalation rules.
+    BountyVariantRule(BountyVariantRuleKind),
+    /// Commander Bounty variant (`Wanted!`): escalating reward levels 1..=N.
+    BountyRewardLevels(Vec<BountyRewardLevelSpec>),
+}
+
 /// Summary of a starting-deck card checked against a [`CompanionConstraint`] (CR 702.139a).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionDeckCard {
@@ -2220,6 +2270,12 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         rule: PregameRule,
     },
+    /// Supplemental / variant reference rule (Undercity entry restriction, Max speed cap,
+    /// Day/Night rules, Boss extra card plays, Commander Bounty `Wanted!` rules).
+    SupplementalRule {
+        id: StaticAbilityId,
+        rule: Box<SupplementalVariantRule>,
+    },
     /// CR 702.139a: Companion starting-deck constraint.
     Companion {
         id: StaticAbilityId,
@@ -2472,6 +2528,7 @@ impl StaticContinuousAbility {
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
             | Self::PregameRule { id, .. }
+            | Self::SupplementalRule { id, .. }
             | Self::Companion { id, .. }
             | Self::CommanderDeckRule { id, .. }
             | Self::DeckMaxCopies { id, .. }
@@ -2514,6 +2571,7 @@ impl StaticContinuousAbility {
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
             | Self::PregameRule { id, .. }
+            | Self::SupplementalRule { id, .. }
             | Self::Companion { id, .. }
             | Self::CommanderDeckRule { id, .. }
             | Self::DeckMaxCopies { id, .. }
@@ -2550,6 +2608,7 @@ impl StaticContinuousAbility {
             Self::CharacteristicDefining { .. }
             | Self::CommandZoneActive { .. }
             | Self::PregameRule { .. }
+            | Self::SupplementalRule { .. }
             | Self::Companion { .. }
             | Self::CommanderDeckRule { .. }
             | Self::DeckMaxCopies { .. }
@@ -2684,6 +2743,7 @@ impl StaticContinuousAbility {
                 | Self::DynamicCardCopy { .. }
                 | Self::AsYouCascade { .. }
                 | Self::PregameRule { .. }
+                | Self::SupplementalRule { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -3775,6 +3835,21 @@ impl StaticContinuousAbility {
                         filter
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    _ => {}
+                }
+                return Ok(());
+            }
+            Self::SupplementalRule { rule, .. } => {
+                match rule.as_ref() {
+                    SupplementalVariantRule::MaxSpeedCap(0) => {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    SupplementalVariantRule::AdditionalCardPlay { extra: 0, .. } => {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    SupplementalVariantRule::BountyRewardLevels(levels) if levels.is_empty() => {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
                     }
                     _ => {}
                 }

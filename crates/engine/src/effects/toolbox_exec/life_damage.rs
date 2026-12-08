@@ -1957,6 +1957,10 @@ impl EffectWindow {
             PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed) => {
                 self.resolve_speed(entry, index, ctx.append)?;
             }
+            PlayerMutation::Designation(PlayerDesignationOp::ClaimBounty) => {
+                self.characteristics.bounty_claimed_this_turn = true;
+                self.characteristics.bounty_reward_level = 1;
+            }
             PlayerMutation::Designation(PlayerDesignationOp::StartSpeedIfNone) => {
                 for seat in seats {
                     if self.speed(seat) == 0 {
