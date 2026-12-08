@@ -353,8 +353,9 @@ impl AiRuntimeService {
                 continue;
             }
 
-            // Deterministic <1 ms fast-pass: when holding priority with zero legal land plays,
-            // zero castable spells, and zero activatable non-mana abilities, passing is forced.
+            // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
+            // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
+            // land play, spell from any zone, activated ability, or special action.
             if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
                 let cmd = PlayerCommand {
                     request_id: Uuid::new_v4(),
@@ -672,12 +673,38 @@ fn summarize_plan(plan: &AiActionPlan) -> String {
     match plan {
         AiActionPlan::Single(cmd) => match &cmd.action {
             PlayerAction::Pass {} => "pass".to_owned(),
-            PlayerAction::PlayLand { .. } => "play-land".to_owned(),
-            PlayerAction::ActivateMana { .. } => "activate-mana".to_owned(),
+            PlayerAction::PlayLand { .. }
+            | PlayerAction::PlayLandWithEntryColor { .. }
+            | PlayerAction::PlayLandWithEntryReveal { .. } => "play-land".to_owned(),
+            PlayerAction::ActivateMana { .. }
+            | PlayerAction::ActivateManaWithCostObjects { .. }
+            | PlayerAction::ActivateManaForPlayer { .. }
+            | PlayerAction::ActivateManaWithPayment { .. }
+            | PlayerAction::ActivateHybridMana { .. }
+            | PlayerAction::ActivateManaWithBundle { .. } => "activate-mana".to_owned(),
             PlayerAction::CastUntargeted { .. } => "cast-untargeted".to_owned(),
             PlayerAction::CastTargeted { .. } => "cast-targeted".to_owned(),
+            PlayerAction::CastWithResources { .. } => "cast-with-resources".to_owned(),
+            PlayerAction::CastFaceDown { .. } => "cast-face-down".to_owned(),
+            PlayerAction::TurnFaceUp { .. } => "turn-face-up".to_owned(),
+            PlayerAction::Plot { .. } => "plot".to_owned(),
+            PlayerAction::Foretell { .. } => "foretell".to_owned(),
+            PlayerAction::Suspend { .. } => "suspend".to_owned(),
+            PlayerAction::Cycle { .. } => "cycle".to_owned(),
+            PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
+            PlayerAction::Transmute { .. } => "transmute".to_owned(),
+            PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
+            PlayerAction::ActivateAbility { .. }
+            | PlayerAction::ActivateUntargetedAbility { .. }
+            | PlayerAction::ActivateWithCreatures { .. }
+            | PlayerAction::ActivateWithCostObjects { .. }
+            | PlayerAction::ActivateEmblem { .. }
+            | PlayerAction::ActivatePermanentTargets { .. }
+            | PlayerAction::ActivateUntargetedX { .. }
+            | PlayerAction::ActivateLoyaltyX { .. }
+            | PlayerAction::ActivateModalAbility { .. } => "activate-ability".to_owned(),
             PlayerAction::Choose { .. } => "choose".to_owned(),
-            _ => "action".to_owned(),
+            PlayerAction::Concede {} => "concede".to_owned(),
         },
         AiActionPlan::CastBatch(cmds) => format!("cast-batch({} steps)", cmds.len()),
     }
