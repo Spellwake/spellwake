@@ -783,13 +783,32 @@ impl EffectWindow {
                     .unwrap_or_default()
             });
         self.record_mana_source_traits(recipient, source, &produced, &source_traits);
+        let all_players_add = self.has_all_players_add_mana(&before.evaluated);
         let production = self.credit_mana(
             source,
             ability,
             (controller, recipient),
-            produced,
-            restriction,
+            produced.clone(),
+            restriction.clone(),
         );
+        if all_players_add {
+            let other_seats: Vec<SeatId> = self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&s| s != recipient)
+                .collect();
+            for other in other_seats {
+                let _ = self.credit_mana(
+                    source,
+                    ability,
+                    (controller, other),
+                    produced.clone(),
+                    restriction.clone(),
+                );
+            }
+        }
         let total_mana_produced = production
             .produced
             .values()
@@ -1724,6 +1743,15 @@ impl EffectWindow {
             amount,
         )?;
         loop {
+            let draw_from_anywhere = before_evaluated.controlled_rules(player, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::DrawFromAnywhereInLibrary,
+                        ..
+                    }
+                )
+            }) > 0;
             let draw_from_bottom = before_evaluated.controlled_rules(player, |rule| {
                 matches!(
                     rule,
@@ -1733,7 +1761,14 @@ impl EffectWindow {
                     }
                 )
             }) > 0;
-            match batch.next_draw_with_bottom(draw_from_bottom)? {
+            let progress = if draw_from_anywhere
+                && let Some(chosen_card) = self.preferred_library_draw.remove(&player)
+            {
+                batch.next_draw_specific(chosen_card)?
+            } else {
+                batch.next_draw_with_bottom(draw_from_bottom)?
+            };
+            match progress {
                 DrawBatchProgress::Drawn {
                     before,
                     next,
@@ -1879,6 +1914,20 @@ impl EffectWindow {
                                                         }
                                                         crate::program::TriggerPlayerScope::Specific(seat) => {
                                                             *seat == Some(player)
+                                                        }
+                                                        crate::program::TriggerPlayerScope::ExiledCardOwner => {
+                                                            current
+                                                                .characteristics
+                                                                .linked_exiles
+                                                                .get(&source.object)
+                                                                .is_some_and(|exiled| {
+                                                                    exiled.iter().any(|&id| {
+                                                                        current
+                                                                            .cards
+                                                                            .get(id)
+                                                                            .is_some_and(|c| c.owner() == player)
+                                                                    })
+                                                                })
                                                         }
                                                     }
                                                 }

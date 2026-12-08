@@ -3004,9 +3004,15 @@ pub(crate) fn lower_activation_restrictions(
             v2::ActivationRestriction::Or(_, _) => {
                 return Err(LoweringError::Unsupported("v2:stage4c:restriction:or"));
             }
-            v2::ActivationRestriction::TimeOfDay { .. } | v2::ActivationRestriction::AnyZone => {
-                return Err(LoweringError::Unsupported("v2:restriction:time-of-day"));
+            v2::ActivationRestriction::TimeOfDay {
+                from_sunrise_to_sunset,
+            } => {
+                ctx.require_tabletop_honor_system()?;
+                EngineActivationRestriction::TabletopHonorTimeOfDay {
+                    daytime: *from_sunrise_to_sunset,
+                }
             }
+            v2::ActivationRestriction::AnyZone => EngineActivationRestriction::AnyZone,
         };
         combined = Some(combine_restrictions(combined, lowered));
     }

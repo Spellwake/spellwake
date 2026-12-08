@@ -1954,9 +1954,16 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
-        v2::Effect::ChooseBodyPart { chooser, part, .. } => {
+        v2::Effect::ChooseBodyPart {
+            chooser,
+            owner,
+            part,
+        } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            if *owner == v2::PlayerRef::EnchantedPlayer {
+                ctx.last_player_target = Some(ResolvingPlayer::EnchantedPlayer);
+            }
             emit_honor_text(ps, format!("Choose a {part:?}"), acc, ctx)?;
             Ok(())
         }
@@ -2376,12 +2383,13 @@ pub(crate) fn lower_wave5_effect(
         v2::Effect::ChooseUnchosenCreatureKeywordToday { chooser } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
-            emit_honor_text(
+            let slot = emit_honor_text(
                 ps,
                 "Choose a creature-printed keyword ability not yet chosen for this card today",
                 acc,
                 ctx,
             )?;
+            ctx.bindings.last_chosen_keyword_text_binding = Some(slot);
             Ok(())
         }
 
@@ -3355,6 +3363,105 @@ fn lower_effect_wave5_round3(
             }
             _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
         },
+        v2::Effect::SecretlyPutCountersOpponentGuesses {
+            max_counters,
+            kind,
+            guesser,
+        } => {
+            let ek = atoms::lower_counter_kind(kind)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            let secret_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(*max_counters))),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: secret_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                        spellwake_engine::toolbox::CounterOp::Add {
+                            kind: ek,
+                            amount: EngineValueExpr::BoundInt(secret_slot),
+                        },
+                    ),
+                ),
+            )));
+            let guesser_sel = if *guesser == v2::PlayerRef::AnyOpponent {
+                let guesser_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Players {
+                        selector: PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                        min: 1,
+                        max: 1,
+                        append_to: None,
+                        random: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: guesser_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                PlayerSelector::Bound(guesser_slot)
+            } else {
+                atoms::lower_player_ref(*guesser, acc, ctx)?
+            };
+            let guess_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: guesser_sel,
+                domain: PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(*max_counters))),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: guess_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.bindings.last_secret_guess_pair = Some((secret_slot, guess_slot));
+            Ok(())
+        }
+
+        v2::Effect::RollAdditionalDicePer { player, sides, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!(
+                    "Roll an additional {sides}-sided die for each qualifying item (honor system)"
+                ),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::ChooseDieResults { player, count } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_text(
+                ps,
+                format!("Choose {count} of the rolled die results (honor system)"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
 
         // All other complex wave5 variants stay strictly fail-closed until dedicated engine
         // primitives exist (zero semantic proxies, zero write-only state tracks).

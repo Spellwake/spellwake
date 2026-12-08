@@ -1084,6 +1084,10 @@ pub struct AbilityChange {
     pub cant_become_tapped_except_attacking: bool,
     /// This permanent can't leave the battlefield while this effect lasts (e.g. Xenagos Ascended).
     pub cant_leave_battlefield: bool,
+    /// This permanent can't die (indestructible, can't be sacrificed, doesn't go to graveyard for 0 toughness; e.g. Everlasting Lich).
+    pub cant_die: bool,
+    /// This permanent can't be chosen (e.g. Glimpse, the Unthinkable).
+    pub cant_be_chosen: bool,
     /// Separate instances of the triggered ability, each with its own stack entry.
     pub granted_exalted: u16,
     /// Grants the static ability that this creature cannot be blocked.
@@ -1521,6 +1525,11 @@ pub enum ResolvedPart {
     SetPower(RulesInteger),
     SetToughness(RulesInteger),
     ModifyPT(PowerToughness),
+    /// Modify power and toughness by exact half-unit increments (e.g. Assquatch `+1½/+1½`).
+    ModifyPTHalfUnits {
+        power_halves: i16,
+        toughness_halves: i16,
+    },
     SwitchPT,
 }
 impl ResolvedPart {
@@ -1555,7 +1564,7 @@ impl ResolvedPart {
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
             }
-            Self::ModifyPT(_) => CharacteristicBucket::ModifyPT,
+            Self::ModifyPT(_) | Self::ModifyPTHalfUnits { .. } => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
     }
@@ -2467,6 +2476,11 @@ pub enum StaticPart {
     /// Set each recipient's base toughness in Layer 7b, preserving power.
     SetToughness(NumericExpression),
     ModifyPT(NumericPair),
+    /// Modify each recipient's power and toughness by exact half-unit increments (e.g. Assquatch `+1½/+1½` = `(3, 3)` halves).
+    ModifyPTHalfUnits {
+        power_halves: i16,
+        toughness_halves: i16,
+    },
     /// Modify each recipient's power and toughness by `(power, toughness)` for each of its own
     /// colors (when `per_attached_equipment` is false) or for each Equipment attached to it
     /// (when `per_attached_equipment` is true, e.g. Bruenor Battlehammer).
@@ -2515,7 +2529,9 @@ impl StaticPart {
             | Self::SetPower(_)
             | Self::SetToughness(_)
             | Self::SetPTToOwnManaValue => CharacteristicBucket::SetPT,
-            Self::ModifyPT(_) | Self::ModifyPTPerOwnColor { .. } => CharacteristicBucket::ModifyPT,
+            Self::ModifyPT(_)
+            | Self::ModifyPTHalfUnits { .. }
+            | Self::ModifyPTPerOwnColor { .. } => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
     }
@@ -4059,6 +4075,14 @@ pub struct ObjectCharacteristics {
     pub cant_become_tapped_except_attacking: bool,
     /// Layer-6 ability effect prevents this permanent from leaving the battlefield.
     pub cant_leave_battlefield: bool,
+    /// Layer-6 ability effect prevents this permanent from dying (indestructible, can't be sacrificed, immune to 0-toughness SBA).
+    pub cant_die: bool,
+    /// Layer-6 ability effect prevents this permanent from being chosen.
+    pub cant_be_chosen: bool,
+    /// Active static restriction preventing controller's own spells and abilities from destroying, exiling, targeting, or causing sacrifice of this permanent (e.g. A Good Thing).
+    pub controller_effects_cant_affect: BTreeMap<SeatId, (bool, bool, bool, bool)>,
+    /// Exact half-unit remainder `(power_half, toughness_half)` in `{0, 1}` for lossless fractional P/T math (e.g. Assquatch).
+    pub pt_half_remainder: (i8, i8),
     /// Layer-6 ability effect suppresses activating abilities of this permanent.
     pub suppressed_activations: Option<ActivationSuppression>,
     /// Active static restriction lets controller activate tap/untap abilities as though this creature had haste.

@@ -576,8 +576,11 @@ impl EffectWindow {
                 hidden,
                 ..
             } => {
-                let candidates =
+                let mut candidates =
                     self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
                 let raw_min = self
                     .resolve_value_expr_with_source(controller, min, cursor, source_id)?
                     .to_usize()
@@ -843,8 +846,11 @@ impl EffectWindow {
                 allow_repeat: false,
             },
             PromptDomain::CounterKindOn { query } => {
-                let candidates =
+                let mut candidates =
                     self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
                 let mut kinds = BTreeSet::new();
                 for id in candidates {
                     kinds.extend(self.characteristics.present_permanent_counter_kinds(id));
@@ -903,8 +909,11 @@ impl EffectWindow {
                 pile_count,
                 min_per_pile,
             } => {
-                let candidates =
+                let mut candidates =
                     self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
                 ResolvedPromptDomain::Partition {
                     candidates,
                     pile_count: *pile_count,

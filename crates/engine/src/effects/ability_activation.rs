@@ -1264,6 +1264,13 @@ impl EffectWindow {
                 if !owned_or_controlled {
                     return Err(EffectError::NotAbilitySource);
                 }
+            } else if restriction.as_ref().is_some_and(|r| r.is_any_zone()) {
+                if card.owner() != actor
+                    && evaluated.get(source).and_then(|p| p.controller) != Some(actor)
+                    && !restriction.as_ref().is_some_and(|r| r.is_any_player())
+                {
+                    return Err(EffectError::NotAbilitySource);
+                }
             } else if restriction.as_ref().is_some_and(|r| r.is_only_from_exile()) {
                 if card.zone() != ObjectZone::Exile || card.owner() != actor {
                     return Err(EffectError::NotAbilitySource);
@@ -4830,7 +4837,29 @@ impl EffectWindow {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
             }
-            ActivationRestriction::Sorcery => validate_main_phase(&self.window, turn, actor)?,
+            ActivationRestriction::Sorcery => {
+                let ignore_sorcery = evaluated.objects.values().any(|perm| {
+                    perm.zone == ObjectZone::Battlefield
+                        && perm.controller.is_some_and(|rule_ctrl| {
+                            perm.active_battlefield_rules().any(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        rule: crate::characteristics::StaticModifierRule::IgnoreSorceryActivationRestriction { player },
+                                        ..
+                                    } if match player {
+                                        crate::program::PlayerRelation::Controller => rule_ctrl == actor,
+                                        crate::program::PlayerRelation::Opponent => rule_ctrl != actor,
+                                        crate::program::PlayerRelation::AnyParticipant => true,
+                                    }
+                                )
+                            })
+                        })
+                });
+                if !ignore_sorcery {
+                    validate_main_phase(&self.window, turn, actor)?;
+                }
+            }
             ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
                 return Err(TimingError::NotActivePlayer.into());
             }
@@ -5019,9 +5048,19 @@ impl EffectWindow {
                     )?;
                 }
             }
+            ActivationRestriction::TabletopHonorTimeOfDay { daytime } => {
+                let is_day = self.tabletop_honor_daytime.unwrap_or(!matches!(
+                    self.day_night(),
+                    crate::day_night::DayNight::Night
+                ));
+                if is_day != *daytime {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+            }
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
+            | ActivationRestriction::AnyZone
             | ActivationRestriction::OnlyFromStack
             | ActivationRestriction::AnywhereAnytime
             | ActivationRestriction::Instant

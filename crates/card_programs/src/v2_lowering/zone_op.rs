@@ -54,6 +54,69 @@ pub(crate) fn lower_zone_op(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     if modifiers.combined_into_one || modifiers.as_shields {
+        if modifiers.as_shields && matches!(op, v2::ZoneOpKind::Exile { .. }) {
+            let mut clean_mods = modifiers.clone();
+            clean_mods.as_shields = false;
+            clean_mods.face_down = true;
+            let start_len = acc.instructions.len();
+            lower_zone_op(
+                actor,
+                op,
+                subject,
+                from,
+                to,
+                &clean_mods,
+                except,
+                count,
+                acc,
+                ctx,
+            )?;
+            for ins in &mut acc.instructions[start_len..] {
+                if let Instruction::ZoneOp(spec) = ins
+                    && let EngineZoneDest::Exile {
+                        face_down,
+                        link_to_source,
+                        ..
+                    } = &mut spec.destination
+                {
+                    *face_down = true;
+                    *link_to_source = true;
+                }
+            }
+            return Ok(());
+        }
+        if modifiers.combined_into_one
+            && matches!(op, v2::ZoneOpKind::Move)
+            && matches!(
+                to,
+                Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Battlefield,
+                    ..
+                })
+            )
+        {
+            let mut clean_mods = modifiers.clone();
+            clean_mods.combined_into_one = false;
+            lower_zone_op(
+                actor,
+                op,
+                subject,
+                from,
+                to,
+                &clean_mods,
+                except,
+                count,
+                acc,
+                ctx,
+            )?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::LastMoved,
+                ObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::CombineIntoOne,
+                ),
+            ))));
+            return Ok(());
+        }
         return Err(LoweringError::Unsupported("v2:entry-modifiers-exotic"));
     }
     if matches!(

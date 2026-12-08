@@ -356,6 +356,8 @@ pub enum EntryOptionEffect {
     ChooseCreatureType(CreatureTypeId),
     /// Store both a chosen color and a chosen creature type for the permanent.
     ChooseColorAndCreatureType(crate::mana::ManaType, CreatureTypeId),
+    /// Store the chosen card border as the permanent's entry border choice (e.g. Ineffable Blessing).
+    ChooseBorder(CardBorderFilter),
     /// Enter with the listed permanent counters.
     PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
     /// Apply permanent characteristic parts to self as this permanent enters.
@@ -2738,6 +2740,11 @@ pub enum AttackRequirement {
     /// Each player may attack only the nearest opponent in the permanent's last chosen direction
     /// (Left or Right) and planeswalkers controlled by that opponent (Pramikon, Mystic Barrier).
     AttackOnlyChosenDirection,
+    /// Affected player can't attack with an odd (when `odd == true`) or even number of creatures (Rule with an Even Hand).
+    CantAttackWithCreatureCountParity {
+        odd: bool,
+        player: PlayerRelation,
+    },
 }
 /// A resolving effect alters combat declaration chooser rules for this combat or turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11307,6 +11314,10 @@ impl ExecutableBody {
                             | StaticModifierRule::ConvertUnspentMana { .. }
                             | StaticModifierRule::BonusTokenOnCreate { .. }
                             | StaticModifierRule::HalveOpponentCounters
+                            | StaticModifierRule::HalveTokens { .. }
+                            | StaticModifierRule::AllPlayersAddMana
+                            | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                            | StaticModifierRule::PlayerIsSubtype { .. }
                             | StaticModifierRule::ModifyLifeGain { .. }
                             | StaticModifierRule::ConditionalModifyLifeGain { .. }
                             | StaticModifierRule::MaximumLifeTotal { .. }
@@ -11402,6 +11413,7 @@ impl ExecutableBody {
                             | SpellCostModifier::Increase { .. }
                             | SpellCostModifier::IncreaseMana { .. }
                             | SpellCostModifier::DiscountMana { .. }
+                            | SpellCostModifier::DiscountHalfGeneric { .. }
                             | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                             | SpellCostModifier::FreeSubtypeCreatureSpells(_)
                             | SpellCostModifier::FreeColorlessHandSpellOnce
@@ -13194,6 +13206,8 @@ pub struct Program {
     pub cannot_be_copied: bool,
     /// CR 701.19: card may be cast from its owner's library while that player is searching it (e.g. Panglacial Wurm).
     pub cast_while_searching_library: bool,
+    /// Any time you could mulligan and this card is in your hand, you may exile all cards from your hand, then draw that many cards (Serum Powder).
+    pub mulligan_exile_hand_draw: bool,
     /// CR 113.6a deck-construction permission: a deck can have any number of cards with this name.
     pub any_number_in_deck: bool,
     /// Playtest (`Can't Quite Recall`): this card cannot be included in a starting deck.
@@ -13809,6 +13823,7 @@ impl Program {
             cannot_be_countered: false,
             cannot_be_copied: false,
             cast_while_searching_library: false,
+            mulligan_exile_hand_draw: false,
             any_number_in_deck: false,
             forbidden_in_starting_deck: false,
             max_copies_in_deck: None,
@@ -15072,6 +15087,7 @@ impl Program {
                                         *mana == crate::mana::ManaType::Colourless
                                             || vocabulary.label(*ct).is_none()
                                     }
+                                    EntryOptionEffect::ChooseBorder(_) => false,
                                     EntryOptionEffect::PutCounters(bundles) => {
                                         bundles.is_empty()
                                             || bundles

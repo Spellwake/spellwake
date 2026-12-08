@@ -765,10 +765,19 @@ impl EffectWindow {
         let Some(entry) = self.window.resolving() else {
             return false;
         };
+        let ctrl = entry.controller();
+        if evaluated.get(object).is_some_and(|obj| {
+            obj.controller_effects_cant_affect.get(&ctrl).is_some_and(
+                |&(_destroy, exile, _target, sacrifice)| {
+                    if is_exile { exile } else { sacrifice }
+                },
+            )
+        }) {
+            return true;
+        }
         if !matches!(entry.kind(), StackKind::TriggeredAbility { .. }) {
             return false;
         }
-        let ctrl = entry.controller();
         evaluated.get(object).is_some_and(|obj| {
             obj.triggered_abilities_cant_cause_sacrifice_or_exile
                 .get(&ctrl)

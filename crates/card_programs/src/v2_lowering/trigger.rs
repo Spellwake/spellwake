@@ -2812,6 +2812,7 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::AttractionVisited
         | EngineTriggerEvent::ContraptionCranked
         | EngineTriggerEvent::PutSticker { .. }
+        | EngineTriggerEvent::EnchantedZoneChanged { .. }
         | EngineTriggerEvent::PlayerCountersChanged { .. }
         | EngineTriggerEvent::DealsExcessDamage { .. }
         | EngineTriggerEvent::PlayerTapsPermanent { .. }
@@ -2958,6 +2959,7 @@ fn trigger_event_has_object_subject(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::AttractionVisited
         | EngineTriggerEvent::ContraptionCranked
         | EngineTriggerEvent::PutSticker { .. }
+        | EngineTriggerEvent::EnchantedZoneChanged { .. }
         | EngineTriggerEvent::DealsExcessDamage { .. }
         | EngineTriggerEvent::PlayerTapsPermanent { .. }
         | EngineTriggerEvent::LifeLossFromControllerSpellOrAbility { .. }
@@ -5672,6 +5674,32 @@ fn lower_zone_change_trigger(
                 .collect();
             Ok((specs, grouping))
         }
+        (Some(v2::ZoneKind::EnchantedZone), None) => {
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::EnchantedZoneChanged {
+                        enter: false,
+                        leave: true,
+                        subject: f,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
+        (None, Some(v2::ZoneKind::EnchantedZone)) => {
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::EnchantedZoneChanged {
+                        enter: true,
+                        leave: false,
+                        subject: f,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
         _ => Err(LoweringError::Unsupported("v2:trigger-zone-change")),
     }
 }
@@ -7630,6 +7658,17 @@ fn lower_subject_state_trigger(
     event: v2::SubjectTriggerKind,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    if matches!(event, v2::SubjectTriggerKind::IsCounteredOrFizzles)
+        && matches!(subject, v2::SubjectRef::SelfObject)
+    {
+        return Ok((
+            vec![EngineTriggerSpec::player_action(
+                PlayerRelation::AnyParticipant,
+                PlayerTriggerAction::SelfSpellCounteredOrFizzled,
+            )],
+            TriggerGrouping::EachOccurrence,
+        ));
+    }
     if matches!(event, v2::SubjectTriggerKind::IsCountered) {
         if let v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::Group(flt) =
             subject
@@ -8223,6 +8262,9 @@ fn lower_trigger_player_scope(
         v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController if is_attachment => {
             Ok(TriggerPlayerScope::AttachedHostController)
         }
+        v2::PlayerRef::ThatPlayer => {
+            Ok(TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant))
+        }
         _ => Err(LoweringError::Unsupported("v2:trigger-player-scope")),
     }
 }
@@ -8300,9 +8342,9 @@ fn lower_step_owner_with_cond(
                 right: EngineValueExpr::literal(RulesInteger::from(1)),
             })),
         )),
+        v2::StepOwner::ExiledCardOwner => Ok((TriggerPlayerScope::ExiledCardOwner, None)),
         v2::StepOwner::ThatPlayer
         | v2::StepOwner::DefendingPlayer
-        | v2::StepOwner::ExiledCardOwner
         | v2::StepOwner::FirstInNextGameWith(_) => {
             Err(LoweringError::Unsupported("v2:trigger-step-owner"))
         }
@@ -8361,7 +8403,9 @@ fn lower_trigger_subject_list(
                     ))
                 }
             }
-            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature => Ok((
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature
+            | v2::AnaphoraRef::OneOfEnchantedObjects => Ok((
                 vec![ObjectFilter::creature().attached_to_self()],
                 TriggerGrouping::EachOccurrence,
             )),

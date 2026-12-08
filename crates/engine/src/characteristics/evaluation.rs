@@ -319,6 +319,35 @@ pub(crate) fn evaluate(
         let pt_counters = world.state.counters(physical_id);
         let present_counter_kinds = world.state.present_permanent_counter_kinds(physical_id);
         let has_any_counter = !present_counter_kinds.is_empty();
+        let pt_half_remainder = (
+            defined.printed_pt.as_ref().map_or(0, |p| match &p.power {
+                PrintedStat::HalfInteger { halves } => {
+                    let abs = if *halves < RulesInteger::from(0) {
+                        RulesInteger::from(0).minus(halves)
+                    } else {
+                        halves.clone()
+                    };
+                    let rem = abs.minus(&abs.nonnegative_half_rounded_down().times(&2.into()));
+                    if rem.is_positive() { 1 } else { 0 }
+                }
+                _ => 0,
+            }),
+            defined
+                .printed_pt
+                .as_ref()
+                .map_or(0, |p| match &p.toughness {
+                    PrintedStat::HalfInteger { halves } => {
+                        let abs = if *halves < RulesInteger::from(0) {
+                            RulesInteger::from(0).minus(halves)
+                        } else {
+                            halves.clone()
+                        };
+                        let rem = abs.minus(&abs.nonnegative_half_rounded_down().times(&2.into()));
+                        if rem.is_positive() { 1 } else { 0 }
+                    }
+                    _ => 0,
+                }),
+        );
         let mut object = ObjectCharacteristics {
             paired_with: world.state.paired_creatures.get(&physical_id).copied(),
             tapped: physical.tapped(),
@@ -499,6 +528,10 @@ pub(crate) fn evaluate(
             cant_phase_out: false,
             cant_become_tapped_except_attacking: false,
             cant_leave_battlefield: false,
+            cant_die: false,
+            cant_be_chosen: false,
+            controller_effects_cant_affect: BTreeMap::new(),
+            pt_half_remainder,
             suppressed_activations: None,
             activate_as_though_haste: false,
             cannot_be_targeted_by_auras: false,
@@ -1637,6 +1670,13 @@ pub(crate) fn evaluate(
                 controller: SeatId,
                 include_exile: bool,
             },
+            ControllerEffectsCantAffect {
+                controller: SeatId,
+                cant_destroy: bool,
+                cant_exile: bool,
+                cant_target: bool,
+                cant_sacrifice: bool,
+            },
             CannotBeUntapped,
             CantBeTargetedBy {
                 auras_only: bool,
@@ -1698,6 +1738,22 @@ pub(crate) fn evaluate(
                     RestrictionFlag::TriggeredAbilitiesCantCauseSacrificeOrExile {
                         controller: ctrl,
                         include_exile: *include_exile,
+                    },
+                ),
+                StaticRestriction::ControllerEffectsCantAffect {
+                    selector: sel,
+                    cant_destroy,
+                    cant_exile,
+                    cant_target,
+                    cant_sacrifice,
+                } => (
+                    sel.as_ref(),
+                    RestrictionFlag::ControllerEffectsCantAffect {
+                        controller: ctrl,
+                        cant_destroy: *cant_destroy,
+                        cant_exile: *cant_exile,
+                        cant_target: *cant_target,
+                        cant_sacrifice: *cant_sacrifice,
                     },
                 ),
                 StaticRestriction::CannotBeUntapped(sel) => {
@@ -1786,6 +1842,19 @@ pub(crate) fn evaluate(
                     } => RestrictionFlag::TriggeredAbilitiesCantCauseSacrificeOrExile {
                         controller,
                         include_exile,
+                    },
+                    RestrictionFlag::ControllerEffectsCantAffect {
+                        controller,
+                        cant_destroy,
+                        cant_exile,
+                        cant_target,
+                        cant_sacrifice,
+                    } => RestrictionFlag::ControllerEffectsCantAffect {
+                        controller,
+                        cant_destroy,
+                        cant_exile,
+                        cant_target,
+                        cant_sacrifice,
                     },
                     RestrictionFlag::CannotBeUntapped => RestrictionFlag::CannotBeUntapped,
                     RestrictionFlag::CantBeTargetedBy {
@@ -1918,6 +1987,25 @@ pub(crate) fn evaluate(
                             .entry(controller)
                             .or_insert(false);
                         *entry |= include_exile;
+                    }
+                    RestrictionFlag::ControllerEffectsCantAffect {
+                        controller,
+                        cant_destroy,
+                        cant_exile,
+                        cant_target,
+                        cant_sacrifice,
+                    } => {
+                        let entry = target
+                            .controller_effects_cant_affect
+                            .entry(controller)
+                            .or_insert((false, false, false, false));
+                        entry.0 |= cant_destroy;
+                        entry.1 |= cant_exile;
+                        entry.2 |= cant_target;
+                        entry.3 |= cant_sacrifice;
+                        if cant_target {
+                            target.cannot_be_targeted_by_players.insert(controller);
+                        }
                     }
                     RestrictionFlag::CannotBeUntapped => {
                         target.cannot_be_untapped = true;
@@ -5070,6 +5158,13 @@ fn generate(
                                 extra: extra.clone(),
                             }
                         }
+                        StaticPart::ModifyPTHalfUnits {
+                            power_halves,
+                            toughness_halves,
+                        } => ResolvedPart::ModifyPTHalfUnits {
+                            power_halves: *power_halves,
+                            toughness_halves: *toughness_halves,
+                        },
                         StaticPart::InheritExiledCreatureAbilities
                         | StaticPart::InheritCounteredCreatureAbilities
                         | StaticPart::InheritZoneAbilities { .. }
@@ -5669,6 +5764,13 @@ fn generate(
                             }
                             ResolvedPart::Abilities(resolved)
                         }
+                        StaticPart::ModifyPTHalfUnits {
+                            power_halves,
+                            toughness_halves,
+                        } => ResolvedPart::ModifyPTHalfUnits {
+                            power_halves: *power_halves,
+                            toughness_halves: *toughness_halves,
+                        },
                         StaticPart::InheritExiledCreatureAbilities => {
                             let donors = world
                                 .state
@@ -6536,6 +6638,12 @@ fn apply_part(
             object.cant_become_tapped_except_attacking |=
                 change.cant_become_tapped_except_attacking;
             object.cant_leave_battlefield |= change.cant_leave_battlefield;
+            if change.cant_die {
+                object.cant_die = true;
+                object.keywords.insert(KeywordAbility::Indestructible);
+                object.cannot_be_sacrificed = true;
+            }
+            object.cant_be_chosen |= change.cant_be_chosen;
             if let Some(cap) = change.grant_max_attackers_at_self {
                 object.abilities.combat_limits.max_attackers_at_self =
                     crate::program::CombatDeclarationLimits::merge_min(
@@ -6780,6 +6888,26 @@ fn apply_part(
             if let Some(pt) = object.power_toughness.as_mut() {
                 pt.derived.power = pt.derived.power.plus(&pair.power);
                 pt.derived.toughness = pt.derived.toughness.plus(&pair.toughness);
+                pt.applied_effects.push(key);
+            }
+        }
+        ResolvedPart::ModifyPTHalfUnits {
+            power_halves,
+            toughness_halves,
+        } => {
+            if let Some(pt) = object.power_toughness.as_mut() {
+                let total_p = i32::from(object.pt_half_remainder.0) + i32::from(*power_halves);
+                let total_t = i32::from(object.pt_half_remainder.1) + i32::from(*toughness_halves);
+                pt.derived.power = pt
+                    .derived
+                    .power
+                    .plus(&RulesInteger::from(i64::from(total_p.div_euclid(2))));
+                pt.derived.toughness = pt
+                    .derived
+                    .toughness
+                    .plus(&RulesInteger::from(i64::from(total_t.div_euclid(2))));
+                object.pt_half_remainder =
+                    (total_p.rem_euclid(2) as i8, total_t.rem_euclid(2) as i8);
                 pt.applied_effects.push(key);
             }
         }

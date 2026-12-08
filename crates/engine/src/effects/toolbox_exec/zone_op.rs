@@ -854,6 +854,15 @@ impl EffectWindow {
                     if self.window.cards().get(id).is_none() {
                         continue;
                     }
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                        && evaluated.get(id).is_some_and(|c| c.cant_die)
+                    {
+                        continue;
+                    }
                     if let GraveyardSemantics::Destroy { allow_regenerate } = semantics {
                         if !self
                             .window
@@ -863,10 +872,13 @@ impl EffectWindow {
                         {
                             continue;
                         }
-                        if evaluated
-                            .get(id)
-                            .is_some_and(|c| c.has_keyword(KeywordAbility::Indestructible))
-                        {
+                        if evaluated.get(id).is_some_and(|c| {
+                            c.has_keyword(KeywordAbility::Indestructible)
+                                || c.cant_die
+                                || c.controller_effects_cant_affect
+                                    .get(&controller)
+                                    .is_some_and(|&(cant_destroy, _, _, _)| cant_destroy)
+                        }) {
                             continue;
                         }
                         if self.try_replace_destroy_permanent(id)? {

@@ -5479,6 +5479,7 @@ impl EffectWindow {
             )?;
         }
         let player = recipient;
+        let all_players_add = self.has_all_players_add_mana(&before_snapshot.view().evaluated);
         let before: BTreeMap<_, _> = produced
             .keys()
             .map(|kind| (*kind, self.mana(player, *kind)))
@@ -5486,6 +5487,21 @@ impl EffectWindow {
         for (kind, amount) in &produced {
             let current = self.mana(player, *kind);
             self.mana.insert((player, *kind), current.plus(amount));
+        }
+        if all_players_add {
+            let other_seats: Vec<SeatId> = self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&s| s != player)
+                .collect();
+            for other in other_seats {
+                for (kind, amount) in &produced {
+                    let current = self.mana(other, *kind);
+                    self.mana.insert((other, *kind), current.plus(amount));
+                }
+            }
         }
         let after: BTreeMap<_, _> = produced
             .keys()

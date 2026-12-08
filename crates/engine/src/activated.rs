@@ -31,6 +31,10 @@ pub enum ActivationRestriction {
     OnlyOpponents,
     /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
     OnlyFromExile,
+    /// Activate while this card is in any zone (e.g. Shellephant).
+    AnyZone,
+    /// Tabletop Honor System: activate only during daytime (sunrise to sunset) or nighttime (sunset to sunrise) (e.g. Syr Cadian, Knight Owl).
+    TabletopHonorTimeOfDay { daytime: bool },
     /// CR 113.6m: Activate only while this spell is on the stack (e.g. Lightning Storm).
     OnlyFromStack,
     /// Un-set (`_____`): Activate from any zone at any time.
@@ -192,6 +196,16 @@ impl ActivationRestriction {
         match self {
             Self::OnlyFromExile => true,
             Self::All(items) => items.iter().any(Self::is_only_from_exile),
+            _ => false,
+        }
+    }
+
+    /// Whether this ability can be activated while its source is in any zone (e.g. Shellephant).
+    #[must_use]
+    pub fn is_any_zone(&self) -> bool {
+        match self {
+            Self::AnyZone => true,
+            Self::All(items) => items.iter().any(Self::is_any_zone),
             _ => false,
         }
     }

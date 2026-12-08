@@ -1646,6 +1646,12 @@ impl EffectWindow {
                         return Err(CombatError::IllegalDefender.into());
                     }
                 }
+                if let Some(forbid_odd) = bound.forbid_attacker_count_parity
+                    && !selected.is_empty()
+                    && (selected.len() % 2 == 1) == forbid_odd
+                {
+                    return Err(CombatError::IllegalAttacker.into());
+                }
                 for required_target_owner in &bound.must_attack_with_at_least_one {
                     let matches_req_target = |target: TargetRef| -> bool {
                         match required_target_owner {

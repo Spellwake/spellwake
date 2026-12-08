@@ -411,6 +411,10 @@ pub enum ObjectStateMarkerOp {
     AlsoAttackSameTargetAs { reference: Box<ObjectQuery> },
     /// Host selected creature(s) at the resolving Realm source (Playtest: Immersturm Battlefield).
     HostAtRealm,
+    /// Combine multiple selected permanents into one combined creature on the battlefield (Unstable: Grusilda, Monster Masher).
+    CombineIntoOne,
+    /// Grant the keyword ability named by the text bound in `BindingId` (Unstable: Modular Monstrosity).
+    GrantKeywordFromTextBinding(BindingId),
     /// Advance a Four-faced permanent to the next stage (1 -> 2 -> 3 -> 4 -> 1) (Playtest: Loopy Lobster).
     AdvanceFourFacedStage,
     /// Exchange this Equipment on the battlefield with an Equipment card in its controller's hand (Playtest: Arcanum Things).
@@ -559,6 +563,8 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::BecomeCopyOfNamedCard { .. }
                 | ObjectStateMarkerOp::JumpInALog
                 | ObjectStateMarkerOp::HostAtRealm
+                | ObjectStateMarkerOp::CombineIntoOne
+                | ObjectStateMarkerOp::GrantKeywordFromTextBinding(_)
                 | ObjectStateMarkerOp::AdvanceFourFacedStage
                 | ObjectStateMarkerOp::EquipmentSwap,
             ) => false,
@@ -727,6 +733,8 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::BecomeCopyOfNamedCard { .. }
                 | ObjectStateMarkerOp::JumpInALog
                 | ObjectStateMarkerOp::HostAtRealm
+                | ObjectStateMarkerOp::CombineIntoOne
+                | ObjectStateMarkerOp::GrantKeywordFromTextBinding(_)
                 | ObjectStateMarkerOp::AdvanceFourFacedStage
                 | ObjectStateMarkerOp::EquipmentSwap,
             ) => Ok(()),

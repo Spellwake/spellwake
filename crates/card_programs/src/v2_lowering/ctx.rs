@@ -313,6 +313,8 @@ pub(crate) struct BindingEnv {
     pub last_chosen_artist: Option<BindingId>,
     /// Most recent Space Sculptor sector choice binding (`0=Alpha, 1=Beta, 2=Gamma`) in the current body.
     pub last_chosen_sector: Option<BindingId>,
+    pub last_chosen_keyword_text_binding: Option<BindingId>,
+    pub last_secret_guess_pair: Option<(BindingId, BindingId)>,
     /// Binding holding a `Bool` (`true` iff the card played via `PlaysChosenCardIfAble` was cast as a spell).
     pub last_played_as_spell_binding: Option<BindingId>,
     /// True while lowering a delayed event trigger (`Effect::DelayedTrigger`).

@@ -114,6 +114,8 @@ pub enum TriggerPlayerScope {
     ChallengeDeck,
     /// A specific player bound when a delayed trigger is scheduled (`None` before scheduling, `Some(seat)` once bound).
     Specific(Option<crate::priority::SeatId>),
+    /// Owner of a card exiled by this permanent (`linked_exiles`, e.g. GO TO JAIL).
+    ExiledCardOwner,
 }
 
 /// Attack-declaration matching mode.
@@ -394,6 +396,8 @@ pub enum PlayerTriggerAction {
     FinishedVoting,
     /// A spell cast by `player` is countered.
     OwnSpellCountered,
+    /// This spell itself is countered or fails to resolve due to illegal targets (e.g. Trial and Error).
+    SelfSpellCounteredOrFizzled,
     /// Player earthbends a land.
     Earthbent,
     /// Player firebends (CR 702.189).
@@ -804,6 +808,12 @@ pub enum TriggerEvent {
         kind: super::StickerKindFilter,
         subject: ObjectFilter,
     },
+    /// One or more cards matching `subject` enter and/or leave the zone enchanted by this Aura (Zone of Flame).
+    EnchantedZoneChanged {
+        enter: bool,
+        leave: bool,
+        subject: ObjectFilter,
+    },
     /// Counters of `kind` (or any kind when `None`) are added to (`added = true`) or removed from (`added = false`) a matching player.
     PlayerCountersChanged {
         player: TriggerPlayerScope,
@@ -986,6 +996,7 @@ impl TriggerEvent {
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject, .. }
+            | Self::EnchantedZoneChanged { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. }
             | Self::PutHatStickerOn { subject } => subject.rewrite_creature_type(from, to),
             Self::PlayerAugmentsEnchantsOrMutates { filter, .. } => {
@@ -1178,6 +1189,7 @@ impl TriggerEvent {
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject, .. }
+            | Self::EnchantedZoneChanged { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. }
             | Self::PutHatStickerOn { subject } => subject.validate_vocabulary(vocabulary),
             Self::PlayerAugmentsEnchantsOrMutates { filter, .. } => {

@@ -3832,6 +3832,42 @@ fn lower_as_enters(
                             ));
                         }
                     }
+                    v2::ChoiceKind::ChooseBorderFrom(borders)
+                        if borders.len() >= 2
+                            && borders.len() <= usize::from(u8::MAX)
+                            && program.entry_choice_labels.is_empty() =>
+                    {
+                        let mut labels = Vec::with_capacity(borders.len());
+                        let mut opt_effects = Vec::with_capacity(borders.len());
+                        for b in borders {
+                            let (label, bf) = match b {
+                                v2::CardBorder::Black => (
+                                    "Black-bordered".to_owned(),
+                                    spellwake_engine::program::CardBorderFilter::Black,
+                                ),
+                                v2::CardBorder::White => (
+                                    "White-bordered".to_owned(),
+                                    spellwake_engine::program::CardBorderFilter::White,
+                                ),
+                                v2::CardBorder::Silver => (
+                                    "Silver-bordered".to_owned(),
+                                    spellwake_engine::program::CardBorderFilter::Silver,
+                                ),
+                                v2::CardBorder::SilverOrAcorn => (
+                                    "Silver-bordered or acorn".to_owned(),
+                                    spellwake_engine::program::CardBorderFilter::SilverOrAcorn,
+                                ),
+                            };
+                            labels.push(label);
+                            opt_effects.push(EntryOptionEffect::ChooseBorder(bf));
+                        }
+                        program.entry_choice_labels = labels.clone();
+                        ctx.entry_choice_labels = labels;
+                        program
+                            .entry_counter_abilities
+                            .push(EntryCounterAbility::OptionChoiceEffect(opt_effects));
+                        EntryTap::ChooseProgramOptions { count: 1 }
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:replacement-as-enters-choice",
@@ -4560,8 +4596,14 @@ fn try_lower_as_enters_body(
     ctx.has_chosen_number = false;
     ctx.bindings.last_chosen_number = None;
 
-    let Ok(mut exec_body) = body_res else {
-        return Ok(false);
+    let mut exec_body = match body_res {
+        Ok(b) => b,
+        Err(
+            e @ LoweringError::Unsupported(
+                "v2:effect:wave5-unsupported" | "v2:honor-system:black-border-forbidden",
+            ),
+        ) => return Err(e),
+        Err(_) => return Ok(false),
     };
     normalize_inline_replacement_body(&mut exec_body);
     let has_sacrifice = exec_body.instructions.iter().any(|ins| {
@@ -6708,8 +6750,17 @@ fn lower_replacement_to_static_ability_inner(
                         },
                     });
                 }
-                v2::TokenReplacementKind::Halve { .. } => {
-                    return Err(LoweringError::Unsupported("v2:replacement:halve-tokens"));
+                v2::TokenReplacementKind::Halve { rounding } => {
+                    let round_up = matches!(rounding, spellwake_oracle_compiler::ast::Rounding::Up);
+                    let filter_opt = match filter {
+                        None => None,
+                        Some(f) => Some(Box::new(lower_object_filter(f, ctx)?)),
+                    };
+                    StaticModifierRule::HalveTokens {
+                        controller: ctrl,
+                        filter: filter_opt,
+                        round_up,
+                    }
                 }
             };
             Ok(StaticContinuousAbility::Modifier {
@@ -7887,10 +7938,60 @@ fn lower_damage_replacement_rule(
         v2::DamageReplacement::ReplaceNext { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-damage-replace-next",
         )),
-        v2::DamageReplacement::RemoveCountersInsteadOrSacrifice { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:replacement-damage-remove-counters-instead-or-sacrifice",
-            ))
+        v2::DamageReplacement::RemoveCountersInsteadOrSacrifice { kind } => {
+            let engine_kind = lower_counter_kind(kind)?;
+            if !engine_kind.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-damage-remove-counters-instead-or-sacrifice",
+                ));
+            }
+            let dmg_expr = EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay);
+            let enough_counters = EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+                left: EngineValueExpr::CounterCount {
+                    subject: spellwake_engine::program::CounterSubjectRef::AbilitySource,
+                    kind: Some(engine_kind),
+                },
+                comparison: Comparison::GreaterOrEqual,
+                right: dmg_expr.clone(),
+            }));
+            let remove_ins = Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                        spellwake_engine::toolbox::CounterOp::Remove {
+                            kind: Some(engine_kind),
+                            amount: dmg_expr,
+                        },
+                    ),
+                ),
+            ));
+            let sac_ins =
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ZoneSelection::All,
+                    EngineZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Sacrifice,
+                    },
+                )));
+            let body = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::BranchCondition {
+                        condition: Box::new(enough_counters),
+                        destination: 3,
+                    },
+                    remove_ins,
+                    Instruction::Jump { destination: 4 },
+                    sac_ins,
+                ],
+            );
+            Ok(StaticDamageRule::ModifyDamage {
+                source: None,
+                source_controller: PlayerRelation::AnyParticipant,
+                recipient: StaticDamageRecipient::SelfObject,
+                kind: StaticDamageKind::Any,
+                op: StaticDamageOp::ReplaceWithBody(Box::new(body)),
+            })
         }
         v2::DamageReplacement::FloorNoncombatDamageToSelfPower { source } => {
             let mut src_for_damage = source.clone();
@@ -8489,9 +8590,10 @@ fn lower_player_replacement_static(
                 },
             })
         }
-        v2::PlayerReplacementKind::AllPlayersAddMana => Err(LoweringError::Unsupported(
-            "v2:replacement:all-players-add-mana",
-        )),
+        v2::PlayerReplacementKind::AllPlayersAddMana => Ok(StaticContinuousAbility::Modifier {
+            id: ctx.alloc_static_id(),
+            rule: StaticModifierRule::AllPlayersAddMana,
+        }),
     }
 }
 
@@ -9228,6 +9330,75 @@ fn lower_event_instead_into_program(
         return Ok(());
     }
 
+    if condition.is_none()
+        && is_permanent
+        && matches!(
+            event,
+            v2::TriggerEvent::ZoneChange {
+                from: Some(v2::ZoneKind::Battlefield),
+                to: None,
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedLibrary),
+                ..
+            }
+        )
+        && matches!(
+            instead,
+            [v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Exile { .. },
+                subject: v2::SubjectRef::SelfObject,
+                ..
+            }]
+        )
+    {
+        let exile_self = ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::simple(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ZoneSelection::All,
+                    EngineZoneDest::Exile {
+                        face_down: false,
+                        viewer: None,
+                        link_to_source: false,
+                        link_group: None,
+                        delayed_return: None,
+                    },
+                ),
+            ))],
+        );
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::LeavesBattlefield {
+                    filter: ObjectFilter::any().attached_to_self(),
+                },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    body: Box::new(exile_self),
+                    optional: false,
+                },
+            },
+            None,
+        );
+    }
+    if condition.is_none()
+        && is_permanent
+        && matches!(
+            event,
+            v2::TriggerEvent::ZoneChange {
+                from: None,
+                to: Some(v2::ZoneKind::Hand),
+                ..
+            }
+        )
+        && instead
+            .iter()
+            .any(|e| matches!(e, v2::Effect::PlaceInProgram { .. }))
+    {
+        return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+    }
+
     Err(LoweringError::Unsupported("v2:replacement-event-instead"))
 }
 
@@ -9787,6 +9958,15 @@ fn is_supported_inline_replacement_body_with(
                         )
                         | ObjectMutation::Control(
                             spellwake_engine::toolbox::ControlOp::Gain { .. }
+                        )
+                        | ObjectMutation::StateMarker(
+                            spellwake_engine::toolbox::ObjectStateMarkerOp::PutSticker {
+                                kind: spellwake_engine::toolbox::StickerKind::Name
+                                    | spellwake_engine::toolbox::StickerKind::Art
+                                    | spellwake_engine::toolbox::StickerKind::Ability
+                                    | spellwake_engine::toolbox::StickerKind::PowerToughness,
+                                ..
+                            }
                         )
                 ) && match &spec.op {
                     ObjectMutation::Control(
@@ -10706,7 +10886,7 @@ fn try_lower_zone_replacement(
         v2::TriggerEvent::ZoneChange {
             from: None,
             exclude_from,
-            to: Some(v2::ZoneKind::Graveyard),
+            to: Some(dest_zone @ (v2::ZoneKind::Graveyard | v2::ZoneKind::Exile)),
             subject,
             ..
         } => {
@@ -10724,9 +10904,14 @@ fn try_lower_zone_replacement(
                     _ => return Ok(None),
                 });
             }
+            let pub_dest = match dest_zone {
+                v2::ZoneKind::Graveyard => PublicZoneDestination::Graveyard,
+                v2::ZoneKind::Exile => PublicZoneDestination::Exile,
+                _ => unreachable!(),
+            };
             (
                 subject,
-                PublicZoneDestination::Graveyard,
+                pub_dest,
                 ZoneActionPredicate::Any,
                 ZoneObjectKind::Either,
             )

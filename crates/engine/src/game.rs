@@ -785,6 +785,18 @@ impl GameState {
         self.execution.tabletop_state()
     }
 
+    /// Set a preferred card to draw from `player`'s library when
+    /// `StaticDrawRule::DrawFromAnywhereInLibrary` is active (Heart of a Duelist).
+    pub fn set_preferred_library_draw(&mut self, player: SeatId, card: ObjectId) {
+        self.execution.set_preferred_library_draw(player, card);
+    }
+
+    /// Set the Tabletop Honor System time-of-day state (`true` = sunrise to sunset / daytime,
+    /// `false` = sunset to sunrise / nighttime) for `ActivationRestriction::TabletopHonorTimeOfDay`.
+    pub fn set_tabletop_honor_daytime(&mut self, daytime: bool) {
+        self.execution.set_tabletop_honor_daytime(daytime);
+    }
+
     /// Mutable access to opt-in Tabletop Honor System physical/environmental state.
     pub fn tabletop_state_mut(&mut self) -> &mut crate::characteristics::TabletopState {
         self.execution.tabletop_state_mut()

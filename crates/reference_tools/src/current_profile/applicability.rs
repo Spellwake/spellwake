@@ -1025,6 +1025,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::ModifyPT(_)
         | ResolvedPart::GrantLoyalty { .. }
         | ResolvedPart::ExtraPowerUpActivation
+        | ResolvedPart::ModifyPTHalfUnits { .. }
         | ResolvedPart::SwitchPT => Ok(()),
     })
 });

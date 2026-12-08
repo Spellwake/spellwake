@@ -3525,9 +3525,25 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::BecomeCopyOfOriginalSpellOnStack => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-become-copy-of-original-spell-on-stack",
         )),
-        v2::ObjectMutation::GainThatAbility => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-gain-that-ability",
-        )),
+        v2::ObjectMutation::GainThatAbility => {
+            if let Some(slot) = ctx.bindings.last_chosen_keyword_text_binding {
+                ctx.require_tabletop_honor_system()?;
+                let query = lower_mutation_subject_query(subject, acc, ctx)?;
+                acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    query,
+                    EngineObjectMutation::StateMarker(
+                        spellwake_engine::toolbox::ObjectStateMarkerOp::GrantKeywordFromTextBinding(
+                            slot,
+                        ),
+                    ),
+                ))));
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:object-mutation-gain-that-ability",
+                ))
+            }
+        }
         v2::ObjectMutation::Connive(amount) => {
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             effect::register_value_expr_player_targets(amount, acc, ctx)?;
@@ -12201,6 +12217,10 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::ConvertUnspentMana { .. }
                 | StaticModifierRule::BonusTokenOnCreate { .. }
                 | StaticModifierRule::HalveOpponentCounters
+                | StaticModifierRule::HalveTokens { .. }
+                | StaticModifierRule::AllPlayersAddMana
+                | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                | StaticModifierRule::PlayerIsSubtype { .. }
                 | StaticModifierRule::ModifyLifeGain { .. }
                 | StaticModifierRule::ConditionalModifyLifeGain { .. }
                 | StaticModifierRule::IgnoreLegendRule
