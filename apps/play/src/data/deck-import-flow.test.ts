@@ -84,6 +84,9 @@ test("found cards are kept, unknown and unreadable lines are left out", async ()
   );
   expect(result).toEqual({
     status: "found",
+    importedCount: 7,
+    missingCount: 2,
+    totalCount: 9,
     entries: [
       {
         definitionId: id(1),
@@ -109,6 +112,9 @@ test("a card whose named printing is unknown is kept without a printing", async 
   );
   expect(result).toEqual({
     status: "found",
+    importedCount: 1,
+    missingCount: 0,
+    totalCount: 1,
     entries: [
       { definitionId: id(2), printingId: null, quantity: "1", section: "main" },
     ],

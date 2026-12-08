@@ -20,7 +20,7 @@ Sideboard
     expect(parsed.lines.map((l) => [l.section, l.quantity, l.name, l.printingHint])).toEqual([
       ["main", "4", "Lightning Bolt", { setCode: "M11", collectorNumber: "146" }],
       ["main", "2", "Ragavan, Nimble Pilferer", { setCode: "MH2", collectorNumber: "138" }],
-      ["main", "4", "Expressive Iteration", null],
+      ["main", "4", "Expressive Iteration", { setCode: "STX" }],
       ["sideboard", "2", "Flusterstorm", { setCode: "MH1", collectorNumber: "52" }],
     ]);
   });

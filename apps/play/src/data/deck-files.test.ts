@@ -83,5 +83,5 @@ test("only public Moxfield and Archidekt deck addresses are accepted", () => {
   expect(isDeckLink("https://moxfield.com/users/someone")).toBe(false);
   expect(isDeckLink("https://user:pw@moxfield.com/decks/abc")).toBe(false);
   expect(isDeckLink("https://archidekt.com:8443/decks/7031486")).toBe(false);
-  expect(isDeckLink("moxfield.com/decks/abc")).toBe(false);
+  expect(isDeckLink("moxfield.com/decks/abc")).toBe(true);
 });
