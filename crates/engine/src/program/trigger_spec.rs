@@ -825,6 +825,45 @@ pub enum TriggerEvent {
         player: PlayerRelation,
         exact_amount: Option<u16>,
     },
+    /// Unstable (`Surgeon General Commander`): `player` augments, enchants, or mutates a matching permanent.
+    PlayerAugmentsEnchantsOrMutates {
+        player: TriggerPlayerScope,
+        filter: ObjectFilter,
+    },
+    /// Playtest (`Tax Taker`): `payer` pays a tax from an object matching `source`.
+    PlayerPaysTax {
+        payer: TriggerPlayerScope,
+        source: Box<ObjectFilter>,
+    },
+    /// Playtest (`Toofer, Keeper of the Full Grip`): a spell matching `spell_filter` causes controller to gain card advantage.
+    SpellCausesCardAdvantage {
+        spell_filter: Box<ObjectFilter>,
+    },
+    /// Unhinged (`Ambiguity`): a player casts a spell that counters a spell or enters with counters.
+    AmbiguitySpellPlayed,
+    /// Printed numeral counter track movement (`Baron Von Count`, `Water Gun Balloon Game`).
+    CounterTrackMoved {
+        counter_type: Box<str>,
+        from_position: Option<Box<str>>,
+        to_position: Option<Box<str>>,
+        player: Option<TriggerPlayerScope>,
+    },
+    /// Playtest (`Map to Lorthos's Temple`): `player` completes a printed checklist objective on this permanent.
+    ChecklistObjectiveCompleted {
+        player: TriggerPlayerScope,
+    },
+    /// Unstable (`Hangman`): a player guesses the secretly noted word or all of its letters.
+    NotedWordGuessed,
+    /// Unfinity (`Haberthrasher`): a hat sticker is put on a matching permanent.
+    PutHatStickerOn {
+        subject: ObjectFilter,
+    },
+    /// Delayed trigger when the produced mana is spent (`Second City`).
+    ThatManaIsSpent,
+    /// Unhinged (`Letter Bomb`): `player` draws the specific tracked card.
+    DrawsSpecificCard {
+        player: TriggerPlayerScope,
+    },
 }
 
 impl TriggerEvent {
@@ -840,7 +879,15 @@ impl TriggerEvent {
             | Self::ScopedPlayerAction { player, .. }
             | Self::ScopedPlayerLosesGame(player)
             | Self::ChoiceMade { player, .. }
-            | Self::PlayerCountersChanged { player, .. } => bind(player),
+            | Self::PlayerCountersChanged { player, .. }
+            | Self::PlayerAugmentsEnchantsOrMutates { player, .. }
+            | Self::ChecklistObjectiveCompleted { player }
+            | Self::DrawsSpecificCard { player } => bind(player),
+            Self::PlayerPaysTax { payer, .. } => bind(payer),
+            Self::CounterTrackMoved {
+                player: Some(player),
+                ..
+            } => bind(player),
             Self::SpellCast { caster, .. } => bind(caster),
             Self::PlayerTapsPermanent { actor, .. } => bind(actor),
             Self::AnyOf(events) => {
@@ -937,7 +984,17 @@ impl TriggerEvent {
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject, .. }
-            | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
+            | Self::PlayerTapsPermanent { subject, .. }
+            | Self::PutHatStickerOn { subject } => subject.rewrite_creature_type(from, to),
+            Self::PlayerAugmentsEnchantsOrMutates { filter, .. } => {
+                filter.rewrite_creature_type(from, to);
+            }
+            Self::PlayerPaysTax { source, .. } => {
+                source.rewrite_creature_type(from, to);
+            }
+            Self::SpellCausesCardAdvantage { spell_filter } => {
+                spell_filter.rewrite_creature_type(from, to);
+            }
             Self::Targeted {
                 subject,
                 source_filter,
@@ -1082,7 +1139,13 @@ impl TriggerEvent {
             | Self::DayNightChanged
             | Self::SchemeSetInMotion
             | Self::ManualTabletopClaim { .. }
-            | Self::ChoiceMade { .. } => {}
+            | Self::ChoiceMade { .. }
+            | Self::AmbiguitySpellPlayed
+            | Self::CounterTrackMoved { .. }
+            | Self::ChecklistObjectiveCompleted { .. }
+            | Self::NotedWordGuessed
+            | Self::ThatManaIsSpent
+            | Self::DrawsSpecificCard { .. } => {}
         }
     }
 
@@ -1113,7 +1176,15 @@ impl TriggerEvent {
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject, .. }
-            | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
+            | Self::PlayerTapsPermanent { subject, .. }
+            | Self::PutHatStickerOn { subject } => subject.validate_vocabulary(vocabulary),
+            Self::PlayerAugmentsEnchantsOrMutates { filter, .. } => {
+                filter.validate_vocabulary(vocabulary)
+            }
+            Self::PlayerPaysTax { source, .. } => source.validate_vocabulary(vocabulary),
+            Self::SpellCausesCardAdvantage { spell_filter } => {
+                spell_filter.validate_vocabulary(vocabulary)
+            }
             Self::Targeted {
                 subject,
                 source_filter,
@@ -1272,7 +1343,13 @@ impl TriggerEvent {
             | Self::DayNightChanged
             | Self::SchemeSetInMotion
             | Self::ManualTabletopClaim { .. }
-            | Self::ChoiceMade { .. } => Ok(()),
+            | Self::ChoiceMade { .. }
+            | Self::AmbiguitySpellPlayed
+            | Self::CounterTrackMoved { .. }
+            | Self::ChecklistObjectiveCompleted { .. }
+            | Self::NotedWordGuessed
+            | Self::ThatManaIsSpent
+            | Self::DrawsSpecificCard { .. } => Ok(()),
         }
     }
 }

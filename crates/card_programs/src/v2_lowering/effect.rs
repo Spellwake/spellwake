@@ -28499,7 +28499,14 @@ fn lower_bind_variable_inner(
                 && effects_mention_var(delayed_body, v2::VarName::X)
                 && !body_uses_object_anaphora(delayed_body)
             {
-                let engine_step = atoms::lower_step_target(*step);
+                let engine_step = if let v2::StepOwner::FirstInNextGameWith(_) = owner {
+                    ctx.require_tabletop_honor_system()?;
+                    spellwake_engine::turn::StepTarget::NextGameFirstStep(
+                        atoms::lower_step_target(*step).representative_step(),
+                    )
+                } else {
+                    atoms::lower_step_target(*step)
+                };
                 let (own_step_only, step_owner, skip_current_turn, expires_end_of_turn) =
                     lower_delayed_step_owner(*owner, delayed_body, acc, ctx)?;
                 register_value_expr_player_targets(expr, acc, ctx)?;
@@ -29117,12 +29124,17 @@ fn lower_delayed_step_owner(
             };
             Ok((false, Some(rp), false, false))
         }
+        v2::StepOwner::FirstInNextGameWith(player_ref) => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = atoms::lower_resolving_player(player_ref, acc, ctx)
+                .unwrap_or(ResolvingPlayer::ChosenPlayer);
+            Ok((false, Some(rp), false, false))
+        }
         v2::StepOwner::EachPlayer
         | v2::StepOwner::EachOpponent
         | v2::StepOwner::EachOtherPlayer
         | v2::StepOwner::FirstOfTheGame
-        | v2::StepOwner::ExiledCardOwner
-        | v2::StepOwner::FirstInNextGameWith(_) => {
+        | v2::StepOwner::ExiledCardOwner => {
             Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"))
         }
     }
@@ -29476,7 +29488,14 @@ fn lower_delayed_trigger(
             let effective_body: &[v2::Effect] = fewer_counters_spec
                 .as_ref()
                 .map_or(body, |(stripped, _, _)| stripped.as_slice());
-            let engine_step = atoms::lower_step_target(*step);
+            let engine_step = if let v2::StepOwner::FirstInNextGameWith(_) = owner {
+                ctx.require_tabletop_honor_system()?;
+                spellwake_engine::turn::StepTarget::NextGameFirstStep(
+                    atoms::lower_step_target(*step).representative_step(),
+                )
+            } else {
+                atoms::lower_step_target(*step)
+            };
             let (own_step_only, step_owner, skip_current_turn, expires_end_of_turn) =
                 lower_delayed_step_owner(*owner, effective_body, acc, ctx)?;
             // Mixed player-or-planeswalker delayed damage with optional payment (Quenchable Fire):

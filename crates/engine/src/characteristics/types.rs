@@ -1297,6 +1297,8 @@ pub enum BlockingRestriction {
     CanOnlyBlockAlone,
     /// Creature assigns combat damage equal to its toughness rather than its power (CR 510.1a).
     AssignDamageByToughness,
+    /// Creature assigns combat damage equal to its mana value rather than its power (Narod, the Beige Flower).
+    AssignDamageByManaValue,
     /// Controller may assign this blocked attacker's combat damage as though it weren't blocked.
     AssignDamageAsThoughUnblocked,
     /// Creature can block any number of creatures (CR 509.1b).

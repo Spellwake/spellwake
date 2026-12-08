@@ -11138,6 +11138,67 @@ fn lower_inline_pay_cost(
             ctx.last_succeeded_binding = Some(ok);
             Ok(())
         }
+        v2::Cost::VocalAction(spec) => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::yes_no(super::cost::format_vocal_cost_prompt(spec)),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: ok,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.bindings.last_tabletop_yes_no_binding = Some(ok);
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::PhysicalTabletopAction(act) => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::yes_no(super::cost::format_physical_cost_prompt(*act)),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: ok,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.bindings.last_tabletop_yes_no_binding = Some(ok);
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::ThrowIntoAir {
+            min_height_feet,
+            while_seated,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            let seated = if *while_seated { " while seated" } else { "" };
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::yes_no(format!(
+                    "Throw this permanent into the air at least {min_height_feet} feet above your head{seated}"
+                )),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: ok,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.bindings.last_tabletop_yes_no_binding = Some(ok);
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported")),
     }
 }

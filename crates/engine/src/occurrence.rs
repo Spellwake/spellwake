@@ -1587,6 +1587,42 @@ pub enum RulesOccurrence {
         option_indices: Vec<u8>,
         chosen_count: usize,
     },
+    /// Opt-in Tabletop Honor System trigger claim for physical/vocal/social Un-cards.
+    ManualTabletopClaim {
+        source: ObjectId,
+        claimant: SeatId,
+        prompt: String,
+    },
+    /// A player paid a tax imposed by a spell or permanent (e.g. Tax Taker).
+    TaxPaid {
+        payer: SeatId,
+        source: Option<ObjectId>,
+        mana_paid: u16,
+    },
+    /// A resolving spell caused its controller to gain net card advantage over opponents (Toofer).
+    SpellCausedCardAdvantage {
+        controller: SeatId,
+        spell: ObjectId,
+    },
+    /// A named counter on a permanent's printed numeral track moved (Baron Von Count, Water Gun Balloon Game).
+    CounterTrackMoved {
+        source: ObjectId,
+        player: Option<SeatId>,
+        counter_type: String,
+        from_position: Option<String>,
+        to_position: Option<String>,
+    },
+    /// A player completed a printed checklist objective on a permanent (Map to Lorthos's Temple).
+    ChecklistObjectiveCompleted {
+        source: ObjectId,
+        player: SeatId,
+        objective_index: u8,
+    },
+    /// A player guessed the secretly noted word or all of its letters on a permanent (Hangman).
+    NotedWordGuessed {
+        source: ObjectId,
+        player: SeatId,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventOccurrence {

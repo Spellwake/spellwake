@@ -11197,6 +11197,46 @@ impl ExecutableBody {
                             | StaticModifierRule::ChooseAnyNumberOfModes { .. }
                             | StaticModifierRule::HasAllCardNames(_)
                             | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
+            | StaticModifierRule::ChecklistNodes { .. }
+            | StaticModifierRule::HasTextBoxOfExiledWithSelf(_)
+            | StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(_)
+            | StaticModifierRule::CanBlockOrBeBlockedOnlyBy { .. }
+            | StaticModifierRule::TopOfLibraryAlsoOnBattlefield(_)
+            | StaticModifierRule::CombatDamageUsesTheStack
+            | StaticModifierRule::SequentialPhases
+            | StaticModifierRule::CanAttackDuringOpponentsTurns(_)
+            | StaticModifierRule::CountsAsMultipleObjects { .. }
+            | StaticModifierRule::PartyIsAlwaysFull
+            | StaticModifierRule::AllGraveyardsAreAlsoYours
+            | StaticModifierRule::TopOfLibraryIsFoodToken
+            | StaticModifierRule::CountersAreAlsoPredefinedTokens { .. }
+            | StaticModifierRule::ObjectsAreMonoAndContinuous(_)
+            | StaticModifierRule::YouChooseAllTargets
+            | StaticModifierRule::MakeAllChoicesFor(_)
+            | StaticModifierRule::TargetsChosenRandomly(_)
+            | StaticModifierRule::SwapCoinFlipWithD20
+            | StaticModifierRule::SwapD20WithCoinFlip
+            | StaticModifierRule::TapToRerollDie(_)
+            | StaticModifierRule::TapToModifyDieRoll { .. }
+            | StaticModifierRule::UninstallDieResultToReplaceRoll
+            | StaticModifierRule::CastFromGraveyardLifeLossManaOnly
+            | StaticModifierRule::AdditionalCardPlay { .. }
+            | StaticModifierRule::DayNightMarkerRule
+            | StaticModifierRule::ChecklistCardTypes(_)
+            | StaticModifierRule::ChecklistObjective { .. }
+            | StaticModifierRule::GrantAdventureToHandCards { .. }
+            | StaticModifierRule::RansomCost { .. }
+            | StaticModifierRule::ToughnessBecomesLoyalty(_)
+            | StaticModifierRule::ShareAttachmentsWith(_)
+            | StaticModifierRule::ShareCountersAndStickersWith(_)
+            | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
+            | StaticModifierRule::MayEnterStuckTo { .. }
+            | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
+            | StaticModifierRule::ChangeAllChosenNumberInstancesInText
+            | StaticModifierRule::EntersAsCopyOfXDifferentCreatures
+            | StaticModifierRule::WhileSearchingLibraryAction { .. }
+            | StaticModifierRule::SupplementalVariantRule { .. }
+            | StaticModifierRule::TabletopHonorStaticRule { .. }
                     ) || matches!(
                         rule,
                         StaticModifierRule::ModifyCounters { selector, .. }

@@ -2175,12 +2175,28 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::RevealChosenPlayer => Ok(ExtraActivationCost::RevealSource(
             RevealCostTarget::ChosenPlayer,
         )),
-        v2::Cost::PayAnyAmountMana
-        | v2::Cost::MarkUnmarkedNodeOfSelf
-        | v2::Cost::VocalAction(_)
-        | v2::Cost::ThrowIntoAir { .. } => {
-            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+        v2::Cost::MarkUnmarkedNodeOfSelf => Ok(ExtraActivationCost::MarkUnmarkedNodeOfSelf),
+        v2::Cost::VocalAction(spec) => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(ExtraActivationCost::TabletopHonorAction {
+                prompt: format_vocal_cost_prompt(spec).into_boxed_str(),
+            })
         }
+        v2::Cost::ThrowIntoAir {
+            min_height_feet,
+            while_seated,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let seated = if *while_seated { " while seated" } else { "" };
+            Ok(ExtraActivationCost::TabletopHonorAction {
+                prompt: format!(
+                    "Throw this permanent into the air at least {min_height_feet} feet above your head{seated}"
+                )
+                .into_boxed_str(),
+            })
+        }
+        v2::Cost::PayAnyAmountMana => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
         v2::Cost::HavePlayerGainLife { player, amount } => {
             let recipient = match player {
                 v2::PlayerRef::AnyOpponent => {
@@ -2205,9 +2221,59 @@ pub(crate) fn lower_extra_cost_atom(
             })
         }
         v2::Cost::SkipNextTurn => Err(LoweringError::Unsupported("v2:cost:skip-next-turn")),
-        v2::Cost::PhysicalTabletopAction(_) | v2::Cost::Gobble(_) => {
-            Err(LoweringError::Unsupported("v2:cost:wave5-unsupported"))
+        v2::Cost::PhysicalTabletopAction(act) => {
+            ctx.require_tabletop_honor_system()?;
+            Ok(ExtraActivationCost::TabletopHonorAction {
+                prompt: format_physical_cost_prompt(*act).into_boxed_str(),
+            })
         }
+        v2::Cost::Gobble(expr) => {
+            ctx.require_tabletop_honor_system()?;
+            let count = match expr {
+                v2::ValueExpr::Var(v2::VarName::X) => None,
+                other => Some(value_to_nonzero_u8(other, "v2:cost:wave5-unsupported")?),
+            };
+            Ok(ExtraActivationCost::Gobble { count })
+        }
+    }
+}
+
+pub(crate) fn format_vocal_cost_prompt(spec: &v2::VocalActionSpec) -> String {
+    match spec {
+        v2::VocalActionSpec::SayPhrase { phrase, .. } => format!("Say \"{phrase}\""),
+        v2::VocalActionSpec::SayChosenWord { whispered: true } => {
+            "Whisper the chosen word".to_owned()
+        }
+        v2::VocalActionSpec::SayChosenWord { whispered: false } => "Say the chosen word".to_owned(),
+        v2::VocalActionSpec::SayChosenSentence => "Say the chosen sentence".to_owned(),
+        v2::VocalActionSpec::SayFlavorText { .. } => "Say its flavor text".to_owned(),
+        v2::VocalActionSpec::SayMiddleName { of_player } => match of_player {
+            v2::PlayerRef::You => "Say your middle name".to_owned(),
+            _ => "Say an opponent's middle name".to_owned(),
+        },
+        v2::VocalActionSpec::ScreamPhrase { phrase } => {
+            format!("Scream \"{phrase}\" at the top of your lungs")
+        }
+        v2::VocalActionSpec::Growl => "Growl".to_owned(),
+        v2::VocalActionSpec::Apologize => "Apologize".to_owned(),
+        v2::VocalActionSpec::Compliment { .. } => "Compliment an opponent".to_owned(),
+        v2::VocalActionSpec::Insult { .. } => "Insult that creature".to_owned(),
+    }
+}
+
+pub(crate) fn format_physical_cost_prompt(action: v2::PhysicalCostAction) -> String {
+    match action {
+        v2::PhysicalCostAction::GiveOpponentNonlandOutsideCard => {
+            "Give an opponent a nonland card you own from outside the game".to_owned()
+        }
+        v2::PhysicalCostAction::DoTheHokeyPokey => "Do the Hokey Pokey".to_owned(),
+        v2::PhysicalCostAction::StandUp => "Stand up".to_owned(),
+        v2::PhysicalCostAction::FlapYourArms => "Flap your arms".to_owned(),
+        v2::PhysicalCostAction::CluckLikeAChicken => "Cluck like a chicken".to_owned(),
+        v2::PhysicalCostAction::TellUniqueJokeToBystander => {
+            "Tell a joke you haven't told this game to someone outside the game".to_owned()
+        }
+        v2::PhysicalCostAction::ClapHandsTwice => "Clap your hands twice".to_owned(),
     }
 }
 

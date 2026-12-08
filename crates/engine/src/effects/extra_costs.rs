@@ -266,6 +266,123 @@ impl EffectWindow {
                     value.cost_die_roll_result = Some(final_result);
                 }
             }
+            ExtraActivationCost::TabletopHonorAction { prompt } => {
+                self.tabletop_honor_actions_paid
+                    .push((actor, prompt.to_string()));
+            }
+            ExtraActivationCost::Gobble { count } => {
+                let needed = match count {
+                    Some(n) => usize::from(n.get()),
+                    None => chosen_x.and_then(|x| x.to_usize()).unwrap_or(0),
+                };
+                let mut sacrificed = 0usize;
+                if needed > 0 && *cursor < selected.len() {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut food_ids = Vec::new();
+                    while sacrificed < needed && *cursor < selected.len() {
+                        let cand = selected[*cursor];
+                        let is_food = self.window.cards().get(cand).is_some_and(|c| c.is_token())
+                            && evaluated.get(cand).is_some_and(|v| {
+                                v.zone == ObjectZone::Battlefield
+                                    && v.controller == Some(actor)
+                                    && v.defined
+                                        .artifact_subtypes
+                                        .contains(&crate::program::ArtifactSubtype::Food)
+                            });
+                        if !is_food
+                            || evaluated.sacrifice_prohibited(cand)
+                            || self.cost_sacrifice_prohibited(&evaluated, cand)
+                        {
+                            break;
+                        }
+                        *cursor += 1;
+                        food_ids.push(cand);
+                        sacrificed += 1;
+                    }
+                    if !food_ids.is_empty() {
+                        let before = self.rules_snapshot(turn)?;
+                        let moves: Vec<_> = food_ids
+                            .iter()
+                            .map(|&id| (id, crate::object_identity::ObjectDestination::Graveyard))
+                            .collect();
+                        let (window, movements) = self.window.pay_selected_activation_costs(
+                            entry,
+                            actor,
+                            crate::program::ZoneActionKind::SacrificeCost,
+                            &moves,
+                        )?;
+                        self.window = window;
+                        self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
+                            movements
+                                .iter()
+                                .map(|m| {
+                                    zone_occurrence_at(
+                                        old,
+                                        cur,
+                                        m,
+                                        ZoneReason::SacrificeCost,
+                                        ctrls,
+                                    )
+                                })
+                                .collect()
+                        })?;
+                    }
+                }
+                let remaining_bites = needed.saturating_sub(sacrificed);
+                if remaining_bites > 0 {
+                    self.tabletop_honor_actions_paid
+                        .push((actor, format!("Gobble {remaining_bites} bite(s) of food")));
+                }
+            }
+            ExtraActivationCost::MarkUnmarkedNodeOfSelf => {
+                let id = granting_object
+                    .or(source)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let total_nodes: u8 = self
+                    .window
+                    .cards()
+                    .get(id)
+                    .and_then(|card| card.card_id())
+                    .and_then(|cid| self.programs.get(&cid))
+                    .map(|program| {
+                        program
+                            .continuous
+                            .iter()
+                            .chain(&program.additional_battlefield_abilities)
+                            .filter_map(|ab| match ab {
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule:
+                                        crate::characteristics::StaticModifierRule::ChecklistNodes {
+                                            count,
+                                        },
+                                    ..
+                                } => Some(*count),
+                                _ => None,
+                            })
+                            .max()
+                            .unwrap_or(0)
+                    })
+                    .unwrap_or(0);
+                if total_nodes == 0 {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let node_kind = CustomCounterKey::from_label("node")
+                    .map(CounterKind::Custom)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let already_marked = self.counters_of_kind(id, node_kind);
+                if already_marked >= RulesInteger::from(i64::from(total_nodes)) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let _ = self.pay_counter_delta_at_cut(
+                    id,
+                    node_kind,
+                    CounterCostDelta::Add(std::num::NonZeroU8::MIN),
+                    None,
+                    cause.clone(),
+                    turn,
+                    append,
+                )?;
+            }
             ExtraActivationCost::SacrificeSource => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 let evaluated = self.evaluated_characteristics()?;
