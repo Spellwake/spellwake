@@ -224,7 +224,11 @@ export function LobbyPage({
                 }
                 setController={
                   lobby.setController &&
-                  (seat.kind === "open" || seat.kind === "ai")
+                  (seat.kind === "open" ||
+                    seat.kind === "ai" ||
+                    (seat.kind === "you" &&
+                      seat.isHost &&
+                      lobby.seats.every((other) => other.kind !== "open")))
                     ? (kind) => {
                         const set = lobby.setController;
                         if (set) run(() => set(seat.id, kind));

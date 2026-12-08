@@ -93,20 +93,25 @@ export function SeatRow({
       <span className={s.divider} />
       <span className={s.controls}>
         {seat.kind === "you" ? (
-          <button
-            type="button"
-            className={s.deckButton}
-            disabled={isLocked}
-            data-needs={seat.needsNewDeck}
-            aria-label={
-              deckLabel ? `Your deck: ${deckLabel}. Choose deck` : "Choose deck"
-            }
-            onClick={onChooseDeck}
-          >
-            <Copy className={s.icon} aria-hidden="true" />
-            <span className={s.deckLabel}>{deckLabel ?? "Choose deck"}</span>
-            <ChevronDown className={s.icon} aria-hidden="true" />
-          </button>
+          <>
+            {controller}
+            <button
+              type="button"
+              className={s.deckButton}
+              disabled={isLocked}
+              data-needs={seat.needsNewDeck}
+              aria-label={
+                deckLabel
+                  ? `Your deck: ${deckLabel}. Choose deck`
+                  : "Choose deck"
+              }
+              onClick={onChooseDeck}
+            >
+              <Copy className={s.icon} aria-hidden="true" />
+              <span className={s.deckLabel}>{deckLabel ?? "Choose deck"}</span>
+              <ChevronDown className={s.icon} aria-hidden="true" />
+            </button>
+          </>
         ) : seat.kind === "ai" ? (
           <>
             {controller ?? <span className={s.passive}>Bot</span>}
