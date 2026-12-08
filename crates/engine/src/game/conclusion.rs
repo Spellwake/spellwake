@@ -506,6 +506,29 @@ impl GameState {
                         } else {
                             Some(names.join(" // "))
                         }
+                    })
+                    .or_else(|| {
+                        for record in &journal.records {
+                            if let crate::occurrence::RulesRecord::Event(event) = record {
+                                for occurrence in &event.occurrences {
+                                    if let crate::occurrence::RulesOccurrence::ZoneChange(zone) =
+                                        &occurrence.value
+                                        && zone.before.object.id() == *source
+                                    {
+                                        let names: Vec<&str> = zone
+                                            .before
+                                            .current_names
+                                            .iter()
+                                            .map(|n| n.as_str())
+                                            .collect();
+                                        if !names.is_empty() {
+                                            return Some(names.join(" // "));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        None
                     });
                 WinCause::AltWinEffect { source_card_name }
             }

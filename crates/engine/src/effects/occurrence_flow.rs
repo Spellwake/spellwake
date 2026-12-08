@@ -127,7 +127,6 @@ impl EffectWindow {
         before: &RulesSnapshot,
     ) -> Option<RulesOccurrence> {
         use crate::occurrence::TriggerRelated;
-        let departed = self.departed_saga_sources.as_ref()?;
         let binding = self.execution_bindings(entry)?.trigger.as_ref()?;
         let [cause] = binding.causes.members() else {
             return None;
@@ -139,7 +138,7 @@ impl EffectWindow {
         let source = if before.evaluated.get(saga).is_some() {
             before.view().saga_source(saga)?
         } else {
-            departed.get(&saga)?.clone()
+            self.departed_saga_sources.as_ref()?.get(&saga)?.clone()
         };
         (number == source.final_chapter).then_some(RulesOccurrence::FinalSagaChapterCompleted {
             saga,

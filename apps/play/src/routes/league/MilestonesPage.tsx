@@ -175,10 +175,13 @@ const ICON_MAP: Record<string, IconComponent> = {
   hourglass: Hourglass,
   "hourglass-half": HourglassHalf,
   layers: Layers,
+  "layer-group": Layers,
+  mask: Ghost,
   medal: Medal,
   meteor: Meteor,
   moon: Moon,
   mountain: MountainSun,
+  "mountain-sun": MountainSun,
   paw: Paw,
   ring: Ring,
   scroll: Scroll,
@@ -199,6 +202,7 @@ const ICON_MAP: Record<string, IconComponent> = {
   trophy: Trophy,
   "trophy-star": TrophyStar,
   wand: WandSparkles,
+  "wand-sparkles": WandSparkles,
   "wand-magic-sparkles": WandMagicSparkles,
   wind: Wind,
 };
@@ -302,17 +306,17 @@ function evalCubic(seg: CubicSegment, t: number): Point2D {
  * circular astrolabe medallion center `(x_i, y_i)`. Supports 4 to 15+ steps.
  */
 function buildWaveSpline(stepCount: number): WaveSplineGeometry {
-  const viewHeight = 268;
-  const padX = 110;
-  const stepSpacing = 216;
+  const viewHeight = 308;
+  const padX = 128;
+  const stepSpacing = 248;
   const viewWidth = Math.max(
-    960,
+    1020,
     padX * 2 + Math.max(0, stepCount - 1) * stepSpacing,
   );
-  const scrollable = stepCount > 5;
+  const scrollable = stepCount > 4;
 
-  const midY = 128;
-  const amp = 26;
+  const midY = 148;
+  const amp = 24;
 
   const nodes: Point2D[] = [];
   for (let i = 0; i < stepCount; i++) {
@@ -658,7 +662,6 @@ function MilestoneTrackCard({
             className={s.abandonIconButton}
             onClick={onRequestAbandon}
             aria-label={`Abandon ${track.title}`}
-            title="Abandon milestone"
           >
             <Trash2 size={15} aria-hidden="true" />
           </button>
@@ -678,7 +681,7 @@ function MilestoneTrackCard({
             onClick={() => scrollByStep(-1)}
             aria-label="Scroll earlier steps"
           >
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={22} strokeWidth={2.2} aria-hidden="true" />
           </button>
         ) : null}
         {isOverflowing && canScrollRight ? (
@@ -693,7 +696,7 @@ function MilestoneTrackCard({
             onClick={() => scrollByStep(1)}
             aria-label="Scroll later steps"
           >
-            <ChevronRight size={16} aria-hidden="true" />
+            <ChevronRight size={22} strokeWidth={2.2} aria-hidden="true" />
           </button>
         ) : null}
 
@@ -804,6 +807,7 @@ function MilestoneTrackCard({
                     target={step.target}
                     rewardCoins={step.rewardCoins}
                     state={step.state}
+                    size="milestone"
                     showHalo={step.state === "active"}
                     animationIndex={idx}
                   />
@@ -1109,6 +1113,14 @@ export function MilestonesPage(): ReactElement {
       ? Date.parse(connected.state.data.resetsAt)
       : nextUtcMidnightMs(nowMs);
 
+  const weeklyCooldown =
+    !isDemo && connected.state.status === "ready"
+      ? (connected.state.data.weeklyCooldown ?? null)
+      : null;
+  const onWeeklyCooldown = weeklyCooldown?.onCooldown ?? false;
+  const weeklyCooldownResetsAtMs = weeklyCooldown?.resetsAt
+    ? Date.parse(weeklyCooldown.resetsAt)
+    : resetsAtMs;
   const activeTracks: ActiveTrackView[] = rawActive.map(toActiveTrackView);
   const availableCount = dailyOffers.filter((o) => !o.startedToday).length;
   const hasOpenSlot = activeTracks.length < MAX_ACTIVE_MILESTONES;
@@ -1120,7 +1132,7 @@ export function MilestonesPage(): ReactElement {
         : `${availableCount} options available`;
 
   const handleStartMilestone = async (offer: LeagueMilestoneDailyOffer) => {
-    if (offer.startedToday || startingOfferId !== null) return;
+    if (onWeeklyCooldown || offer.startedToday || startingOfferId !== null) return;
     if (isDemo) {
       const def = DEMO_MILESTONE_OFFERS.find(
         (d) => d.id === offer.definitionKey,
@@ -1275,20 +1287,42 @@ export function MilestonesPage(): ReactElement {
             />
           </div>
 
-          <div className={s.offersGrid}>
-            {dailyOffers.map((offer) => (
-              <DailyOfferCard
-                key={offer.offerId}
-                offer={offer}
-                insufficientCoins={
-                  !isDemo &&
-                  availableCoins !== null &&
-                  offer.buyInCoins > availableCoins
-                }
-                starting={startingOfferId === offer.offerId}
-                onStart={(chosen) => void handleStartMilestone(chosen)}
-              />
-            ))}
+          <div className={s.offersStage}>
+            <div
+              className={s.offersGrid}
+              aria-hidden={onWeeklyCooldown || undefined}
+            >
+              {dailyOffers.map((offer) => (
+                <DailyOfferCard
+                  key={offer.offerId}
+                  offer={offer}
+                  insufficientCoins={
+                    !isDemo &&
+                    availableCoins !== null &&
+                    offer.buyInCoins > availableCoins
+                  }
+                  starting={startingOfferId === offer.offerId}
+                  onStart={(chosen) => void handleStartMilestone(chosen)}
+                />
+              ))}
+            </div>
+
+            {onWeeklyCooldown ? (
+              <div
+                className={s.cooldownOverlay}
+                role="status"
+                aria-live="polite"
+              >
+                <div className={s.cooldownOverlayCard}>
+                  <h3 className={s.cooldownOverlayTitle}>Milestone Cooldown</h3>
+                  <CountdownPill
+                    label="Available in"
+                    targetMs={weeklyCooldownResetsAtMs}
+                    nowMs={nowMs}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </Dialog>

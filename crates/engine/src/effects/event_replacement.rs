@@ -5761,11 +5761,19 @@ impl EffectWindow {
                         ) => {
                             let schemes_cant_be_set_in_motion =
                                 matches!(op, crate::toolbox::TurnFlowOp::TakeExtraTurnNoSchemes);
-                            for seat in seats {
-                                self.extra_turns.push(crate::effects::QueuedExtraTurn {
-                                    seat,
-                                    schemes_cant_be_set_in_motion,
-                                });
+                            if !seats.is_empty() {
+                                let before = self.rules_snapshot(None)?;
+                                let mut occs = Vec::with_capacity(seats.len());
+                                for seat in seats {
+                                    self.extra_turns.push(crate::effects::QueuedExtraTurn {
+                                        seat,
+                                        schemes_cant_be_set_in_motion,
+                                    });
+                                    occs.push(RulesOccurrence::ExtraTurnCreated { player: seat });
+                                }
+                                self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                                    Ok(occs)
+                                })?;
                             }
                         }
                         crate::toolbox::PlayerMutation::Designation(

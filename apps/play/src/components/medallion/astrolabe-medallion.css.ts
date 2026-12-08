@@ -52,9 +52,17 @@ export const root = style({
   userSelect: "none",
   WebkitUserSelect: "none",
   selectors: {
+    '&[data-size="milestone"]': {
+      width: "184px",
+      height: "184px",
+    },
     [phone]: {
       width: "126px",
       height: "126px",
+    },
+    [`${phone}[data-size="milestone"]`]: {
+      width: "154px",
+      height: "154px",
     },
   },
 });
@@ -319,6 +327,24 @@ export const objective = style({
       WebkitLineClamp: 3,
       marginTop: "2px",
     },
+    '&[data-size="milestone"]': {
+      maxWidth: "122px",
+      fontSize: "11.5px", /* token-allow: circular astrolabe dial micro-scale */
+      lineHeight: 1.24,
+      WebkitLineClamp: 4,
+    },
+    '&[data-size="milestone"][data-one-off="true"]': {
+      maxWidth: "126px",
+      fontSize: "12px", /* token-allow: circular astrolabe dial micro-scale */
+      lineHeight: 1.25,
+      WebkitLineClamp: 5,
+    },
+    '&[data-size="milestone"][data-dense="true"]': {
+      maxWidth: "126px",
+      fontSize: "10.5px", /* token-allow: circular astrolabe dial micro-scale */
+      lineHeight: 1.2,
+      WebkitLineClamp: 5,
+    },
     '&[data-state="completed"]': {
       color: "#f5ebd4",
     },
@@ -328,6 +354,11 @@ export const objective = style({
     [phone]: {
       fontSize: "10px",
       maxWidth: "94px",
+    },
+    [`${phone}[data-size="milestone"]`]: {
+      fontSize: "10px", /* token-allow: circular astrolabe dial micro-scale */
+      maxWidth: "104px",
+      WebkitLineClamp: 4,
     },
   },
 });

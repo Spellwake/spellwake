@@ -19,6 +19,8 @@ export interface AstrolabeMedallionProps {
   state: AstrolabeState;
   /** High-tier styling (e.g. 750-coin Daily Quests). */
   tier?: "standard" | "high" | undefined;
+  /** Dial footprint: `"compact"` (148px Daily Quests) or `"milestone"` (184px League Milestones). */
+  size?: "compact" | "milestone" | undefined;
   /** Shows a pulsing golden ambient halo behind the active medallion. */
   showHalo?: boolean | undefined;
   /** Optional stagger index for radial ring intro animation. */
@@ -52,6 +54,7 @@ export function AstrolabeMedallion({
   rewardCoins,
   state,
   tier = "standard",
+  size = "compact",
   showHalo = false,
   animationIndex = 0,
   phoenixPhase,
@@ -65,6 +68,7 @@ export function AstrolabeMedallion({
   const gradId = useId();
   const isCompleted = state === "completed";
   const isOneOff = target <= 1;
+  const isDense = objective.length > 52;
 
   const prevStateRef = useRef<AstrolabeState>(state);
   const [burstKey, setBurstKey] = useState(0);
@@ -88,6 +92,7 @@ export function AstrolabeMedallion({
   return (
     <motion.div
       className={s.root}
+      data-size={size}
       animate={
         burstKey > 0 && animate
           ? { scale: [1, 1.08, 1] }
@@ -107,9 +112,15 @@ export function AstrolabeMedallion({
         className={s.dial}
         data-state={state}
         data-tier={tier}
+        data-size={size}
         data-phoenix={phoenixPhase}
         role="progressbar"
-        aria-label={`${objective} (${progress} of ${target}, ${rewardCoins} coins)`}
+        title={objective}
+        aria-label={
+          isOneOff
+            ? `${objective} (${rewardCoins} coins)`
+            : `${objective} (${progress} of ${target}, ${rewardCoins} coins)`
+        }
         aria-valuemin={0}
         aria-valuemax={target}
         aria-valuenow={progress}
@@ -188,7 +199,9 @@ export function AstrolabeMedallion({
           <p
             className={s.objective}
             data-state={state}
+            data-size={size}
             data-one-off={isOneOff && !isCompleted ? "true" : undefined}
+            data-dense={isDense ? "true" : undefined}
           >
             {objective}
           </p>

@@ -204,8 +204,9 @@ export const pathNavButton = style({
   top: "50%",
   transform: "translateY(-50%)",
   zIndex: 5,
-  width: "32px",
-  height: "32px",
+  width: "42px",
+  height: "42px",
+  padding: 0,
   borderRadius: "999px",
   border: `1px solid ${edge}`,
   backgroundColor: t.glass.control,
@@ -400,6 +401,10 @@ export const pickerTitle = style({
   color: shellTokens.ink,
 });
 
+export const offersStage = style({
+  position: "relative",
+});
+
 export const offersGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
@@ -409,6 +414,42 @@ export const offersGrid = style({
       gridTemplateColumns: "1fr",
     },
   },
+});
+
+export const cooldownOverlay = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 4,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "20px",
+  borderRadius: t.radius.lg,
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+});
+
+export const cooldownOverlayCard = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "14px",
+  padding: "24px 32px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.elevated,
+  boxShadow: t.shadow.panel,
+  textAlign: "center",
+});
+
+export const cooldownOverlayTitle = style({
+  margin: 0,
+  fontFamily: shellTokens.serif,
+  fontSize: t.type.xl,
+  fontWeight: 500,
+  lineHeight: 1.2,
+  color: t.ink.primary,
 });
 
 export const offerCard = style({
