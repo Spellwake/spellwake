@@ -3491,6 +3491,17 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            PlayerMutation::SetGameWinnerWinsMatch
+            | PlayerMutation::RemoveOtherCommanders { .. }
+            | PlayerMutation::RedistributeExiledByPriorController { .. }
+            | PlayerMutation::RevealRandomFromZoneUntil { .. }
+            | PlayerMutation::ShuffleObjectsFaceDown { .. }
+            | PlayerMutation::UpdateCounterTrack { .. }
+            | PlayerMutation::CopySagaChapter { .. } => {
+                return self.execute_mutate_player_wave5_r3(
+                    ctx, entry, index, controller, seats, &spec.op,
+                );
+            }
             PlayerMutation::ConjureCards(conjure) => {
                 let raw_count = self.resolve_value_expr(controller, &conjure.count)?;
                 let count = if raw_count.is_positive() {
@@ -3916,5 +3927,330 @@ impl EffectWindow {
                 }
             )
         })
+    }
+
+    #[inline(never)]
+    fn execute_mutate_player_wave5_r3(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        controller: SeatId,
+        seats: Vec<SeatId>,
+        op: &PlayerMutation,
+    ) -> Result<StepOutcome, EffectError> {
+        match op {
+            PlayerMutation::SetGameWinnerWinsMatch => {
+                self.match_winner_on_game_win = true;
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::RemoveOtherCommanders { keep } => {
+                let keep_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    keep,
+                    self.resolution_cursor(),
+                )?;
+                let keep_cards: BTreeSet<crate::object_identity::CardId> = keep_ids
+                    .iter()
+                    .filter_map(|id| self.window.cards().get(*id).and_then(|c| c.card_id()))
+                    .collect();
+                let owned_by_seats: BTreeSet<crate::object_identity::CardId> = self
+                    .window
+                    .cards()
+                    .iter()
+                    .filter(|c| seats.contains(&c.owner()))
+                    .filter_map(|c| c.card_id())
+                    .collect();
+                self.commanders
+                    .retain(|cid, _| !owned_by_seats.contains(cid) || keep_cards.contains(cid));
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::RedistributeExiledByPriorController { exiled_binding } => {
+                let (mut exiled_ids, snaps) = self
+                    .resolution_cursor()
+                    .map(|cur| {
+                        (
+                            cur.env.objects(*exiled_binding).to_vec(),
+                            cur.env.snapshots(*exiled_binding).to_vec(),
+                        )
+                    })
+                    .unwrap_or_default();
+                let mut counts_by_seat: BTreeMap<SeatId, usize> = BTreeMap::new();
+                for snap in &snaps {
+                    *counts_by_seat.entry(snap.controller).or_insert(0) += 1;
+                }
+                if counts_by_seat.is_empty() {
+                    for &id in &exiled_ids {
+                        if let Some(card) = self.window.cards().get(id) {
+                            *counts_by_seat.entry(card.owner()).or_insert(0) += 1;
+                        }
+                    }
+                }
+                let mut salt = 0u64;
+                for i in (1..exiled_ids.len()).rev() {
+                    salt = salt.wrapping_add(1);
+                    let mut z = self
+                        .revision
+                        .wrapping_add(
+                            self.characteristics
+                                .current_turn_number
+                                .wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                        )
+                        .wrapping_add(salt.wrapping_mul(0xD6E8_FEB8_6659_FD93));
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                    z ^= z >> 31;
+                    let j = (z as usize) % (i + 1);
+                    exiled_ids.swap(i, j);
+                }
+                let mut to_move = Vec::new();
+                let mut cursor_idx = 0usize;
+                for (seat, cnt) in counts_by_seat {
+                    for _ in 0..cnt {
+                        if let Some(&id) = exiled_ids.get(cursor_idx) {
+                            cursor_idx += 1;
+                            if self.window.cards().get(id).is_some() {
+                                to_move.push((
+                                    id,
+                                    crate::object_identity::ObjectDestination::Battlefield {
+                                        controller: seat,
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                }
+                if !to_move.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&to_move)?;
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        crate::occurrence::ZoneReason::HandToBattlefield,
+                        ctx.append,
+                    )?;
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::RevealRandomFromZoneUntil {
+                zone,
+                until_filter,
+                bind_found,
+            } => {
+                let candidates = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    &crate::toolbox::ObjectQuery::ZoneScan {
+                        zone: (**zone).clone(),
+                        filter: Box::new(crate::program::ObjectFilter::any()),
+                        slice: crate::toolbox::QuerySlice::All,
+                    },
+                    self.resolution_cursor(),
+                )?;
+                let mut shuffled = candidates;
+                for i in (1..shuffled.len()).rev() {
+                    let mut z = self
+                        .revision
+                        .wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z ^= z >> 31;
+                    let j = (z as usize) % (i + 1);
+                    shuffled.swap(i, j);
+                }
+                let evaluated = self.evaluated_characteristics()?;
+                let src_id = match entry.kind() {
+                    StackKind::CardSpell(id) => Some(*id),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
+                };
+                let found = shuffled.into_iter().find(|&id| {
+                    evaluated.get(id).is_some_and(|view| {
+                        self.matches_object_filter(
+                            **until_filter,
+                            view,
+                            controller,
+                            src_id,
+                            &BTreeSet::new(),
+                            &evaluated,
+                        )
+                    })
+                });
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    if let Some(fid) = found {
+                        cur.env
+                            .bind(*bind_found, crate::toolbox::ExecValue::Objects(vec![fid]));
+                        cur.results.last_action_succeeded = true;
+                    } else {
+                        cur.env
+                            .bind(*bind_found, crate::toolbox::ExecValue::Objects(Vec::new()));
+                        cur.results.last_action_succeeded = false;
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::ShuffleObjectsFaceDown {
+                objects,
+                bind_shuffled,
+            } => {
+                let mut ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    objects,
+                    self.resolution_cursor(),
+                )?;
+                for &id in &ids {
+                    if let Some(card) = self.window.cards().get(id)
+                        && card.zone() == ObjectZone::Battlefield
+                        && card.face_down().is_none()
+                    {
+                        self.window
+                            .set_orientation(id, Some(crate::face_down::FaceDownKind::Morph))?;
+                    }
+                }
+                for i in (1..ids.len()).rev() {
+                    let mut z = self
+                        .revision
+                        .wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z ^= z >> 31;
+                    let j = (z as usize) % (i + 1);
+                    ids.swap(i, j);
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env
+                        .bind(*bind_shuffled, crate::toolbox::ExecValue::Objects(ids));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::UpdateCounterTrack {
+                counter_type,
+                steps,
+                set_position,
+                reset_all,
+            } => {
+                let src_id = match entry.kind() {
+                    StackKind::CardSpell(id) => Some(*id),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
+                };
+                let Some(src_id) = src_id else {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                let target_seats: Vec<SeatId> = if *reset_all {
+                    self.window.participants().to_vec()
+                } else {
+                    seats.clone()
+                };
+                let before = self.rules_snapshot(None)?;
+                let mut occs = Vec::new();
+                for seat in target_seats {
+                    let key = crate::toolbox::StateTrackKey::Player(
+                        seat,
+                        format!("counter_track:{src_id:?}:{counter_type}"),
+                    );
+                    let prev_val = match self.state_tracks.get(&key) {
+                        Some(crate::toolbox::StateTrackValue::Int(v)) => {
+                            v.to_usize().unwrap_or(0) as i64
+                        }
+                        _ => 0,
+                    };
+                    let next_val = if let Some(pos) = set_position {
+                        pos.parse::<i64>().unwrap_or(0)
+                    } else {
+                        prev_val.saturating_add(i64::from(*steps))
+                    };
+                    self.state_tracks.set(
+                        key,
+                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(next_val)),
+                    );
+                    occs.push(RulesOccurrence::CounterTrackMoved {
+                        source: src_id,
+                        player: Some(seat),
+                        counter_type: counter_type.clone(),
+                        from_position: Some(prev_val.to_string()),
+                        to_position: Some(next_val.to_string()),
+                    });
+                }
+                if !occs.is_empty() {
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| Ok(occs),
+                    )?;
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::CopySagaChapter {
+                source_object,
+                chapter,
+            } => {
+                let target_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    source_object,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&tid) = target_ids.first()
+                    && let Some(prog) = self.copiable_program(tid).cloned()
+                {
+                    let matching_trig = prog.triggered.iter().find(|t| {
+                        t.condition.event.any_leaf(&mut |ev| {
+                            matches!(
+                                ev,
+                                crate::program::TriggerEvent::CountersChanged {
+                                    kind: crate::program::CounterTriggerKind::SagaChapter(ch),
+                                    ..
+                                } if *ch == *chapter
+                            )
+                        })
+                    });
+                    if let Some(trig) = matching_trig {
+                        let new_ctrl = seats.first().copied().unwrap_or(controller);
+                        let snapshot = self.rules_snapshot(None)?;
+                        if let Some(appearance) = snapshot.view().appearance(tid) {
+                            let body = trig.body.clone();
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &snapshot,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::ReflexiveTrigger {
+                                        source: Box::new(appearance.clone()),
+                                        controller: new_ctrl,
+                                        body: Box::new(body.clone()),
+                                        chosen_x: None,
+                                        subject: None,
+                                    }])
+                                },
+                            )?;
+                        }
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            _ => unreachable!("dispatched only for wave5 round3 PlayerMutation variants"),
+        }
     }
 }

@@ -187,25 +187,37 @@ impl EffectWindow {
                 view.zone == ObjectZone::Battlefield && view.abilities.combat_limits.one_blocker
             });
         let defenders_lands = landwalk_abilities(&evaluated, actor);
-        let blockers: Vec<_> = self
-            .window
-            .cards()
-            .iter()
-            .filter(|card| {
-                card.zone() == ObjectZone::Battlefield
-                    && card.controller() == Some(actor)
-                    && (card.tapped() == Some(false)
-                        || self.can_block_as_though_untapped(&evaluated, card.id()))
-            })
-            .filter_map(|card| evaluated.get(card.id()))
-            .filter(|current| {
-                current.is_creature()
-                    && !current.has_type(CardType::Battle)
-                    && !current.has_keyword(KeywordAbility::Decayed)
-                    && self.blessing_allows_combat(current, actor)
-                    && self.soulbond_allows_combat(current, &evaluated)
-            })
-            .collect();
+        let player_cant_block = self.temporary_rules.iter().any(|active| {
+            matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantBlock,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+        });
+        let blockers: Vec<_> = if player_cant_block {
+            Vec::new()
+        } else {
+            self.window
+                .cards()
+                .iter()
+                .filter(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && card.controller() == Some(actor)
+                        && (card.tapped() == Some(false)
+                            || self.can_block_as_though_untapped(&evaluated, card.id()))
+                })
+                .filter_map(|card| evaluated.get(card.id()))
+                .filter(|current| {
+                    current.is_creature()
+                        && !current.has_type(CardType::Battle)
+                        && !current.has_keyword(KeywordAbility::Decayed)
+                        && self.blessing_allows_combat(current, actor)
+                        && self.soulbond_allows_combat(current, &evaluated)
+                })
+                .collect()
+        };
         let barred_blocks: BTreeSet<_> = evaluated
             .objects
             .values()

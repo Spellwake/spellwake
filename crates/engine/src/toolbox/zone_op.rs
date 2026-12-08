@@ -199,6 +199,8 @@ pub enum ZoneDest {
     Command,
     /// CR 407: Move to the ante zone (only when `playing_for_ante` is enabled).
     Ante,
+    /// CR 400.11: Move to the owner's outside-the-game / sideboard zone.
+    OutsideTheGame,
     Library {
         position: LibraryOrderPos,
     },
@@ -890,6 +892,7 @@ impl ZoneOpSpec {
             | ZoneDest::Hand
             | ZoneDest::Command
             | ZoneDest::Ante
+            | ZoneDest::OutsideTheGame
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -1002,6 +1005,7 @@ impl ZoneOpSpec {
             | ZoneDest::Hand
             | ZoneDest::Command
             | ZoneDest::Ante
+            | ZoneDest::OutsideTheGame
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}

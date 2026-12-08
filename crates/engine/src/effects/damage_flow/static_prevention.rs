@@ -1970,6 +1970,24 @@ impl EffectWindow {
                     )
                 })
             }
+            crate::characteristics::StaticDamageRecipient::PlayerOrSelf(rel) => {
+                let is_self = source_object.is_some_and(|src| {
+                    matches!(
+                        target,
+                        DamageRecipient::Creature(id)
+                            | DamageRecipient::Planeswalker(id)
+                            | DamageRecipient::Battle(id)
+                            if id == src
+                    )
+                });
+                let is_player = matches!(target, DamageRecipient::Player(_))
+                    && match rel {
+                        crate::program::PlayerRelation::Controller => affected == controller,
+                        crate::program::PlayerRelation::Opponent => opponents.contains(&affected),
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                is_self || is_player
+            }
             crate::characteristics::StaticDamageRecipient::TargetObject => match bound_target {
                 Some(TargetRef::Object(tid)) => matches!(
                     target,

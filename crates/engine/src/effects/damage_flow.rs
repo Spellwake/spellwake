@@ -1853,7 +1853,8 @@ impl EffectWindow {
                 return false;
             }
             let rec_ok = match recipient {
-                crate::characteristics::StaticDamageRecipient::SelfObject => {
+                crate::characteristics::StaticDamageRecipient::SelfObject
+                | crate::characteristics::StaticDamageRecipient::PlayerOrSelf(_) => {
                     src_id == Some(creature_id)
                 }
                 crate::characteristics::StaticDamageRecipient::AttachedHost => src_id

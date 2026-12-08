@@ -1477,6 +1477,14 @@ fn try_lower_stack_copy(
         {
             true
         }
+        v2::SubjectRef::Group(f)
+            if (f.any_spell || f.is_ability)
+                && f.predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::CausedDieRoll { .. })) =>
+        {
+            true
+        }
         v2::SubjectRef::All(f) if f.any_spell || f.is_ability => true,
         v2::SubjectRef::SelfObject if !ctx.in_trigger && ctx.is_spell_body => true,
         _ => false,
@@ -1677,6 +1685,33 @@ fn try_lower_stack_copy(
                 true,
                 copy_controller,
             )))
+        }
+        v2::SubjectRef::Group(f)
+            if (f.any_spell || f.is_ability)
+                && f.predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::CausedDieRoll { .. })) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            Ok(Some(StackOpSpec {
+                target: spellwake_engine::toolbox::StackTargetSelector::Matching {
+                    filter: None,
+                    include_spells: f.any_spell,
+                    include_abilities: f.is_ability,
+                    opponents_only: false,
+                    controlled_only: false,
+                },
+                op: spellwake_engine::toolbox::StackOpKind::Copy {
+                    count: amount,
+                    may_choose_new_targets: true,
+                    interactive_retarget: true,
+                    ability_mode: f.is_ability && !f.any_spell,
+                    copy_controller,
+                    exceptions: None,
+                    forced_target: None,
+                    forced_target_player: None,
+                },
+            }))
         }
         v2::SubjectRef::All(f) if f.any_spell || f.is_ability => {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;

@@ -178,6 +178,9 @@ pub enum OrientationOp {
     TurnFaceUp,
     /// Turn each selected face-up permanent face down as a 2/2 creature (CR 708).
     TurnFaceDown,
+    /// Unstable (`Very Cryptic Command`): turn over each selected nontoken permanent (transform
+    /// if double-faced, else toggle between face-up and face-down).
+    TurnOver,
     /// Exile a valid meld pair and return them melded onto the battlefield (CR 701.37).
     Meld {
         enters_tapped: bool,
@@ -412,6 +415,17 @@ pub enum ObjectStateMarkerOp {
     AdvanceFourFacedStage,
     /// Exchange this Equipment on the battlefield with an Equipment card in its controller's hand (Playtest: Arcanum Things).
     EquipmentSwap,
+    /// Exile selected object(s) haunting the first object in `target` (Playtest: Kaya, Ghost Haunter).
+    ExileHaunting { target: Box<ObjectQuery> },
+    /// Store/install the most recent die roll result on selected object(s), or clear all stored results when `clear_first && !install_latest`.
+    StoreDieResult {
+        clear_first: bool,
+        install_latest: bool,
+    },
+    /// Atomically switch a selected hand card with the first permanent in `battlefield_object` (Unstable: Mary O'Kill).
+    SwitchHandWithBattlefield {
+        battlefield_object: Box<ObjectQuery>,
+    },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -554,6 +568,13 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs { reference }) => {
                 reference.uses_target()
             }
+            Self::StateMarker(ObjectStateMarkerOp::ExileHaunting { target }) => {
+                target.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
+                battlefield_object,
+            }) => battlefield_object.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::StoreDieResult { .. }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
                 ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
@@ -848,9 +869,16 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::Abandon
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
-                | ObjectStateMarkerOp::RememberPermanentTarget,
-            )
-            | Self::Explore
+                | ObjectStateMarkerOp::RememberPermanentTarget
+                | ObjectStateMarkerOp::StoreDieResult { .. },
+            ) => Ok(()),
+            Self::StateMarker(ObjectStateMarkerOp::ExileHaunting { target }) => {
+                target.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
+                battlefield_object,
+            }) => battlefield_object.validate_vocabulary(vocabulary),
+            Self::Explore
             | Self::ResolveCounterKeyword(_)
             | Self::ResolveGrowth(_)
             | Self::ResolveTransfer(_)

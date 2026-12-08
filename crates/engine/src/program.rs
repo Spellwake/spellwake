@@ -2000,6 +2000,8 @@ pub enum TempPlayerRestrictionKind {
     PlayFromOtherGraveyardsAsOwn,
     /// Affected players can't attack with creatures while this temporary rule lasts (e.g. Choose Your Champion, Know Evil).
     CantAttack,
+    /// Affected players can't block with creatures while this temporary rule lasts (e.g. Stone-Cold Basilisk).
+    CantBlock,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -2010,6 +2012,8 @@ pub enum TemporaryInstantAction {
     /// Prevent the next `amount` damage that would be dealt to the captured target permanent or
     /// player this turn (e.g. Guardian Angel).
     PreventNextDamageToCapturedTarget { amount: u16 },
+    /// Return the captured exiled card to its owner's hand and end this special action (e.g. Frogkin Kidnapper / Ransom).
+    ReturnCapturedObjectToOwnersHand,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5321,6 +5325,7 @@ fn validate_toolbox_zone_op(
         | ZoneDest::Hand
         | ZoneDest::Command
         | ZoneDest::Ante
+        | ZoneDest::OutsideTheGame
         | ZoneDest::RevealOnly
         | ZoneDest::Delayed(_) => None,
     };
@@ -10959,6 +10964,7 @@ impl ExecutableBody {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                     }
+                    TemporaryInstantAction::ReturnCapturedObjectToOwnersHand => {}
                 }
                 players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
