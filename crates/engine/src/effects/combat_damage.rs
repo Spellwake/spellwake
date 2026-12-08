@@ -240,6 +240,11 @@ impl EffectWindow {
                 .ok_or(CombatError::InvalidContext)?;
             let power = if attacker_view
                 .blocking_restrictions
+                .contains(&crate::characteristics::BlockingRestriction::AssignDamageByManaValue)
+            {
+                attacker_view.defined.mana_value.clone()
+            } else if attacker_view
+                .blocking_restrictions
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {
                 attacker_pt.derived.toughness.clone()
@@ -542,6 +547,11 @@ impl EffectWindow {
                 .as_ref()
                 .ok_or(CombatError::InvalidContext)?;
             let power = if blocker_view
+                .blocking_restrictions
+                .contains(&crate::characteristics::BlockingRestriction::AssignDamageByManaValue)
+            {
+                blocker_view.defined.mana_value.clone()
+            } else if blocker_view
                 .blocking_restrictions
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {

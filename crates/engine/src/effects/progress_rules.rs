@@ -2441,16 +2441,27 @@ impl EffectWindow {
             {
                 materialize_last_moved_in_body(&mut materialized_body, &moved);
             }
-            self.triggers.delay_step_body_with_owner(
-                appearance,
-                entry.controller(),
-                step,
-                own_step_only,
-                resolved_step_owner,
-                min_turn,
-                max_turn,
-                materialized_body,
-            );
+            if let crate::turn::StepTarget::NextGameFirstStep(inner_step) = step {
+                self.pending_next_game_triggers
+                    .push(NextGameDelayedTrigger {
+                        appearance,
+                        controller: entry.controller(),
+                        with_player: resolved_step_owner,
+                        step: inner_step,
+                        body: materialized_body,
+                    });
+            } else {
+                self.triggers.delay_step_body_with_owner(
+                    appearance,
+                    entry.controller(),
+                    step,
+                    own_step_only,
+                    resolved_step_owner,
+                    min_turn,
+                    max_turn,
+                    materialized_body,
+                );
+            }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
         }

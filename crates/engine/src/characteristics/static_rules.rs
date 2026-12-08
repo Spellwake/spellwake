@@ -71,6 +71,29 @@ pub enum PregameRule {
         forbidden_cards: Option<Box<crate::program::ObjectFilter>>,
         starting_hand_size: Option<u8>,
     },
+    /// Start the game with this card in a designated zone (`Rift`, `Buried Ogre`).
+    StartInZone {
+        zone: crate::program::SourceZoneKind,
+        life_loss: u8,
+        fewer_cards: u8,
+    },
+    /// Opening-hand reveal pregame action (`Impatient Iguana`).
+    OpeningHandRevealAction {
+        body: Box<crate::program::ExecutableBody>,
+    },
+    /// Mulligan reveal pregame action (`No-Regrets Egret`).
+    MulliganRevealAction {
+        body: Box<crate::program::ExecutableBody>,
+    },
+    /// Legacy pregame keyword/ability-word choice (`Inspirational Antelope`).
+    BeforeGameChooseKeywordOrAbilityWord,
+    /// Conspiracy Secret Mission (`Marchesa's Surprise Party`).
+    SecretMission {
+        options: Vec<Box<str>>,
+        reward: Box<crate::program::ExecutableBody>,
+    },
+    /// Deck-construction choice (`Convention Maro`).
+    DeckConstructionChoice { label: Box<str> },
 }
 
 /// Typed Commander Bounty variant rule (`Wanted!` back face).
@@ -2051,6 +2074,127 @@ pub enum StaticModifierRule {
     /// While searching the owner's library for one or more cards, the searcher may choose
     /// this card as one of those cards regardless of the search matcher (Omnipresent Impostor).
     MayChooseSelfWhileSearchingLibrary,
+    /// Playtest (`Gold Mine`): permanent has `count` printed checklist nodes that can be marked
+    /// as activation costs (`ExtraActivationCost::MarkUnmarkedNodeOfSelf`).
+    ChecklistNodes {
+        count: u8,
+    },
+    /// Unstable (`Do-It-Yourself Seraph`): matching permanents have the text box of each card
+    /// exiled with them in addition to their own.
+    HasTextBoxOfExiledWithSelf(Box<PermanentSelector>),
+    /// Unstable (`Over My Dead Bodies`): matching graveyard creature cards can attack and block
+    /// as though they were on the battlefield.
+    GraveyardCreaturesCanAttackAndBlock(Box<PermanentSelector>),
+    /// Unstable (`Over My Dead Bodies`): matching objects can block or be blocked only by objects
+    /// matching `filter`.
+    CanBlockOrBeBlockedOnlyBy {
+        selector: Box<PermanentSelector>,
+        filter: Box<crate::program::ObjectFilter>,
+    },
+    /// Unstable (`Yet Another Aether Vortex`): matching cards on top of a library are on the
+    /// battlefield under their owner's control in addition to being in that library.
+    TopOfLibraryAlsoOnBattlefield(Box<PermanentSelector>),
+    /// Playtest (`Stack of Paperwork`): combat damage uses the stack.
+    CombatDamageUsesTheStack,
+    /// Playtest (`Runed Terror`): players take turn phases sequentially instead of full turns.
+    SequentialPhases,
+    /// Unstable (`Party Crasher`): matching creatures can attack once each combat during opponents' turns.
+    CanAttackDuringOpponentsTurns(Box<PermanentSelector>),
+    /// Unfinity (`Five Kids in a Trenchcoat`): matching permanents count as `count` objects for
+    /// spells and effects that count matching permanents.
+    CountsAsMultipleObjects {
+        selector: Box<PermanentSelector>,
+        count: u8,
+    },
+    /// Silver-border (`Pinkie Pie`): controller's party is always full.
+    PartyIsAlwaysFull,
+    /// Unstable (`Graveyard Busybody`): all graveyards are also controller's graveyards.
+    AllGraveyardsAreAlsoYours,
+    /// Promo (`All-You-Can-Eat Buffet`): top card of controller's library is also a Food token.
+    TopOfLibraryIsFoodToken,
+    /// Unfinity (`Icing Manipulator`): counters of `counter_kind` on controlled creatures are also
+    /// predefined tokens (e.g. Food tokens).
+    CountersAreAlsoPredefinedTokens {
+        counter_kind: crate::effects::CounterKind,
+        token_name: Box<str>,
+    },
+    /// Playtest (`Orb of Origin`): matching noncreature artifacts are mono and continuous.
+    ObjectsAreMonoAndContinuous(Box<PermanentSelector>),
+    /// Unhinged (`Gleemax`): controller chooses all targets for all spells and abilities.
+    YouChooseAllTargets,
+    /// Playtest (`Spuzzem Strategist`): controller makes all choices for matching permanents.
+    MakeAllChoicesFor(Box<PermanentSelector>),
+    /// Targets for matching spells/abilities are chosen at random.
+    TargetsChosenRandomly(Box<PermanentSelector>),
+    /// Playtest (`Pokey, the Scallywagg`): may roll a d20 instead of flipping a coin.
+    SwapCoinFlipWithD20,
+    /// Playtest (`Pokey, the Scallywagg`): may flip a coin instead of rolling a d20.
+    SwapD20WithCoinFlip,
+    /// Un-set (`Wall of Fortune`): tap an untapped matching permanent to reroll a die.
+    TapToRerollDie(Box<crate::program::ObjectFilter>),
+    /// Unstable (`Snickering Squirrel`): tap a matching permanent to modify a die roll by `delta`.
+    TapToModifyDieRoll {
+        filter: Box<crate::program::ObjectFilter>,
+        delta: i8,
+    },
+    /// Unstable (`Socketed Sprocketer`): uninstall a die result from this permanent to replace a roll.
+    UninstallDieResultToReplaceRoll,
+    /// Playtest (`Yawgmoth's Day Planner`): spells cast from graveyard via this permission may only
+    /// spend mana produced by abilities that caused life loss.
+    CastFromGraveyardLifeLossManaOnly,
+    /// Boss (`Krang, Dimension X Overlord`): play `count` additional card(s) each turn.
+    AdditionalCardPlay {
+        count: u8,
+    },
+    /// Day // Night helper marker rules.
+    DayNightMarkerRule,
+    /// Un-set (`Bucket List`): printed checklist of card types to cover with counters.
+    ChecklistCardTypes(Vec<CardType>),
+    /// Playtest (`Map to Lorthos's Temple`): printed checklist objective entry.
+    ChecklistObjective {
+        description: Box<str>,
+    },
+    /// Playtest (`Starting Town NPC`): creature cards in hand have a granted Adventure.
+    GrantAdventureToHandCards {
+        adventure_name: Box<str>,
+    },
+    /// Playtest (`Squidnapper`): ransom payment cost to end a control-changing effect.
+    RansomCost {
+        description: Box<str>,
+    },
+    /// Playtest (`Planeswalkerificate`): enchanted creature's toughness becomes its loyalty.
+    ToughnessBecomesLoyalty(Box<PermanentSelector>),
+    /// Unfinity (`Solaflora, Intergalactic Icon`): share attachments with matching permanents.
+    ShareAttachmentsWith(Box<PermanentSelector>),
+    /// Unfinity (`Solaflora, Intergalactic Icon`): share counters and stickers with matching permanents.
+    ShareCountersAndStickersWith(Box<PermanentSelector>),
+    /// Unfinity (`Grand Marshal Macie`): may choose not to untap during untap step, executing `body`.
+    MayChooseNotToUntapWithEffect {
+        body: Box<crate::program::ExecutableBody>,
+    },
+    /// Unhinged (`S.N.O.T.`): may enter stuck to another permanent with the same name.
+    MayEnterStuckTo {
+        card_name: Box<str>,
+    },
+    /// Unhinged (`Curse of the Fire Penguin`): consumes and confuses enchanted creature.
+    ConsumesAndConfusesEnchantedCreature,
+    /// Unhinged (`Look at Me, I'm R&D`): change all instances of first chosen number to second.
+    ChangeAllChosenNumberInstancesInText,
+    /// Unfinity (`It Came from Planet Glurg`): may enter as a copy of X different creatures.
+    EntersAsCopyOfXDifferentCreatures,
+    /// Unglued (`Infernal Spawn of Infernal Spawn of Evil`): special action while searching library.
+    WhileSearchingLibraryAction {
+        body: Box<crate::program::ExecutableBody>,
+    },
+    /// Deterministic supplemental/variant static rule (Bounty, Augment-as-instant, etc.).
+    SupplementalVariantRule {
+        description: Box<str>,
+    },
+    /// Opt-in Tabletop Honor System static rule (strictly non-base-format cards, e.g. `R&D's Secret Lair`,
+    /// `Cardboard Carapace`, `Bronze Calendar`, `Cheatyface`, `Rings a Bell`, `Sorry`, `Richard Garfield, Ph.D.`).
+    TabletopHonorStaticRule {
+        description: Box<str>,
+    },
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -2839,6 +2983,46 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ChooseAnyNumberOfModes { .. }
                         | StaticModifierRule::HasAllCardNames(_)
                         | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
+                        | StaticModifierRule::ChecklistNodes { .. }
+                        | StaticModifierRule::HasTextBoxOfExiledWithSelf(_)
+                        | StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(_)
+                        | StaticModifierRule::CanBlockOrBeBlockedOnlyBy { .. }
+                        | StaticModifierRule::TopOfLibraryAlsoOnBattlefield(_)
+                        | StaticModifierRule::CombatDamageUsesTheStack
+                        | StaticModifierRule::SequentialPhases
+                        | StaticModifierRule::CanAttackDuringOpponentsTurns(_)
+                        | StaticModifierRule::CountsAsMultipleObjects { .. }
+                        | StaticModifierRule::PartyIsAlwaysFull
+                        | StaticModifierRule::AllGraveyardsAreAlsoYours
+                        | StaticModifierRule::TopOfLibraryIsFoodToken
+                        | StaticModifierRule::CountersAreAlsoPredefinedTokens { .. }
+                        | StaticModifierRule::ObjectsAreMonoAndContinuous(_)
+                        | StaticModifierRule::YouChooseAllTargets
+                        | StaticModifierRule::MakeAllChoicesFor(_)
+                        | StaticModifierRule::TargetsChosenRandomly(_)
+                        | StaticModifierRule::SwapCoinFlipWithD20
+                        | StaticModifierRule::SwapD20WithCoinFlip
+                        | StaticModifierRule::TapToRerollDie(_)
+                        | StaticModifierRule::TapToModifyDieRoll { .. }
+                        | StaticModifierRule::UninstallDieResultToReplaceRoll
+                        | StaticModifierRule::CastFromGraveyardLifeLossManaOnly
+                        | StaticModifierRule::AdditionalCardPlay { .. }
+                        | StaticModifierRule::DayNightMarkerRule
+                        | StaticModifierRule::ChecklistCardTypes(_)
+                        | StaticModifierRule::ChecklistObjective { .. }
+                        | StaticModifierRule::GrantAdventureToHandCards { .. }
+                        | StaticModifierRule::RansomCost { .. }
+                        | StaticModifierRule::ToughnessBecomesLoyalty(_)
+                        | StaticModifierRule::ShareAttachmentsWith(_)
+                        | StaticModifierRule::ShareCountersAndStickersWith(_)
+                        | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
+                        | StaticModifierRule::MayEnterStuckTo { .. }
+                        | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
+                        | StaticModifierRule::ChangeAllChosenNumberInstancesInText
+                        | StaticModifierRule::EntersAsCopyOfXDifferentCreatures
+                        | StaticModifierRule::WhileSearchingLibraryAction { .. }
+                        | StaticModifierRule::SupplementalVariantRule { .. }
+                        | StaticModifierRule::TabletopHonorStaticRule { .. }
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters

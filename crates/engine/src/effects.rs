@@ -1370,6 +1370,17 @@ pub(crate) struct QueuedExtraTurn {
     pub(crate) schemes_cant_be_set_in_motion: bool,
 }
 
+/// A cross-game delayed step trigger queued for the first matching step of the next game played
+/// with `with_player` (`Double Play`, `Double Cross`, `Double Dip`, `Double Deal`, `Double Take`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextGameDelayedTrigger {
+    pub appearance: crate::occurrence::SupportedAppearance,
+    pub controller: SeatId,
+    pub with_player: Option<SeatId>,
+    pub step: crate::turn::Step,
+    pub body: Box<ExecutableBody>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectWindow {
     revision: u64,
@@ -1481,6 +1492,11 @@ pub struct EffectWindow {
     >,
     combat_damaged_players_by_source: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     skip_next_controller_untap: BTreeSet<ObjectId>,
+    /// Log of Tabletop Honor System physical/vocal/social actions paid as costs or attested.
+    pub(crate) tabletop_honor_actions_paid: Vec<(SeatId, String)>,
+    /// Cross-game delayed step triggers queued for the next game with a chosen player
+    /// (`Double Play`, `Double Cross`, `Double Dip`, `Double Deal`, `Double Take`).
+    pub(crate) pending_next_game_triggers: Vec<NextGameDelayedTrigger>,
     /// Target, source and continuous control epoch for an ongoing untap restriction.
     untap_locks: BTreeSet<(ObjectId, ObjectId, crate::object_identity::ControlEpoch)>,
     /// Exact graveyard incarnations whose granted flashback expires at cleanup.
@@ -3345,6 +3361,8 @@ impl EffectWindow {
             activated_this_turn: BTreeMap::new(),
             combat_damaged_players_by_source:BTreeMap::new(),
             skip_next_controller_untap: BTreeSet::new(),
+            tabletop_honor_actions_paid: Vec::new(),
+            pending_next_game_triggers: Vec::new(),
             untap_locks: BTreeSet::new(),
             granted_flashback: BTreeSet::new(),
             granted_flashback_costs: BTreeMap::new(),
@@ -3507,6 +3525,60 @@ impl EffectWindow {
     }
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+    /// Log of Tabletop Honor System physical/vocal/social actions paid as costs.
+    #[must_use]
+    pub fn tabletop_honor_actions_paid(&self) -> &[(SeatId, String)] {
+        &self.tabletop_honor_actions_paid
+    }
+    /// Cross-game delayed triggers queued for the next game (`Double Play`/`Cross`/`Dip`/`Deal`/`Take`).
+    #[must_use]
+    pub fn pending_next_game_triggers(&self) -> &[NextGameDelayedTrigger] {
+        &self.pending_next_game_triggers
+    }
+    /// Import cross-game delayed triggers from a previous game so they fire at the first matching
+    /// step of this game.
+    pub fn import_next_game_triggers(&mut self, triggers: Vec<NextGameDelayedTrigger>) {
+        for trigger in triggers {
+            self.triggers.delay_step_body_with_owner(
+                trigger.appearance,
+                trigger.controller,
+                crate::turn::StepTarget::Exact(trigger.step),
+                false,
+                None,
+                None,
+                None,
+                trigger.body,
+            );
+        }
+    }
+    /// Emit a Tabletop Honor System trigger claim for `source` by `claimant` and run trigger detection.
+    pub fn claim_tabletop_trigger(
+        &mut self,
+        source: ObjectId,
+        claimant: SeatId,
+        prompt: impl Into<String>,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<RulesJournal, EffectError> {
+        let mut append = RulesJournal::default();
+        let before = self.rules_snapshot(turn)?;
+        let prompt = prompt.into();
+        self.emit_from(
+            crate::occurrence::EventCause::MechanismUnit,
+            &before,
+            turn,
+            &mut append,
+            |_, _, _| {
+                Ok(vec![
+                    crate::occurrence::RulesOccurrence::ManualTabletopClaim {
+                        source,
+                        claimant,
+                        prompt: prompt.clone(),
+                    },
+                ])
+            },
+        )?;
+        Ok(append)
     }
 
     /// Configure the format's minimum deck size (default 60).

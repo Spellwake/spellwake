@@ -7720,7 +7720,247 @@ pub(super) fn match_trigger_event(
             }
         }
         // Tabletop honor-system events and compound disjunctions.
-        TriggerEvent::ManualTabletopClaim { .. } | TriggerEvent::AnyOf(_) => {}
+        TriggerEvent::ManualTabletopClaim {
+            any_player_can_trigger,
+            ..
+        } => {
+            if let RulesOccurrence::ManualTabletopClaim {
+                source: occ_src,
+                claimant,
+                ..
+            } = value
+                && *occ_src == object
+                && (*any_player_can_trigger || *claimant == controller)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*claimant),
+                    related: TriggerRelated::StateTriggerSource(object),
+                });
+            }
+        }
+        TriggerEvent::PlayerAugmentsEnchantsOrMutates { player, filter } => {
+            if let RulesOccurrence::AttachmentChanged {
+                source: aura_id,
+                after: Some(crate::targets::TargetRef::Object(host)),
+                ..
+            } = value
+            {
+                let is_aura = after.evaluated.get(*aura_id).is_some_and(|v| {
+                    v.defined
+                        .enchantment_subtypes
+                        .contains(&crate::program::EnchantmentSubtype::Aura)
+                });
+                let actor_seat = after
+                    .evaluated
+                    .get(*aura_id)
+                    .and_then(|v| v.controller)
+                    .unwrap_or(controller);
+                if is_aura
+                    && player_scope_matches(*player, source, controller, actor_seat, after)
+                    && let Some(host_app) = after.appearance(*host)
+                    && filter.matches_appearance_with_names(source, controller, &host_app, after)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(actor_seat),
+                        related: TriggerRelated::StateTriggerSource(*host),
+                    });
+                }
+            } else if let RulesOccurrence::Mutated { permanent } = value
+                && let Some(actor_seat) = after.evaluated.get(*permanent).and_then(|v| v.controller)
+                && player_scope_matches(*player, source, controller, actor_seat, after)
+                && let Some(host_app) = after.appearance(*permanent)
+                && filter.matches_appearance_with_names(source, controller, &host_app, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(actor_seat),
+                    related: TriggerRelated::StateTriggerSource(*permanent),
+                });
+            }
+        }
+        TriggerEvent::PlayerPaysTax {
+            payer,
+            source: source_filter,
+        } => {
+            if let RulesOccurrence::TaxPaid {
+                payer: p,
+                source: tax_src,
+                mana_paid,
+            } = value
+                && player_scope_matches(*payer, source, controller, *p, after)
+                && tax_src.is_some_and(|sid| {
+                    after.appearance(sid).is_some_and(|app| {
+                        source_filter.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                })
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*p),
+                    related: TriggerRelated::ReflexiveTrigger {
+                        chosen_x: Some(RulesInteger::from(i64::from(*mana_paid))),
+                        subject: *tax_src,
+                    },
+                });
+            }
+        }
+        TriggerEvent::SpellCausesCardAdvantage { spell_filter } => {
+            if let RulesOccurrence::SpellCausedCardAdvantage {
+                controller: spell_ctrl,
+                spell,
+            } = value
+                && let Some(app) = after
+                    .appearance(*spell)
+                    .or_else(|| before.appearance(*spell))
+                && spell_filter.matches_appearance_with_names(source, controller, &app, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*spell_ctrl),
+                    related: TriggerRelated::StateTriggerSource(*spell),
+                });
+            }
+        }
+        TriggerEvent::AmbiguitySpellPlayed => {
+            if let RulesOccurrence::CastCompleted(cast) = value
+                && let Some(spell_obj) = after
+                    .window
+                    .entries()
+                    .iter()
+                    .chain(after.window.resolving())
+                    .find(|item| item.id() == cast.entry())
+                    .and_then(|item| match item.kind() {
+                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    })
+                && let Some(card) = after.window.cards().get(spell_obj)
+                && let Some(cid) = card.card_id()
+                && let Some(prog) = after.programs.get(&cid)
+            {
+                let counters_spell = match &prog.kind {
+                    crate::program::ProgramKind::Spell(spell) => {
+                        spell.body.instructions.iter().any(|ins| {
+                            matches!(
+                                ins,
+                                crate::program::Instruction::StackOp(spec)
+                                    if matches!(spec.op, crate::toolbox::StackOpKind::Counter { .. })
+                            )
+                        })
+                    }
+                    _ => false,
+                };
+                let enters_with_counters = !prog.entry_counter_abilities.is_empty();
+                if counters_spell || enters_with_counters {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(cast.controller()),
+                        related: TriggerRelated::StateTriggerSource(spell_obj),
+                    });
+                }
+            }
+        }
+        TriggerEvent::CounterTrackMoved {
+            counter_type,
+            from_position,
+            to_position,
+            player,
+        } => {
+            if let RulesOccurrence::CounterTrackMoved {
+                source: occ_src,
+                player: occ_player,
+                counter_type: occ_ct,
+                from_position: occ_from,
+                to_position: occ_to,
+            } = value
+                && *occ_src == object
+                && occ_ct.eq_ignore_ascii_case(counter_type)
+                && from_position
+                    .as_deref()
+                    .is_none_or(|req| occ_from.as_deref() == Some(req))
+                && to_position
+                    .as_deref()
+                    .is_none_or(|req| occ_to.as_deref() == Some(req))
+                && player.is_none_or(|scope| {
+                    occ_player
+                        .is_some_and(|p| player_scope_matches(scope, source, controller, p, after))
+                })
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: *occ_player,
+                    related: TriggerRelated::StateTriggerSource(object),
+                });
+            }
+        }
+        TriggerEvent::ChecklistObjectiveCompleted { player } => {
+            if let RulesOccurrence::ChecklistObjectiveCompleted {
+                source: occ_src,
+                player: p,
+                ..
+            } = value
+                && *occ_src == object
+                && player_scope_matches(*player, source, controller, *p, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*p),
+                    related: TriggerRelated::StateTriggerSource(object),
+                });
+            }
+        }
+        TriggerEvent::NotedWordGuessed => {
+            if let RulesOccurrence::NotedWordGuessed {
+                source: occ_src,
+                player: p,
+            } = value
+                && *occ_src == object
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*p),
+                    related: TriggerRelated::StateTriggerSource(object),
+                });
+            }
+        }
+        TriggerEvent::PutHatStickerOn { subject } => {
+            if let RulesOccurrence::StickerPut {
+                object: target_obj,
+                player: p,
+                ..
+            } = value
+                && let Some(app) = after.appearance(*target_obj)
+                && subject.matches_appearance_with_names(source, controller, &app, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*p),
+                    related: TriggerRelated::StateTriggerSource(*target_obj),
+                });
+            }
+        }
+        TriggerEvent::ThatManaIsSpent => {}
+        TriggerEvent::DrawsSpecificCard { player } => {
+            if let RulesOccurrence::CardDrawOrdinal {
+                player: p,
+                card: drawn_card,
+                ..
+            } = value
+                && player_scope_matches(*player, source, controller, *p, after)
+                && *drawn_card == object
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*p),
+                    related: TriggerRelated::CardDrawn {
+                        player: *p,
+                        card: *drawn_card,
+                    },
+                });
+            }
+        }
+        TriggerEvent::AnyOf(_) => {}
         TriggerEvent::DoorUnlocked {
             subject,
             fully_unlocked_only,

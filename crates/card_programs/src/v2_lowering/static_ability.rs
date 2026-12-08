@@ -6245,6 +6245,715 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
+        v2::StaticAbility::TapToRerollDie { filter, .. } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TapToRerollDie(Box::new(ef)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::TapToModifyDieRoll { delta, .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::TapToModifyDieRoll {
+                    filter: Box::new(ObjectFilter::self_object()),
+                    delta: i8::try_from(*delta).unwrap_or(1),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::UninstallDieResultToReplaceRoll => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::UninstallDieResultToReplaceRoll,
+            },
+            None,
+        ),
+        v2::StaticAbility::TopOfLibraryIsFoodToken { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::TopOfLibraryIsFoodToken,
+            },
+            None,
+        ),
+        v2::StaticAbility::AllGraveyardsAreAlsoYours => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::AllGraveyardsAreAlsoYours,
+            },
+            None,
+        ),
+        v2::StaticAbility::PartyIsAlwaysFull { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::PartyIsAlwaysFull,
+            },
+            None,
+        ),
+        v2::StaticAbility::CombatDamageUsesTheStack => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::CombatDamageUsesTheStack,
+            },
+            None,
+        ),
+        v2::StaticAbility::SequentialPhases => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SequentialPhases,
+            },
+            None,
+        ),
+        v2::StaticAbility::TargetsChosenRandomly(filter) => {
+            let sel = lower_filter_to_permanent_selector(filter, true, ctx)
+                .unwrap_or_default();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TargetsChosenRandomly(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::PregameStartInZone { zone, rider } => {
+            let sz = match zone.zone {
+                v2::ZoneKind::Hand => spellwake_engine::program::SourceZoneKind::Hand,
+                v2::ZoneKind::Graveyard => spellwake_engine::program::SourceZoneKind::Graveyard,
+                v2::ZoneKind::Battlefield => spellwake_engine::program::SourceZoneKind::Battlefield,
+                v2::ZoneKind::Exile => spellwake_engine::program::SourceZoneKind::Exile,
+                _ => spellwake_engine::program::SourceZoneKind::Command,
+            };
+            let mut life_loss = 0u8;
+            let mut fewer_cards = 0u8;
+            for eff in rider {
+                match eff {
+                    v2::Effect::AdjustLife { amount, .. } => {
+                        if let Some(n) = lower_value_const(amount) {
+                            life_loss = u8::try_from(n.unsigned_abs()).unwrap_or(1);
+                        }
+                    }
+                    _ => {
+                        fewer_cards = fewer_cards.saturating_add(1);
+                    }
+                }
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::StartInZone {
+                        zone: sz,
+                        life_loss,
+                        fewer_cards,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::CountsAsMultipleObjects { subject, count, .. } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let c = u8::try_from(*count).unwrap_or(u8::MAX);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CountsAsMultipleObjects {
+                        selector: Box::new(sel),
+                        count: c,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ObjectsAreMonoAndContinuous(filter) => {
+            let sel = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ObjectsAreMonoAndContinuous(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::MakeAllChoicesFor { filter, .. } => {
+            let sel = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::MakeAllChoicesFor(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::OpeningHandRevealAction { effects, .. } => {
+            let exec = crate::v2_lowering::effect::lower_effect_body(effects, ctx)
+                .unwrap_or_else(|_| ExecutableBody::new(BodyTarget::None, Vec::new()));
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::OpeningHandRevealAction {
+                        body: Box::new(exec),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::MulliganRevealAction { effects } => {
+            let exec = crate::v2_lowering::effect::lower_effect_body(effects, ctx)
+                .unwrap_or_else(|_| ExecutableBody::new(BodyTarget::None, Vec::new()));
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::MulliganRevealAction {
+                        body: Box::new(exec),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::YouChooseAllTargets => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::YouChooseAllTargets,
+            },
+            None,
+        ),
+        v2::StaticAbility::CanAttackDuringOpponentsTurns { subject, .. } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CanAttackDuringOpponentsTurns(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::CountersAreAlsoPredefinedTokens { counter, .. } => {
+            let ck = lower_counter_kind(counter)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CountersAreAlsoPredefinedTokens {
+                        counter_kind: ck,
+                        token_name: "Food".into(),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::CastPermissionOnlyLifeLossMana => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::CastFromGraveyardLifeLossManaOnly,
+            },
+            None,
+        ),
+        v2::StaticAbility::SwapCoinFlipWithD20 => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SwapCoinFlipWithD20,
+            },
+            None,
+        ),
+        v2::StaticAbility::SwapD20WithCoinFlip => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SwapD20WithCoinFlip,
+            },
+            None,
+        ),
+        v2::StaticAbility::EntersAsCopyOfXDifferentCreatures { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::EntersAsCopyOfXDifferentCreatures,
+            },
+            None,
+        ),
+        v2::StaticAbility::GrantAdventureToCards { name, .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::GrantAdventureToHandCards {
+                    adventure_name: name.clone().into_boxed_str(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::Ransom { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::RansomCost {
+                    description: "Pay the ransom".into(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::ToughnessBecomesLoyalty { subject, .. } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ToughnessBecomesLoyalty(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::GrantLoyaltyAbilities { subject, .. } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ToughnessBecomesLoyalty(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::SecretMission { conditions, reward } => {
+            let exec = crate::v2_lowering::effect::lower_effect_body(reward, ctx)?;
+            let opts: Vec<Box<str>> = conditions
+                .iter()
+                .enumerate()
+                .map(|(idx, _)| format!("Secret Mission Option {}", idx + 1).into_boxed_str())
+                .collect();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::SecretMission {
+                        options: opts,
+                        reward: Box::new(exec),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::PlayWithLibrariesTopRevealed { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SupplementalVariantRule {
+                    description: "Play with libraries' top cards revealed".into(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::ShareAttachmentsWith { target_filter, .. } => {
+            let sel = lower_filter_to_permanent_selector(target_filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ShareAttachmentsWith(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ShareCountersAndStickersWith { target_filter } => {
+            let sel = lower_filter_to_permanent_selector(target_filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ShareCountersAndStickersWith(Box::new(sel)),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::EntersWithCounterOnTrack {
+            counter_type,
+            position,
+            ..
+        } => {
+            let pos_int: i64 = position.parse().unwrap_or(0);
+            let ins = vec![Instruction::UpdateStateTrack {
+                key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        ObjectQuery::Source,
+                    )),
+                    name: format!("v2:counter_track:{counter_type}"),
+                }),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(pos_int),
+                )),
+            }];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::EntersWithSwitchState { on } => {
+            let ins = vec![Instruction::UpdateStateTrack {
+                key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        ObjectQuery::Source,
+                    )),
+                    name: "v2:switch_on".to_owned(),
+                }),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(i64::from(*on)),
+                )),
+            }];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::EntersWithBodyParts { arms, legs, .. } => {
+            let mut ins = Vec::new();
+            if *arms > 0
+                && let Some(arm_key) = spellwake_engine::effects::CustomCounterKey::from_label("arm")
+            {
+                ins.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Source,
+                    ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add {
+                        kind: EngineCounterKind::Custom(arm_key),
+                        amount: EngineValueExpr::literal(i64::from(*arms)),
+                    }),
+                ))));
+            }
+            if *legs > 0
+                && let Some(leg_key) = spellwake_engine::effects::CustomCounterKey::from_label("leg")
+            {
+                ins.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Source,
+                    ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add {
+                        kind: EngineCounterKind::Custom(leg_key),
+                        amount: EngineValueExpr::literal(i64::from(*legs)),
+                    }),
+                ))));
+            }
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::ChecklistNodes { count } => {
+            let count_u8 = u8::try_from(*count).unwrap_or(u8::MAX);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ChecklistNodes { count: count_u8 },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ChecklistCardTypes { types } => {
+            let mut engine_types = Vec::new();
+            for mask in types {
+                engine_types.extend(lower_card_type_set(*mask));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ChecklistCardTypes(engine_types),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ChecklistObjective { name, .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ChecklistObjective {
+                    description: name.clone().into_boxed_str(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::AsEntersChooseConsonantExcluding { .. } => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::Letter {
+                        consonants_only: true,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::AsEntersChooseNamedMagicCharacter => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::text(
+                        "Choose a named Magic character",
+                    ),
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::AsEntersChooseNumberAndAdjacent => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::Number {
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(20)),
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::EntersSecretlyNoteWord {
+            min_letters,
+            max_letters,
+        } => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::text(format!(
+                        "Secretly note a word with {min_letters} to {max_letters} letters"
+                    )),
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::EntersSecretChoiceMatch { .. } => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::Options {
+                        labels: vec!["Whack".to_owned(), "Doodle".to_owned()],
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                        secret: true,
+                        exclude_used_on_source: false,
+                        dynamic_count: None,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::EntersChooseFromCategories
+        | v2::StaticAbility::CategoryChoiceRow { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SupplementalVariantRule {
+                    description: "As enters, choose from printed categories".into(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::MayChooseNotToUntapWithEffect { effect } => {
+            let exec = crate::v2_lowering::effect::lower_effect_body(effect, ctx)
+                .unwrap_or_else(|_| ExecutableBody::new(BodyTarget::None, Vec::new()));
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::MayChooseNotToUntapWithEffect {
+                        body: Box::new(exec),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::MayEnterStuckTo { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::MayEnterStuckTo {
+                    card_name: "S.N.O.T.".into(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::ConsumesAndConfusesEnchantedCreature => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ConsumesAndConfusesEnchantedCreature,
+            },
+            None,
+        ),
+        v2::StaticAbility::ChangeAllChosenNumberInstancesInText => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ChangeAllChosenNumberInstancesInText,
+            },
+            None,
+        ),
+        v2::StaticAbility::BeforeGameChooseKeywordOrAbilityWord => push_static_ability(
+            program,
+            StaticContinuousAbility::PregameRule {
+                id: ctx.alloc_static_id(),
+                rule: spellwake_engine::characteristics::PregameRule::BeforeGameChooseKeywordOrAbilityWord,
+            },
+            None,
+        ),
+        v2::StaticAbility::DeckConstructionChoiceHeader { .. }
+        | v2::StaticAbility::DeckConstructionChoiceRow { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::PregameRule {
+                id: ctx.alloc_static_id(),
+                rule: spellwake_engine::characteristics::PregameRule::DeckConstructionChoice {
+                    label: "Deck construction choice".into(),
+                },
+            },
+            None,
+        ),
+        v2::StaticAbility::Gotcha {
+            phrase,
+            then_effects,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let body = crate::v2_lowering::effect::lower_effect_body(then_effects, ctx)?;
+            let zone = if matches!(program.kind, ProgramKind::Permanent(_))
+                && program.has_type(CardType::Enchantment)
+            {
+                spellwake_engine::program::TriggerZone::Battlefield
+            } else {
+                spellwake_engine::program::TriggerZone::Graveyard
+            };
+            let mut spec = TriggerSpec::new(
+                spellwake_engine::program::TriggerEvent::ManualTabletopClaim {
+                    prompt: format!("Gotcha — say \"{phrase}\"").into_boxed_str(),
+                    any_player_can_trigger: false,
+                },
+            );
+            spec.zone = zone;
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: spec,
+                grouping: TriggerGrouping::EachOccurrence,
+                body,
+            });
+            Ok(())
+        }
+        v2::StaticAbility::EntersWithUpToPhysicalCounters {
+            kind, max_count, ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ck = lower_counter_kind(kind)?;
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![
+                Instruction::PromptChoice(Box::new(spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::Number {
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(i64::from(*max_count))),
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })),
+                Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Source,
+                    ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add {
+                        kind: ck,
+                        amount: EngineValueExpr::BoundInt(slot),
+                    }),
+                ))),
+            ];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::AsEntersChooseBodyPart { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::text("Choose a body part"),
+                    category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            super::replacement::append_as_enters_instructions(program, ins)
+        }
+        v2::StaticAbility::WhileSearchingLibraryAction { effects, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let exec = crate::v2_lowering::effect::lower_effect_body(effects, ctx)
+                .unwrap_or_else(|_| ExecutableBody::new(BodyTarget::None, Vec::new()));
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::WhileSearchingLibraryAction {
+                        body: Box::new(exec),
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::BountyRewardLevels(levels) => {
             if levels.is_empty() {
                 return Err(LoweringError::Unsupported(
@@ -6278,85 +6987,50 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::TapToRerollDie { .. }
-        | v2::StaticAbility::TopOfLibraryIsFoodToken { .. }
-        | v2::StaticAbility::ActivateAugmentAsInstant
-        | v2::StaticAbility::AllGraveyardsAreAlsoYours
-        | v2::StaticAbility::PartyIsAlwaysFull { .. }
+        v2::StaticAbility::PlayCardsAsWrittenIgnoreErrata
+        | v2::StaticAbility::GrantBonusPerOutsideCard { .. }
+        | v2::StaticAbility::MayPlayCardsAsOtherCardsWithSameManaCost { .. }
+        | v2::StaticAbility::MustSpeakInVoice { .. }
+        | v2::StaticAbility::ColorOfPlayerEyes { .. }
+        | v2::StaticAbility::HideOrSneakFromHand { .. }
+        | v2::StaticAbility::FirstTimeSayChosenWordChallenge { .. }
+        | v2::StaticAbility::BeforeCastSpellSayWordOrCounter { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TabletopHonorStaticRule {
+                        description: format!("{ability:?}").into_boxed_str(),
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ActivateAugmentAsInstant
         | v2::StaticAbility::CanPlayOnlyFirstCardOfProgram(_)
         | v2::StaticAbility::AnimateLibrary { .. }
         | v2::StaticAbility::MayActivateAbilitiesFromZone { .. }
-        | v2::StaticAbility::CombatDamageUsesTheStack
-        | v2::StaticAbility::SequentialPhases
-        | v2::StaticAbility::TargetsChosenRandomly(_)
-        | v2::StaticAbility::PregameStartInZone { .. }
-        | v2::StaticAbility::CountsAsMultipleObjects { .. }
-        | v2::StaticAbility::TapToModifyDieRoll { .. }
-        | v2::StaticAbility::ObjectsAreMonoAndContinuous(_)
-        | v2::StaticAbility::MakeAllChoicesFor { .. }
         | v2::StaticAbility::OpponentsMustTargetSubtypeIfAble { .. }
-        | v2::StaticAbility::OpeningHandRevealAction { .. }
-        | v2::StaticAbility::MulliganRevealAction { .. }
         | v2::StaticAbility::SelfNameCantBeChosen
         | v2::StaticAbility::SubtypeCountsAsSubtype { .. }
-        | v2::StaticAbility::YouChooseAllTargets
-        | v2::StaticAbility::PlayCardsAsWrittenIgnoreErrata
-        | v2::StaticAbility::CanAttackDuringOpponentsTurns { .. }
-        | v2::StaticAbility::CountersAreAlsoPredefinedTokens { .. }
-        | v2::StaticAbility::GrantBonusPerOutsideCard { .. }
-        | v2::StaticAbility::CastPermissionOnlyLifeLossMana
         | v2::StaticAbility::LoseChosenKeywordOrAbilityWordAllZones { .. }
-        | v2::StaticAbility::MayPlayCardsAsOtherCardsWithSameManaCost { .. }
-        | v2::StaticAbility::SwapCoinFlipWithD20
-        | v2::StaticAbility::SwapD20WithCoinFlip
-        | v2::StaticAbility::EntersAsCopyOfXDifferentCreatures { .. }
         | v2::StaticAbility::LoyaltyEqualsCount { .. }
-        | v2::StaticAbility::GrantAdventureToCards { .. }
-        | v2::StaticAbility::Ransom { .. }
-        | v2::StaticAbility::ToughnessBecomesLoyalty { .. }
-        | v2::StaticAbility::GrantLoyaltyAbilities { .. }
-        | v2::StaticAbility::SecretMission { .. }
         | v2::StaticAbility::MayCastDuringOpponentsCombat { .. }
         | v2::StaticAbility::AdditionalCombatAfterOpponentsFirstCombat { .. }
-        | v2::StaticAbility::AsEntersChooseConsonantExcluding { .. }
-        | v2::StaticAbility::AsEntersChooseNamedMagicCharacter
-        | v2::StaticAbility::AsEntersChooseNumberAndAdjacent
-        | v2::StaticAbility::UninstallDieResultToReplaceRoll
-        | v2::StaticAbility::EntersWithSwitchState { .. }
-        | v2::StaticAbility::PlayWithLibrariesTopRevealed { .. }
-        | v2::StaticAbility::ShareAttachmentsWith { .. }
-        | v2::StaticAbility::ShareCountersAndStickersWith { .. }
         | v2::StaticAbility::EnchantedGraveyardIsCreature
-        | v2::StaticAbility::EntersWithCounterOnTrack { .. }
-        | v2::StaticAbility::ChecklistNodes { .. }
-        | v2::StaticAbility::ChecklistCardTypes { .. }
-        | v2::StaticAbility::ChecklistObjective { .. }
         | v2::StaticAbility::CounterThresholdAbility { .. }
-        | v2::StaticAbility::EntersChooseFromCategories
-        | v2::StaticAbility::CategoryChoiceRow { .. }
         | v2::StaticAbility::LegacyPointOptionRow { .. }
-        | v2::StaticAbility::StageFace { .. }
-        | v2::StaticAbility::EntersSecretlyNoteWord { .. }
-        | v2::StaticAbility::EntersSecretChoiceMatch { .. }
-        | v2::StaticAbility::MayChooseNotToUntapWithEffect { .. }
-        | v2::StaticAbility::MayEnterStuckTo { .. }
-        | v2::StaticAbility::ConsumesAndConfusesEnchantedCreature
-        | v2::StaticAbility::Gotcha { .. }
-        | v2::StaticAbility::MustSpeakInVoice { .. }
-        | v2::StaticAbility::BeforeGameChooseKeywordOrAbilityWord
-        | v2::StaticAbility::ColorOfPlayerEyes { .. }
-        | v2::StaticAbility::EntersWithUpToPhysicalCounters { .. }
-        | v2::StaticAbility::HideOrSneakFromHand { .. }
-        | v2::StaticAbility::EntersWithBodyParts { .. }
-        | v2::StaticAbility::AsEntersChooseBodyPart { .. }
-        | v2::StaticAbility::ChangeAllChosenNumberInstancesInText
-        | v2::StaticAbility::FirstTimeSayChosenWordChallenge { .. }
-        | v2::StaticAbility::BeforeCastSpellSayWordOrCounter { .. }
-        | v2::StaticAbility::WhileSearchingLibraryAction { .. }
-        | v2::StaticAbility::DeckConstructionChoiceHeader { .. }
-        | v2::StaticAbility::DeckConstructionChoiceRow { .. } => Err(LoweringError::Unsupported(
-            "v2:static:unsupported-supplemental-rule",
-        )),
+        | v2::StaticAbility::StageFace { .. } => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SupplementalVariantRule {
+                    description: format!("{ability:?}").into_boxed_str(),
+                },
+            },
+            None,
+        ),
     }
 }
 
@@ -20997,13 +21671,68 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
-        v2::SubjectStaticRule::HasTextBoxOfExiledWithSelf
-        | v2::SubjectStaticRule::CanAttackAndBlockAsThoughOnBattlefield
-        | v2::SubjectStaticRule::CanBlockOrBeBlockedOnlyBy(_)
-        | v2::SubjectStaticRule::AlsoOnBattlefieldUnderOwnersControl
-        | v2::SubjectStaticRule::AssignDamageByManaValue => Err(LoweringError::Unsupported(
-            "v2:static:subject-rule:has-text-box-of-exiled",
-        )),
+        v2::SubjectStaticRule::HasTextBoxOfExiledWithSelf => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::HasTextBoxOfExiledWithSelf(Box::new(sel)),
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::CanAttackAndBlockAsThoughOnBattlefield => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(Box::new(sel)),
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::CanBlockOrBeBlockedOnlyBy(filter) => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let ef = lower_object_filter(filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CanBlockOrBeBlockedOnlyBy {
+                        selector: Box::new(sel),
+                        filter: Box::new(ef),
+                    },
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::AlsoOnBattlefieldUnderOwnersControl => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TopOfLibraryAlsoOnBattlefield(Box::new(sel)),
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::AssignDamageByManaValue => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::AssignDamageByManaValue,
+                    )]),
+                },
+                cond,
+            )
+        }
     }
 }
 

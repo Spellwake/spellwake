@@ -2846,18 +2846,234 @@ fn lower_replacement_with_condition(
             )
         }
         v2::Replacement::RollMultipleDiceTakeTotal {
+            player,
+            sides,
+            count,
             next_time_only: true,
-            ..
+        } => {
+            if *sides < 2 || *count < 2 {
+                return Err(LoweringError::Unsupported("v2:replacement:wave5"));
+            }
+            let affected = lower_world_affected_players(*player, ctx)?;
+            let cond = super::static_ability::lower_opt_static_cond(condition, ctx)?.map(Box::new);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::RollDice {
+                        player: affected,
+                        planar: false,
+                        sides: Some(*sides),
+                    },
+                    condition: cond,
+                    action: StaticReplacementAction::RollMultipleDiceTakeTotal { count: *count },
+                },
+                None,
+            )
         }
-        | v2::Replacement::LoseLifePutShieldInHandOr { .. }
-        | v2::Replacement::EntersYouBecomeSelf
-        | v2::Replacement::EnchantedGraveyardLeavesInstead { .. }
-        | v2::Replacement::EntersChooseWord { .. }
-        | v2::Replacement::EntersChooseSentence { .. }
-        | v2::Replacement::EntersByPhysicalAction { .. }
-        | v2::Replacement::HalveCounters { .. }
-        | v2::Replacement::EntersWithAttachedTokenCopy { .. } => {
-            Err(LoweringError::Unsupported("v2:replacement:wave5"))
+        v2::Replacement::LoseLifePutShieldInHandOr { player, fallback } => {
+            let affected = lower_world_affected_players(*player, ctx)?;
+            let cond = super::static_ability::lower_opt_static_cond(condition, ctx)?.map(Box::new);
+            let fallback_body = lower_effect_body(fallback, ctx)?;
+            let mut ins = Vec::new();
+            let zop = spellwake_engine::toolbox::ZoneOpSpec::simple(
+                spellwake_engine::toolbox::ObjectQuery::LinkedExile { group: None },
+                spellwake_engine::toolbox::ZoneSelection::Prompt {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    hidden: true,
+                },
+                EngineZoneDest::Hand,
+            );
+            ins.push(Instruction::ZoneOp(Box::new(zop)));
+            let skip_dest = ins.len() + 1 + fallback_body.instructions.len();
+            ins.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                    ResolutionCondition {
+                        left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                        comparison: Comparison::Equal,
+                        right: EngineValueExpr::literal(0),
+                    },
+                ))),
+                destination: skip_dest,
+            });
+            ins.extend(fallback_body.instructions);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::LifeLoss { player: affected },
+                    condition: cond,
+                    action: StaticReplacementAction::ReplaceWithBody {
+                        body: Box::new(ExecutableBody::new(BodyTarget::None, ins)),
+                        optional: false,
+                    },
+                },
+                None,
+            )
+        }
+        v2::Replacement::EntersYouBecomeSelf => {
+            let ins = vec![
+                Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::set(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    EngineValueExpr::CounterCount {
+                        subject: spellwake_engine::program::CounterSubjectRef::AbilitySource,
+                        kind: Some(EngineCounterKind::Loyalty),
+                    },
+                ))),
+                Instruction::UpdateStateTrack {
+                    key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                        )),
+                        name: "v2:became_planeswalker".to_owned(),
+                    }),
+                    op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                        EngineValueExpr::literal(1),
+                    )),
+                },
+            ];
+            append_as_enters_instructions(program, ins)
+        }
+        v2::Replacement::EnchantedGraveyardLeavesInstead { instead } => {
+            let cond = super::static_ability::lower_opt_static_cond(condition, ctx)?.map(Box::new);
+            let body = lower_effect_body(instead, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::LeavesBattlefield {
+                        filter: ObjectFilter::any(),
+                    },
+                    condition: cond,
+                    action: StaticReplacementAction::ReplaceWithBody {
+                        body: Box::new(body),
+                        optional: false,
+                    },
+                },
+                None,
+            )
+        }
+        v2::Replacement::EntersChooseWord { min_letters } => {
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::text(format!(
+                        "Choose a word with {min_letters} or more letters"
+                    )),
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            append_as_enters_instructions(program, ins)
+        }
+        v2::Replacement::EntersChooseSentence { max_words } => {
+            ctx.require_tabletop_honor_system()?;
+            let slot = ctx.alloc_binding()?;
+            let ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::text(format!(
+                        "Choose a sentence with {max_words} or fewer words"
+                    )),
+                    category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            append_as_enters_instructions(program, ins)
+        }
+        v2::Replacement::EntersByPhysicalAction {
+            action, fail_body, ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ok = ctx.alloc_binding()?;
+            let fail_exec = if fail_body.is_empty() {
+                None
+            } else {
+                Some(lower_effect_body(fail_body, ctx)?)
+            };
+            let mut ins = vec![Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::yes_no(format!(
+                        "Did physical entry action ({action:?}) succeed?"
+                    )),
+                    category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                    bind_to: ok,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))];
+            if let Some(fail) = fail_exec {
+                let end_dest = ins.len() + 1 + fail.instructions.len();
+                ins.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Not(Box::new(
+                        EngineConditionExpr::BoundBool(ok),
+                    ))),
+                    destination: end_dest,
+                });
+                ins.extend(fail.instructions);
+            }
+            append_as_enters_instructions(program, ins)
+        }
+        v2::Replacement::HalveCounters { .. } => {
+            let cond = super::static_ability::lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::HalveOpponentCounters,
+                },
+                cond,
+            )
+        }
+        v2::Replacement::EntersWithAttachedTokenCopy { card_name } => {
+            let ins = vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::new(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::toolbox::PlayerMutation::ConjureCards(Box::new(
+                        spellwake_engine::toolbox::ConjureSpec {
+                            count: EngineValueExpr::literal(1),
+                            card_names: vec![card_name.clone()],
+                            random: false,
+                            destination: spellwake_engine::toolbox::ConjureDestination::Battlefield,
+                            attached_to: Some(Box::new(
+                                spellwake_engine::toolbox::ObjectQuery::Source,
+                            )),
+                            reveal: false,
+                        },
+                    )),
+                ),
+            ))];
+            append_as_enters_instructions(program, ins)
         }
     }
 }
@@ -4410,6 +4626,30 @@ fn try_lower_as_enters_body(
         return Ok(true);
     }
     Ok(false)
+}
+
+pub(super) fn append_as_enters_instructions(
+    program: &mut Program,
+    instructions: Vec<Instruction>,
+) -> LowerResult<()> {
+    let ProgramKind::Permanent(perm) = &mut program.kind else {
+        return Err(LoweringError::Unsupported(
+            "v2:replacement-as-enters-effect",
+        ));
+    };
+    if let Some(existing) = perm.as_enters_body.as_mut()
+        && existing.require_condition.is_none()
+        && existing.fallback_dest.is_none()
+    {
+        existing.body.instructions.extend(instructions);
+        return Ok(());
+    }
+    perm.as_enters_body = Some(Box::new(AsEntersSpec {
+        body: Box::new(ExecutableBody::new(BodyTarget::None, instructions)),
+        require_condition: None,
+        fallback_dest: None,
+    }));
+    Ok(())
 }
 
 fn is_self_or_entry_anaphora(subject: &v2::SubjectRef) -> bool {
@@ -9466,7 +9706,12 @@ fn is_supported_inline_replacement_body_with(
                     | PromptDomain::Color { .. }
                     | PromptDomain::CardType { .. }
                     | PromptDomain::Subtype { .. }
-                    | PromptDomain::CardName { .. } => true,
+                    | PromptDomain::CardName { .. }
+                    | PromptDomain::YesNo { .. }
+                    | PromptDomain::Text { .. }
+                    | PromptDomain::Letter { .. }
+                    | PromptDomain::Artist
+                    | PromptDomain::PrintedCounterKind => true,
                     _ => false,
                 }
         }

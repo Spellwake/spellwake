@@ -1124,6 +1124,17 @@ pub enum ExtraActivationCost {
         sides: std::num::NonZeroU8,
         count: std::num::NonZeroU8,
     },
+    /// Tabletop Honor System vocal/physical/social action cost (strictly non-base-format cards).
+    TabletopHonorAction {
+        prompt: Box<str>,
+    },
+    /// Unfinity gobble cost (`Pie-Eating Contest`): sacrifice Food tokens and/or perform honor-system
+    /// food bites totaling `count` (or chosen `X` when `None`).
+    Gobble {
+        count: Option<std::num::NonZeroU8>,
+    },
+    /// Playtest (`Gold Mine`): mark one unmarked checklist node on the source permanent.
+    MarkUnmarkedNodeOfSelf,
     PayLife(ExtraLifeCost),
     PayEnergy(crate::program::ValueExpr),
     /// Have an opponent or each other player gain `amount` life as a cost (Invigorate, Reverent Silence, Skyshroud Cutter).
@@ -1326,6 +1337,9 @@ impl ExtraActivationCost {
             | Self::ExileSource { .. }
             | Self::SourceAction(_)
             | Self::RollDie { .. }
+            | Self::TabletopHonorAction { .. }
+            | Self::Gobble { .. }
+            | Self::MarkUnmarkedNodeOfSelf
             | Self::RevealSource(_)
             | Self::PayLife(_)
             | Self::HavePlayerGainLife { .. }
@@ -1452,6 +1466,9 @@ impl ExtraActivationCost {
             | Self::ExileSource { .. }
             | Self::SourceAction(_)
             | Self::RollDie { .. }
+            | Self::TabletopHonorAction { .. }
+            | Self::Gobble { .. }
+            | Self::MarkUnmarkedNodeOfSelf
             | Self::RevealSource(_)
             | Self::PayLife(_)
             | Self::PayEnergy(_)

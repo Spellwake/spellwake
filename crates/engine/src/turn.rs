@@ -27,6 +27,10 @@ pub enum Step {
 pub enum StepTarget {
     Exact(Step),
     AnyMainPhase,
+    /// Cross-game delayed trigger (`Double Play`/`Cross`/`Dip`/`Deal`/`Take`): queued for the
+    /// first matching step of the next game played with the recorded player (never fires in the
+    /// current game).
+    NextGameFirstStep(Step),
 }
 
 impl StepTarget {
@@ -36,6 +40,7 @@ impl StepTarget {
         match self {
             Self::Exact(expected) => step == expected,
             Self::AnyMainPhase => matches!(step, Step::PrecombatMain | Step::PostcombatMain),
+            Self::NextGameFirstStep(_) => false,
         }
     }
 
@@ -43,7 +48,7 @@ impl StepTarget {
     #[must_use]
     pub const fn representative_step(self) -> Step {
         match self {
-            Self::Exact(step) => step,
+            Self::Exact(step) | Self::NextGameFirstStep(step) => step,
             Self::AnyMainPhase => Step::PrecombatMain,
         }
     }

@@ -2840,6 +2840,16 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         EngineTriggerEvent::StateThreshold(kind) => {
             matches!(kind, StateThresholdKind::Eval(_))
         }
+        EngineTriggerEvent::ManualTabletopClaim { .. }
+        | EngineTriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
+        | EngineTriggerEvent::PlayerPaysTax { .. }
+        | EngineTriggerEvent::SpellCausesCardAdvantage { .. }
+        | EngineTriggerEvent::AmbiguitySpellPlayed
+        | EngineTriggerEvent::ChecklistObjectiveCompleted { .. }
+        | EngineTriggerEvent::NotedWordGuessed
+        | EngineTriggerEvent::PutHatStickerOn { .. }
+        | EngineTriggerEvent::DrawsSpecificCard { .. } => true,
+        EngineTriggerEvent::CounterTrackMoved { player, .. } => player.is_some(),
         EngineTriggerEvent::Enters { .. }
         | EngineTriggerEvent::LeavesBattlefield { .. }
         | EngineTriggerEvent::LeavesBattlefieldWithoutDying { .. }
@@ -2857,7 +2867,7 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::Planar(_)
         | EngineTriggerEvent::DayNightChanged
         | EngineTriggerEvent::SchemeSetInMotion
-        | EngineTriggerEvent::ManualTabletopClaim { .. }
+        | EngineTriggerEvent::ThatManaIsSpent
         | EngineTriggerEvent::PutOnStack { .. } => false,
     }
 }
@@ -2891,6 +2901,16 @@ fn trigger_event_has_object_subject(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::Planar(_)
         | EngineTriggerEvent::SchemeSetInMotion
         | EngineTriggerEvent::ManualTabletopClaim { .. }
+        | EngineTriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
+        | EngineTriggerEvent::PlayerPaysTax { .. }
+        | EngineTriggerEvent::SpellCausesCardAdvantage { .. }
+        | EngineTriggerEvent::AmbiguitySpellPlayed
+        | EngineTriggerEvent::CounterTrackMoved { .. }
+        | EngineTriggerEvent::ChecklistObjectiveCompleted { .. }
+        | EngineTriggerEvent::NotedWordGuessed
+        | EngineTriggerEvent::PutHatStickerOn { .. }
+        | EngineTriggerEvent::ThatManaIsSpent
+        | EngineTriggerEvent::DrawsSpecificCard { .. }
         | EngineTriggerEvent::PlayerCountersChanged { .. } => false,
         EngineTriggerEvent::Attacks { mode, .. } => {
             !matches!(mode, AttackTriggerMode::GroupTotalPowerAtLeast(_))
@@ -5127,26 +5147,228 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
-        | v2::TriggerEvent::ThatManaIsSpent
-        | v2::TriggerEvent::PlayerPaysTax { .. }
-        | v2::TriggerEvent::SpellCausesCardAdvantage { .. }
-        | v2::TriggerEvent::AmbiguitySpellPlayed
-        | v2::TriggerEvent::PlayerSpeaks { .. }
-        | v2::TriggerEvent::PhysicalTouch { .. }
-        | v2::TriggerEvent::PhysicalBalanceLost { .. }
-        | v2::TriggerEvent::PhysicalPostureBroken { .. }
-        | v2::TriggerEvent::PutHatStickerOn { .. }
-        | v2::TriggerEvent::CounterMovesFromPosition { .. }
-        | v2::TriggerEvent::PlayerCounterHitsPosition { .. }
-        | v2::TriggerEvent::CompleteChecklistObjective { .. }
-        | v2::TriggerEvent::PlayerGuessesNotedWordOrAllLetters
-        | v2::TriggerEvent::ReadsSource { .. }
-        | v2::TriggerEvent::ChosenBodyPartPositionLost { .. }
-        | v2::TriggerEvent::CastSpellWithoutPermission { .. }
-        | v2::TriggerEvent::PermissionRefusedForSpell { .. }
-        | v2::TriggerEvent::DrawsSpecificCard { .. } => {
-            Err(LoweringError::Unsupported("v2:trigger:wave5"))
+        v2::TriggerEvent::PlayerAugmentsEnchantsOrMutates { player, filter } => {
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::PlayerAugmentsEnchantsOrMutates {
+                        player: scope,
+                        filter: ef,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::ThatManaIsSpent => Ok((
+            vec![EngineTriggerSpec::new(EngineTriggerEvent::ThatManaIsSpent)],
+            TriggerGrouping::EachOccurrence,
+        )),
+        v2::TriggerEvent::PlayerPaysTax { payer, source } => {
+            let scope = lower_trigger_player_scope(*payer, is_attachment)?;
+            let ef = lower_object_filter(source, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::PlayerPaysTax {
+                    payer: scope,
+                    source: Box::new(ef),
+                })],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::SpellCausesCardAdvantage { spell_filter } => {
+            let ef = lower_object_filter(spell_filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::SpellCausesCardAdvantage {
+                        spell_filter: Box::new(ef),
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::AmbiguitySpellPlayed => Ok((
+            vec![EngineTriggerSpec::new(
+                EngineTriggerEvent::AmbiguitySpellPlayed,
+            )],
+            TriggerGrouping::EachOccurrence,
+        )),
+        v2::TriggerEvent::PutHatStickerOn { subject } => {
+            let ef = match subject {
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                    lower_object_filter(f, ctx)?
+                }
+                v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
+                _ => ObjectFilter::any(),
+            };
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::PutHatStickerOn { subject: ef },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::CounterMovesFromPosition {
+            counter_type,
+            position,
+        } => Ok((
+            vec![EngineTriggerSpec::new(
+                EngineTriggerEvent::CounterTrackMoved {
+                    counter_type: counter_type.clone().into_boxed_str(),
+                    from_position: Some(position.clone().into_boxed_str()),
+                    to_position: None,
+                    player: None,
+                },
+            )],
+            TriggerGrouping::EachOccurrence,
+        )),
+        v2::TriggerEvent::PlayerCounterHitsPosition {
+            player,
+            counter_type,
+            position,
+        } => {
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::CounterTrackMoved {
+                        counter_type: counter_type.clone().into_boxed_str(),
+                        from_position: None,
+                        to_position: Some(position.clone().into_boxed_str()),
+                        player: Some(scope),
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::CompleteChecklistObjective { player } => {
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ChecklistObjectiveCompleted { player: scope },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PlayerGuessesNotedWordOrAllLetters => Ok((
+            vec![EngineTriggerSpec::new(EngineTriggerEvent::NotedWordGuessed)],
+            TriggerGrouping::EachOccurrence,
+        )),
+        v2::TriggerEvent::DrawsSpecificCard { player, .. } => {
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::DrawsSpecificCard { player: scope },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PlayerSpeaks { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let any_player = !matches!(player, v2::PlayerRef::You);
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: "Player spoke matching trigger condition".into(),
+                        any_player_can_trigger: any_player,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PhysicalTouch {
+            actor,
+            body_part,
+            negated,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let any_player = !matches!(actor, v2::PlayerRef::You);
+            let verb = if *negated {
+                "stopped touching"
+            } else {
+                "touched"
+            };
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: format!("Physical touch ({body_part:?} {verb})").into_boxed_str(),
+                        any_player_can_trigger: any_player,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PhysicalBalanceLost { subject } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: format!("Physical balance lost ({subject:?})").into_boxed_str(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PhysicalPostureBroken { action, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: format!("Physical posture broken ({action:?})").into_boxed_str(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::ReadsSource { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: "A player read this permanent".into(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::ChosenBodyPartPositionLost { part, position } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: format!("Chosen {part:?} left required position ({position:?})")
+                            .into_boxed_str(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::CastSpellWithoutPermission { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: "A player cast a spell without asking your permission".into(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::PermissionRefusedForSpell { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::ManualTabletopClaim {
+                        prompt: "A player asked permission to cast a spell and you refused".into(),
+                        any_player_can_trigger: true,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
         }
     }
 }
