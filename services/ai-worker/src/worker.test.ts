@@ -20,6 +20,12 @@ import {
   type WorkerLoaderCode,
 } from "./cf-env.ts";
 import { createWorkerHandler } from "./index.ts";
+import {
+  DEFAULT_OPENAI_OAUTH_TOKEN_URL,
+  LlmClientError,
+  parseChatGptAuthJson,
+  parseResponsesSsePayload,
+} from "./llm-client.ts";
 import { probeCandidateActions, ProbeClientError } from "./probe-client.ts";
 import { SeatSessionDO } from "./session-do.ts";
 
@@ -854,5 +860,269 @@ describe("spellwake ai-worker (ai-worker-v2)", () => {
     await expect(
       probeCandidateActions(probeReq, env, { fetchImpl: badFetch }),
     ).rejects.toThrow(ProbeClientError);
+  });
+});
+
+describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
+  test("parses raw JSON and base64-encoded auth.json and rejects invalid payloads", () => {
+    const raw = JSON.stringify({
+      auth_mode: "chatgpt",
+      tokens: {
+        access_token: "oauth-access-1",
+        refresh_token: "oauth-refresh-1",
+        account_id: "acct-123",
+        id_token: "header.payload.sig",
+      },
+    });
+    const parsedRaw = parseChatGptAuthJson(raw);
+    expect(parsedRaw).toEqual({
+      accessToken: "oauth-access-1",
+      refreshToken: "oauth-refresh-1",
+      accountId: "acct-123",
+      idToken: "header.payload.sig",
+    });
+
+    const parsedB64 = parseChatGptAuthJson(btoa(raw));
+    expect(parsedB64).toEqual(parsedRaw);
+
+    expect(() => parseChatGptAuthJson("")).toThrow(LlmClientError);
+    expect(() => parseChatGptAuthJson("not-json-or-base64!!!")).toThrow(
+      LlmClientError,
+    );
+    expect(() => parseChatGptAuthJson(JSON.stringify({ tokens: {} }))).toThrow(
+      LlmClientError,
+    );
+  });
+
+  test("routes to chatgpt.com Codex responses with SSE parsing and prefers OAuth over OPENAI_API_KEY", async () => {
+    const capturedCalls: Array<{
+      url: string;
+      headers: Headers;
+      body: Record<string, unknown>;
+    }> = [];
+
+    const sseBody = [
+      `event: response.created\ndata: ${JSON.stringify({ type: "response.created", response: { id: "resp_1" } })}`,
+      `event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: '{"action":{"kind":"pass"}}' })}`,
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          model: "gpt-6.1-terra",
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({
+                    action: { kind: "play-land", source: "h1" },
+                    delegate_pass: false,
+                    wake: ["opponent_cast_or_activate"],
+                    max_skips: 0,
+                  }),
+                },
+              ],
+            },
+          ],
+          usage: {
+            input_tokens: 90,
+            output_tokens: 24,
+            input_tokens_details: { cached_tokens: 40 },
+          },
+        },
+      })}`,
+      "",
+    ].join("\r\n\r\n");
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedCalls.push({
+        url: typeof input === "string" ? input : input.toString(),
+        headers: new Headers(init?.headers),
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return new Response(sseBody, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+      });
+    }) as unknown as typeof fetch;
+
+    const worker = createWorkerHandler();
+    const doEnv: Env = {
+      SPELLWAKE_AI_WORKER_TOKEN: "worker-secret",
+      SPELLWAKE_AI_CHATGPT_AUTH_JSON: JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: "oauth-token-abc",
+          refresh_token: "oauth-refresh-abc",
+          account_id: "acct-xyz",
+        },
+      }),
+      OPENAI_API_KEY: "sk-should-not-be-used",
+    };
+    const { namespace } = createMockDurableObjectNamespace(doEnv, mockFetch);
+    const env: Env = {
+      ...doEnv,
+      SEAT_SESSIONS: namespace,
+    };
+
+    const res = await worker.fetch(
+      makeDecideHttpRequest(makeDecisionRequest(), {
+        Authorization: "Bearer worker-secret",
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const parsed = aiWorkerDecisionResponseSchema.parse(await res.json());
+    expect(parsed.plan).toEqual({
+      action: { kind: "play-land", source: "h1" },
+      delegate_pass: false,
+      wake: ["opponent_cast_or_activate"],
+      max_skips: 0,
+    });
+    expect(parsed.telemetry?.model).toBe("gpt-6.1-terra");
+    expect(parsed.telemetry?.inputTokens).toBe(90);
+    expect(parsed.telemetry?.cachedInputTokens).toBe(40);
+    expect(parsed.telemetry?.outputTokens).toBe(24);
+
+    expect(capturedCalls).toHaveLength(1);
+    expect(capturedCalls[0]?.url).toBe(
+      "https://chatgpt.com/backend-api/codex/responses",
+    );
+    expect(capturedCalls[0]?.headers.get("Authorization")).toBe(
+      "Bearer oauth-token-abc",
+    );
+    expect(capturedCalls[0]?.headers.get("chatgpt-account-id")).toBe("acct-xyz");
+    expect(capturedCalls[0]?.body.instructions).toBe(
+      "You are a strong Magic: The Gathering player.",
+    );
+    expect(capturedCalls[0]?.body.store).toBe(false);
+    expect(capturedCalls[0]?.body.stream).toBe(true);
+  });
+
+  test("refreshes expired ChatGPT OAuth token on 401 and persists refreshed token in SeatSessionDO", async () => {
+    const seenUrls: string[] = [];
+    const seenAuthHeaders: string[] = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      seenUrls.push(url);
+      if (url === DEFAULT_OPENAI_OAUTH_TOKEN_URL) {
+        return new Response(
+          JSON.stringify({
+            access_token: "oauth-token-refreshed",
+            refresh_token: "oauth-refresh-2",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      const authHeader = headers.get("Authorization") ?? "";
+      seenAuthHeaders.push(authHeader);
+      if (authHeader === "Bearer oauth-token-expired") {
+        return new Response(JSON.stringify({ error: "token_expired" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const sse = `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          model: "gpt-6.1-terra",
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({
+                    action: { kind: "pass" },
+                    delegate_pass: false,
+                    wake: [],
+                    max_skips: 0,
+                  }),
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 12, output_tokens: 8 },
+        },
+      })}\n\n`;
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }) as unknown as typeof fetch;
+
+    const worker = createWorkerHandler();
+    const doEnv: Env = {
+      SPELLWAKE_AI_CHATGPT_AUTH_JSON: JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: "oauth-token-expired",
+          refresh_token: "oauth-refresh-1",
+          account_id: "acct-refresh",
+        },
+      }),
+    };
+    const { namespace } = createMockDurableObjectNamespace(doEnv, mockFetch);
+    const env: Env = {
+      ...doEnv,
+      SEAT_SESSIONS: namespace,
+    };
+
+    // Turn 1: hits 401 -> refreshes -> succeeds with refreshed token.
+    const res1 = await worker.fetch(
+      makeDecideHttpRequest(makeDecisionRequest()),
+      env,
+    );
+    expect(res1.status).toBe(200);
+
+    // Turn 2: reuses persisted refreshed token from DO storage without hitting 401 again.
+    const res2 = await worker.fetch(
+      makeDecideHttpRequest(makeDecisionRequest()),
+      env,
+    );
+    expect(res2.status).toBe(200);
+
+    expect(
+      seenUrls.filter((u) => u === DEFAULT_OPENAI_OAUTH_TOKEN_URL),
+    ).toHaveLength(1);
+    expect(seenAuthHeaders).toEqual([
+      "Bearer oauth-token-expired",
+      "Bearer oauth-token-refreshed",
+      "Bearer oauth-token-refreshed",
+    ]);
+
+    // Turn 3: rotating SPELLWAKE_AI_CHATGPT_AUTH_JSON invalidates cached DO tokens.
+    doEnv.SPELLWAKE_AI_CHATGPT_AUTH_JSON = JSON.stringify({
+      auth_mode: "chatgpt",
+      tokens: {
+        access_token: "oauth-token-rotated",
+        refresh_token: "oauth-refresh-rotated",
+        account_id: "acct-refresh",
+      },
+    });
+    const res3 = await worker.fetch(
+      makeDecideHttpRequest(makeDecisionRequest()),
+      {
+        ...doEnv,
+        SEAT_SESSIONS: namespace,
+      },
+    );
+    expect(res3.status).toBe(200);
+    expect(seenAuthHeaders[3]).toBe("Bearer oauth-token-rotated");
+  });
+
+  test("parseResponsesSsePayload surfaces response.failed as LlmClientError", () => {
+    const failedSse = `event: response.failed\ndata: ${JSON.stringify({
+      type: "response.failed",
+      response: { error: { message: "upstream boom" } },
+    })}\n\n`;
+    expect(() => parseResponsesSsePayload(failedSse)).toThrow(LlmClientError);
   });
 });

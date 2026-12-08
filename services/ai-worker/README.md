@@ -26,9 +26,11 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
 
 | Variable / Secret | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `OPENAI_API_KEY` | Yes (for LLM calls) | — | OpenAI Responses API secret |
+| `SPELLWAKE_AI_CHATGPT_AUTH_JSON` | Yes (preferred) | — | ChatGPT OAuth `auth.json` (raw JSON or base64) for `https://chatgpt.com/backend-api/codex/responses` |
+| `OPENAI_API_KEY` | Optional fallback | — | Direct OpenAI Responses API secret (used when `SPELLWAKE_AI_CHATGPT_AUTH_JSON` is unset) |
 | `SPELLWAKE_AI_WORKER_TOKEN` | Recommended | — | Shared Bearer token enforced on `POST /v1/ai/decide` |
-| `OPENAI_BASE_URL` | No | `https://api.openai.com/v1` | OpenAI Responses API base URL |
+| `CHATGPT_CODEX_BASE_URL` | No | `https://chatgpt.com/backend-api/codex` | ChatGPT OAuth Codex Responses API base URL |
+| `OPENAI_BASE_URL` | No | `https://api.openai.com/v1` | OpenAI Responses API base URL (fallback mode) |
 | `AI_MODEL_NORMAL` | No | `gpt-6.1-terra` | Model for `normal` tier (`reasoning.effort = "medium"`) |
 | `AI_MODEL_ADVANCED` | No | `gpt-6.2-astra` | Model for `advanced` tier (`reasoning.effort = "xhigh"`) |
 | `SPELLWAKE_API_URL` | No | — | Authoritative Spellwake API base URL for `/v1/internal/ai/probe` |

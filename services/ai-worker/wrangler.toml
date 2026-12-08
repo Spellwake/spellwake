@@ -18,12 +18,14 @@ binding = "LOADER"
 
 # Non-secret configuration defaults (override per environment as needed).
 [vars]
+CHATGPT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 AI_MODEL_NORMAL = "gpt-6.1-terra"
 AI_MODEL_ADVANCED = "gpt-6.2-astra"
 # SPELLWAKE_API_URL = "https://api.spellwake.example"
 
 # Secrets (configure via `wrangler secret put <NAME>`, never commit values):
-# - SPELLWAKE_AI_WORKER_TOKEN : Shared Bearer token required on POST /v1/ai/decide
-# - OPENAI_API_KEY            : OpenAI Responses API key
-# - SPELLWAKE_AI_PROBE_TOKEN  : Optional Bearer token for POST {SPELLWAKE_API_URL}/v1/internal/ai/probe
+# - SPELLWAKE_AI_WORKER_TOKEN      : Shared Bearer token required on POST /v1/ai/decide
+# - SPELLWAKE_AI_CHATGPT_AUTH_JSON : ChatGPT OAuth auth.json (raw JSON or base64, preferred)
+# - OPENAI_API_KEY                 : Optional fallback OpenAI Responses API key
+# - SPELLWAKE_AI_PROBE_TOKEN       : Optional Bearer token for POST {SPELLWAKE_API_URL}/v1/internal/ai/probe

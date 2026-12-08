@@ -66,6 +66,8 @@ export interface Env {
   LOADER?: WorkerLoader;
   SPELLWAKE_AI_WORKER_TOKEN?: string;
   SPELLWAKE_AI_PROBE_TOKEN?: string;
+  SPELLWAKE_AI_CHATGPT_AUTH_JSON?: string;
+  CHATGPT_CODEX_BASE_URL?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;
   SPELLWAKE_API_URL?: string;

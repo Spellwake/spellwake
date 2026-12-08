@@ -18,6 +18,8 @@ import {
   LlmClientError,
   decideWithLlm,
   derivePromptCacheKey,
+  type ChatGptOAuthTokens,
+  type LlmClientOptions,
 } from "./llm-client.ts";
 
 export interface SeatSessionSnapshot {
@@ -32,6 +34,7 @@ export interface SeatSessionOptions {
 }
 
 const SESSION_META_KEY = "seat_session_meta_v1";
+const OAUTH_TOKENS_KEY = "chatgpt_oauth_tokens_v1";
 
 interface PersistedSessionMeta {
   turnCount: number;
@@ -271,12 +274,18 @@ export class SeatSessionDO {
         return jsonResponse(validatedIsolate, 200);
       }
 
-      const llmOptions: {
-        fetchImpl?: typeof fetch;
-        workerIsolateId: string;
-        now?: () => number;
-      } = {
+      const llmOptions: LlmClientOptions = {
         workerIsolateId: this.isolateId,
+        oauthTokenStore: {
+          load: async () => {
+            const saved =
+              await this.state.storage.get<ChatGptOAuthTokens>(OAUTH_TOKENS_KEY);
+            return saved ?? null;
+          },
+          save: async (tokens: ChatGptOAuthTokens) => {
+            await this.state.storage.put(OAUTH_TOKENS_KEY, tokens);
+          },
+        },
       };
       if (this.fetchImpl !== undefined) {
         llmOptions.fetchImpl = this.fetchImpl;
