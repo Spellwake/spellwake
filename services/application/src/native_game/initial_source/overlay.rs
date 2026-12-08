@@ -350,6 +350,8 @@ fn general_token_description(
             CardType::Conspiracy => "Conspiracy".to_owned(),
             CardType::Dungeon => "Dungeon".to_owned(),
             CardType::HelperCard => "Card".to_owned(),
+            CardType::Boss => "Boss".to_owned(),
+            CardType::Event => "Event".to_owned(),
         });
     }
 

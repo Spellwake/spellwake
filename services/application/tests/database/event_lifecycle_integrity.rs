@@ -132,24 +132,25 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
         .get(0);
     assert!(open_res["opened"].as_i64().unwrap_or(0) >= 1, "{open_res}");
 
-    let (occ_state, swiss_id): (String, Option<Uuid>) = c
+    let row = c
         .query_one(
             "SELECT state, swiss_tournament_id FROM app.collection_scheduled_occurrence WHERE id=$1",
             &[&occ_id],
         )
-        .await?
-        .try_into()?;
+        .await?;
+    let (occ_state, swiss_id): (String, Option<Uuid>) = (row.get(0), row.get(1));
     assert_eq!(occ_state, "open");
     let swiss_id = swiss_id.expect("expected materialized swiss_tournament_id");
 
-    let (t_entry, t_burn, t_bracket): (i64, i64, Option<i16>) = c
+    let row = c
         .query_one(
             "SELECT entry_coins::bigint, burn_coins::bigint, commander_bracket \
              FROM app.swiss_tournament WHERE id=$1",
             &[&swiss_id],
         )
-        .await?
-        .try_into()?;
+        .await?;
+    let (t_entry, t_burn, t_bracket): (i64, i64, Option<i16>) =
+        (row.get(0), row.get(1), row.get(2));
     assert_eq!(t_entry, 750);
     assert_eq!(t_burn, 100);
     assert_eq!(t_bracket, Some(3));
@@ -413,7 +414,7 @@ async fn scheduled_swiss_event_launches_consumes_holds_advances_rounds_pays_exac
         "{done_res}"
     );
 
-    let (t_state, occ_state): (String, String) = c
+    let row = c
         .query_one(
             "SELECT t.state, o.state \
              FROM app.swiss_tournament t \
@@ -421,8 +422,8 @@ async fn scheduled_swiss_event_launches_consumes_holds_advances_rounds_pays_exac
              WHERE t.id=$1",
             &[&swiss_id],
         )
-        .await?
-        .try_into()?;
+        .await?;
+    let (t_state, occ_state): (String, String) = (row.get(0), row.get(1));
     assert_eq!(t_state, "completed");
     assert_eq!(occ_state, "completed");
 

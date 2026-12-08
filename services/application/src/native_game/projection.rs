@@ -724,7 +724,7 @@ impl Projection<'_, '_> {
                     spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only } => PlayerEmblem::SpellcastDamage { amount: amount.clone(), noncreature_only: *noncreature_only },
                     spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness, keywords } => PlayerEmblem::ControlledCreatureBonus {
                         power: power_toughness.power.clone(), toughness: power_toughness.toughness.clone(),
-                        keywords: keywords.iter().copied().map(keyword).collect(),
+                        keywords: keywords.iter().copied().filter_map(keyword).collect(),
                     },
                     spellwake_engine::emblem::EmblemDefinition::Authored { label, .. } => {
                         let clean: String = label
@@ -932,6 +932,9 @@ impl Projection<'_, '_> {
             ObjectZone::Command => (PlayerZoneKind::Command, None),
             ObjectZone::OutsideTheGame(seat) => {
                 (PlayerZoneKind::OutsideTheGame, Some(self.app_seat(seat)?))
+            }
+            ObjectZone::Ante | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                return Err(NativeBridgeError::Unsupported.into());
             }
         };
         let ids: Vec<_> = match zone {
@@ -1614,7 +1617,7 @@ impl Projection<'_, '_> {
                 .current_supertypes
                 .iter()
                 .copied()
-                .map(supertype)
+                .filter_map(supertype)
                 .collect(),
             creature_types: current
                 .current_creature_subtypes
@@ -1635,7 +1638,7 @@ impl Projection<'_, '_> {
                 .current_land_subtypes
                 .iter()
                 .copied()
-                .map(land_type)
+                .filter_map(land_type)
                 .collect(),
             planeswalker_types: current
                 .current_planeswalker_subtypes
@@ -1650,14 +1653,19 @@ impl Projection<'_, '_> {
             spell_types: current
                 .current_spell_subtypes
                 .iter()
-                .map(|kind| match kind {
-                    spellwake_engine::program::SpellSubtype::Arcane => PlayerSpellSubtype::Arcane,
-                    spellwake_engine::program::SpellSubtype::Adventure => {
-                        PlayerSpellSubtype::Adventure
+                .filter_map(|kind| match kind {
+                    spellwake_engine::program::SpellSubtype::Arcane => {
+                        Some(PlayerSpellSubtype::Arcane)
                     }
-                    spellwake_engine::program::SpellSubtype::Lesson => PlayerSpellSubtype::Lesson,
-                    spellwake_engine::program::SpellSubtype::Trap => PlayerSpellSubtype::Trap,
-                    spellwake_engine::program::SpellSubtype::Omen => PlayerSpellSubtype::Omen,
+                    spellwake_engine::program::SpellSubtype::Adventure => {
+                        Some(PlayerSpellSubtype::Adventure)
+                    }
+                    spellwake_engine::program::SpellSubtype::Lesson => {
+                        Some(PlayerSpellSubtype::Lesson)
+                    }
+                    spellwake_engine::program::SpellSubtype::Trap => Some(PlayerSpellSubtype::Trap),
+                    spellwake_engine::program::SpellSubtype::Omen => Some(PlayerSpellSubtype::Omen),
+                    spellwake_engine::program::SpellSubtype::Vengeance => None,
                 })
                 .collect(),
             colors: current.current_colors.iter().copied().map(color).collect(),
@@ -1667,7 +1675,7 @@ impl Projection<'_, '_> {
                     .keywords
                     .iter()
                     .copied()
-                    .map(keyword)
+                    .filter_map(keyword)
                     .chain(
                         current
                             .printed_text
@@ -1847,7 +1855,8 @@ impl Projection<'_, '_> {
                             CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
                             CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
                             CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
-                            CombatTriggerKeyword::Rampage(_) => PlayerKeyword::Rampage,
+                            CombatTriggerKeyword::Rampage(_)
+                            | CombatTriggerKeyword::ArtRampage(_) => PlayerKeyword::Rampage,
                         }
                     }))
                     .filter(|kw| seen.insert(*kw))
@@ -2477,6 +2486,12 @@ pub(super) fn project_restricted_mana_spend(
                 PlayerManaRestriction::CreatureOrEnchantmentSpell
             }
             ManaRestriction::Predicate(_) => PlayerManaRestriction::Predicate,
+            ManaRestriction::NthSpellInTurn(_)
+            | ManaRestriction::UnCosts
+            | ManaRestriction::SpellWithWatermark
+            | ManaRestriction::SpellSharingWatermarkWithSource => {
+                return Err(NativeBridgeError::Unsupported.into());
+            }
         },
         creature_type: match restriction {
             ManaRestriction::CreatureSpellOfTypeUncounterable(Some(kind))
@@ -2526,7 +2541,9 @@ fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> Playe
         spellwake_engine::program::CardType::Scheme => PlayerCardType::Scheme,
         spellwake_engine::program::CardType::Conspiracy => PlayerCardType::Conspiracy,
         spellwake_engine::program::CardType::Dungeon => PlayerCardType::Dungeon,
-        spellwake_engine::program::CardType::HelperCard => PlayerCardType::HelperCard,
+        spellwake_engine::program::CardType::HelperCard
+        | spellwake_engine::program::CardType::Boss
+        | spellwake_engine::program::CardType::Event => PlayerCardType::HelperCard,
     }
 }
 
@@ -2678,7 +2695,7 @@ fn project_mana_keyword(
             Ok(PlayerManaKeyword::ForetellReduced { generic_discount })
         }
         other => Ok(PlayerManaKeyword::Simple {
-            keyword: keyword(other),
+            keyword: keyword(other).ok_or(NativeBridgeError::Unsupported)?,
         }),
     }
 }

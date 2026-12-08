@@ -262,6 +262,9 @@ impl Location {
                     ObjectZone::OutsideTheGame(seat) => {
                         (PlayerZoneKind::OutsideTheGame, Some(seat))
                     }
+                    ObjectZone::Ante | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                        return Err(NativeCodecError::Bridge(NativeBridgeError::Unsupported));
+                    }
                 };
                 let owner = owner
                     .map(|seat| {
@@ -445,6 +448,9 @@ impl Location {
                 keep: match value {
                     MulliganChoice::Keep => true,
                     MulliganChoice::Mulligan => false,
+                    MulliganChoice::ExileHandAndDraw => {
+                        return Err(NativeCodecError::Bridge(NativeBridgeError::Unsupported));
+                    }
                 },
             },
             NativeReference::CopyTargets(value) => match value {

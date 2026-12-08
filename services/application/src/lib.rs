@@ -13,7 +13,7 @@ pub mod ante;
 pub mod anti_rope_clock;
 pub mod api;
 pub mod automation_sync;
-mod backend;
+pub mod backend;
 pub mod canlander_sync;
 mod capability;
 pub mod catalogue;

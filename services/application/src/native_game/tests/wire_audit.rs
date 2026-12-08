@@ -204,6 +204,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::UnlessRevealHandSubtype { .. }
         | EntryTap::UnlessPayLife(_)
         | EntryTap::MayEnterTapped => true,
+        EntryTap::ChooseLinkedExileCard { .. } | EntryTap::ChooseText(_) => false,
     }
 }
 

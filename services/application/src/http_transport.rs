@@ -231,7 +231,7 @@ pub(crate) fn bounded_body(mut response: Response, limit: u64) -> std::io::Resul
 
 /// Root formatting is safe; underlying source values must never be printed recursively.
 #[derive(Clone)]
-pub(crate) enum BackendError {
+pub enum BackendError {
     Configuration,
     Request,
     RequestCause {

@@ -163,6 +163,7 @@ fn build_github_issue_body(
     lines.join("\n")
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn create_github_issue_if_configured(
     config: &ApiConfig,
     bug_report_id: Uuid,

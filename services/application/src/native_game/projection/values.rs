@@ -44,43 +44,51 @@ pub(super) fn card_type(value: spellwake_engine::program::CardType) -> PlayerCar
         spellwake_engine::program::CardType::Scheme => PlayerCardType::Scheme,
         spellwake_engine::program::CardType::Conspiracy => PlayerCardType::Conspiracy,
         spellwake_engine::program::CardType::Dungeon => PlayerCardType::Dungeon,
-        spellwake_engine::program::CardType::HelperCard => PlayerCardType::HelperCard,
+        spellwake_engine::program::CardType::HelperCard
+        | spellwake_engine::program::CardType::Boss
+        | spellwake_engine::program::CardType::Event => PlayerCardType::HelperCard,
     }
 }
-pub(super) fn supertype(value: spellwake_engine::program::Supertype) -> PlayerSupertype {
+pub(super) fn supertype(value: spellwake_engine::program::Supertype) -> Option<PlayerSupertype> {
     match value {
-        spellwake_engine::program::Supertype::Basic => PlayerSupertype::Basic,
-        spellwake_engine::program::Supertype::Legendary => PlayerSupertype::Legendary,
-        spellwake_engine::program::Supertype::Ongoing => PlayerSupertype::Ongoing,
-        spellwake_engine::program::Supertype::Snow => PlayerSupertype::Snow,
-        spellwake_engine::program::Supertype::World => PlayerSupertype::World,
-        spellwake_engine::program::Supertype::Elite => PlayerSupertype::Legendary,
+        spellwake_engine::program::Supertype::Basic => Some(PlayerSupertype::Basic),
+        spellwake_engine::program::Supertype::Legendary => Some(PlayerSupertype::Legendary),
+        spellwake_engine::program::Supertype::Ongoing => Some(PlayerSupertype::Ongoing),
+        spellwake_engine::program::Supertype::Snow => Some(PlayerSupertype::Snow),
+        spellwake_engine::program::Supertype::World => Some(PlayerSupertype::World),
+        spellwake_engine::program::Supertype::Elite => Some(PlayerSupertype::Legendary),
+        spellwake_engine::program::Supertype::Host | spellwake_engine::program::Supertype::Poly => {
+            None
+        }
     }
 }
-pub(super) fn land_type(value: spellwake_engine::land::LandType) -> PlayerLandType {
+pub(super) fn land_type(value: spellwake_engine::land::LandType) -> Option<PlayerLandType> {
     match value {
-        spellwake_engine::land::LandType::Cave => PlayerLandType::Cave,
-        spellwake_engine::land::LandType::Desert => PlayerLandType::Desert,
-        spellwake_engine::land::LandType::Forest => PlayerLandType::Forest,
-        spellwake_engine::land::LandType::Gate => PlayerLandType::Gate,
-        spellwake_engine::land::LandType::Island => PlayerLandType::Island,
-        spellwake_engine::land::LandType::Lair => PlayerLandType::Lair,
-        spellwake_engine::land::LandType::Locus => PlayerLandType::Locus,
-        spellwake_engine::land::LandType::Mine => PlayerLandType::Mine,
-        spellwake_engine::land::LandType::Mountain => PlayerLandType::Mountain,
-        spellwake_engine::land::LandType::Plains => PlayerLandType::Plains,
-        spellwake_engine::land::LandType::Planet => PlayerLandType::Planet,
-        spellwake_engine::land::LandType::PowerPlant => PlayerLandType::PowerPlant,
-        spellwake_engine::land::LandType::Sphere => PlayerLandType::Sphere,
-        spellwake_engine::land::LandType::Swamp => PlayerLandType::Swamp,
-        spellwake_engine::land::LandType::Tower => PlayerLandType::Tower,
-        spellwake_engine::land::LandType::Town => PlayerLandType::Town,
-        spellwake_engine::land::LandType::Urzas => PlayerLandType::Urzas,
+        spellwake_engine::land::LandType::Cave => Some(PlayerLandType::Cave),
+        spellwake_engine::land::LandType::Desert => Some(PlayerLandType::Desert),
+        spellwake_engine::land::LandType::Forest => Some(PlayerLandType::Forest),
+        spellwake_engine::land::LandType::Gate => Some(PlayerLandType::Gate),
+        spellwake_engine::land::LandType::Island => Some(PlayerLandType::Island),
+        spellwake_engine::land::LandType::Lair => Some(PlayerLandType::Lair),
+        spellwake_engine::land::LandType::Locus => Some(PlayerLandType::Locus),
+        spellwake_engine::land::LandType::Mine => Some(PlayerLandType::Mine),
+        spellwake_engine::land::LandType::Mountain => Some(PlayerLandType::Mountain),
+        spellwake_engine::land::LandType::Plains => Some(PlayerLandType::Plains),
+        spellwake_engine::land::LandType::Planet => Some(PlayerLandType::Planet),
+        spellwake_engine::land::LandType::PowerPlant => Some(PlayerLandType::PowerPlant),
+        spellwake_engine::land::LandType::Sphere => Some(PlayerLandType::Sphere),
+        spellwake_engine::land::LandType::Swamp => Some(PlayerLandType::Swamp),
+        spellwake_engine::land::LandType::Tower => Some(PlayerLandType::Tower),
+        spellwake_engine::land::LandType::Town => Some(PlayerLandType::Town),
+        spellwake_engine::land::LandType::Urzas => Some(PlayerLandType::Urzas),
+        spellwake_engine::land::LandType::Dimension => None,
     }
 }
-pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) -> PlayerKeyword {
+pub(super) fn keyword(
+    value: spellwake_engine::characteristics::KeywordAbility,
+) -> Option<PlayerKeyword> {
     use spellwake_engine::characteristics::KeywordAbility;
-    match value {
+    Some(match value {
         KeywordAbility::Haste => PlayerKeyword::Haste,
         KeywordAbility::Bargain => PlayerKeyword::Bargain,
         KeywordAbility::Partner => PlayerKeyword::Partner,
@@ -173,8 +181,8 @@ pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) 
         KeywordAbility::Hope => PlayerKeyword::Indestructible,
         KeywordAbility::Squirrellink | KeywordAbility::Knightlifelink => PlayerKeyword::Lifelink,
         KeywordAbility::LastStrike => PlayerKeyword::FirstStrike,
-        _ => PlayerKeyword::Haste,
-    }
+        _ => return None,
+    })
 }
 pub(super) fn phase(value: spellwake_engine::turn::Phase) -> PlayerPhase {
     match value {

@@ -1773,10 +1773,13 @@ impl Projection<'_, '_> {
                     .map(|id| {
                         Ok(AttackerDomain {
                             banding: frame.banding_attackers().contains(id),
-                            band_qualities: frame.band_qualities(*id).map(band_quality).collect(),
+                            band_qualities: frame
+                                .band_qualities(*id)
+                                .filter_map(band_quality)
+                                .collect(),
                             bands_with_other: frame
                                 .bands_with_other(*id)
-                                .map(band_quality)
+                                .filter_map(band_quality)
                                 .collect(),
                             attacker: self.visible_object(*id)?,
                             defenders: defenders
@@ -2290,7 +2293,10 @@ impl Projection<'_, '_> {
                     ChoiceCategory::Search => PlayerPromptCategory::Search,
                     ChoiceCategory::Tribute => PlayerPromptCategory::Tribute,
                     ChoiceCategory::Clash => PlayerPromptCategory::Clash,
-                    ChoiceCategory::Custom(_) => PlayerPromptCategory::Custom,
+                    ChoiceCategory::Custom(_)
+                    | ChoiceCategory::TabletopHonorSystem
+                    | ChoiceCategory::Subgame
+                    | ChoiceCategory::PhysicalFlip => PlayerPromptCategory::Custom,
                 };
                 let prompt = match &frame.domain {
                     ResolvedPromptDomain::Objects {
@@ -2470,6 +2476,11 @@ impl Projection<'_, '_> {
                             candidates: handles,
                             total: *total,
                         }
+                    }
+                    ResolvedPromptDomain::Artist
+                    | ResolvedPromptDomain::ArtistExcluding(_)
+                    | ResolvedPromptDomain::Text { .. } => {
+                        return Err(NativeBridgeError::Unsupported.into());
                     }
                 };
                 (
@@ -2736,14 +2747,15 @@ impl Projection<'_, '_> {
 
 fn band_quality(
     quality: spellwake_engine::combat::BandQuality,
-) -> crate::player_wire::PlayerBandQuality {
+) -> Option<crate::player_wire::PlayerBandQuality> {
     use crate::player_wire::PlayerBandQuality;
     match quality {
         spellwake_engine::combat::BandQuality::LegendaryCreatures => {
-            PlayerBandQuality::LegendaryCreatures
+            Some(PlayerBandQuality::LegendaryCreatures)
         }
         spellwake_engine::combat::BandQuality::CreaturesNamedWolvesOfTheHunt => {
-            PlayerBandQuality::CreaturesNamedWolvesOfTheHunt
+            Some(PlayerBandQuality::CreaturesNamedWolvesOfTheHunt)
         }
+        spellwake_engine::combat::BandQuality::CreatureSubtype(_) => None,
     }
 }

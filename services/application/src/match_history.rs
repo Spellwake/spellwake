@@ -538,10 +538,10 @@ impl MatchDetail {
             }
             validate_winners(result.outcome, &result.winner_seat_ids)?;
         }
-        if let Some(deck_name) = &self.own_deck_name {
-            if !source_text(deck_name, 120) {
-                return Err("invalid deck name");
-            }
+        if let Some(deck_name) = &self.own_deck_name
+            && !source_text(deck_name, 120)
+        {
+            return Err("invalid deck name");
         }
         if let Some(rating) = &self.own_rating {
             let digits = rating.delta.strip_prefix('-').unwrap_or(&rating.delta);

@@ -3050,18 +3050,17 @@ impl MilestoneGameTracker {
                                 "Elspeth, Knight-Errant" => {
                                     self.elspeth_knight_errant_activated_this_turn.insert(seat);
                                 }
-                                "The Filigree Sylex" => {
+                                "The Filigree Sylex"
                                     if controls_name_contains(seat, "Elspeth")
                                         && evaluated
                                             .and_then(|ev| ev.objects.get(&source.id()))
-                                            .is_none_or(|c| c.zone != ObjectZone::Battlefield)
-                                    {
-                                        self.credit_once_per_game(
-                                            out,
-                                            seat,
-                                            "native:story:elspeth-filigree-sylex-10",
-                                        );
-                                    }
+                                            .is_none_or(|c| c.zone != ObjectZone::Battlefield) =>
+                                {
+                                    self.credit_once_per_game(
+                                        out,
+                                        seat,
+                                        "native:story:elspeth-filigree-sylex-10",
+                                    );
                                 }
                                 _ => {}
                             }
