@@ -1,0 +1,29 @@
+name = "spellwake-ai-worker"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Per-(gameId, seatId) Durable Object preserving isolate affinity, turn count,
+# and prompt-cache key locality across priority and required-decision boundaries.
+[[durable_objects.bindings]]
+name = "SEAT_SESSIONS"
+class_name = "SeatSessionDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SeatSessionDO"]
+
+# Cloudflare Dynamic Workers isolate loader for sandboxed strategy execution.
+[[worker_loaders]]
+binding = "LOADER"
+
+# Non-secret configuration defaults (override per environment as needed).
+[vars]
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+AI_MODEL_NORMAL = "gpt-6.1-terra"
+AI_MODEL_ADVANCED = "gpt-6.2-astra"
+# SPELLWAKE_API_URL = "https://api.spellwake.example"
+
+# Secrets (configure via `wrangler secret put <NAME>`, never commit values):
+# - SPELLWAKE_AI_WORKER_TOKEN : Shared Bearer token required on POST /v1/ai/decide
+# - OPENAI_API_KEY            : OpenAI Responses API key
+# - SPELLWAKE_AI_PROBE_TOKEN  : Optional Bearer token for POST {SPELLWAKE_API_URL}/v1/internal/ai/probe
