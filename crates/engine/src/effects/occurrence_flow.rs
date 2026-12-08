@@ -3858,6 +3858,25 @@ impl EffectWindow {
                                     .players_entered_face_down_this_turn
                                     .insert(ctrl);
                             }
+                            let is_scary = change.after.types.contains(&CardType::Enchantment)
+                                || (change.after.object.face_down().is_some()
+                                    && change.after.is_creature())
+                                || change.after.creature_subtypes.iter().any(|&st| {
+                                    self.creature_vocabulary.label(st).is_some_and(|l| {
+                                        l.eq_ignore_ascii_case("Horror")
+                                            || l.eq_ignore_ascii_case("Nightmare")
+                                    })
+                                });
+                            if is_scary {
+                                for &seat in self.window.participants() {
+                                    if !crate::variants::are_teammates(&self.seat_teams, ctrl, seat)
+                                    {
+                                        self.characteristics
+                                            .players_afraid_of_this_turn
+                                            .insert((seat, ctrl));
+                                    }
+                                }
+                            }
                             if change.reason == crate::occurrence::ZoneReason::LandPlay {
                                 let count = self
                                     .characteristics
@@ -4294,6 +4313,30 @@ impl EffectWindow {
                                 self.characteristics
                                     .current_combat_attacked_player_by_object
                                     .insert(attack.attacker, attack.defender);
+                                let is_scary_attacker = view.has_type(CardType::Enchantment)
+                                    || (view.is_creature()
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(attack.attacker)
+                                            .is_some_and(|o| o.face_down().is_some()))
+                                    || view.current_creature_subtypes.iter().any(|&st| {
+                                        self.creature_vocabulary.label(st).is_some_and(|l| {
+                                            l.eq_ignore_ascii_case("Horror")
+                                                || l.eq_ignore_ascii_case("Nightmare")
+                                        })
+                                    });
+                                if is_scary_attacker
+                                    && !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        ctrl,
+                                        attack.defender,
+                                    )
+                                {
+                                    self.characteristics
+                                        .players_afraid_of_this_turn
+                                        .insert((attack.defender, ctrl));
+                                }
                             } else {
                                 self.characteristics
                                     .record_attacked_planeswalker_controller(ctrl, attack.defender);
@@ -4478,6 +4521,23 @@ impl EffectWindow {
                                 .entry(ctrl)
                                 .or_insert(0);
                             *count = count.saturating_add(1);
+                        }
+                        let is_scary = after.types.contains(&CardType::Enchantment)
+                            || (after.object.face_down().is_some() && after.is_creature())
+                            || after.creature_subtypes.iter().any(|&st| {
+                                self.creature_vocabulary.label(st).is_some_and(|l| {
+                                    l.eq_ignore_ascii_case("Horror")
+                                        || l.eq_ignore_ascii_case("Nightmare")
+                                })
+                            });
+                        if is_scary {
+                            for &seat in self.window.participants() {
+                                if !crate::variants::are_teammates(&self.seat_teams, ctrl, seat) {
+                                    self.characteristics
+                                        .players_afraid_of_this_turn
+                                        .insert((seat, ctrl));
+                                }
+                            }
                         }
                     }
                     self.characteristics

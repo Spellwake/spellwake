@@ -32,6 +32,7 @@ impl EffectWindow {
         loop {
             self.settle_departed_payer(&mut append)?;
             self.prune_stale_attached_choices();
+            self.record_way_behind_players();
             if let Some(frame) = self.pending_scheme_choice_decision()? {
                 return Ok(RuleProgress::new(
                     self,

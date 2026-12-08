@@ -3207,6 +3207,15 @@ impl EffectWindow {
             characteristics.upkeep_cuts = Some(BTreeMap::new());
         }
         characteristics.starting_player_seat = Some(active);
+        for &seat in &order {
+            let lib_size = objects
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Library(seat))
+                .count();
+            characteristics
+                .starting_library_sizes
+                .insert(seat, lib_size);
+        }
         characteristics.register_initial_battlefield(&objects, &initial_battlefield_order)?;
         let shared_life_teams = (table_variant == crate::variants::TableVariant::TwoHeadedGiant
             && !seat_teams.is_empty())
@@ -3498,6 +3507,47 @@ impl EffectWindow {
     }
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Configure the format's minimum deck size (default 60).
+    pub fn set_minimum_deck_size(&mut self, min_size: usize) {
+        self.characteristics.minimum_deck_size = min_size;
+    }
+
+    /// Override the recorded starting library size for `seat`.
+    pub fn set_starting_library_size(&mut self, seat: SeatId, size: usize) {
+        self.characteristics
+            .starting_library_sizes
+            .insert(seat, size);
+    }
+
+    /// Record how many games `seat` has lost in the current match.
+    pub fn set_match_games_lost(&mut self, seat: SeatId, losses: u32) {
+        self.characteristics.match_games_lost.insert(seat, losses);
+    }
+
+    /// Snapshot any player currently "way behind" into `way_behind_this_turn` so the
+    /// "at any point during this turn" condition persists even if the gap later closes.
+    pub(super) fn record_way_behind_players(&mut self) {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return;
+        };
+        let participants = self.window.participants().to_vec();
+        for &seat in &participants {
+            if self.characteristics.way_behind_this_turn.contains(&seat) {
+                continue;
+            }
+            if crate::characteristics::world_eval::is_seat_currently_way_behind(
+                seat,
+                &participants,
+                Some(&self.life),
+                &evaluated.objects,
+                self.window.cards(),
+                &self.seat_teams,
+            ) {
+                self.characteristics.way_behind_this_turn.insert(seat);
+            }
+        }
     }
     /// Register a validated card program in this window's named-card conjure catalog under `name`.
     ///
@@ -12448,6 +12498,13 @@ impl EffectWindow {
             ControllerFilter::YourTeam => p.controller.is_some_and(|seat| {
                 crate::variants::are_teammates(&self.seat_teams, controller, seat)
             }),
+            ControllerFilter::TargetPlayersTeam => self
+                .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                .is_ok_and(|target_seat| {
+                    p.controller.is_some_and(|seat| {
+                        crate::variants::are_teammates(&self.seat_teams, target_seat, seat)
+                    })
+                }),
             ControllerFilter::Opponent => p.controller.is_some_and(|seat| {
                 self.combat_rules
                     .opponents(self.window.participants(), controller)
@@ -12564,6 +12621,11 @@ impl EffectWindow {
             ControllerFilter::YourTeam => {
                 crate::variants::are_teammates(&self.seat_teams, controller, p.owner)
             }
+            ControllerFilter::TargetPlayersTeam => self
+                .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                .is_ok_and(|target_seat| {
+                    crate::variants::are_teammates(&self.seat_teams, target_seat, p.owner)
+                }),
             ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => self
                 .combat_rules
                 .opponents(self.window.participants(), controller)
@@ -15793,6 +15855,25 @@ impl EffectWindow {
                 if !matched {
                     return false;
                 }
+            } else if let crate::program::NameRuleFilter::WordCountEqualsChosenNumber {
+                slot, ..
+            } = name_rule
+            {
+                let chosen_num: Option<i64> = match slot {
+                    Some(s) => self
+                        .resolution_cursor()
+                        .and_then(|c| c.env.int(s))
+                        .and_then(RulesInteger::to_usize)
+                        .and_then(|u| i64::try_from(u).ok()),
+                    None => ability_source
+                        .and_then(|src| self.characteristics.entry_chosen_number(src))
+                        .map(i64::from),
+                };
+                if !chosen_num
+                    .is_some_and(|n| name_rule.matches_with_chosen_number(&p.current_names, n))
+                {
+                    return false;
+                }
             } else {
                 let letter_val = name_rule
                     .letter_binding()
@@ -16828,6 +16909,24 @@ impl EffectWindow {
                         .collect();
                     Some(RulesInteger::from_usize(sources.len()))
                 }
+                crate::program::FilterStatKind::Loyalty => {
+                    if p.zone == ObjectZone::Battlefield {
+                        let has_printed_loyalty = self
+                            .copiable_program(p.object)
+                            .is_some_and(|prog| prog.printed_loyalty.is_some());
+                        if p.has_type(CardType::Planeswalker) || has_printed_loyalty {
+                            Some(self.characteristics.permanent_counter_count(
+                                p.object,
+                                crate::effects::CounterKind::Loyalty,
+                            ))
+                        } else {
+                            None
+                        }
+                    } else {
+                        self.copiable_program(p.object)
+                            .and_then(|prog| prog.printed_loyalty.clone())
+                    }
+                }
                 stat => eval_object_stat(p, stat, || obj_mv(id, p)),
             };
             let rhs_val: Option<RulesInteger> = match bound.value {
@@ -16973,6 +17072,31 @@ impl EffectWindow {
                         })
                         .unwrap_or(0);
                     Some(i64::from(max_val).into())
+                }
+                DynamicBoundValue::EntryChosenNumber(slot) => match slot {
+                    Some(s) => self.resolution_cursor().and_then(|c| c.env.int(s).cloned()),
+                    None => ability_source
+                        .and_then(|src| self.characteristics.entry_chosen_number(src))
+                        .map(|n| RulesInteger::from(i64::from(n))),
+                },
+                DynamicBoundValue::ObjectControllerGraveyardTypeCount(card_type) => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    let count = self
+                        .window
+                        .cards()
+                        .graveyard(seat)
+                        .iter()
+                        .filter(|&&oid| {
+                            evaluated.get(oid).map_or_else(
+                                || {
+                                    self.copiable_program(oid)
+                                        .is_some_and(|prog| prog.has_type(card_type))
+                                },
+                                |view| view.has_type(card_type),
+                            )
+                        })
+                        .count();
+                    Some(RulesInteger::from_usize(count))
                 }
             };
             if !cand_val
@@ -18196,6 +18320,15 @@ impl EffectWindow {
                             ControllerFilter::YourTeam => {
                                 crate::variants::are_teammates(&self.seat_teams, controller, owner)
                             }
+                            ControllerFilter::TargetPlayersTeam => self
+                                .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                                .is_ok_and(|target_seat| {
+                                    crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        target_seat,
+                                        owner,
+                                    )
+                                }),
                             ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => self
                                 .combat_rules
                                 .opponents(self.window.participants(), controller)
@@ -18924,6 +19057,15 @@ impl EffectWindow {
                                         entry.controller(),
                                     )
                                 }
+                                crate::program::ControllerFilter::TargetPlayersTeam => self
+                                    .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                                    .is_ok_and(|target_seat| {
+                                        crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            target_seat,
+                                            entry.controller(),
+                                        )
+                                    }),
                                 crate::program::ControllerFilter::Opponent
                                 | crate::program::ControllerFilter::NotYou => {
                                     entry.controller() != controller

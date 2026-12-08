@@ -9148,6 +9148,10 @@ fn program_has_entry_chosen_number(program: &Program) -> bool {
                                     semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice
                                 }
                             )
+                    ) || matches!(
+                        ins,
+                        Instruction::PromptChoice(p)
+                            if matches!(p.domain, spellwake_engine::toolbox::PromptDomain::Number { .. })
                     )
                 })
             })

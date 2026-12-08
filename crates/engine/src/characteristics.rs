@@ -364,6 +364,20 @@ pub(crate) struct CharacteristicState {
     pub(crate) objects_that_dealt_damage_this_turn: BTreeSet<ObjectId>,
     /// Detailed per-event turn damage records preserving source characteristics at the moment damage was dealt.
     pub(crate) turn_damage_records: Vec<TurnDamageRecord>,
+    /// Die-roll totals previously rolled this turn by `(source_object, activated_ability_path)`.
+    pub(crate) turn_ability_die_totals:
+        BTreeMap<(ObjectId, Option<ActivationOriginPath>), Vec<RulesInteger>>,
+    /// Starting library size recorded for each seat at game start (e.g. Witty Demon).
+    pub(crate) starting_library_sizes: BTreeMap<SeatId, usize>,
+    /// Minimum deck size for this game's format (default 60; configurable for Limited/Commander).
+    pub(crate) minimum_deck_size: usize,
+    /// Number of games each seat has lost in the current match (e.g. Ruff, Underdog Champ).
+    pub(crate) match_games_lost: BTreeMap<SeatId, u32>,
+    /// Seats that were "way behind" at any point during the current turn (e.g. Knight of Lost Causes).
+    pub(crate) way_behind_this_turn: BTreeSet<SeatId>,
+    /// `(victim, scary_controller)` pairs where `victim` became afraid of `scary_controller` this turn
+    /// because a Horror, Nightmare, enchantment, or face-down creature entered or attacked them (e.g. Creepy Crawler).
+    pub(crate) players_afraid_of_this_turn: BTreeSet<(SeatId, SeatId)>,
     /// Players dealt any positive damage by each source object this turn.
     pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Players dealt any positive damage by each source object while on the battlefield (CR 400.7).
@@ -889,6 +903,12 @@ impl Default for CharacteristicState {
             damage_dealt_to_opponents_this_turn: BTreeMap::new(),
             objects_that_dealt_damage_this_turn: BTreeSet::new(),
             turn_damage_records: Vec::new(),
+            turn_ability_die_totals: BTreeMap::new(),
+            starting_library_sizes: BTreeMap::new(),
+            minimum_deck_size: 60,
+            match_games_lost: BTreeMap::new(),
+            way_behind_this_turn: BTreeSet::new(),
+            players_afraid_of_this_turn: BTreeSet::new(),
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             players_damaged_by_source: BTreeMap::new(),
             combat_players_damaged_by_source: BTreeMap::new(),

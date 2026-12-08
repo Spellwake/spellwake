@@ -5758,6 +5758,48 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::literal(0),
             })
         }
+        v2::ConditionExpr::StartingLibraryOverMinimum { player, min_excess } => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::StartingLibraryOverMinimum {
+                    player: rp,
+                    excess: *min_excess,
+                },
+            )))
+        }
+        v2::ConditionExpr::LostGameThisMatch(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::HasLostGameThisMatch(rp),
+            )))
+        }
+        v2::ConditionExpr::PlayerWayBehind(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::IsWayBehind(rp),
+            )))
+        }
+        v2::ConditionExpr::PlayerAfraidOf { player, of } => {
+            let victim = lower_world_resolving_player(*player, ctx)?;
+            let scary = lower_world_resolving_player(*of, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::IsAfraidOf {
+                    player: victim,
+                    source_player: scary,
+                },
+            )))
+        }
+        v2::ConditionExpr::RolledAnyOf(values) => {
+            let mut iter = values.iter().map(|&n| ResolutionCondition {
+                left: EngineValueExpr::EventValue(EventValueKind::LastDieRoll),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(i64::from(n)),
+            });
+            let first = iter.next().ok_or(LoweringError::Unsupported(
+                "v2:cond:wave3-player-choice-condition",
+            ))?;
+            Ok(iter.fold(first, rc_or))
+        }
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
         | v2::ConditionExpr::ControlledCreatureAttackedAloneThisTurn { .. }
         | v2::ConditionExpr::BountyTargetDealtCombatDamageThisTurn(_)
@@ -5767,16 +5809,12 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::ObjectRefersToAnyCounter(_)
         | v2::ConditionExpr::ZoneCardCount { .. }
         | v2::ConditionExpr::ObjectHasRarity { .. }
-        | v2::ConditionExpr::StartingLibraryOverMinimum { .. }
         | v2::ConditionExpr::DoesntShareExpansionSymbolWith { .. }
-        | v2::ConditionExpr::PlayerWayBehind(_)
-        | v2::ConditionExpr::LostGameThisMatch(_)
         | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors
         | v2::ConditionExpr::PlayerHasNoCardsWithChosenNameInHand(_)
         | v2::ConditionExpr::PlayerDidNotRevealHand(_)
         | v2::ConditionExpr::RevealedTotalManaValue { .. }
         | v2::ConditionExpr::PlayerDidNotTapPermanentThisTurn { .. }
-        | v2::ConditionExpr::PlayerAfraidOf { .. }
         | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
         | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. }
         | v2::ConditionExpr::ObjectCreatureTypeOnBuddyList
@@ -5839,7 +5877,6 @@ pub(crate) fn lower_resolution_condition(
         }
         v2::ConditionExpr::ChosenFaceDownCardIsSelf
         | v2::ConditionExpr::AllChecklistItemsMarked { .. }
-        | v2::ConditionExpr::RolledAnyOf(_)
         | v2::ConditionExpr::RolledAnyOtherTotal
         | v2::ConditionExpr::RolledNotedTotal
         | v2::ConditionExpr::NamedCardsCorrectly
@@ -7897,8 +7934,14 @@ fn lower_condition_flag(
             ))?;
             Ok(iter.fold(first, rc_and))
         }
-        v2::ConditionFlag::NotStartingPlayer
-        | v2::ConditionFlag::AllExiledCardsChosen
+        v2::ConditionFlag::NotStartingPlayer => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::IsStartingPlayer(
+                ResolvingPlayer::Controller,
+            )),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(0),
+        }),
+        v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
         | v2::ConditionFlag::CastAnotherSpellWithSameNameThisGame
         | v2::ConditionFlag::AllDefendingCreaturesBlockSelf => Err(LoweringError::Unsupported(
@@ -8136,9 +8179,19 @@ fn lower_condition_flag(
                 PlayerStatExpr::AllPoolCardsInLibraryOrCommand(ResolvingPlayer::Controller),
             )))
         }
-        v2::ConditionFlag::RolledDoubles
-        | v2::ConditionFlag::DieRollTotalMatchesEarlierRollThisTurn => {
-            Err(LoweringError::Unsupported("v2:cond:flag:wave5"))
+        v2::ConditionFlag::RolledDoubles => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(
+            Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "last_roll_doubles".to_owned(),
+            }),
+        ))),
+        v2::ConditionFlag::DieRollTotalMatchesEarlierRollThisTurn => {
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: "last_roll_matched_earlier_this_turn".to_owned(),
+                },
+            ))))
         }
     }
 }
@@ -8728,12 +8781,18 @@ fn lower_player_check_condition(
                 },
             ))))
         }
-        v2::PlayerConditionKind::RolledDoubles => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(
-            Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
-                scope: spellwake_engine::toolbox::StateTrackScope::Global,
-                name: "last_roll_doubles".to_owned(),
-            }),
-        ))),
+        v2::PlayerConditionKind::RolledDoubles => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "last_roll_doubles".to_owned(),
+                },
+            ))))
+        }
         v2::PlayerConditionKind::GuessedCorrectly
         | v2::PlayerConditionKind::AttackingPlayer(_)
         | v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative

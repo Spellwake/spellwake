@@ -4728,6 +4728,82 @@ impl EffectWindow {
                         .unwrap_or(false);
                     Ok(i64::from(ok).into())
                 }
+                PlayerStatExpr::StartingLibraryOverMinimum { player, excess } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let lib = self
+                        .characteristics
+                        .starting_library_sizes
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0);
+                    let over = lib
+                        >= self
+                            .characteristics
+                            .minimum_deck_size
+                            .saturating_add(usize::from(*excess));
+                    Ok(i64::from(over).into())
+                }
+                PlayerStatExpr::HasLostGameThisMatch(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let lost = self
+                        .characteristics
+                        .match_games_lost
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0)
+                        > 0;
+                    Ok(i64::from(lost).into())
+                }
+                PlayerStatExpr::IsWayBehind(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let behind = if self.characteristics.way_behind_this_turn.contains(&seat) {
+                        true
+                    } else {
+                        let evaluated = self.evaluated_characteristics()?;
+                        crate::characteristics::world_eval::is_seat_currently_way_behind(
+                            seat,
+                            self.window.participants(),
+                            Some(&self.life),
+                            &evaluated.objects,
+                            self.window.cards(),
+                            &self.seat_teams,
+                        )
+                    };
+                    Ok(i64::from(behind).into())
+                }
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => {
+                    let victim = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let scary = if *source_player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*source_player, cursor)?
+                    };
+                    let afraid = !crate::variants::are_teammates(&self.seat_teams, victim, scary)
+                        && self
+                            .characteristics
+                            .players_afraid_of_this_turn
+                            .contains(&(victim, scary));
+                    Ok(i64::from(afraid).into())
+                }
                 PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
                         crate::program::AffectedPlayers::BoundSlot(slot) => cursor

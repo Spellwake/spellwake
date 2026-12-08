@@ -5088,7 +5088,8 @@ fn additional_trigger_count_for(
             | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
             | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
             | crate::program::ControllerFilter::NextPlayerInDirection(_)
-            | crate::program::ControllerFilter::YourTeam => false,
+            | crate::program::ControllerFilter::YourTeam
+            | crate::program::ControllerFilter::TargetPlayersTeam => false,
         }
     }
     fn matches_multiplier_object(

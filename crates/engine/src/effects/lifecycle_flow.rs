@@ -960,6 +960,9 @@ impl EffectWindow {
                 .objects_that_dealt_damage_this_turn
                 .clear();
             next.characteristics.turn_damage_records.clear();
+            next.characteristics.turn_ability_die_totals.clear();
+            next.characteristics.way_behind_this_turn.clear();
+            next.characteristics.players_afraid_of_this_turn.clear();
             next.characteristics
                 .damage_dealt_to_players_this_turn
                 .clear();

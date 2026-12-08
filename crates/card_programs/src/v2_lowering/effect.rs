@@ -13433,7 +13433,15 @@ fn lower_one_effect(
                 ));
             }
             register_value_expr_player_targets(expr, acc, ctx)?;
-            let lowered = value::lower_value_expr(expr, ctx)?;
+            let eff_expr = if matches!(expr, v2::ValueExpr::Var(v2::VarName::X))
+                && ctx.bound_x_slot.is_none()
+                && (ctx.has_chosen_number || ctx.has_entry_chosen_number)
+            {
+                &v2::ValueExpr::ChosenNumber
+            } else {
+                expr
+            };
+            let lowered = value::lower_value_expr(eff_expr, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::bind_resolution_x(lowered),
             )));
@@ -24290,7 +24298,19 @@ pub(super) fn lower_branch_condition(
         ) {
             ctx.bindings.those_players_secret_min_tied = true;
         }
+        let prev_in_rolled_doubles_branch = ctx.in_rolled_doubles_branch;
+        if matches!(
+            cond,
+            v2::ConditionExpr::Flag(v2::ConditionFlag::RolledDoubles)
+                | v2::ConditionExpr::PlayerCheck {
+                    kind: v2::PlayerConditionKind::RolledDoubles,
+                    ..
+                }
+        ) {
+            ctx.in_rolled_doubles_branch = true;
+        }
         let then_res = lower_effects_into(effective_then, acc, ctx);
+        ctx.in_rolled_doubles_branch = prev_in_rolled_doubles_branch;
         ctx.bindings.those_players_secret_min_tied = prev_those_players_secret_min_tied;
         condition::pop_branch_then_scope(branch_scope, ctx);
         then_res?;
@@ -28207,7 +28227,22 @@ fn lower_bind_variable(
     } else {
         None
     };
+    let prev_in_rolled_doubles = ctx.in_rolled_doubles_branch;
+    if matches!(
+        body,
+        [v2::Effect::BranchCondition {
+            condition: v2::ConditionExpr::Flag(v2::ConditionFlag::RolledDoubles)
+                | v2::ConditionExpr::PlayerCheck {
+                    kind: v2::PlayerConditionKind::RolledDoubles,
+                    ..
+                },
+            ..
+        }]
+    ) {
+        ctx.in_rolled_doubles_branch = true;
+    }
     let res = lower_bind_variable_inner(var, expr, body, acc, ctx);
+    ctx.in_rolled_doubles_branch = prev_in_rolled_doubles;
     if let Some(prev) = prev_chosen_letter {
         ctx.bindings.last_chosen_letter = prev;
     }
@@ -28643,7 +28678,15 @@ fn lower_bind_variable_inner(
             {
                 ctx.last_antecedent_is_source = true;
             }
-            let val_res = value::lower_value_expr(expr, ctx);
+            let eff_expr = if matches!(expr, v2::ValueExpr::Var(v2::VarName::X))
+                && ctx.bound_x_slot.is_none()
+                && (ctx.has_chosen_number || ctx.has_entry_chosen_number)
+            {
+                &v2::ValueExpr::ChosenNumber
+            } else {
+                expr
+            };
+            let val_res = value::lower_value_expr(eff_expr, ctx);
             ctx.last_antecedent_is_source = prev_self_ant;
             let val = val_res?;
             acc.push(Instruction::MutatePlayer(Box::new(

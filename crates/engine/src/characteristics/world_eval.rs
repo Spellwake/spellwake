@@ -1428,6 +1428,11 @@ fn matches_world_clause_with_loop(
         ControllerFilter::YourTeam => p.controller.is_some_and(|seat| {
             crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, seat)
         }),
+        ControllerFilter::TargetPlayersTeam => ctx.related_player.is_some_and(|target_seat| {
+            p.controller.is_some_and(|seat| {
+                crate::variants::are_teammates(&ctx.state.seat_teams, target_seat, seat)
+            })
+        }),
         ControllerFilter::Opponent | ControllerFilter::NotYou => {
             p.controller.is_some_and(|seat| seat != ctx.controller)
         }
@@ -1474,6 +1479,9 @@ fn matches_world_clause_with_loop(
         ControllerFilter::YourTeam => {
             crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, p.owner)
         }
+        ControllerFilter::TargetPlayersTeam => ctx.related_player.is_some_and(|target_seat| {
+            crate::variants::are_teammates(&ctx.state.seat_teams, target_seat, p.owner)
+        }),
         ControllerFilter::Opponent | ControllerFilter::NotYou | ControllerFilter::OwnerOpponent => {
             p.owner != ctx.controller
         }
@@ -1978,13 +1986,24 @@ fn matches_world_clause_with_loop(
     if let Some(name_rule) = clause.name_rule {
         let matched = if let Some(static_ok) = name_rule.matches_static(&p.current_names) {
             static_ok
-        } else {
+        } else if matches!(
+            name_rule,
+            crate::program::NameRuleFilter::WordCountEqualsChosenNumber { slot: None, .. }
+        ) {
+            ctx.state
+                .entry_chosen_number(ctx.source)
+                .is_some_and(|chosen| {
+                    name_rule.matches_with_chosen_number(&p.current_names, i64::from(chosen))
+                })
+        } else if name_rule.needs_chosen_letter() && name_rule.letter_binding().is_none() {
             ctx.state
                 .object_state_track_ints
                 .get(&(ctx.source, "chosen_letter".to_string()))
                 .and_then(RulesInteger::to_usize)
                 .and_then(crate::program::decode_chosen_letter)
                 .is_some_and(|ch| name_rule.matches_with_letter(&p.current_names, ch))
+        } else {
+            false
         };
         if !matched {
             return false;
@@ -3876,6 +3895,34 @@ fn matches_world_clause_with_loop(
                     .collect();
                 Some(RulesInteger::from_usize(sources.len()))
             }
+            FilterStatKind::Loyalty => {
+                if p.zone == ObjectZone::Battlefield {
+                    let has_printed_loyalty = ctx
+                        .cards
+                        .get(p.object)
+                        .and_then(|phys| {
+                            ctx.state
+                                .copiable_definition_in_world(phys, ctx.cards, ctx.programs)
+                        })
+                        .is_some_and(|(prog, _)| prog.printed_loyalty.is_some());
+                    if p.has_type(CardType::Planeswalker) || has_printed_loyalty {
+                        Some(ctx.state.permanent_counter_count(
+                            p.object,
+                            crate::effects::CounterKind::Loyalty,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    ctx.cards
+                        .get(p.object)
+                        .and_then(|phys| {
+                            ctx.state
+                                .copiable_definition_in_world(phys, ctx.cards, ctx.programs)
+                        })
+                        .and_then(|(prog, _)| prog.printed_loyalty.clone())
+                }
+            }
             stat => eval_object_stat(p, stat, || object_mana_value(ctx, p)),
         };
         let rhs_val: Option<RulesInteger> = match bound.value {
@@ -3977,6 +4024,30 @@ fn matches_world_clause_with_loop(
                             RulesInteger::from_usize(program_color_mana_symbols(prog, colors))
                         })
                 })
+            }
+            DynamicBoundValue::EntryChosenNumber(None) => ctx
+                .state
+                .entry_chosen_number(ctx.source)
+                .map(|n| RulesInteger::from(i64::from(n))),
+            DynamicBoundValue::EntryChosenNumber(Some(_)) => None,
+            DynamicBoundValue::ObjectControllerGraveyardTypeCount(card_type) => {
+                let seat = p.controller.unwrap_or(p.owner);
+                let count = ctx
+                    .cards
+                    .iter()
+                    .filter(|o| {
+                        o.zone() == ObjectZone::Graveyard(seat)
+                            && ctx.objects.get(&o.id()).map_or_else(
+                                || {
+                                    ctx.state
+                                        .copiable_definition_in_world(o, ctx.cards, ctx.programs)
+                                        .is_some_and(|(prog, _)| prog.has_type(card_type))
+                                },
+                                |view| view.has_type(card_type),
+                            )
+                    })
+                    .count();
+                Some(RulesInteger::from_usize(count))
             }
             DynamicBoundValue::LastMovedStatOffset { .. }
             | DynamicBoundValue::CoinFlipsWon
@@ -6975,6 +7046,56 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .unwrap_or(false);
                 i64::from(ok).into()
             }
+            PlayerStatExpr::StartingLibraryOverMinimum { player, excess } => {
+                let over = resolve_world_player(ctx, *player).is_some_and(|seat| {
+                    let lib = ctx
+                        .state
+                        .starting_library_sizes
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0);
+                    lib >= ctx
+                        .state
+                        .minimum_deck_size
+                        .saturating_add(usize::from(*excess))
+                });
+                i64::from(over).into()
+            }
+            PlayerStatExpr::HasLostGameThisMatch(role) => {
+                let lost = resolve_world_player(ctx, *role).is_some_and(|seat| {
+                    ctx.state.match_games_lost.get(&seat).copied().unwrap_or(0) > 0
+                });
+                i64::from(lost).into()
+            }
+            PlayerStatExpr::IsWayBehind(role) => {
+                let behind = resolve_world_player(ctx, *role).is_some_and(|seat| {
+                    ctx.state.way_behind_this_turn.contains(&seat)
+                        || is_seat_currently_way_behind(
+                            seat,
+                            ctx.participants,
+                            ctx.life,
+                            ctx.objects,
+                            ctx.cards,
+                            &ctx.state.seat_teams,
+                        )
+                });
+                i64::from(behind).into()
+            }
+            PlayerStatExpr::IsAfraidOf {
+                player,
+                source_player,
+            } => {
+                let afraid = resolve_world_player(ctx, *player)
+                    .zip(resolve_world_player(ctx, *source_player))
+                    .is_some_and(|(victim, scary)| {
+                        !crate::variants::are_teammates(&ctx.state.seat_teams, victim, scary)
+                            && ctx
+                                .state
+                                .players_afraid_of_this_turn
+                                .contains(&(victim, scary))
+                    });
+                i64::from(afraid).into()
+            }
             PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                 let seats = resolve_world_affected_players(ctx, *players);
                 let opp_vec: Vec<SeatId> = opponents().collect();
@@ -7862,6 +7983,10 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::DraftRemovedWithKeyword { .. }
             | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(_)
             | PlayerStatExpr::PhysicalFlipTurnedOver
+            | PlayerStatExpr::StartingLibraryOverMinimum { .. }
+            | PlayerStatExpr::HasLostGameThisMatch(_)
+            | PlayerStatExpr::IsWayBehind(_)
+            | PlayerStatExpr::IsAfraidOf { .. }
             | PlayerStatExpr::DistinctManaValuesMatching { .. } => false,
             PlayerStatExpr::FilteredCounterTotal { filter: f, .. }
             | PlayerStatExpr::DistinctCardTypesMatching { filter: f, .. }
@@ -10051,6 +10176,54 @@ fn turn_damage_record_matches_filter(
     })
 }
 
+pub(crate) fn is_seat_currently_way_behind(
+    seat: SeatId,
+    participants: &[SeatId],
+    life: Option<&crate::life::LifeState>,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    cards: &GameObjects,
+    seat_teams: &BTreeMap<SeatId, crate::variants::TeamId>,
+) -> bool {
+    let my_life = life.and_then(|l| l.get(seat));
+    let my_creatures = objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield && o.controller == Some(seat) && o.is_creature()
+        })
+        .count();
+    let my_hand = cards
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(seat))
+        .count();
+    for &opp in participants {
+        if crate::variants::are_teammates(seat_teams, seat, opp) {
+            continue;
+        }
+        if let (Some(ml), Some(ol)) = (my_life, life.and_then(|l| l.get(opp)))
+            && *ol >= ml.plus(&RulesInteger::from(10))
+        {
+            return true;
+        }
+        let opp_creatures = objects
+            .values()
+            .filter(|o| {
+                o.zone == ObjectZone::Battlefield && o.controller == Some(opp) && o.is_creature()
+            })
+            .count();
+        if opp_creatures >= my_creatures.saturating_add(3) {
+            return true;
+        }
+        let opp_hand = cards
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Hand(opp))
+            .count();
+        if opp_hand >= my_hand.saturating_add(3) {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn eval_object_stat(
     p: &ObjectCharacteristics,
     stat: FilterStatKind,
@@ -10075,7 +10248,7 @@ pub(crate) fn eval_object_stat(
         | FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(_) => None,
         FilterStatKind::Const(n) => Some(RulesInteger::from(i64::from(n))),
         FilterStatKind::ColorCount => Some(RulesInteger::from_usize(p.current_colors.len())),
-        FilterStatKind::IsModal => None,
+        FilterStatKind::IsModal | FilterStatKind::Loyalty => None,
     }
 }
 
