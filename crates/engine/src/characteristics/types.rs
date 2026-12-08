@@ -602,6 +602,11 @@ pub enum WordTextChange {
         to: crate::land::BasicLandType,
     },
     ReplaceTextBox(Box<TextBoxSnapshot>),
+    /// Un-set (`Very Cryptic Command`, `More or Less`): add or subtract `delta` from a number or
+    /// number word in the object's text.
+    AdjustNumber {
+        delta: i8,
+    },
 }
 /// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -613,6 +618,9 @@ pub enum WordTextChangeSpec {
     BasicLandType {
         from: crate::toolbox::BindingId,
         to: crate::toolbox::BindingId,
+    },
+    AdjustNumber {
+        delta: i8,
     },
 }
 /// Layer 6 removal of the admitted printed ability families (CR 613.1f).
@@ -3206,6 +3214,9 @@ impl ResolvedPartsSpec {
                                     from: read_basic_land(from)?,
                                     to: read_basic_land(to)?,
                                 }
+                            }
+                            WordTextChangeSpec::AdjustNumber { delta } => {
+                                WordTextChange::AdjustNumber { delta }
                             }
                         };
                         ResolvedPart::WordTextChange(change)

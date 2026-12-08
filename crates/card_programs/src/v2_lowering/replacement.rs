@@ -9396,7 +9396,26 @@ fn lower_event_instead_into_program(
             .iter()
             .any(|e| matches!(e, v2::Effect::PlaceInProgram { .. }))
     {
-        return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+        let mut sub_ctx = LowerCtx::new(ctx.vocab, ctx.face_name, ctx.face_name);
+        sub_ctx.in_trigger = true;
+        sub_ctx.allow_tabletop_honor_system = ctx.allow_tabletop_honor_system;
+        let mut sub_acc = BodyAcc::new();
+        crate::v2_lowering::effect::lower_effects_into(instead, &mut sub_acc, &mut sub_ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::EnterHand {
+                    player: AffectedPlayers::EachPlayer,
+                },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    body: Box::new(sub_acc.into_body()?),
+                    optional: false,
+                },
+            },
+            None,
+        );
     }
 
     Err(LoweringError::Unsupported("v2:replacement-event-instead"))
@@ -9967,6 +9986,7 @@ fn is_supported_inline_replacement_body_with(
                                     | spellwake_engine::toolbox::StickerKind::PowerToughness,
                                 ..
                             }
+                            | spellwake_engine::toolbox::ObjectStateMarkerOp::SetBackFaceFromExiled { .. }
                         )
                 ) && match &spec.op {
                     ObjectMutation::Control(
@@ -9981,6 +10001,12 @@ fn is_supported_inline_replacement_body_with(
                                     | spellwake_engine::characteristics::ResolvedDuration::WhileControllingAbilitySource
                             )
                     }
+                    ObjectMutation::StateMarker(
+                        spellwake_engine::toolbox::ObjectStateMarkerOp::SetBackFaceFromExiled {
+                            source,
+                            ..
+                        },
+                    ) => query_ok(source),
                     _ => true,
                 }
         }

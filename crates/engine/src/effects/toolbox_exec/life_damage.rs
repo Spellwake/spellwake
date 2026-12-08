@@ -1993,6 +1993,115 @@ impl EffectWindow {
                 self.additional_combats_no_main = 0;
                 return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::RestartTurn) => {
+                let active = self.window.active_player();
+                let keep_exiled: BTreeSet<crate::object_identity::CardId> = self
+                    .resolution_cursor()
+                    .map(|cur| {
+                        cur.results
+                            .last_moved_objects
+                            .iter()
+                            .filter_map(|id| self.window.cards().get(*id).and_then(|c| c.card_id()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let before = self.rules_snapshot(None)?;
+                self.triggers.clear_waiting_at_end_turn();
+                let entries = self.window.entries().iter().map(|e| e.id()).collect();
+                let (window, exits) = self.window.exile_stack_to_end_turn(entry.id())?;
+                self.window = window;
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before,
+                    None,
+                    ctx.append,
+                    |old, current, controllers| {
+                        let mut events = vec![RulesOccurrence::StackExiledToEndTurn { entries }];
+                        for exit in exits {
+                            events.push(crate::effects::exit_occurrence_at(
+                                old,
+                                current,
+                                exit,
+                                crate::occurrence::ZoneReason::ExiledByEffect,
+                                controllers,
+                            )?);
+                        }
+                        Ok(events)
+                    },
+                )?;
+                let zone_snap = self.characteristics.ext.turn_start_card_zones.clone();
+                let mut restore_moves = Vec::new();
+                for (cid, orig_zone) in zone_snap {
+                    if keep_exiled.contains(&cid) {
+                        continue;
+                    }
+                    let Some(obj_id) = self.window.cards().current_identity(cid) else {
+                        continue;
+                    };
+                    let Some(card) = self.window.cards().get(obj_id) else {
+                        continue;
+                    };
+                    if card.zone() == orig_zone {
+                        continue;
+                    }
+                    let dest = match orig_zone {
+                        ObjectZone::Battlefield => {
+                            crate::object_identity::ObjectDestination::Battlefield {
+                                controller: card.owner(),
+                            }
+                        }
+                        ObjectZone::Hand(_) => crate::object_identity::ObjectDestination::Hand,
+                        ObjectZone::Graveyard(_) => {
+                            crate::object_identity::ObjectDestination::Graveyard
+                        }
+                        ObjectZone::Library(_) => {
+                            crate::object_identity::ObjectDestination::LibraryTop
+                        }
+                        ObjectZone::Exile => crate::object_identity::ObjectDestination::Exile,
+                        _ => continue,
+                    };
+                    restore_moves.push((obj_id, dest));
+                }
+                if !restore_moves.is_empty() {
+                    let _ = self.move_zone_op_batch(&restore_moves);
+                }
+                let life_snap = self.characteristics.ext.turn_start_life.clone();
+                for (seat, orig_life) in life_snap {
+                    self.life.restore_total(seat, orig_life);
+                }
+                let active_tapped: Vec<ObjectId> = self
+                    .window
+                    .cards()
+                    .iter()
+                    .filter(|c| {
+                        c.zone() == ObjectZone::Battlefield
+                            && c.controller() == Some(active)
+                            && c.tapped() == Some(true)
+                    })
+                    .map(GameObject::id)
+                    .collect();
+                if !active_tapped.is_empty()
+                    && let Ok((window, _)) =
+                        self.window.untap_for_effect(entry.id(), &active_tapped)
+                {
+                    self.window = window;
+                }
+                self.damage.clear();
+                self.characteristics.lands_played_this_turn.clear();
+                self.pending_work = None;
+                self.prune_payloads();
+                self.additional_combats = 0;
+                self.additional_combats_no_main = 0;
+                self.additional_steps
+                    .push_front(crate::turn::Step::PrecombatMain);
+                self.additional_steps.push_front(crate::turn::Step::Draw);
+                self.additional_steps.push_front(crate::turn::Step::Upkeep);
+                self.additional_steps.push_front(crate::turn::Step::Untap);
+                return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
+            }
             PlayerMutation::TurnFlow(TurnFlowOp::EndCombatPhase) => {
                 if !self
                     .current_step
@@ -3622,6 +3731,17 @@ impl EffectWindow {
                     ctx, entry, index, controller, seats, &spec.op,
                 );
             }
+            PlayerMutation::SwitchStepWithOpponent { .. }
+            | PlayerMutation::HandBecomesProgram
+            | PlayerMutation::PlaceInProgram { .. }
+            | PlayerMutation::TransformOwnedOffBattlefieldCards { .. }
+            | PlayerMutation::ShuffleWhammyDeck
+            | PlayerMutation::RevealNextWhammyCard { .. }
+            | PlayerMutation::ExileFromLibraryBottomUntil { .. } => {
+                return self.execute_mutate_player_wave5_r4_b(
+                    ctx, entry, index, controller, seats, &spec.op,
+                );
+            }
             PlayerMutation::ConjureCards(conjure) => {
                 let raw_count = self.resolve_value_expr(controller, &conjure.count)?;
                 let count = if raw_count.is_positive() {
@@ -4371,6 +4491,281 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             _ => unreachable!("dispatched only for wave5 round3 PlayerMutation variants"),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_mutate_player_wave5_r4_b(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        controller: SeatId,
+        seats: Vec<SeatId>,
+        op: &PlayerMutation,
+    ) -> Result<StepOutcome, EffectError> {
+        let source_id = match entry.kind() {
+            StackKind::CardSpell(id) => Some(*id),
+            StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                Some(source.id())
+            }
+            _ => None,
+        };
+        match op {
+            PlayerMutation::SwitchStepWithOpponent {
+                step,
+                while_source_on_battlefield,
+            } => {
+                if let Some(src_id) = source_id {
+                    for opp in seats {
+                        if opp != controller {
+                            self.characteristics.ext.step_swaps.push(
+                                crate::characteristics::StepSwapEntry {
+                                    source: src_id,
+                                    step: *step,
+                                    player_a: controller,
+                                    player_b: opp,
+                                    while_source_on_battlefield: *while_source_on_battlefield,
+                                },
+                            );
+                        }
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::HandBecomesProgram => {
+                for seat in seats {
+                    self.characteristics.ext.program_hands.insert(seat);
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::PlaceInProgram { object } => {
+                let ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    object,
+                    self.resolution_cursor(),
+                )?;
+                let mut to_move = Vec::new();
+                for id in ids {
+                    if let Some(card) = self.window.cards().get(id)
+                        && !matches!(card.zone(), ObjectZone::Hand(_))
+                    {
+                        to_move.push((id, crate::object_identity::ObjectDestination::Hand));
+                    }
+                }
+                if !to_move.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&to_move)?;
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        crate::occurrence::ZoneReason::LookTopToHand,
+                        ctx.append,
+                    )?;
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::TransformOwnedOffBattlefieldCards {
+                replacement,
+                until_end_of_turn,
+            } => {
+                for seat in seats {
+                    self.characteristics.ext.off_battlefield_transforms.push(
+                        crate::characteristics::OffBattlefieldCardTransform {
+                            owner: seat,
+                            replacement: std::sync::Arc::clone(replacement),
+                            until_end_of_turn: *until_end_of_turn,
+                        },
+                    );
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::ShuffleWhammyDeck => {
+                let basic_lands = [
+                    ("Plains", crate::land::LandType::Plains),
+                    ("Island", crate::land::LandType::Island),
+                    ("Swamp", crate::land::LandType::Swamp),
+                    ("Mountain", crate::land::LandType::Mountain),
+                    ("Forest", crate::land::LandType::Forest),
+                ];
+                for seat in seats {
+                    let needs_init = self
+                        .characteristics
+                        .ext
+                        .whammy_decks
+                        .get(&seat)
+                        .is_none_or(|d| d.len() != 5);
+                    if needs_init {
+                        let mut deck = Vec::with_capacity(5);
+                        for (name, subtype) in basic_lands {
+                            let max_prog_id = self.programs.keys().next_back().map_or(0, |c| c.0);
+                            let max_obj_id = self.window.cards().max_card_id().map_or(0, |c| c.0);
+                            let card_id = max_prog_id
+                                .max(max_obj_id)
+                                .checked_add(1)
+                                .map(crate::object_identity::CardId)
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            let mut prog = crate::program::Program::land(
+                                BTreeSet::from([subtype]),
+                                Vec::new(),
+                            );
+                            prog.supertypes.insert(crate::program::Supertype::Basic);
+                            if let Ok(en) =
+                                spellwake_contracts::names::EnglishCardName::new(name.to_string())
+                            {
+                                prog.names = spellwake_contracts::names::ObjectNames::single(en);
+                            }
+                            std::sync::Arc::make_mut(&mut self.programs).insert(card_id, prog);
+                            let obj = self.window.conjure_card(
+                                card_id,
+                                seat,
+                                crate::object_identity::ObjectDestination::OutsideTheGame,
+                                false,
+                            )?;
+                            deck.push(obj.id());
+                        }
+                        self.characteristics.ext.whammy_decks.insert(seat, deck);
+                    }
+                    if let Some(deck) = self.characteristics.ext.whammy_decks.get_mut(&seat) {
+                        for i in (1..deck.len()).rev() {
+                            let mut z = self
+                                .revision
+                                .wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                            z ^= z >> 31;
+                            let j = (z as usize) % (i + 1);
+                            deck.swap(i, j);
+                        }
+                    }
+                    self.characteristics
+                        .ext
+                        .whammy_reveal_cursor
+                        .insert(seat, 0);
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_moved_objects.clear();
+                    cur.results.last_action_count = Some(RulesInteger::from(0));
+                    cur.results.last_action_succeeded = true;
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::RevealNextWhammyCard { stop_filter } => {
+                let mut can_continue = false;
+                if let Some(&seat) = seats.first() {
+                    let cursor = self
+                        .characteristics
+                        .ext
+                        .whammy_reveal_cursor
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0);
+                    let card_and_len = self
+                        .characteristics
+                        .ext
+                        .whammy_decks
+                        .get(&seat)
+                        .and_then(|deck| deck.get(cursor).copied().map(|id| (id, deck.len())));
+                    if let Some((revealed_id, deck_len)) = card_and_len {
+                        self.characteristics
+                            .ext
+                            .whammy_reveal_cursor
+                            .insert(seat, cursor + 1);
+                        let evaluated = self.evaluated_characteristics()?;
+                        let matched_stop = evaluated.get(revealed_id).is_some_and(|obj| {
+                            self.matches_object_filter(
+                                **stop_filter,
+                                obj,
+                                controller,
+                                source_id,
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        });
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_moved_objects.push(revealed_id);
+                            cur.results.last_action_count = Some(RulesInteger::from_usize(
+                                cur.results.last_moved_objects.len(),
+                            ));
+                            can_continue = !matched_stop && (cursor + 1) < deck_len;
+                            cur.results.last_action_succeeded = can_continue;
+                        }
+                    } else if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_succeeded = false;
+                    }
+                }
+                let _ = can_continue;
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            PlayerMutation::ExileFromLibraryBottomUntil { filter, count } => {
+                let mut matched_exiled: Vec<ObjectId> = Vec::new();
+                let mut all_exiled: Vec<ObjectId> = Vec::new();
+                for seat in seats {
+                    let mut found: u32 = 0;
+                    while found < *count {
+                        let Some(bottom_id) = self.window.cards().library(seat).last().copied()
+                        else {
+                            break;
+                        };
+                        let evaluated = self.evaluated_characteristics()?;
+                        let is_match = evaluated.get(bottom_id).is_some_and(|obj| {
+                            self.matches_object_filter(
+                                **filter,
+                                obj,
+                                controller,
+                                source_id,
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        });
+                        let before = self.rules_snapshot(None)?;
+                        let movements = self.move_zone_op_batch(&[(
+                            bottom_id,
+                            crate::object_identity::ObjectDestination::Exile,
+                        )])?;
+                        self.emit_zone_op_moves(
+                            entry,
+                            index,
+                            &before,
+                            &movements,
+                            crate::occurrence::ZoneReason::ExiledByEffect,
+                            ctx.append,
+                        )?;
+                        if let Some(m) = movements.first() {
+                            let new_id = m.after.id();
+                            all_exiled.push(new_id);
+                            if is_match {
+                                found += 1;
+                                matched_exiled.push(new_id);
+                                if let Some(src_id) = source_id {
+                                    self.characteristics
+                                        .linked_exiles
+                                        .entry(src_id)
+                                        .or_default()
+                                        .push(new_id);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_moved_objects = matched_exiled.clone();
+                    cur.results.last_action_count =
+                        Some(RulesInteger::from_usize(matched_exiled.len()));
+                    cur.results.last_action_succeeded = !all_exiled.is_empty();
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            _ => unreachable!("dispatched only for wave5 round4 batch b PlayerMutation variants"),
         }
     }
 }

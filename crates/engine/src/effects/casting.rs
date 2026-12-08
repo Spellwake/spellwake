@@ -796,6 +796,18 @@ impl EffectWindow {
             && source.zone() == ObjectZone::Library(actor)
             && printed.is_some_and(|p| p.cast_while_searching_library);
         let from_hand = source.zone() == ObjectZone::Hand(actor);
+        if from_hand
+            && self.characteristics.ext.program_hands.contains(&actor)
+            && self
+                .window
+                .cards()
+                .iter()
+                .find(|c| c.zone() == ObjectZone::Hand(actor))
+                .map(GameObject::id)
+                != Some(source.id())
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         let cast_for_miracle =
             from_hand && resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Miracle);
         let cast_from_hand = cast_for_miracle

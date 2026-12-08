@@ -142,6 +142,16 @@ pub(crate) fn try_lower_honor_branch_condition(
             )?;
             EngineConditionExpr::BoundBool(slot)
         }
+        v2::ConditionExpr::NamedCardsCorrectly => {
+            ctx.require_tabletop_honor_system()?;
+            let slot = emit_honor_yes_no(
+                controller,
+                "Did you name the exiled face-down cards correctly?",
+                acc,
+                ctx,
+            )?;
+            EngineConditionExpr::BoundBool(slot)
+        }
         v2::ConditionExpr::CaughtWithOneHand { player, .. } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
@@ -3463,8 +3473,7 @@ fn lower_effect_wave5_round3(
             Ok(())
         }
 
-        // All other complex wave5 variants stay strictly fail-closed until dedicated engine
-        // primitives exist (zero semantic proxies, zero write-only state tracks).
-        _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+        // Delegate Round 4 Lane 2 (Batch B) wave5 effects; all other variants stay strictly fail-closed.
+        _ => crate::v2_lowering::wave5_r4_b::lower_wave5_r4_b_effect(eff, acc, ctx),
     }
 }

@@ -4121,7 +4121,7 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             v2::ZoneOwner::Opponents => Ok(ValueZone::OpponentsGraveyards),
             other => Ok(ValueZone::Graveyard(single_owner(other)?)),
         },
-        v2::ZoneKind::Hand => match zone.owner {
+        v2::ZoneKind::Hand | v2::ZoneKind::Program => match zone.owner {
             v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
                 Ok(ValueZone::AllHands)
             }
@@ -4152,7 +4152,6 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
         | v2::ZoneKind::BoosterPack
         | v2::ZoneKind::Ante
         | v2::ZoneKind::Sideboard
-        | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
         | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
         | v2::ZoneKind::WhammyDeck => Err(LoweringError::Unsupported("v2:stage4c:value-zone")),

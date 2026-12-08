@@ -430,6 +430,25 @@ pub enum ObjectStateMarkerOp {
     SwitchHandWithBattlefield {
         battlefield_object: Box<ObjectQuery>,
     },
+    /// Convert the counter most recently moved onto a permanent (`Everythingamajig`, `Giant Fan`).
+    /// When `to` is `None`, converts to the counter kind referenced in the recipient's rules text
+    /// (falling back to `+1/+1` if none can be resolved).
+    ConvertLastMovedCounter { to: Option<CounterKind> },
+    /// Cover one unmarked checklist card type matching the triggering spell on selected permanent(s) (`Bucket List`).
+    CoverChecklistTypeFromTrigger,
+    /// Combine an augment card with the first host permanent in `host` (`Zombified`).
+    CombineWithHost { host: Box<ObjectQuery> },
+    /// Force a triggered ability of each selected permanent to trigger under `controller`'s control (`Trigger Happy`).
+    /// When `ability_index` is bound to a 1-based integer, triggers that chosen ability; otherwise index 0.
+    TriggerChosenAbility {
+        controller: PlayerSelector,
+        ability_index: Option<BindingId>,
+    },
+    /// Graft the exiled card resolved by `source` as the dynamic back face of selected permanent(s) (`Werewhat`).
+    SetBackFaceFromExiled {
+        source: Box<ObjectQuery>,
+        grant_nightbound: bool,
+    },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -580,7 +599,18 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,
             }) => battlefield_object.uses_target(),
-            Self::StateMarker(ObjectStateMarkerOp::StoreDieResult { .. }) => false,
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { host }) => host.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::TriggerChosenAbility { controller, .. }) => {
+                controller.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SetBackFaceFromExiled { source, .. }) => {
+                source.uses_target()
+            }
+            Self::StateMarker(
+                ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::ConvertLastMovedCounter { .. }
+                | ObjectStateMarkerOp::CoverChecklistTypeFromTrigger,
+            ) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
                 ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
@@ -878,7 +908,10 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget
-                | ObjectStateMarkerOp::StoreDieResult { .. },
+                | ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::ConvertLastMovedCounter { .. }
+                | ObjectStateMarkerOp::CoverChecklistTypeFromTrigger
+                | ObjectStateMarkerOp::TriggerChosenAbility { .. },
             ) => Ok(()),
             Self::StateMarker(ObjectStateMarkerOp::ExileHaunting { target }) => {
                 target.validate_vocabulary(vocabulary)
@@ -886,6 +919,12 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,
             }) => battlefield_object.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { host }) => {
+                host.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SetBackFaceFromExiled { source, .. }) => {
+                source.validate_vocabulary(vocabulary)
+            }
             Self::Explore
             | Self::ResolveCounterKeyword(_)
             | Self::ResolveGrowth(_)

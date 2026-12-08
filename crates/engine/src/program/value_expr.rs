@@ -158,6 +158,10 @@ pub enum ObjectStatKind {
     MaxNumberInTextBox,
     /// `1` if the object's printed rules text refers to any kind of counter (`Everythingamajig`, `Giant Fan`), else `0`.
     RefersToAnyCounter,
+    /// `1` if all printed checklist card types on the object have been marked/covered (`Bucket List`), else `0`.
+    ChecklistAllMarked,
+    /// Number of triggered abilities currently on the object (`Trigger Happy`).
+    TriggeredAbilityCount,
     /// `1` if the object has a hat in its art or via hat sticker (`Hat Trick`, `"Brims" Barone`), else `0`.
     HasHat,
     /// `1` if the object is currently held above the battlefield (`Hoisted Hireling`, Tabletop Honor System), else `0`.
@@ -4153,6 +4157,8 @@ impl ValueExpr {
                     | ObjectStatKind::PunctuationMarksInTextBox
                     | ObjectStatKind::MaxNumberInTextBox
                     | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount

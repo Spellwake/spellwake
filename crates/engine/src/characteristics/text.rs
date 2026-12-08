@@ -1067,7 +1067,7 @@ fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSele
                 }
             }
         }
-        WordTextChange::ReplaceTextBox(_) => return,
+        WordTextChange::ReplaceTextBox(_) | WordTextChange::AdjustNumber { .. } => return,
     }
     for branch in &mut sel.any_of {
         rewrite_selector_word_change(change, branch);
@@ -1097,6 +1097,86 @@ fn rewrite_body_color_words(
         }
         _ => {}
     }
+}
+
+fn adjust_value_expr_literal(
+    expr: &mut crate::program::ValueExpr,
+    delta: &spellwake_contracts::RulesInteger,
+) -> bool {
+    if let crate::program::ValueExpr::Literal(val) = expr {
+        *val = val.plus(delta);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn adjust_first_number_in_body(
+    body: &mut crate::program::ExecutableBody,
+    delta: &spellwake_contracts::RulesInteger,
+) -> bool {
+    for instr in &mut body.instructions {
+        match instr {
+            crate::program::Instruction::DealDamage(spec) => {
+                if let crate::program::DamageAmountSpec::Expr(expr) = &mut spec.amount
+                    && adjust_value_expr_literal(expr, delta)
+                {
+                    return true;
+                }
+            }
+            crate::program::Instruction::AdjustLife(spec) => match &mut spec.op {
+                crate::toolbox::LifeOp::Gain(expr)
+                | crate::toolbox::LifeOp::Lose(expr)
+                | crate::toolbox::LifeOp::Set(expr)
+                | crate::toolbox::LifeOp::Pay(expr) => {
+                    if adjust_value_expr_literal(expr, delta) {
+                        return true;
+                    }
+                }
+                crate::toolbox::LifeOp::Drain { amount, .. } => {
+                    if adjust_value_expr_literal(amount, delta) {
+                        return true;
+                    }
+                }
+                _ => {}
+            },
+            crate::program::Instruction::DrawCards(spec) => {
+                if adjust_value_expr_literal(&mut spec.amount, delta) {
+                    return true;
+                }
+            }
+            crate::program::Instruction::CreateTokens { creations } => {
+                for c in creations {
+                    if adjust_value_expr_literal(&mut c.amount, delta) {
+                        return true;
+                    }
+                }
+            }
+            crate::program::Instruction::MutatePlayer(spec) => {
+                if let crate::toolbox::PlayerMutation::LibraryTop(
+                    crate::toolbox::LibraryTopAction::Scry(expr)
+                    | crate::toolbox::LibraryTopAction::Surveil(expr)
+                    | crate::toolbox::LibraryTopAction::Mill(expr)
+                    | crate::toolbox::LibraryTopAction::ManifestTop(expr),
+                ) = &mut spec.op
+                    && adjust_value_expr_literal(expr, delta)
+                {
+                    return true;
+                }
+            }
+            crate::program::Instruction::MutateObject(spec) => {
+                if let crate::toolbox::ObjectMutation::Counters(
+                    crate::toolbox::CounterOp::Add { amount, .. }
+                    | crate::toolbox::CounterOp::Remove { amount, .. },
+                ) = &mut spec.op
+                    && adjust_value_expr_literal(amount, delta)
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectCharacteristics) {
@@ -1160,6 +1240,28 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             object.abilities.source = source;
             object.abilities.card = card;
             object.abilities.cast_abilities_removed = false;
+            return;
+        }
+        WordTextChange::AdjustNumber { delta } => {
+            let d = spellwake_contracts::RulesInteger::from(i64::from(*delta));
+            let mut adjusted = false;
+            for ability in &mut object.printed_text.activated {
+                if adjust_first_number_in_body(&mut ability.body, &d) {
+                    adjusted = true;
+                    break;
+                }
+            }
+            if !adjusted {
+                for ability in &mut object.printed_text.triggered {
+                    if adjust_first_number_in_body(&mut ability.body, &d) {
+                        adjusted = true;
+                        break;
+                    }
+                }
+            }
+            if !adjusted && let Some(pt) = &mut object.power_toughness {
+                pt.derived.power = pt.derived.power.plus(&d);
+            }
             return;
         }
     }
