@@ -71,7 +71,8 @@ impl PreparedNativeCastBatch {
     }
 }
 impl NativeScope<'_> {
-    /// Stage zero to eight explicitly selected mana activations, then exactly one cast.
+    /// Stage zero to `MAX_CAST_BATCH_TAPS` (32) explicitly selected mana activations, then
+    /// exactly one cast or activation.
     /// All inputs must carry this original public basis and distinct request IDs. Only
     /// references already issued in this participant scope can be carried forward.
     /// Each step validates those references on its actual intermediate source and uses
@@ -85,7 +86,7 @@ impl NativeScope<'_> {
         &self,
         originals: &[PlayerCommand],
     ) -> Result<PreparedNativeCastBatch, NativeCastBatchError> {
-        if originals.is_empty() || originals.len() > 9 {
+        if originals.is_empty() || originals.len() > legal_surface::MAX_CAST_BATCH_TAPS + 1 {
             return Err(NativeCastBatchError::InvalidShape);
         }
         let mut requests = BTreeSet::new();
@@ -215,7 +216,7 @@ impl NativeScope<'_> {
         taps: &[PlayerAction],
         candidates: &[PlayerAction],
     ) -> Vec<usize> {
-        if candidates.is_empty() || taps.len() > 8 {
+        if candidates.is_empty() || taps.len() > legal_surface::MAX_CAST_BATCH_TAPS {
             return Vec::new();
         }
         let mut state = self.source.clone();

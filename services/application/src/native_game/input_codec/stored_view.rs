@@ -296,6 +296,10 @@ impl<'a> RestoredNativeView<'a> {
     pub fn snapshot(&self) -> &PlayerSnapshot {
         self.projection.snapshot()
     }
+    /// Reuse the authoritative full-zone `LegalActionSurface` already computed during projection.
+    pub fn legal_surface(&self) -> Option<&crate::native_game::legal_surface::LegalActionSurface> {
+        self.projection.legal_surface()
+    }
     /// Actual native reprojection facts, not metadata copied from stored bytes.
     /// # Errors
     /// Rejects an inconsistent original vocabulary identity.

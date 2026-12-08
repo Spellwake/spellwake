@@ -126,11 +126,17 @@ pub struct NativeProjectedSnapshot {
     ability_bindings: Vec<PlayerAbilityBinding>,
     full_disclosure: bool,
     vocabulary_id: CreatureVocabularyId,
+    legal_surface: Option<legal_surface::LegalActionSurface>,
 }
 impl NativeProjectedSnapshot {
     /// Borrow the actual projected values without mutable access to their facts.
     pub fn snapshot(&self) -> &PlayerSnapshot {
         &self.snapshot
+    }
+    /// Authoritative full-zone legal priority action surface computed during live projection,
+    /// if the viewer currently holds priority with no pending required decisions.
+    pub fn legal_surface(&self) -> Option<&legal_surface::LegalActionSurface> {
+        self.legal_surface.as_ref()
     }
     /// Discard validation metadata and move only the public snapshot.
     pub fn into_snapshot(self) -> PlayerSnapshot {
@@ -526,28 +532,33 @@ fn populate_cast_offers(
     {
         return Ok(());
     }
-    let affordances =
-        crate::ai_runtime::affordances::probe_priority_affordances(scope, &projected.snapshot);
-    let mut offers = Vec::with_capacity(affordances.castable_spells.len());
-    for spell in affordances.castable_spells {
+    let surface = legal_surface::probe_legal_surface(scope, &projected.snapshot);
+    let mut seen_sources = BTreeSet::new();
+    let mut offers = Vec::with_capacity(surface.castable_spells.len());
+    for spell in &surface.castable_spells {
+        if !seen_sources.insert(spell.source.clone()) {
+            continue;
+        }
         let mut seen_pay = BTreeSet::new();
         let pay_sources: Vec<PlayerHandle> = spell
             .pay_sources
-            .into_iter()
-            .filter(|handle| seen_pay.insert(handle.clone()))
+            .iter()
+            .filter(|handle| seen_pay.insert((*handle).clone()))
+            .cloned()
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
-            source: spell.source,
+            source: spell.source.clone(),
             targets: if spell.untargeted {
                 None
             } else {
-                Some(spell.legal_targets)
+                Some(spell.legal_targets.clone())
             },
-            cost: spell.cost_text,
+            cost: spell.cost_text.clone(),
             pay_sources,
-            payment: spell.payment,
+            payment: spell.payment.clone(),
         });
     }
+    projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
     projected
@@ -932,6 +943,7 @@ impl Projection<'_, '_> {
             ability_bindings: self.abilities,
             full_disclosure: self.metadata.disclosure == NativeDisclosure::CompletedParticipant,
             vocabulary_id: source.execution().creature_vocabulary().id(),
+            legal_surface: None,
         })
     }
     fn zone(&mut self, zone: ObjectZone) -> Result<PlayerZone, NativeProjectionError> {
