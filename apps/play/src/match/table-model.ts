@@ -92,7 +92,7 @@ export interface Placement {
   width: number;
   /** Degrees. A tapped permanent lies on its side; a hand card leans in its fan. */
   rotate: number;
-  zone: "battlefield" | "hand" | "pile";
+  zone: "battlefield" | "command" | "hand" | "pile";
   /** Cards in a pile, for its count. */
   count?: number;
   /** Later placements are drawn over earlier ones. */
@@ -213,7 +213,12 @@ function placeBoard(
     object.tapped ? width * CARD_RATIO : width;
   const gap = width * 0.14;
   const placed: Placement[] = [];
-  const card = (object: PlayerObject, x: number, y: number): Placement => ({
+  const card = (
+    object: PlayerObject,
+    x: number,
+    y: number,
+    zone: "battlefield" | "command" = "battlefield",
+  ): Placement => ({
     key: object.handle,
     kind: object.identity.kind === "concealed" ? "back" : "card",
     seatId: board.seatId,
@@ -222,7 +227,7 @@ function placeBoard(
     y,
     width,
     rotate: object.tapped ? 90 : 0,
-    zone: "battlefield",
+    zone,
     order: order.next++,
   });
 
@@ -304,10 +309,19 @@ function placeBoard(
   }
 
   // Far battle row: Command zone + Creatures centered cleanly in the playmat.
-  const far = [...board.command, ...board.front];
-  rowCentres(far.map(slot), box.centre, box.room * 0.92, gap).forEach(
-    (x, index) => placed.push(card(far[index]!, x, box.farY)),
-  );
+  const far: readonly { object: PlayerObject; zone: "command" | "battlefield" }[] = [
+    ...board.command.map((object) => ({ object, zone: "command" as const })),
+    ...board.front.map((object) => ({ object, zone: "battlefield" as const })),
+  ];
+  rowCentres(
+    far.map((entry) => slot(entry.object)),
+    box.centre,
+    box.room * 0.92,
+    gap,
+  ).forEach((x, index) => {
+    const entry = far[index]!;
+    placed.push(card(entry.object, x, box.farY, entry.zone));
+  });
 
   // Near row (lands + nonland artifacts/enchantments/planeswalkers) in the span clear of the corner piles.
   const mainLeft = box.mirrorPiles ? leftEdge : leftEdge + pileReserve;

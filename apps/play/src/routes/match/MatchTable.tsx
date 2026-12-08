@@ -94,7 +94,11 @@ function resolveRim(
   const mark = marks?.get(object.handle);
   if (mark) return mark;
   if (isOffered?.(object)) return "offered";
-  if (placement.zone === "hand" && isPlayable?.(object)) return "playable";
+  if (
+    (placement.zone === "hand" || placement.zone === "command") &&
+    isPlayable?.(object)
+  )
+    return "playable";
   return null;
 }
 
@@ -235,7 +239,10 @@ export function MatchTable({
   onLoadProgress?: ((fraction: number) => void) | undefined;
   /** Optional click handler when a player clicks a seat plate in whole-table Overview. */
   onSelectSeat?: ((seatId: string) => void) | undefined;
-  onCard: (object: PlayerObject, zone: "hand" | "battlefield") => void;
+  onCard: (
+    object: PlayerObject,
+    zone: "hand" | "battlefield" | "command",
+  ) => void;
   /** Optional direct play/cast callback triggered when dragging a hand card upward onto the table. */
   onCardPlay?: (
     object: PlayerObject,
@@ -560,7 +567,7 @@ export function MatchTable({
       return {
         key: placement.key,
         kind,
-        zone,
+        zone: zone === "command" ? "battlefield" : zone,
         x: placement.x,
         y,
         width: placement.width,
@@ -785,15 +792,25 @@ export function MatchTable({
             ? object
               ? `${name}, in ${mine ? "your" : `${owner}’s`} hand`
               : `${owner}’s hand card`
-            : `${mine ? "" : `${owner}’s `}${name}${object?.tapped ? ", tapped" : ""}`;
+            : zone === "command"
+              ? `${mine ? "Your" : `${owner}’s`} commander ${name}, in command zone`
+              : `${mine ? "" : `${owner}’s `}${name}${object?.tapped ? ", tapped" : ""}`;
     const stats = object && kind === "card" ? changedStats(object) : null;
     const counters =
       object && kind === "card"
         ? object.counters.map((entry) => `${entry.count} ${entry.name}`)
         : [];
+    const commandBadge =
+      zone === "command"
+        ? object?.commander && object.commander.commandZoneCasts !== "0"
+          ? `Command · ${object.commander.commandZoneCasts}`
+          : "Command"
+        : null;
     const inert = kind === "back" && !object;
     const tooSmall = placement.width < 44;
-    const badgeText = [stats, ...counters].filter(Boolean).join(" · ");
+    const badgeText = [commandBadge, stats, ...counters]
+      .filter(Boolean)
+      .join(" · ");
 
     return (
       <div
@@ -832,7 +849,9 @@ export function MatchTable({
             className={s.hitButton}
             data-zone={zone === "pile" ? "battlefield" : zone}
             data-playable={
-              object && zone === "hand" && isPlayable?.(object)
+              object &&
+              (zone === "hand" || zone === "command") &&
+              isPlayable?.(object)
                 ? "true"
                 : undefined
             }
@@ -954,7 +973,14 @@ export function MatchTable({
               if (kind === "library" || kind === "graveyard")
                 onPile(kind, placement.seatId);
               else if (object)
-                onCard(object, zone === "hand" ? "hand" : "battlefield");
+                onCard(
+                  object,
+                  zone === "hand"
+                    ? "hand"
+                    : zone === "command"
+                      ? "command"
+                      : "battlefield",
+                );
             }}
           >
             {badgeText && (

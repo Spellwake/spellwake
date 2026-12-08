@@ -1003,7 +1003,8 @@ export function useConnectedMatch(
         // then submit the cast with the exact server-computed payment.
         if (
           (action.kind === "cast-untargeted" ||
-            action.kind === "cast-targeted") &&
+            action.kind === "cast-targeted" ||
+            action.kind === "cast-with-resources") &&
           action.payment === null
         ) {
           const offer = current.castOffers?.find(
