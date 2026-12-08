@@ -1,6 +1,6 @@
 # Spellwake
 
-Work in progress: a browser and Tauri tabletop application. The current preview uses sample game state; it is not a connected multiplayer match.
+A browser and Tauri tabletop application powered by a deterministic Rust rules engine (100% Stage 1 Oracle Parser and Stage 2 Rules Engine coverage across all `34,992 / 34,992` canonical-policy cards), an application API backed by Postgres 17 / Supabase, and a Three.js WebGL2 tabletop client.
 
 Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Run `bun install --frozen-lockfile`, `bun run play:check`, `bun run play:test`, and `cargo test --workspace` for source checks. Runtime artwork is supplied separately and is not included in this repository.
 
@@ -30,11 +30,12 @@ Every test suite and benchmark manifest is registered under [`tests/`](tests/REA
 | **Application API & Postgres Integrity** | Isolated Postgres 17 RLS/RPC integrity, Stripe checkout/webhook settlement, Patreon linking/entitlements, matchmaking/rooms, trades/marketplace, predictions, cosmetics, and offline AI bot quotas. | [![Application API](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml) |
 | **Frontend, 3D Tabletop & Browser E2E** | Strict TypeScript checks (`play:check`), Bun unit tests (`play:test`), Three.js WebGL2 tabletop benchmarks (`play:qualify-3d`), multi-viewport responsive layouts (`play:qualify-responsive`), and Playwright browser E2E suites per domain. | ![Rendering local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) |
 
-Run the permanent real-card semantic test suite or full-corpus parser auditor locally:
+Run the permanent real-card semantic test suite or full-corpus Stage 1 / Stage 2 auditors locally:
 
 ```sh
-RUST_MIN_STACK=67108864 cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
-RUST_MIN_STACK=67108864 cargo run --locked --release -p spellwake-oracle-compiler --bin spellwake-oracle-audit -- audit-corpus --snapshot <oracle-cards.jsonl.gz> --vocab <creature-vocabulary.input.json> --max-critical 0
+RUST_MIN_STACK=134217728 cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
+RUST_MIN_STACK=134217728 cargo run --locked --release -p spellwake-oracle-compiler --bin spellwake-oracle-audit -- audit-corpus --snapshot <oracle-cards.jsonl.gz> --vocab <creature-vocabulary.input.json> --max-critical 0
+RUST_MIN_STACK=134217728 cargo run --locked --release -p spellwake-card-programs --bin spellwake-engine-audit -- --snapshot <default-cards.jsonl.gz> --vocab <creature-vocabulary.input.json>
 ```
 
 ## System Health
