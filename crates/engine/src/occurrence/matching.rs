@@ -530,6 +530,9 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             value_expr_needs_trigger_subject(a) || value_expr_needs_trigger_subject(b)
         }
+        ValueExpr::PlayerStat(
+            crate::program::PlayerStatExpr::SharesManaValueWithUncrossedDigit,
+        ) => true,
         _ => false,
     }
 }
@@ -541,6 +544,10 @@ fn trigger_condition_needs_event_context(cond: &crate::toolbox::ConditionExpr) -
     match cond {
         crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
             value_expr_needs_trigger_subject(left) || value_expr_needs_trigger_subject(right)
+        }
+        crate::toolbox::ConditionExpr::Resolution(rc) => {
+            value_expr_needs_trigger_subject(&rc.left)
+                || value_expr_needs_trigger_subject(&rc.right)
         }
         crate::toolbox::ConditionExpr::Not(inner) => trigger_condition_needs_event_context(inner),
         crate::toolbox::ConditionExpr::And(parts) | crate::toolbox::ConditionExpr::Or(parts) => {

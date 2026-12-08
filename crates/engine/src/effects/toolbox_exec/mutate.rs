@@ -3382,6 +3382,19 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Counters(CounterOp::MarkBingoManaValue { value }) => {
+                if let Some(mv) = self
+                    .resolve_value_expr_at(controller, value, self.resolution_cursor())?
+                    .to_usize()
+                    && (1..=9).contains(&mv)
+                {
+                    for &id in &selected {
+                        self.mark_bingo_mana_value(id, mv as u8);
+                        mutated.push(id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
             ObjectMutation::StateMarker(
                 op @ (ObjectStateMarkerOp::ExileHaunting { .. }
                 | ObjectStateMarkerOp::StoreDieResult { .. }
@@ -3393,6 +3406,27 @@ impl EffectWindow {
                     index,
                     controller,
                     selected,
+                    op,
+                    &mut mutated,
+                )?;
+            }
+            ObjectMutation::StateMarker(
+                op @ (ObjectStateMarkerOp::ChooseRandomDigits { .. }
+                | ObjectStateMarkerOp::CrossOutMatchingDigit
+                | ObjectStateMarkerOp::CombineWithHost { .. }
+                | ObjectStateMarkerOp::ExchangeFromHandWithPermanentOrSpell { .. }
+                | ObjectStateMarkerOp::RetargetPriorExchangeTargetToSelf
+                | ObjectStateMarkerOp::StealTextBox { .. }
+                | ObjectStateMarkerOp::SuspendTurnDurationEffectWhileTapped
+                | ObjectStateMarkerOp::CombineIntoModalDoubleFacedCard { .. }
+                | ObjectStateMarkerOp::ValidateSpelledWordFromInitials { .. }),
+            ) => {
+                succeeded = self.execute_mutate_object_wave5_r4_a(
+                    ctx,
+                    entry,
+                    index,
+                    controller,
+                    &selected,
                     op,
                     &mut mutated,
                 )?;

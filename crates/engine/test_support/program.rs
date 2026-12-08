@@ -14455,6 +14455,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
             }
             ConditionalCastCost::Cleave {
                 mana, unbracketed, ..
+            }
+            | ConditionalCastCost::CleaveHybrid {
+                mana, unbracketed, ..
             } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})
             }
@@ -14865,6 +14868,9 @@ pub fn view(value: &Program) -> Value {
                 json!({"tag":"Overload","cost":cost(mana),"each":body(each)})
             }
             ConditionalCastCost::Cleave {
+                mana, unbracketed, ..
+            }
+            | ConditionalCastCost::CleaveHybrid {
                 mana, unbracketed, ..
             } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})

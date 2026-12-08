@@ -6146,14 +6146,18 @@ pub(crate) fn lower_resolution_condition(
                 PlayerStatExpr::NotedLetterNotAlreadyNoted(ctx.bindings.last_chosen_letter),
             )))
         }
+        v2::ConditionExpr::RevealedTotalManaValue { .. }
+        | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
+        | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. } => {
+            crate::v2_lowering::wave5_r4_a::try_lower_r4_a_condition(cond, ctx).unwrap_or(Err(
+                LoweringError::Unsupported("v2:cond:wave3-player-choice-condition"),
+            ))
+        }
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
         | v2::ConditionExpr::ZoneCardCount { .. }
-        | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors
-        | v2::ConditionExpr::RevealedTotalManaValue { .. }
-        | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
-        | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. } => Err(LoweringError::Unsupported(
-            "v2:cond:wave3-player-choice-condition",
-        )),
+        | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors => Err(
+            LoweringError::Unsupported("v2:cond:wave3-player-choice-condition"),
+        ),
         v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
             let ps = match player {
                 v2::PlayerRef::You => spellwake_engine::toolbox::PlayerSelector::Resolving(

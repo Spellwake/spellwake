@@ -21,6 +21,7 @@ pub(crate) mod token;
 pub(crate) mod trigger;
 pub(crate) mod value;
 pub(crate) mod wave5_honor_system;
+pub(crate) mod wave5_r4_a;
 pub(crate) mod zone_op;
 
 pub use card::{

@@ -3526,6 +3526,43 @@ impl EffectWindow {
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
+                    crate::toolbox::PlayerMutation::LibraryTop(
+                        crate::toolbox::LibraryTopAction::RevealNextToBinding { bind_to },
+                    ) => {
+                        let controller = entry.controller();
+                        let mut existing: Vec<ObjectId> = self
+                            .resolution_cursor()
+                            .and_then(|c| c.env.get(*bind_to))
+                            .and_then(|v| match v {
+                                crate::toolbox::ExecValue::Objects(objs) => Some(objs.clone()),
+                                _ => None,
+                            })
+                            .unwrap_or_default();
+                        let next_card = self
+                            .window
+                            .cards()
+                            .library(controller)
+                            .iter()
+                            .copied()
+                            .find(|id| !existing.contains(id));
+                        if let Some(card_id) = next_card {
+                            existing.push(card_id);
+                            *self
+                                .characteristics
+                                .cards_revealed_this_turn
+                                .entry(controller)
+                                .or_insert(0) += 1;
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.env
+                                    .bind(*bind_to, crate::toolbox::ExecValue::Objects(existing));
+                                cur.results.last_action_succeeded = true;
+                            }
+                        } else if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_succeeded = false;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
                     crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::Ripple(n),
                     ) => {

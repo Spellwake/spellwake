@@ -865,10 +865,26 @@ impl EffectWindow {
         }
         let before = self.rules_snapshot(Some(turn))?;
         self.characteristics.saddled.clear();
+        let suspended_ids: BTreeSet<crate::characteristics::ContinuousEffectId> = {
+            let cards = self.window.cards();
+            self.characteristics
+                .suspended_turn_effects
+                .retain(|&(_, keeper)| {
+                    cards.get(keeper).is_some_and(|c| {
+                        c.zone() == ObjectZone::Battlefield && c.tapped() == Some(true)
+                    })
+                });
+            self.characteristics
+                .suspended_turn_effects
+                .iter()
+                .map(|&(eid, _)| eid)
+                .collect()
+        };
         let expired_effects = if staying_power_active {
             Vec::new()
         } else {
-            self.characteristics.expire_at_cleanup(active, number)
+            self.characteristics
+                .expire_at_cleanup_excluding(active, number, &suspended_ids)
         };
         self.damage.retain(|id, _| retained_damage_ids.contains(id));
         self.damage_half

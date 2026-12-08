@@ -3722,8 +3722,15 @@ pub(crate) fn lower_object_mutation(
             ))));
             Ok(())
         }
-        v2::ObjectMutation::BecomeModalDoubleFacedCard
-        | v2::ObjectMutation::BecomeChosenCardName
+        v2::ObjectMutation::BecomeModalDoubleFacedCard => {
+            if ctx.bindings.combined_mdfc_slot.is_some() {
+                // Already combined into a real MDFC by the preceding `PutBackToBackInSameSleeve`.
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:object-mutation:contraption"))
+            }
+        }
+        v2::ObjectMutation::BecomeChosenCardName
         | v2::ObjectMutation::BecomeChosenCard
         | v2::ObjectMutation::BecomeColorsOfChoice
         | v2::ObjectMutation::BecomeExpansionSymbolOfChoice => {

@@ -3962,7 +3962,11 @@ fn lower_face_v2_inner(
                     spell.x_mana_allowed_types = spell_x_mana_allowed;
                 }
             } else {
-                let spell_res = lower_spell_effects_v2(&spell_exec_effects, is_tiered, &mut ctx);
+                let (normal_effs, alt_unbracketed) =
+                    crate::v2_lowering::wave5_r4_a::extract_alternative_cast_ignore_brackets(
+                        &spell_exec_effects,
+                    );
+                let spell_res = lower_spell_effects_v2(&normal_effs, is_tiered, &mut ctx);
                 ctx.is_spell_body = prev_is_spell;
                 ctx.has_exiled_cost_card = prev_exiled_cost;
                 ctx.has_revealed_cost_card = prev_revealed_cost;
@@ -3971,6 +3975,36 @@ fn lower_face_v2_inner(
                     spell.body = body;
                     spell.modes = modes;
                     spell.x_mana_allowed_types = spell_x_mana_allowed;
+                }
+                if let Some((alt_costs, unbracketed_effs)) = alt_unbracketed
+                    && let [v2::Cost::Mana(mc)] = alt_costs.as_slice()
+                    && program.conditional_cost.is_none()
+                {
+                    let (alt_mana, alt_x, alt_hybrids, alt_snow) = lower_v2_mana_cost(mc)?;
+                    if alt_snow == 0 {
+                        let prev_spell = ctx.is_spell_body;
+                        ctx.is_spell_body = true;
+                        let unb_res = crate::v2_lowering::effect::lower_effect_body(
+                            &unbracketed_effs,
+                            &mut ctx,
+                        );
+                        ctx.is_spell_body = prev_spell;
+                        let unb_body = unb_res?;
+                        program.conditional_cost = Some(if alt_hybrids.is_empty() {
+                            spellwake_engine::program::ConditionalCastCost::Cleave {
+                                mana: alt_mana,
+                                x_symbols: alt_x,
+                                unbracketed: Box::new(unb_body),
+                            }
+                        } else {
+                            spellwake_engine::program::ConditionalCastCost::CleaveHybrid {
+                                mana: alt_mana,
+                                hybrid_symbols: alt_hybrids,
+                                x_symbols: alt_x,
+                                unbracketed: Box::new(unb_body),
+                            }
+                        });
+                    }
                 }
             }
         }

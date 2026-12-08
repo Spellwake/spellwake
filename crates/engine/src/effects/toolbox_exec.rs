@@ -3,6 +3,7 @@
 pub(in crate::effects) mod eval;
 mod life_damage;
 mod mutate;
+mod mutate_r4_a;
 mod prompt;
 mod stack_op;
 mod zone_op;

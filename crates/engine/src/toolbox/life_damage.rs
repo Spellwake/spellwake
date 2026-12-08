@@ -784,6 +784,9 @@ pub enum LibraryTopAction {
     ManifestTop(ValueExpr),
     /// Manifest dread (CR 701.62).
     ManifestDread,
+    /// Reveal the next unrevealed card from the top of the player's library, appending it to `bind_to`.
+    /// Sets `last_action_succeeded = true` iff a card was revealed (Unfinity: Push Your Luck).
+    RevealNextToBinding { bind_to: BindingId },
 }
 
 /// Dice-rolling and coin-flipping actions executed by [`PlayerMutation::RandomEvent`].
@@ -1170,7 +1173,11 @@ impl PlayerMutation {
             | Self::TurnFlow(_)
             | Self::Designation(_)
             | Self::VentureIntoDungeon { .. }
-            | Self::LibraryTop(LibraryTopAction::MayRevealTop | LibraryTopAction::ManifestDread)
+            | Self::LibraryTop(
+                LibraryTopAction::MayRevealTop
+                | LibraryTopAction::ManifestDread
+                | LibraryTopAction::RevealNextToBinding { .. },
+            )
             | Self::KeywordAction(
                 PlayerKeywordAction::Proliferate
                 | PlayerKeywordAction::Clash

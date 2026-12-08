@@ -1374,7 +1374,10 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Cleave { .. })
+                    Some(
+                        ConditionalCastCost::Cleave { .. }
+                            | ConditionalCastCost::CleaveHybrid { .. },
+                    )
                 )
         }
         KeywordTag::Emerge => {
@@ -7827,6 +7830,46 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             }
             PlayerStatExpr::DieRollResultNotStoredOnSource => 0.into(),
             PlayerStatExpr::NotedLetterNotAlreadyNoted(_) => 0.into(),
+            PlayerStatExpr::SharesManaValueWithUncrossedDigit => {
+                let Some(digits) = ctx.state.chosen_digits.get(&ctx.source) else {
+                    return 0.into();
+                };
+                let mv = ctx.trigger_subject.and_then(|tid| {
+                    ctx.objects
+                        .get(&tid)
+                        .and_then(|obj| obj.defined.mana_value.to_usize())
+                        .or_else(|| {
+                            let cid = ctx.cards.get(tid)?.card_id()?;
+                            let prog = ctx.programs.get(&cid)?;
+                            let cost = match &prog.kind {
+                                crate::program::ProgramKind::Spell(s) => Some(&s.cost),
+                                crate::program::ProgramKind::Permanent(p) => {
+                                    p.casting_cost.as_ref()
+                                }
+                            };
+                            cost.map_or(Some(0), |c| c.total().to_usize())
+                        })
+                });
+                let matched = mv.is_some_and(|v| {
+                    v <= 9
+                        && digits
+                            .iter()
+                            .any(|&(d, crossed)| !crossed && usize::from(d) == v)
+                });
+                i64::from(matched).into()
+            }
+            PlayerStatExpr::AllChosenDigitsCrossedOut { count } => {
+                let all_crossed = ctx
+                    .state
+                    .chosen_digits
+                    .get(&ctx.source)
+                    .is_some_and(|digits| {
+                        digits.len() >= *count as usize
+                            && !digits.is_empty()
+                            && digits.iter().all(|&(_, crossed)| crossed)
+                    });
+                i64::from(all_crossed).into()
+            }
             PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => ctx
                 .trigger_subject
                 .and_then(|tid| ctx.objects.get(&tid))
@@ -8879,6 +8922,8 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::FoldsOnNamedPermanent(_)
             | PlayerStatExpr::DieRollResultNotStoredOnSource
             | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+            | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+            | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
             | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
             | PlayerStatExpr::ObjectVisibleToOpponents
             | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)

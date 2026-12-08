@@ -1450,9 +1450,12 @@ pub(crate) fn evaluate(
                 for (obj_id, part) in &applied.generated {
                     if matches!(
                         part,
-                        ResolvedPart::WordTextChange(super::types::WordTextChange::ReplaceTextBox(
-                            _
-                        ))
+                        ResolvedPart::WordTextChange(
+                            super::types::WordTextChange::ReplaceTextBox(_)
+                                | super::types::WordTextChange::AddTextBox(_)
+                                | super::types::WordTextChange::SwapPlusMinus
+                                | super::types::WordTextChange::AdjustNumber { .. }
+                        )
                     ) {
                         text_box_replaced
                             .entry(*obj_id)
