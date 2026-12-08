@@ -1104,6 +1104,86 @@ fn rewrite_body_color_words(
     }
 }
 
+fn adjust_value_expr_literal(
+    expr: &mut crate::program::ValueExpr,
+    delta: &spellwake_contracts::RulesInteger,
+) -> bool {
+    if let crate::program::ValueExpr::Literal(val) = expr {
+        *val = val.plus(delta);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn adjust_first_number_in_body(
+    body: &mut crate::program::ExecutableBody,
+    delta: &spellwake_contracts::RulesInteger,
+) -> bool {
+    for instr in &mut body.instructions {
+        match instr {
+            crate::program::Instruction::DealDamage(spec) => {
+                if let crate::program::DamageAmountSpec::Expr(expr) = &mut spec.amount
+                    && adjust_value_expr_literal(expr, delta)
+                {
+                    return true;
+                }
+            }
+            crate::program::Instruction::AdjustLife(spec) => match &mut spec.op {
+                crate::toolbox::LifeOp::Gain(expr)
+                | crate::toolbox::LifeOp::Lose(expr)
+                | crate::toolbox::LifeOp::Set(expr)
+                | crate::toolbox::LifeOp::Pay(expr) => {
+                    if adjust_value_expr_literal(expr, delta) {
+                        return true;
+                    }
+                }
+                crate::toolbox::LifeOp::Drain { amount, .. } => {
+                    if adjust_value_expr_literal(amount, delta) {
+                        return true;
+                    }
+                }
+                _ => {}
+            },
+            crate::program::Instruction::DrawCards(spec) => {
+                if adjust_value_expr_literal(&mut spec.amount, delta) {
+                    return true;
+                }
+            }
+            crate::program::Instruction::CreateTokens { creations } => {
+                for c in creations {
+                    if adjust_value_expr_literal(&mut c.amount, delta) {
+                        return true;
+                    }
+                }
+            }
+            crate::program::Instruction::MutatePlayer(spec) => {
+                if let crate::toolbox::PlayerMutation::LibraryTop(
+                    crate::toolbox::LibraryTopAction::Scry(expr)
+                    | crate::toolbox::LibraryTopAction::Surveil(expr)
+                    | crate::toolbox::LibraryTopAction::Mill(expr)
+                    | crate::toolbox::LibraryTopAction::ManifestTop(expr),
+                ) = &mut spec.op
+                    && adjust_value_expr_literal(expr, delta)
+                {
+                    return true;
+                }
+            }
+            crate::program::Instruction::MutateObject(spec) => {
+                if let crate::toolbox::ObjectMutation::Counters(
+                    crate::toolbox::CounterOp::Add { amount, .. }
+                    | crate::toolbox::CounterOp::Remove { amount, .. },
+                ) = &mut spec.op
+                    && adjust_value_expr_literal(amount, delta)
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectCharacteristics) {
     match change {
         WordTextChange::Color { from, to } => {
@@ -1167,6 +1247,7 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             object.abilities.cast_abilities_removed = false;
             return;
         }
+<<<<<<< HEAD
         WordTextChange::AddTextBox(snapshot) => {
             object.keywords.extend(snapshot.keywords.iter().copied());
             if object.toxic_value.is_none() {
@@ -1247,17 +1328,28 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
         WordTextChange::AdjustNumber { delta } => {
             let d = i64::from(*delta);
             if d != 0 {
+                let mut had_abilities = false;
                 for ability in &mut object.printed_text.activated {
                     adjust_number_in_body(&mut ability.body, d);
+                    had_abilities = true;
                 }
                 for ability in &mut object.printed_text.triggered {
                     adjust_number_in_body(&mut ability.body, d);
+                    had_abilities = true;
                 }
                 if let Some(continuous) = &mut object.printed_text.continuous {
                     adjust_number_in_static(continuous, d);
+                    had_abilities = true;
                 }
                 for continuous in &mut object.printed_text.additional_battlefield_abilities {
                     adjust_number_in_static(continuous, d);
+                    had_abilities = true;
+                }
+                if !had_abilities && let Some(pt) = &mut object.power_toughness {
+                    pt.derived.power = pt
+                        .derived
+                        .power
+                        .plus(&spellwake_contracts::RulesInteger::from(d));
                 }
             }
             return;

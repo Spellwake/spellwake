@@ -77,7 +77,9 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution
-        | ObjectStatKind::MarkedDamage => Some(RulesInteger::from(0)),
+        | ObjectStatKind::MarkedDamage
+        | ObjectStatKind::ChecklistAllMarked
+        | ObjectStatKind::TriggeredAbilityCount => Some(RulesInteger::from(0)),
     }
 }
 
@@ -145,6 +147,9 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
             crate::program::count_unique_vowels_in_names(&card.current_names),
         )),
+        ObjectStatKind::TriggeredAbilityCount => {
+            Some(RulesInteger::from_usize(card.printed_text.triggered.len()))
+        }
         ObjectStatKind::MutatedCount
         | ObjectStatKind::TimesAttackedThisTurn
         | ObjectStatKind::EntryChosenNumber
@@ -172,7 +177,8 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution
-        | ObjectStatKind::MarkedDamage => None,
+        | ObjectStatKind::MarkedDamage
+        | ObjectStatKind::ChecklistAllMarked => None,
     }
 }
 

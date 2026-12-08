@@ -3868,6 +3868,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::PunctuationMarksInTextBox
                             | crate::program::ObjectStatKind::MaxNumberInTextBox
                             | crate::program::ObjectStatKind::RefersToAnyCounter
+                            | crate::program::ObjectStatKind::ChecklistAllMarked
+                            | crate::program::ObjectStatKind::TriggeredAbilityCount
                             | crate::program::ObjectStatKind::HasHat
                             | crate::program::ObjectStatKind::HeldAboveBattlefield
                             | crate::program::ObjectStatKind::HandsTouchingCount
@@ -3923,6 +3925,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::PunctuationMarksInTextBox
                             | crate::program::ObjectStatKind::MaxNumberInTextBox
                             | crate::program::ObjectStatKind::RefersToAnyCounter
+                            | crate::program::ObjectStatKind::ChecklistAllMarked
+                            | crate::program::ObjectStatKind::TriggeredAbilityCount
                             | crate::program::ObjectStatKind::HasHat
                             | crate::program::ObjectStatKind::HeldAboveBattlefield
                             | crate::program::ObjectStatKind::HandsTouchingCount

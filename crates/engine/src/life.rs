@@ -121,6 +121,13 @@ impl LifeState {
     pub(crate) fn get(&self, player: SeatId) -> Option<&RulesInteger> {
         self.current.get(&player)
     }
+    /// Restore `player`'s life total directly (used by `TurnFlowOp::RestartTurn`).
+    pub(crate) fn restore_total(&mut self, player: SeatId, total: RulesInteger) {
+        if let Some(slot) = self.current.get_mut(&player) {
+            *slot = total;
+            self.half_life.remove(&player);
+        }
+    }
     /// Whether `player` currently has an extra `½` life (Unhinged/Un-set fractional life).
     pub(crate) fn half_life(&self, player: SeatId) -> bool {
         self.half_life.get(&player).copied().unwrap_or(false)

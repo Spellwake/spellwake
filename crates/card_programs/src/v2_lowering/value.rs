@@ -735,6 +735,8 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::PunctuationMarksInTextBox
                     | ObjectStatKind::MaxNumberInTextBox
                     | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount

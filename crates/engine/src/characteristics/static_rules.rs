@@ -1344,6 +1344,10 @@ pub enum ReplaceableEvent {
     Planeswalk {
         player: crate::program::AffectedPlayers,
     },
+    /// Replacement when a card would be put into a matching player's hand (`The Grand Calcutron`).
+    EnterHand {
+        player: crate::program::AffectedPlayers,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).

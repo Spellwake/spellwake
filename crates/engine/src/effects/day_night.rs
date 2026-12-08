@@ -98,12 +98,18 @@ impl EffectWindow {
                 .modal_back
                 .as_deref()
                 .is_some_and(|back| matches!(back.kind, crate::program::ProgramKind::Permanent(_)));
+            let has_dynamic_back = self
+                .characteristics
+                .ext
+                .dynamic_back_faces
+                .contains_key(&id);
             if current.zone() != ObjectZone::Battlefield
                 || current.face_down().is_some()
                 || (front.reverse_face().is_none()
                     && front.disturb.is_none()
                     && !can_transform_modal
-                    && !can_flip)
+                    && !can_flip
+                    && !has_dynamic_back)
             {
                 continue;
             }
@@ -248,8 +254,14 @@ impl EffectWindow {
                 .filter(|o| {
                     o.zone() == ObjectZone::Battlefield
                         && o.face_down().is_none()
-                        && o.card_id()
+                        && (o
+                            .card_id()
                             .is_some_and(|id| self.window.cards().daybound_cards.contains(&id))
+                            || self
+                                .characteristics
+                                .ext
+                                .dynamic_back_faces
+                                .contains_key(&o.id()))
                         && evaluated.get(o.id()).is_some_and(|v| {
                             v.controller == Some(controller)
                                 && !self

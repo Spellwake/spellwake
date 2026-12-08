@@ -1028,7 +1028,9 @@ impl EffectWindow {
             matches!(
                 ab,
                 StaticContinuousAbility::EventReplacement {
-                    event: ReplaceableEvent::Draw { .. } | ReplaceableEvent::DrawFiltered { .. },
+                    event: ReplaceableEvent::Draw { .. }
+                        | ReplaceableEvent::DrawFiltered { .. }
+                        | ReplaceableEvent::EnterHand { .. },
                     action: StaticReplacementAction::ReplaceWithBody { .. },
                     ..
                 }
@@ -1455,7 +1457,11 @@ impl EffectWindow {
                              ctrl: SeatId|
          -> Option<AffectedPlayers> {
             match (kind, event) {
-                (ReplacementEventKind::Draw, ReplaceableEvent::Draw { player: rel })
+                (
+                    ReplacementEventKind::Draw,
+                    ReplaceableEvent::Draw { player: rel }
+                    | ReplaceableEvent::EnterHand { player: rel },
+                )
                 | (ReplacementEventKind::Scry, ReplaceableEvent::Scry { player: rel })
                 | (ReplacementEventKind::Mill, ReplaceableEvent::Mill { player: rel })
                 | (ReplacementEventKind::Discard, ReplaceableEvent::Discard { player: rel }) => {

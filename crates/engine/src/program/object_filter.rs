@@ -20,6 +20,12 @@ pub struct CardTypeMask(u32);
 impl CardTypeMask {
     /// Empty mask (matches no types when used as a forbidden set, or any type when used as an `any_of` set).
     pub const EMPTY: Self = Self(0);
+
+    /// Remove all bits set in `other` from `self`.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
     pub const BATTLE: Self = Self(1 << 0);
     pub const PLANESWALKER: Self = Self(1 << 1);
     pub const LAND: Self = Self(1 << 2);

@@ -606,7 +606,7 @@ pub enum WordTextChange {
     AddTextBox(Box<TextBoxSnapshot>),
     /// Swap all `+` and `-` signs in P/T modifiers, +/- counters, and loyalty costs (Unhinged: Magical Hacker).
     SwapPlusMinus,
-    /// Add or subtract `delta` from numbers/number words in the object's text (Unstable: More or Less).
+    /// Add or subtract `delta` from numbers/number words in the object's text (Unstable: More or Less, Very Cryptic Command).
     AdjustNumber {
         delta: i8,
     },
@@ -629,6 +629,8 @@ pub enum WordTextChangeSpec {
         delta_binding: crate::toolbox::BindingId,
         magnitude: i8,
     },
+    /// Add or subtract a fixed `delta` from a number on the target spell or permanent.
+    AdjustNumberFixed { delta: i8 },
 }
 /// Layer 6 removal of the admitted printed ability families (CR 613.1f).
 /// This removes abilities, not independent spell/ability entries on the stack.
@@ -3296,6 +3298,9 @@ impl ResolvedPartsSpec {
                                     Some(crate::toolbox::ExecValue::OptionIndex(1)) => -mag,
                                     _ => mag,
                                 };
+                                WordTextChange::AdjustNumber { delta }
+                            }
+                            WordTextChangeSpec::AdjustNumberFixed { delta } => {
                                 WordTextChange::AdjustNumber { delta }
                             }
                         };

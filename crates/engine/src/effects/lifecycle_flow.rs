@@ -1111,12 +1111,39 @@ impl EffectWindow {
                     }
                 }
             }
+            if position.step == Step::Untap
+                || next.characteristics.ext.turn_start_snapshot_turn != Some(position.number)
+            {
+                next.characteristics.ext.turn_start_snapshot_turn = Some(position.number);
+                next.characteristics.ext.turn_start_card_zones = next
+                    .window
+                    .cards()
+                    .iter()
+                    .filter_map(|c| c.card_id().map(|cid| (cid, c.zone())))
+                    .collect();
+                next.characteristics.ext.turn_start_life = next
+                    .window
+                    .participants()
+                    .iter()
+                    .filter_map(|&seat| next.life.get(seat).map(|l| (seat, l.clone())))
+                    .collect();
+            }
+            let step_active = next.characteristics.effective_step_player(
+                position.step,
+                active,
+                next.window.cards(),
+            );
             next.emit_from(
                 EventCause::StepBegan { position },
                 &before,
                 Some(next_turn),
                 &mut append,
-                |_, _, _| Ok(vec![RulesOccurrence::StepBegan { position, active }]),
+                |_, _, _| {
+                    Ok(vec![RulesOccurrence::StepBegan {
+                        position,
+                        active: step_active,
+                    }])
+                },
             )?;
             // CR 904.8: At the beginning of the archenemy's precombat main phase, the archenemy
             // sets the top card of their scheme deck in motion as a turn-based action.

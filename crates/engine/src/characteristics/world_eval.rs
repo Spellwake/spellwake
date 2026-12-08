@@ -151,6 +151,13 @@ pub(crate) fn eval_printing_or_tabletop_stat(
         ObjectStatKind::RefersToAnyCounter => Some(RulesInteger::from(i64::from(
             meta.is_some_and(|m| m.refers_to_any_counter()),
         ))),
+        ObjectStatKind::ChecklistAllMarked => Some(RulesInteger::from(i64::from(
+            state
+                .ext
+                .checklist_unmarked_types
+                .get(&id)
+                .is_some_and(|mask| mask.is_empty()),
+        ))),
         ObjectStatKind::HasHat => {
             let has = state.tabletop.objects_with_hat.contains(&id)
                 || meta.is_some_and(|m| m.has_art_tag("hat"));
@@ -5052,6 +5059,8 @@ fn eval_world_object_stat(
         | ObjectStatKind::PunctuationMarksInTextBox
         | ObjectStatKind::MaxNumberInTextBox
         | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::ChecklistAllMarked
+        | ObjectStatKind::TriggeredAbilityCount
         | ObjectStatKind::HasHat
         | ObjectStatKind::HeldAboveBattlefield
         | ObjectStatKind::HandsTouchingCount

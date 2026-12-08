@@ -1181,10 +1181,15 @@ impl EffectWindow {
                     {
                         continue;
                     }
-                    if card
-                        .card_id()
-                        .and_then(|cid| self.programs.get(&cid))
-                        .is_some_and(|p| p.back_face().is_some() || p.meld_partner.is_some())
+                    if self
+                        .characteristics
+                        .ext
+                        .dynamic_back_faces
+                        .contains_key(&id)
+                        || card
+                            .card_id()
+                            .and_then(|cid| self.programs.get(&cid))
+                            .is_some_and(|p| p.back_face().is_some() || p.meld_partner.is_some())
                     {
                         continue;
                     }
@@ -1210,10 +1215,15 @@ impl EffectWindow {
                     if card.zone() != ObjectZone::Battlefield || card.is_token() {
                         continue;
                     }
-                    let is_dfc = card
-                        .card_id()
-                        .and_then(|cid| self.programs.get(&cid))
-                        .is_some_and(|p| p.back_face().is_some());
+                    let is_dfc = self
+                        .characteristics
+                        .ext
+                        .dynamic_back_faces
+                        .contains_key(&id)
+                        || card
+                            .card_id()
+                            .and_then(|cid| self.programs.get(&cid))
+                            .is_some_and(|p| p.back_face().is_some());
                     if is_dfc {
                         to_transform.push(id);
                         mutated.push(id);
@@ -1989,6 +1999,7 @@ impl EffectWindow {
                     .into_iter()
                     .next();
                 let mut total_moved = RulesInteger::from(0);
+                let mut last_moved_pair: Option<(ObjectId, CounterKind)> = None;
                 if let Some(to_id) = to_opt {
                     let cap = match amount {
                         Some(expr) => Some(self.resolve_value_expr_with_source(
@@ -2025,6 +2036,7 @@ impl EffectWindow {
                             )?;
                             if removed.is_positive() {
                                 total_moved = total_moved.plus(&removed);
+                                last_moved_pair = Some((to_id, k));
                                 moved_map.insert(k, removed);
                             }
                         }
@@ -2044,6 +2056,9 @@ impl EffectWindow {
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.last_action_succeeded = succeeded;
                     cur.results.last_action_count = Some(total_moved);
+                    if last_moved_pair.is_some() {
+                        cur.results.last_moved_counter = last_moved_pair;
+                    }
                 }
             }
             ObjectMutation::Counters(CounterOp::AddOneOfEach) => {
@@ -3487,6 +3502,23 @@ impl EffectWindow {
                 )?;
             }
             ObjectMutation::StateMarker(
+                op @ (ObjectStateMarkerOp::ConvertLastMovedCounter { .. }
+                | ObjectStateMarkerOp::CoverChecklistTypeFromTrigger
+                | ObjectStateMarkerOp::CombineAugmentOntoHost { .. }
+                | ObjectStateMarkerOp::TriggerChosenAbility { .. }
+                | ObjectStateMarkerOp::SetBackFaceFromExiled { .. }),
+            ) => {
+                succeeded = self.execute_mutate_object_wave5_r4_b(
+                    ctx,
+                    entry,
+                    index,
+                    controller,
+                    selected,
+                    op,
+                    &mut mutated,
+                )?;
+            }
+            ObjectMutation::StateMarker(
                 ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::BecomeMonstrous { .. }
@@ -3749,6 +3781,313 @@ impl EffectWindow {
                 }
             }
             _ => unreachable!("dispatched only for wave5 round3 ObjectStateMarkerOp variants"),
+        }
+        Ok(succeeded)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn execute_mutate_object_wave5_r4_b(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        controller: SeatId,
+        selected: Vec<ObjectId>,
+        op: &ObjectStateMarkerOp,
+        mutated: &mut Vec<ObjectId>,
+    ) -> Result<bool, EffectError> {
+        let mut succeeded = false;
+        let cause = EventCause::Instruction {
+            entry: entry.id(),
+            instruction: index,
+        };
+        match op {
+            ObjectStateMarkerOp::ConvertLastMovedCounter { to } => {
+                if let Some((dest_id, old_kind)) = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.last_moved_counter)
+                {
+                    let new_kind = match to {
+                        Some(k) => *k,
+                        None => self
+                            .window
+                            .cards()
+                            .get(dest_id)
+                            .and_then(|obj| obj.base_program(&self.programs))
+                            .and_then(|prog| prog.printing_metadata.as_deref())
+                            .and_then(|meta| meta.referenced_counter_kind())
+                            .unwrap_or(CounterKind::PlusOne),
+                    };
+                    if new_kind != old_kind {
+                        let one = crate::program::ValueExpr::literal(RulesInteger::from(1));
+                        let removed = self.remove_counters_from_objects(
+                            entry,
+                            index,
+                            &[dest_id],
+                            Some(old_kind),
+                            Some(&one),
+                            ctx.append,
+                        )?;
+                        if removed.is_positive() {
+                            self.place_divided_counters(
+                                new_kind,
+                                vec![(dest_id, removed)],
+                                cause,
+                                ctx.append,
+                            )?;
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_moved_counter = Some((dest_id, new_kind));
+                            }
+                            mutated.push(dest_id);
+                            succeeded = true;
+                        }
+                    } else {
+                        mutated.push(dest_id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectStateMarkerOp::CoverChecklistTypeFromTrigger => {
+                let evaluated = self.evaluated_characteristics()?;
+                let trig_types: Vec<crate::program::CardType> = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.parent_trigger_objects.first().copied())
+                    .and_then(|tid| evaluated.get(tid))
+                    .map(|obj| obj.current_types.iter().copied().collect())
+                    .unwrap_or_default();
+                let default_mask = crate::program::CardTypeMask::ARTIFACT
+                    .union(crate::program::CardTypeMask::CREATURE)
+                    .union(crate::program::CardTypeMask::ENCHANTMENT)
+                    .union(crate::program::CardTypeMask::INSTANT)
+                    .union(crate::program::CardTypeMask::SORCERY);
+                for id in selected {
+                    let initial_mask = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(|obj| obj.base_program(&self.programs))
+                        .and_then(|prog| {
+                            prog.continuous
+                                .iter()
+                                .chain(&prog.additional_battlefield_abilities)
+                                .find_map(|ab| match ab {
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        rule:
+                                            crate::characteristics::StaticModifierRule::ChecklistCardTypes(
+                                                types,
+                                            ),
+                                        ..
+                                    } => {
+                                        let mut m = crate::program::CardTypeMask::EMPTY;
+                                        for &ct in types {
+                                            m = m.union(crate::program::CardTypeMask::from_card_type(
+                                                ct,
+                                            ));
+                                        }
+                                        Some(m)
+                                    }
+                                    _ => None,
+                                })
+                        })
+                        .unwrap_or(default_mask);
+                    let mask = self
+                        .characteristics
+                        .ext
+                        .checklist_unmarked_types
+                        .entry(id)
+                        .or_insert(initial_mask);
+                    if let Some(&ct) = trig_types.iter().find(|&&ct| mask.contains(ct)) {
+                        let bit = crate::program::CardTypeMask::from_card_type(ct);
+                        *mask = mask.without(bit);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectStateMarkerOp::CombineAugmentOntoHost { host } => {
+                let host_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    host,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&host_id) = host_ids.first() {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.characteristics.combined_permanents.insert(host_id);
+                    let mut parts = Vec::new();
+                    let mut extra_power = RulesInteger::from(0);
+                    let mut extra_toughness = RulesInteger::from(0);
+                    let mut extra_keywords = BTreeSet::new();
+                    let mut extra_subtypes = BTreeSet::new();
+                    let mut extra_triggers = Vec::new();
+                    let mut to_exile = Vec::new();
+                    for &augment_id in &selected {
+                        if augment_id == host_id {
+                            continue;
+                        }
+                        if let Some(aug_obj) = evaluated.get(augment_id) {
+                            if let Some(pt) = &aug_obj.power_toughness {
+                                extra_power = extra_power.plus(&pt.derived.power);
+                                extra_toughness = extra_toughness.plus(&pt.derived.toughness);
+                            }
+                            extra_keywords.extend(aug_obj.keywords.iter().copied());
+                            extra_subtypes
+                                .extend(aug_obj.defined.creature_subtypes.iter().copied());
+                            extra_triggers.extend(aug_obj.printed_text.triggered.iter().cloned());
+                        }
+                        if self.window.cards().get(augment_id).is_some() {
+                            to_exile.push((augment_id, ObjectDestination::Exile));
+                        }
+                    }
+                    if !to_exile.is_empty()
+                        && let Ok(movements) = self.move_zone_op_batch(&to_exile)
+                    {
+                        for m in movements {
+                            self.characteristics
+                                .linked_exiles
+                                .entry(host_id)
+                                .or_default()
+                                .push(m.after.id());
+                        }
+                    }
+                    if extra_power != RulesInteger::from(0)
+                        || extra_toughness != RulesInteger::from(0)
+                    {
+                        parts.push(crate::characteristics::ResolvedPart::ModifyPT(
+                            crate::characteristics::PowerToughness {
+                                power: extra_power,
+                                toughness: extra_toughness,
+                            },
+                        ));
+                    }
+                    if !extra_keywords.is_empty() || !extra_triggers.is_empty() {
+                        let mut ab_change =
+                            crate::characteristics::AbilityChange::grant_keywords(extra_keywords);
+                        ab_change.granted_triggers = extra_triggers;
+                        parts.push(crate::characteristics::ResolvedPart::Abilities(ab_change));
+                    }
+                    if !extra_subtypes.is_empty() {
+                        parts.push(crate::characteristics::ResolvedPart::Type(
+                            crate::characteristics::TypeChange {
+                                land_subtypes: crate::characteristics::SubtypeOperation::Keep,
+                                supertypes: crate::characteristics::TypeOperation::Keep,
+                                types: crate::characteristics::TypeOperation::Keep,
+                                subtypes: crate::characteristics::SubtypeOperation::Add(
+                                    extra_subtypes,
+                                ),
+                            },
+                        ));
+                    }
+                    if !parts.is_empty() {
+                        let _ = self.characteristics.add_effect_for_objects(
+                            entry.id(),
+                            BTreeSet::from([host_id]),
+                            crate::characteristics::ResolvedParts(parts),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                        );
+                    }
+                    mutated.push(host_id);
+                    succeeded = true;
+                }
+            }
+            ObjectStateMarkerOp::TriggerChosenAbility {
+                controller: ctrl_sel,
+                ability_index,
+            } => {
+                let ctrl_seat = self
+                    .eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        ctrl_sel,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(controller);
+                let chosen_idx = ability_index
+                    .and_then(|slot| {
+                        self.resolution_cursor()
+                            .and_then(|cur| cur.env.int(slot))
+                            .and_then(|v| v.to_usize())
+                            .map(|n| n.saturating_sub(1))
+                    })
+                    .unwrap_or(0);
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if let Some(obj) = evaluated.get(id)
+                        && !obj.printed_text.triggered.is_empty()
+                    {
+                        let idx = chosen_idx.min(obj.printed_text.triggered.len() - 1);
+                        let ability = &obj.printed_text.triggered[idx];
+                        let snapshot = self.rules_snapshot(None)?;
+                        if let Some(appearance) = snapshot.view().appearance(id) {
+                            let body = ability.body.clone();
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &snapshot,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::ReflexiveTrigger {
+                                        source: Box::new(appearance.clone()),
+                                        controller: ctrl_seat,
+                                        body: Box::new(body.clone()),
+                                        chosen_x: None,
+                                        subject: None,
+                                    }])
+                                },
+                            )?;
+                            mutated.push(id);
+                            succeeded = true;
+                        }
+                    }
+                }
+            }
+            ObjectStateMarkerOp::SetBackFaceFromExiled {
+                source,
+                grant_nightbound,
+            } => {
+                let donor_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    source,
+                    self.resolution_cursor(),
+                )?;
+                let donor_id = donor_ids.first().copied().or_else(|| {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.last_moved_objects.last().copied())
+                });
+                if let Some(exiled_id) = donor_id
+                    && let Some(donor_prog) = self
+                        .window
+                        .cards()
+                        .get(exiled_id)
+                        .and_then(|o| o.base_program(&self.programs))
+                        .cloned()
+                {
+                    let mut back = donor_prog;
+                    if *grant_nightbound {
+                        back.printed_keywords
+                            .insert(crate::characteristics::KeywordAbility::Nightbound);
+                    }
+                    let back = std::sync::Arc::new(back);
+                    for id in selected {
+                        self.characteristics
+                            .ext
+                            .dynamic_back_faces
+                            .insert(id, std::sync::Arc::clone(&back));
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            _ => unreachable!(
+                "dispatched only for wave5 round4 batch b ObjectStateMarkerOp variants"
+            ),
         }
         Ok(succeeded)
     }

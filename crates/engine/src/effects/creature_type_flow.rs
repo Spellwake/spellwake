@@ -107,6 +107,8 @@ impl EffectWindow {
             | ObjectStatKind::PunctuationMarksInTextBox
             | ObjectStatKind::MaxNumberInTextBox
             | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
@@ -203,6 +205,8 @@ impl EffectWindow {
             | ObjectStatKind::PunctuationMarksInTextBox
             | ObjectStatKind::MaxNumberInTextBox
             | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
@@ -358,6 +362,8 @@ impl EffectWindow {
             | ObjectStatKind::PunctuationMarksInTextBox
             | ObjectStatKind::MaxNumberInTextBox
             | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
@@ -2083,6 +2089,8 @@ impl EffectWindow {
                             | ObjectStatKind::PunctuationMarksInTextBox
                             | ObjectStatKind::MaxNumberInTextBox
                             | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
                             | ObjectStatKind::HasHat
                             | ObjectStatKind::HeldAboveBattlefield
                             | ObjectStatKind::HandsTouchingCount
@@ -2390,6 +2398,8 @@ impl EffectWindow {
                         | ObjectStatKind::PunctuationMarksInTextBox
                         | ObjectStatKind::MaxNumberInTextBox
                         | ObjectStatKind::RefersToAnyCounter
+                        | ObjectStatKind::ChecklistAllMarked
+                        | ObjectStatKind::TriggeredAbilityCount
                         | ObjectStatKind::HasHat
                         | ObjectStatKind::HeldAboveBattlefield
                         | ObjectStatKind::HandsTouchingCount
@@ -2666,6 +2676,8 @@ impl EffectWindow {
                     | ObjectStatKind::PunctuationMarksInTextBox
                     | ObjectStatKind::MaxNumberInTextBox
                     | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount
@@ -3089,6 +3101,8 @@ impl EffectWindow {
                     | ObjectStatKind::PunctuationMarksInTextBox
                     | ObjectStatKind::MaxNumberInTextBox
                     | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount

@@ -667,6 +667,9 @@ pub enum TurnFlowOp {
     /// motion (e.g. All in Good Time).
     TakeExtraTurnNoSchemes,
     EndTurn,
+    /// Playtest (`Do-Over`): restart the current turn from the untap step, clearing the stack and
+    /// resetting turn-scoped counters while keeping already-exiled objects in exile.
+    RestartTurn,
     /// CR 721.2: End the combat phase (remove all attackers/blockers, exile stack, advance to postcombat main).
     EndCombatPhase,
     /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
@@ -1122,6 +1125,33 @@ pub enum PlayerMutation {
         source_object: Box<crate::toolbox::ObjectQuery>,
         chapter: u8,
     },
+    /// Switch `step` between the resolving ability's controller and each selected opponent (`Chronobot`).
+    SwitchStepWithOpponent {
+        step: crate::turn::Step,
+        while_source_on_battlefield: bool,
+    },
+    /// Convert each selected player's hand into an ordered revealed program (`The Grand Calcutron`).
+    HandBecomesProgram,
+    /// Reveal and place the object(s) in `object` into each selected player's program (`The Grand Calcutron`).
+    PlaceInProgram {
+        object: Box<crate::toolbox::ObjectQuery>,
+    },
+    /// Transform cards owned by each selected player that aren't on the battlefield into `replacement` (`Bombardment`).
+    TransformOwnedOffBattlefieldCards {
+        replacement: std::sync::Arc<crate::program::Program>,
+        until_end_of_turn: bool,
+    },
+    /// Initialize (if needed) and deterministically shuffle each selected player's 5-card basic-land whammy deck (`Whammy Burn`).
+    ShuffleWhammyDeck,
+    /// Reveal the next card from each selected player's whammy deck, appending it to `last_moved_objects`;
+    /// sets `last_action_succeeded = !matched_stop && has_more_cards` (`Whammy Burn`).
+    RevealNextWhammyCard { stop_filter: Box<ObjectFilter> },
+    /// Exile cards from the bottom of each selected player's library until `count` cards matching `filter`
+    /// have been exiled or the library is empty (`Memory Test`).
+    ExileFromLibraryBottomUntil {
+        filter: Box<ObjectFilter>,
+        count: u32,
+    },
 }
 
 /// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
@@ -1292,7 +1322,14 @@ impl PlayerMutation {
             Self::RevealRandomFromZoneUntil { zone, .. } => zone.uses_target(),
             Self::ShuffleObjectsFaceDown { objects, .. } => objects.uses_target(),
             Self::CopySagaChapter { source_object, .. } => source_object.uses_target(),
+            Self::PlaceInProgram { object } => object.uses_target(),
             Self::SetGameWinnerWinsMatch
+            | Self::SwitchStepWithOpponent { .. }
+            | Self::HandBecomesProgram
+            | Self::TransformOwnedOffBattlefieldCards { .. }
+            | Self::ShuffleWhammyDeck
+            | Self::RevealNextWhammyCard { .. }
+            | Self::ExileFromLibraryBottomUntil { .. }
             | Self::RedistributeExiledByPriorController { .. }
             | Self::UpdateCounterTrack { .. }
             | Self::EmptyManaPool
@@ -1391,6 +1428,12 @@ impl PlayerMutation {
                 }
                 Ok(())
             }
+            Self::PlaceInProgram { object } => object.validate_vocabulary(vocabulary),
+            Self::RevealNextWhammyCard { stop_filter }
+            | Self::ExileFromLibraryBottomUntil {
+                filter: stop_filter,
+                ..
+            } => stop_filter.validate_vocabulary(vocabulary),
             _ => Ok(()),
         }
     }

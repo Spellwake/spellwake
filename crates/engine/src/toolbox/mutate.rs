@@ -482,6 +482,25 @@ pub enum ObjectStateMarkerOp {
         unused_this_game: bool,
         bind_length: BindingId,
     },
+    /// Convert the counter most recently moved onto a permanent (`Everythingamajig`, `Giant Fan`).
+    /// When `to` is `None`, converts to the counter kind referenced in the recipient's rules text
+    /// (falling back to `+1/+1` if none can be resolved).
+    ConvertLastMovedCounter { to: Option<CounterKind> },
+    /// Cover one unmarked checklist card type matching the triggering spell on selected permanent(s) (`Bucket List`).
+    CoverChecklistTypeFromTrigger,
+    /// Combine an augment card with the first host permanent in `host` (`Zombified`).
+    CombineAugmentOntoHost { host: Box<ObjectQuery> },
+    /// Force a triggered ability of each selected permanent to trigger under `controller`'s control (`Trigger Happy`).
+    /// When `ability_index` is bound to a 1-based integer, triggers that chosen ability; otherwise index 0.
+    TriggerChosenAbility {
+        controller: PlayerSelector,
+        ability_index: Option<BindingId>,
+    },
+    /// Graft the exiled card resolved by `source` as the dynamic back face of selected permanent(s) (`Werewhat`).
+    SetBackFaceFromExiled {
+        source: Box<ObjectQuery>,
+        grant_nightbound: bool,
+    },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -653,12 +672,23 @@ impl ObjectMutation {
                 chosen,
                 ..
             }) => chosen.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::CombineAugmentOntoHost { host }) => {
+                host.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::TriggerChosenAbility { controller, .. }) => {
+                controller.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SetBackFaceFromExiled { source, .. }) => {
+                source.uses_target()
+            }
             Self::StateMarker(
                 ObjectStateMarkerOp::StoreDieResult { .. }
                 | ObjectStateMarkerOp::ChooseRandomDigits { .. }
                 | ObjectStateMarkerOp::CrossOutMatchingDigit
                 | ObjectStateMarkerOp::RetargetPriorExchangeTargetToSelf
-                | ObjectStateMarkerOp::SuspendTurnDurationEffectWhileTapped,
+                | ObjectStateMarkerOp::SuspendTurnDurationEffectWhileTapped
+                | ObjectStateMarkerOp::ConvertLastMovedCounter { .. }
+                | ObjectStateMarkerOp::CoverChecklistTypeFromTrigger,
             ) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
@@ -962,7 +992,10 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget
-                | ObjectStateMarkerOp::StoreDieResult { .. },
+                | ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::ConvertLastMovedCounter { .. }
+                | ObjectStateMarkerOp::CoverChecklistTypeFromTrigger
+                | ObjectStateMarkerOp::TriggerChosenAbility { .. },
             ) => Ok(()),
             Self::StateMarker(ObjectStateMarkerOp::ExileHaunting { target }) => {
                 target.validate_vocabulary(vocabulary)
@@ -988,6 +1021,12 @@ impl ObjectMutation {
                 controller,
                 ..
             }) => controller.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::CombineAugmentOntoHost { host }) => {
+                host.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::SetBackFaceFromExiled { source, .. }) => {
+                source.validate_vocabulary(vocabulary)
+            }
             Self::StateMarker(
                 ObjectStateMarkerOp::ChooseRandomDigits { .. }
                 | ObjectStateMarkerOp::CrossOutMatchingDigit

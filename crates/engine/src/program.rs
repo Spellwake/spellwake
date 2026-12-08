@@ -13669,6 +13669,32 @@ impl PrintingMetadata {
             .any(|w| w == "counter" || w == "counters")
     }
 
+    /// Return the first counter kind explicitly named in this card's printed rules text
+    /// (`Everythingamajig`, `Giant Fan`), if any can be resolved to a [`crate::effects::CounterKind`].
+    #[must_use]
+    pub fn referenced_counter_kind(&self) -> Option<crate::effects::CounterKind> {
+        let text = self.rules_text.as_deref()?;
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        for (idx, tok) in tokens.iter().enumerate() {
+            let clean = tok
+                .trim_matches(|c: char| {
+                    !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
+                })
+                .to_ascii_lowercase();
+            if (clean == "counter" || clean == "counters") && idx > 0 {
+                let prev = tokens[idx - 1]
+                    .trim_matches(|c: char| {
+                        !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
+                    })
+                    .to_ascii_lowercase();
+                if let Some(kind) = crate::effects::CounterKind::from_oracle_label(&prev) {
+                    return Some(kind);
+                }
+            }
+        }
+        None
+    }
+
     /// Case-insensitive check for an art tag (e.g. `"tree"`, `"hat"`).
     #[must_use]
     pub fn has_art_tag(&self, tag: &str) -> bool {

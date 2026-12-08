@@ -15,7 +15,7 @@ mod ordering;
 #[cfg(test)]
 pub(crate) mod private_qualification;
 mod static_rules;
-mod text;
+pub(crate) mod text;
 pub(crate) use text::rewrite_program as rewrite_program_creature_types;
 pub(crate) use text::rewrite_selector_creature_type;
 mod types;
@@ -231,6 +231,26 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
 }
 
+/// Off-battlefield card replacement transform (`Bombardment`: until EOT, cards you own not on the
+/// battlefield become a specified spell/card program).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OffBattlefieldCardTransform {
+    pub(crate) owner: SeatId,
+    pub(crate) replacement: std::sync::Arc<crate::program::Program>,
+    pub(crate) until_end_of_turn: bool,
+}
+
+/// Active step-swap between two seats (`Chronobot`: switch upkeep steps with target opponent
+/// for as long as source remains on the battlefield).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StepSwapEntry {
+    pub(crate) source: ObjectId,
+    pub(crate) step: crate::turn::Step,
+    pub(crate) player_a: SeatId,
+    pub(crate) player_b: SeatId,
+    pub(crate) while_source_on_battlefield: bool,
+}
+
 /// Heap-boxed extended choice/tracking state attached to [`CharacteristicState`] to keep
 /// `CharacteristicState` and `GameState` stack frames compact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -262,6 +282,24 @@ pub(crate) struct ExtendedCharacteristicState {
     pub(crate) player_names: BTreeMap<SeatId, String>,
     /// Tabletop Honor System: objects currently hidden from opponents (`Entirely Normal Armchair`).
     pub(crate) tabletop_hidden_objects: BTreeSet<ObjectId>,
+    /// Dynamic back-face programs grafted onto transforming permanents (`Werewhat`).
+    pub(crate) dynamic_back_faces: BTreeMap<ObjectId, std::sync::Arc<crate::program::Program>>,
+    /// Active off-battlefield owned-card characteristic transforms (`Bombardment`).
+    pub(crate) off_battlefield_transforms: Vec<OffBattlefieldCardTransform>,
+    /// Seats whose hands have been converted into ordered revealed programs (`The Grand Calcutron`).
+    pub(crate) program_hands: BTreeSet<SeatId>,
+    /// Active turn-step swaps between two seats (`Chronobot`).
+    pub(crate) step_swaps: Vec<StepSwapEntry>,
+    /// Per-seat 5-card basic-land whammy decks (`Whammy Burn`).
+    pub(crate) whammy_decks: BTreeMap<SeatId, Vec<ObjectId>>,
+    /// Per-seat reveal cursor into `whammy_decks` during a reveal-until-stop sequence (`Whammy Burn`).
+    pub(crate) whammy_reveal_cursor: BTreeMap<SeatId, usize>,
+    /// Turn-start card zone snapshot for `TurnFlowOp::RestartTurn` (`Do-Over`).
+    pub(crate) turn_start_card_zones: BTreeMap<CardId, ObjectZone>,
+    /// Turn-start player life snapshot for `TurnFlowOp::RestartTurn` (`Do-Over`).
+    pub(crate) turn_start_life: BTreeMap<SeatId, RulesInteger>,
+    /// Turn number for which `turn_start_card_zones` / `turn_start_life` were captured.
+    pub(crate) turn_start_snapshot_turn: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2079,6 +2117,13 @@ impl CharacteristicState {
         physical: &'a crate::object_identity::GameObject,
         programs: &'a BTreeMap<CardId, crate::program::Program>,
     ) -> Option<(&'a crate::program::Program, Option<CharacteristicTimestamp>)> {
+        if physical.zone() == ObjectZone::Battlefield
+            && physical.transformed()
+            && physical.face_down().is_none()
+            && let Some(back) = self.ext.dynamic_back_faces.get(&physical.id())
+        {
+            return Some((back.as_ref(), None));
+        }
         let original = physical.base_program(programs)?;
         if physical.zone() == ObjectZone::Exile && self.foretold.contains_key(&physical.id()) {
             static CONCEALED: std::sync::LazyLock<crate::program::Program> =
@@ -2107,7 +2152,53 @@ impl CharacteristicState {
                 self.object_timestamps.get(&physical.id()).copied(),
             ));
         }
+        if physical.zone() == ObjectZone::Battlefield
+            && physical.transformed()
+            && let Some(back) = self.ext.dynamic_back_faces.get(&physical.id())
+        {
+            return Some((back.as_ref(), None));
+        }
+        if physical.zone() != ObjectZone::Battlefield
+            && let Some(transform) = self
+                .ext
+                .off_battlefield_transforms
+                .iter()
+                .rev()
+                .find(|t| t.owner == physical.owner())
+        {
+            return Some((transform.replacement.as_ref(), None));
+        }
         Some((original, None))
+    }
+
+    /// Resolve the seat that actually takes `step` on `active`'s turn, honoring active
+    /// `StepSwapEntry` registrations (`Chronobot`).
+    #[must_use]
+    pub(crate) fn effective_step_player(
+        &self,
+        step: crate::turn::Step,
+        active: SeatId,
+        cards: &GameObjects,
+    ) -> SeatId {
+        let mut seat = active;
+        for entry in &self.ext.step_swaps {
+            if entry.step != step {
+                continue;
+            }
+            if entry.while_source_on_battlefield
+                && cards
+                    .get(entry.source)
+                    .is_none_or(|o| o.zone() != ObjectZone::Battlefield)
+            {
+                continue;
+            }
+            if seat == entry.player_a {
+                seat = entry.player_b;
+            } else if seat == entry.player_b {
+                seat = entry.player_a;
+            }
+        }
+        seat
     }
     /// World-aware copiable definition check that also enforces live `ResolvedDuration`
     /// predicates (such as `WhileTargetTapped` on Zygon Infiltrator) on Layer 1 copy effects.
@@ -2117,6 +2208,13 @@ impl CharacteristicState {
         cards: &GameObjects,
         programs: &'a BTreeMap<CardId, crate::program::Program>,
     ) -> Option<(&'a crate::program::Program, Option<CharacteristicTimestamp>)> {
+        if physical.zone() == ObjectZone::Battlefield
+            && physical.transformed()
+            && physical.face_down().is_none()
+            && let Some(back) = self.ext.dynamic_back_faces.get(&physical.id())
+        {
+            return Some((back.as_ref(), None));
+        }
         let original = physical.base_program(programs)?;
         if physical.zone() == ObjectZone::Exile && self.foretold.contains_key(&physical.id()) {
             return self.copiable_definition(physical, programs);
@@ -2139,6 +2237,22 @@ impl CharacteristicState {
                 program.as_ref(),
                 self.object_timestamps.get(&physical.id()).copied(),
             ));
+        }
+        if physical.zone() == ObjectZone::Battlefield
+            && physical.transformed()
+            && let Some(back) = self.ext.dynamic_back_faces.get(&physical.id())
+        {
+            return Some((back.as_ref(), None));
+        }
+        if physical.zone() != ObjectZone::Battlefield
+            && let Some(transform) = self
+                .ext
+                .off_battlefield_transforms
+                .iter()
+                .rev()
+                .find(|t| t.owner == physical.owner())
+        {
+            return Some((transform.replacement.as_ref(), None));
         }
         Some((original, None))
     }
@@ -2974,6 +3088,9 @@ impl CharacteristicState {
         for id in std::mem::take(&mut self.until_eot_entry_copies) {
             self.entry_copies.remove(&id);
         }
+        self.ext
+            .off_battlefield_transforms
+            .retain(|t| !t.until_end_of_turn);
         let active_attackers = self
             .attacking_creatures_this_turn
             .get(&active)

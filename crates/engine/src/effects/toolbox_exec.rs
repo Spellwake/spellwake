@@ -422,6 +422,7 @@ impl EffectWindow {
                         }) else {
                             continue;
                         };
+                        let is_stack_spell = card.zone() == ObjectZone::Stack;
                         let owner = card.owner();
                         let parts = self.materialize_resolved_parts(
                             entry,
@@ -432,6 +433,35 @@ impl EffectWindow {
                         )?;
                         if parts.0.is_empty() {
                             continue;
+                        }
+                        if is_stack_spell {
+                            for part in &parts.0 {
+                                if let crate::characteristics::ResolvedPart::WordTextChange(
+                                    crate::characteristics::WordTextChange::AdjustNumber { delta },
+                                ) = part
+                                {
+                                    let d = RulesInteger::from(i64::from(*delta));
+                                    let matching_entries: Vec<StackEntryId> = self
+                                        .window
+                                        .entries()
+                                        .iter()
+                                        .filter(|se| {
+                                            matches!(se.kind(), StackKind::CardSpell(id) if *id == obj_id)
+                                        })
+                                        .map(|se| se.id())
+                                        .collect();
+                                    for se_id in matching_entries {
+                                        if let Some(super::StackPayload::Instructions(payload)) =
+                                            self.payloads.get_mut(&se_id)
+                                        {
+                                            crate::characteristics::text::adjust_first_number_in_body(
+                                                &mut payload.body,
+                                                &d,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
                         }
                         self.modify_objects_for_duration(
                             entry,

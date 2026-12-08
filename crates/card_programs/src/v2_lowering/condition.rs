@@ -168,7 +168,9 @@ const fn opponent_zone_to_value_zone(zone: v2::ZoneKind) -> Option<ValueZone> {
     match zone {
         v2::ZoneKind::Battlefield => Some(ValueZone::Battlefield),
         v2::ZoneKind::Graveyard => Some(ValueZone::Graveyard(ResolvingPlayer::Controller)),
-        v2::ZoneKind::Hand => Some(ValueZone::Hand(ResolvingPlayer::Controller)),
+        v2::ZoneKind::Hand | v2::ZoneKind::Program => {
+            Some(ValueZone::Hand(ResolvingPlayer::Controller))
+        }
         v2::ZoneKind::Library => Some(ValueZone::Library(ResolvingPlayer::Controller)),
         v2::ZoneKind::Exile => Some(ValueZone::Exile(Some(ResolvingPlayer::Controller))),
         v2::ZoneKind::CommandZone
@@ -179,7 +181,6 @@ const fn opponent_zone_to_value_zone(zone: v2::ZoneKind) -> Option<ValueZone> {
         | v2::ZoneKind::BoosterPack
         | v2::ZoneKind::Ante
         | v2::ZoneKind::Sideboard
-        | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
         | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
         | v2::ZoneKind::WhammyDeck => None,
@@ -6153,8 +6154,20 @@ pub(crate) fn lower_resolution_condition(
                 LoweringError::Unsupported("v2:cond:wave3-player-choice-condition"),
             ))
         }
+        v2::ConditionExpr::ZoneCardCount { zone, op, value } => {
+            let vz = crate::v2_lowering::atoms::lower_value_zone(*zone, ctx)?;
+            let rhs = crate::v2_lowering::value::lower_value_expr(value, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::Count {
+                    zone: vz,
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                    controller_scope: None,
+                },
+                comparison: crate::v2_lowering::atoms::lower_compare_op(*op),
+                right: rhs,
+            })
+        }
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
-        | v2::ConditionExpr::ZoneCardCount { .. }
         | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors => Err(
             LoweringError::Unsupported("v2:cond:wave3-player-choice-condition"),
         ),
@@ -6312,8 +6325,14 @@ pub(crate) fn lower_resolution_condition(
                 },
             )))
         }
+        v2::ConditionExpr::AllChecklistItemsMarked { .. } => {
+            let subject = lower_value_object_ref(&v2::SubjectRef::SelfObject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::ObjectStat {
+                subject,
+                stat: ObjectStatKind::ChecklistAllMarked,
+            }))
+        }
         v2::ConditionExpr::ChosenFaceDownCardIsSelf
-        | v2::ConditionExpr::AllChecklistItemsMarked { .. }
         | v2::ConditionExpr::RolledAnyOtherTotal
         | v2::ConditionExpr::RolledNotedTotal
         | v2::ConditionExpr::NamedCardsCorrectly

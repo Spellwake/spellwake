@@ -2250,6 +2250,9 @@ struct ResolutionResults {
     last_die_roll: Option<RulesInteger>,
     last_die_rolls: Vec<u16>,
     last_die_roll_history: Vec<(u16, u16)>,
+    /// `(destination_object, counter_kind)` recorded by the most recent `CounterOp::Move`
+    /// (`Everythingamajig`, `Giant Fan`).
+    last_moved_counter: Option<(ObjectId, CounterKind)>,
     die_roll_ready: bool,
     die_roll_ignore_chosen: usize,
     die_roll_reroll_index: Option<usize>,
@@ -2360,6 +2363,7 @@ impl Default for ResolutionResults {
             last_die_roll: None,
             last_die_rolls: Vec::new(),
             last_die_roll_history: Vec::new(),
+            last_moved_counter: None,
             die_roll_ready: false,
             die_roll_ignore_chosen: 0,
             die_roll_reroll_index: None,
@@ -3539,6 +3543,19 @@ impl EffectWindow {
             crank_counters: BTreeMap::new(),
             choice_history: Vec::new(),
         };
+        result.characteristics.ext.turn_start_snapshot_turn = Some(1);
+        result.characteristics.ext.turn_start_card_zones = result
+            .window
+            .cards()
+            .iter()
+            .filter_map(|c| c.card_id().map(|cid| (cid, c.zone())))
+            .collect();
+        result.characteristics.ext.turn_start_life = result
+            .window
+            .participants()
+            .iter()
+            .filter_map(|&seat| result.life.get(seat).map(|l| (seat, l.clone())))
+            .collect();
         if let Some(ae) = &result.archenemy {
             result.characteristics.active_ongoing_schemes = Some(
                 ae.ongoing_schemes()
@@ -10160,6 +10177,18 @@ impl EffectWindow {
             .ok_or(EffectError::UnknownObject)?;
         if source.zone() != ObjectZone::Hand(actor) && !permitted_outside_hand {
             return Err(EffectError::NotOwnHand);
+        }
+        if source.zone() == ObjectZone::Hand(actor)
+            && self.characteristics.ext.program_hands.contains(&actor)
+            && self
+                .window
+                .cards()
+                .iter()
+                .find(|c| c.zone() == ObjectZone::Hand(actor))
+                .map(GameObject::id)
+                != Some(source.id())
+        {
+            return Err(EffectError::InvalidCastResource);
         }
         let front_program = source
             .card_id()
