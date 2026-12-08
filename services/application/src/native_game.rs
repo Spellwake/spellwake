@@ -28,6 +28,7 @@ pub use events::PreparedNativeEvent;
 mod handles;
 mod initial_source;
 mod input_codec;
+pub mod legal_surface;
 pub mod preparation_source;
 mod projection;
 mod results;

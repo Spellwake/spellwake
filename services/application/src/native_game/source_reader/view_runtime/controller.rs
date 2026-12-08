@@ -1,7 +1,7 @@
 //! Possessed-controller live View composition, with final local and SQL refresh.
 use super::*;
 use crate::{
-    ai_runtime::{PriorityAffordances, SeatKnowledgeView, probe_priority_affordances},
+    ai_runtime::{PriorityAffordances, SeatKnowledgeView},
     controller_possession::{ControllerSecretStore, PossessedController},
     native_game::NativeCastBatchError,
     player_wire::{PlayerAction, PlayerCommand, PlayerCommandAck, PlayerSnapshot},
@@ -115,8 +115,14 @@ impl NativeGameRuntime {
                 &metadata,
                 &display,
             )?;
+            // Reuse the authoritative LegalActionSurface already computed during view
+            // projection (`populate_cast_offers`) — zero duplicate probing on the same scope.
             let affordances = if include_basic_actions {
-                probe_priority_affordances(issued.view().scope(), issued.view().snapshot())
+                issued
+                    .view()
+                    .legal_surface()
+                    .map(PriorityAffordances::from_legal_surface)
+                    .unwrap_or_default()
             } else {
                 PriorityAffordances::default()
             };
@@ -197,7 +203,7 @@ impl NativeGameRuntime {
         )
     }
 
-    /// Atomically pre-validate a mana-and-cast batch (0..=8 mana activations followed by
+    /// Atomically pre-validate a mana-and-cast batch (0..=32 mana activations followed by
     /// one cast) against the current owned checkpoint before committing each validated step.
     /// If any step in the batch is illegal, zero mana activations are committed.
     /// # Errors
