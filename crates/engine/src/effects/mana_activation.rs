@@ -3149,6 +3149,28 @@ impl EffectWindow {
                     },
                 )?;
             }
+            crate::program::TemporaryInstantAction::ReturnCapturedObjectToOwnersHand => {
+                let captured_obj = active
+                    .resolved_objects
+                    .iter()
+                    .copied()
+                    .next()
+                    .or(match active.target {
+                        Some(TargetRef::Object(id)) => Some(id),
+                        _ => None,
+                    });
+                let Some(obj_id) = captured_obj else {
+                    return Err(EffectError::ActivationConditionNotMet);
+                };
+                let Some(card) = next.window.cards().get(obj_id) else {
+                    return Err(EffectError::ActivationConditionNotMet);
+                };
+                if card.owner() != actor {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+                let _ = next.move_zone_op_batch(&[(obj_id, ObjectDestination::Hand)])?;
+                next.temporary_rules.retain(|r| r.id != active.id);
+            }
         }
         Ok(RulesTransition::new(next, (), append))
     }

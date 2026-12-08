@@ -1045,6 +1045,41 @@ pub enum PlayerMutation {
         include_libraries: bool,
         include_graveyards: bool,
     },
+    /// Mark that the player who wins this game also wins the match (`Snap Judgment`).
+    SetGameWinnerWinsMatch,
+    /// Clear commander designation on all commanders owned by each selected player except `keep` (`You're in Command`).
+    RemoveOtherCommanders {
+        keep: Box<crate::toolbox::ObjectQuery>,
+    },
+    /// Randomly redistribute cards in `exiled_binding` to players matching their prior controlled counts
+    /// and return them to the battlefield under each recipient's control (`Gerrymandering`).
+    RedistributeExiledByPriorController {
+        exiled_binding: crate::toolbox::BindingId,
+    },
+    /// Scan `zone`, reveal cards at random via `EntropyTape` until one matches `until_filter`,
+    /// and bind the matching card to `bind_found` (`Wormhole Warp`).
+    RevealRandomFromZoneUntil {
+        zone: Box<crate::toolbox::QueryZone>,
+        until_filter: Box<ObjectFilter>,
+        bind_found: crate::toolbox::BindingId,
+    },
+    /// Turn selected permanents face down and shuffle their order via `EntropyTape` (`Jalum Grifter`).
+    ShuffleObjectsFaceDown {
+        objects: Box<crate::toolbox::ObjectQuery>,
+        bind_shuffled: crate::toolbox::BindingId,
+    },
+    /// Move or reset a named counter on a printed track and emit `RulesOccurrence::CounterTrackMoved` (`Water Gun Balloon Game`).
+    UpdateCounterTrack {
+        counter_type: String,
+        steps: i32,
+        set_position: Option<String>,
+        reset_all: bool,
+    },
+    /// Copy chapter `chapter` of the Saga card in `source_object` onto the stack under the selected player's control (`The Many Deeds of Belzenlok`).
+    CopySagaChapter {
+        source_object: Box<crate::toolbox::ObjectQuery>,
+        chapter: u8,
+    },
 }
 
 /// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
@@ -1205,7 +1240,14 @@ impl PlayerMutation {
                 contenders.uses_target()
             }
             Self::ExchangeControlAndZones { other, .. } => other.uses_target(),
-            Self::EmptyManaPool
+            Self::RemoveOtherCommanders { keep } => keep.uses_target(),
+            Self::RevealRandomFromZoneUntil { zone, .. } => zone.uses_target(),
+            Self::ShuffleObjectsFaceDown { objects, .. } => objects.uses_target(),
+            Self::CopySagaChapter { source_object, .. } => source_object.uses_target(),
+            Self::SetGameWinnerWinsMatch
+            | Self::RedistributeExiledByPriorController { .. }
+            | Self::UpdateCounterTrack { .. }
+            | Self::EmptyManaPool
             | Self::SetNamedChoice { .. }
             | Self::SwapNamedChoice { .. }
             | Self::PlaneswalkRevealUntil { .. }

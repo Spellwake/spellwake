@@ -2253,6 +2253,10 @@ impl CharacteristicState {
             entry.push((sides, val));
         }
     }
+    /// Clear all stored die roll results on `object`.
+    pub(crate) fn clear_stored_die_results(&mut self, object: ObjectId) {
+        self.stored_die_results.remove(&object);
+    }
     /// Replace the stored die roll value at `index` on `object` in place, preserving its die size.
     pub(crate) fn replace_stored_die_result(&mut self, object: ObjectId, index: usize, value: u16) {
         if let Some(slot) = self

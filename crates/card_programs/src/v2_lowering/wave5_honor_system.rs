@@ -2594,6 +2594,520 @@ pub(crate) fn lower_wave5_effect(
             effect::lower_effects_into(body, acc, ctx)
         }
 
+        _ => lower_effect_wave5_round3(eff, acc, ctx),
+    }
+}
+
+#[inline(never)]
+fn lower_effect_wave5_round3(
+    eff: &v2::Effect,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    match eff {
+        v2::Effect::GameWinnerWinsMatch => {
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::SetGameWinnerWinsMatch,
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::RemoveOtherCommanders(player) => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let keep = if ctx.has_object_target {
+                ObjectQuery::Targets
+            } else {
+                ObjectQuery::Source
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::RemoveOtherCommanders {
+                    keep: Box::new(keep),
+                },
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::RedistributeExiledCardsRandomlyByPriorController { .. } => {
+            let Some(exiled_binding) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::RedistributeExiledByPriorController { exiled_binding },
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::RevealFromZoneUntil {
+            actor,
+            zone,
+            at_random: _,
+            until_filter,
+        } => {
+            let ps = atoms::lower_player_ref(*actor, acc, ctx)?;
+            let qz = atoms::lower_zone_ref(*zone, acc, ctx)?;
+            let flt = filter::lower_object_filter(until_filter, ctx)?;
+            let found_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::RevealRandomFromZoneUntil {
+                    zone: Box::new(qz),
+                    until_filter: Box::new(flt),
+                    bind_found: found_slot,
+                },
+            ))));
+            ctx.last_moved_binding = Some(found_slot);
+            Ok(())
+        }
+
+        v2::Effect::Ransom(subject) => {
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let exiled_slot = ctx.alloc_binding()?;
+            let mut exile_spec = ZoneOpSpec::move_all(query, EngineZoneDest::exile());
+            exile_spec.bind_moved = Some(exiled_slot);
+            acc.push(Instruction::ZoneOp(Box::new(exile_spec)));
+            let mana_cost = spellwake_engine::mana::ManaCost::generic(3.into());
+            let mut ransom_rule = ApplyContinuousSpec::temporary_rule(
+                spellwake_engine::program::TemporaryRuleKind::PayCostAnyTimeAsInstant {
+                    players: AffectedPlayers::EachPlayer,
+                    mana_cost,
+                    action: spellwake_engine::program::TemporaryInstantAction::ReturnCapturedObjectToOwnersHand,
+                },
+                ResolvedDuration::NoStatedDuration,
+            );
+            ransom_rule.selector = Some(ObjectQuery::Bound(exiled_slot));
+            acc.push(Instruction::ApplyContinuous(Box::new(ransom_rule)));
+            ctx.last_moved_binding = Some(exiled_slot);
+            Ok(())
+        }
+
+        v2::Effect::ExileHaunting {
+            subject,
+            target,
+            duration: _,
+        } => {
+            let src_query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let tgt_query = atoms::lower_subject_to_query(target, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                src_query,
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::ExileHaunting {
+                        target: Box::new(tgt_query),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::SwitchHandWithBattlefield {
+            player,
+            filter,
+            include_self: _,
+        } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let flt = filter::lower_object_filter(filter, ctx)?;
+            let hand_slot = ctx.alloc_binding()?;
+            let bf_slot = ctx.alloc_binding()?;
+            let mut pick_hand = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Hand(Box::new(ps.clone())),
+                    filter: Box::new(flt),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                },
+                EngineZoneDest::None,
+            );
+            pick_hand.selection = ZoneSelection::Prompt {
+                chooser: ps.clone(),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            };
+            pick_hand.bind_moved = Some(hand_slot);
+            acc.push(Instruction::ZoneOp(Box::new(pick_hand)));
+            let mut pick_bf = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::BattlefieldControlledBy(Box::new(ps.clone())),
+                    filter: Box::new(flt),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                },
+                EngineZoneDest::None,
+            );
+            pick_bf.selection = ZoneSelection::Prompt {
+                chooser: ps,
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            };
+            pick_bf.bind_moved = Some(bf_slot);
+            acc.push(Instruction::ZoneOp(Box::new(pick_bf)));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Bound(hand_slot),
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::SwitchHandWithBattlefield {
+                        battlefield_object: Box::new(ObjectQuery::Bound(bf_slot)),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::StoreDieRollResultOnSource => {
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Source,
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::StoreDieResult {
+                        clear_first: false,
+                        install_latest: true,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::UninstallAllDieResultsFromSource => {
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Source,
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::StoreDieResult {
+                        clear_first: true,
+                        install_latest: false,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::InstallDieRollResultOnSource => {
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Source,
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::StoreDieResult {
+                        clear_first: false,
+                        install_latest: true,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::PutCounterOnTrackPosition {
+            counter_type,
+            owner,
+            position,
+            reset_all,
+        } => {
+            let ps = match owner {
+                Some(p) => atoms::lower_player_ref(*p, acc, ctx)?,
+                None => PlayerSelector::Group(AffectedPlayers::EachPlayer),
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::UpdateCounterTrack {
+                    counter_type: counter_type.clone(),
+                    steps: 0,
+                    set_position: Some(position.clone()),
+                    reset_all: *reset_all,
+                },
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::MoveCounterOnTrack {
+            counter_type,
+            owner,
+            direction,
+            steps,
+        } => {
+            let ps = match owner {
+                Some(p) => atoms::lower_player_ref(*p, acc, ctx)?,
+                None => PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            };
+            let signed_steps = match direction {
+                v2::CounterTrackDirection::Up | v2::CounterTrackDirection::Right => {
+                    i32::from(*steps)
+                }
+                v2::CounterTrackDirection::Down | v2::CounterTrackDirection::Left => {
+                    -i32::from(*steps)
+                }
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::UpdateCounterTrack {
+                    counter_type: counter_type.clone(),
+                    steps: signed_steps,
+                    set_position: None,
+                    reset_all: false,
+                },
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::ShuffleObjectsFaceDown { subjects } => {
+            let mut queries = Vec::with_capacity(subjects.len());
+            for s in subjects {
+                queries.push(atoms::lower_subject_to_query(s, acc, ctx)?);
+            }
+            let combined = if queries.len() == 1 {
+                queries.pop().unwrap()
+            } else {
+                ObjectQuery::Union(queries)
+            };
+            let shuffled_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::ShuffleObjectsFaceDown {
+                    objects: Box::new(combined),
+                    bind_shuffled: shuffled_slot,
+                },
+            ))));
+            ctx.last_moved_binding = Some(shuffled_slot);
+            Ok(())
+        }
+
+        v2::Effect::TurnFaceDownCardsUp => {
+            let query = ctx
+                .last_moved_binding
+                .map(ObjectQuery::Bound)
+                .unwrap_or(ObjectQuery::Source);
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query,
+                EngineObjectMutation::Orientation(
+                    spellwake_engine::toolbox::OrientationOp::TurnFaceUp,
+                ),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::CopyChapterAbility { object, chapter } => {
+            let obj_query = atoms::lower_subject_to_query(object, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::CopySagaChapter {
+                    source_object: Box::new(obj_query),
+                    chapter: *chapter,
+                },
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::LicidAttachWithStatic {
+            granted_static,
+            end_cost,
+        } => {
+            let v2::Cost::Mana(mc) = end_cost else {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            };
+            let (mana_cost, x_count, hybrids) = atoms::lower_mana_cost(mc)?;
+            if x_count != 0 || !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            let granted_parts = match granted_static.as_ref() {
+                v2::StaticAbility::GrantKeywords {
+                    keywords,
+                    condition: None,
+                    ..
+                } if !keywords.is_empty() => {
+                    let mut kws = Vec::new();
+                    for kw in keywords {
+                        kws.extend(atoms::lower_keyword_abilities(kw, ctx)?);
+                    }
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
+                        spellwake_engine::characteristics::AbilityChange::grant_keywords(kws),
+                    )])
+                }
+                _ => return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+            };
+            acc.register_target(BodyTarget::SINGLE_CREATURE, v2::TargetCount::Exact(1))?;
+            ctx.has_object_target = true;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Targets,
+                EngineObjectMutation::Attach(spellwake_engine::toolbox::AttachOp::Licid {
+                    end_cost: mana_cost,
+                }),
+            ))));
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    ObjectQuery::Targets,
+                    granted_parts,
+                    ResolvedDuration::WhileTargetEnchanted,
+                ),
+            )));
+            Ok(())
+        }
+
+        v2::Effect::AmbiguityCounterOrAddCounter { player } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let choice_slot = ctx.alloc_binding()?;
+            let counter_branch = ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::ScheduleDelayedEventTrigger {
+                    trigger: Box::new(TriggerSpec::new(TriggerEvent::SpellCast {
+                        filter: spellwake_engine::program::SpellFilter::any(),
+                        caster: TriggerPlayerScope::Relation(
+                            spellwake_engine::program::PlayerRelation::AnyParticipant,
+                        ),
+                        self_cast: false,
+                        include_copy: false,
+                        min_mana_value: None,
+                    })),
+                    extra_triggers: Vec::new(),
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec {
+                                target: spellwake_engine::toolbox::StackTargetSelector::Triggering,
+                                op: spellwake_engine::toolbox::StackOpKind::Counter {
+                                    destination:
+                                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                                    ward_source: false,
+                                },
+                            },
+                        ))],
+                    )),
+                    expires: ResolvedDuration::NoStatedDuration,
+                    once: true,
+                    bind_target: false,
+                    bind_player_target: false,
+                    bind_objects: None,
+                    bind_env_objects: Vec::new(),
+                }],
+            );
+            let chosen_perm = ctx.alloc_binding()?;
+            let mut pick_perm = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                },
+                EngineZoneDest::None,
+            );
+            pick_perm.selection = ZoneSelection::Prompt {
+                chooser: ps.clone(),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            };
+            pick_perm.bind_moved = Some(chosen_perm);
+            let add_counter_branch = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::ZoneOp(Box::new(pick_perm)),
+                    Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Bound(chosen_perm),
+                        EngineObjectMutation::Counters(
+                            spellwake_engine::toolbox::CounterOp::EachKind(
+                                spellwake_engine::toolbox::EachCounterKindOp::AddOneChosenPresent,
+                            ),
+                        ),
+                    ))),
+                ],
+            );
+            let decline_branch = ExecutableBody::new(BodyTarget::None, Vec::new());
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Options {
+                    labels: vec![
+                        "Counter the next spell played".to_owned(),
+                        "Put an additional counter on a permanent".to_owned(),
+                        "Decline".to_owned(),
+                    ],
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                    secret: false,
+                    dynamic_count: None,
+                    exclude_used_on_source: false,
+                },
+                category: ChoiceCategory::Modal,
+                bind_to: choice_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: vec![counter_branch, add_counter_branch, decline_branch],
+            })));
+            Ok(())
+        }
+
+        v2::Effect::NamedCardSpellEffect { card_name } => match card_name.trim() {
+            "Rampant Growth" => {
+                let controller = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+                let basic_land = filter::lower_object_filter(
+                    &v2::ObjectFilter {
+                        all_types: spellwake_oracle_compiler::ast::CardTypeMask::LAND,
+                        required_supertypes: spellwake_oracle_compiler::ast::SupertypeMask::BASIC,
+                        ..v2::ObjectFilter::default()
+                    },
+                    ctx,
+                )?;
+                let mut search = ZoneOpSpec::move_all(
+                    ObjectQuery::ZoneScan {
+                        zone: QueryZone::Library(Box::new(controller.clone())),
+                        filter: Box::new(basic_land),
+                        slice: spellwake_engine::toolbox::QuerySlice::All,
+                    },
+                    EngineZoneDest::Battlefield {
+                        controller: ZoneController::Player(Box::new(controller.clone())),
+                        tapped: true,
+                        attacking: false,
+                        transformed: false,
+                        face_down: None,
+                        entering_counters: Vec::new(),
+                        attach_to: None,
+                    },
+                );
+                search.selection = ZoneSelection::Prompt {
+                    chooser: controller.clone(),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: ChoiceCategory::Search,
+                    hidden: false,
+                };
+                search.shuffle_library = Some(controller);
+                acc.push(Instruction::ZoneOp(Box::new(search)));
+                Ok(())
+            }
+            "Giant Growth" => {
+                acc.register_target(BodyTarget::SINGLE_CREATURE, v2::TargetCount::Exact(1))?;
+                ctx.has_object_target = true;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::resolved_parts(
+                        ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
+                            power: RulesInteger::from(3),
+                            toughness: RulesInteger::from(3),
+                        })]),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                )));
+                Ok(())
+            }
+            "Regrowth" => {
+                acc.register_target(
+                    BodyTarget::Object {
+                        zone: spellwake_engine::program::TargetZone::OwnGraveyard,
+                        filter: EngineObjectFilter::any(),
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+                ctx.has_object_target = true;
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    ObjectQuery::Targets,
+                    EngineZoneDest::Hand,
+                ))));
+                Ok(())
+            }
+            _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+        },
+
         // All other complex wave5 variants stay strictly fail-closed until dedicated engine
         // primitives exist (zero semantic proxies, zero write-only state tracks).
         _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),

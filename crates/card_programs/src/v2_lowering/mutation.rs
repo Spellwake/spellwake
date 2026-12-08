@@ -3942,9 +3942,11 @@ fn lower_player_mutation_inner(
             new_target,
         } => {
             require_instant_duration(duration, "v2:retarget-unexpected-duration")?;
-            if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported("v2:retarget-non-controller"));
-            }
+            let retarget_chooser = if player == v2::PlayerRef::You {
+                None
+            } else {
+                Some(atoms::lower_resolving_player(player, acc, ctx)?)
+            };
             let (
                 lowered_new_target,
                 lowered_new_target_player,
@@ -4045,7 +4047,7 @@ fn lower_player_mutation_inner(
                             new_target: lowered_new_target,
                             new_target_player: lowered_new_target_player,
                             new_target_player_only,
-                            chooser: None,
+                            chooser: retarget_chooser,
                             suppress_trigger_source_name: None,
                         },
                     })));
@@ -4067,7 +4069,7 @@ fn lower_player_mutation_inner(
                             new_target: lowered_new_target,
                             new_target_player: lowered_new_target_player,
                             new_target_player_only,
-                            chooser: None,
+                            chooser: retarget_chooser,
                             suppress_trigger_source_name: None,
                         },
                     })));
@@ -4243,7 +4245,7 @@ fn lower_player_mutation_inner(
                     new_target: lowered_new_target,
                     new_target_player: lowered_new_target_player,
                     new_target_player_only,
-                    chooser: None,
+                    chooser: retarget_chooser,
                     suppress_trigger_source_name: None,
                 },
             })));
@@ -5510,10 +5512,37 @@ fn lower_player_mutation_inner(
             ))));
             Ok(())
         }
+        v2::PlayerMutation::TurnedToStone => {
+            let dur = atoms::lower_duration(duration)?;
+            let players = atoms::lower_affected_players(player, acc, ctx)?;
+            for rule in [
+                TemporaryRuleKind::TemporaryPlayerRestriction {
+                    players,
+                    kind: spellwake_engine::program::TempPlayerRestrictionKind::CantAttack,
+                },
+                TemporaryRuleKind::TemporaryPlayerRestriction {
+                    players,
+                    kind: spellwake_engine::program::TempPlayerRestrictionKind::CantBlock,
+                },
+                TemporaryRuleKind::CantCastSpells {
+                    players,
+                    zone: None,
+                    filter: None,
+                },
+                TemporaryRuleKind::CantActivateAbilities {
+                    players,
+                    nonmana_only: false,
+                },
+            ] {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(rule, dur.clone()),
+                )));
+            }
+            Ok(())
+        }
         v2::PlayerMutation::PlaneswalkTo { .. }
         | v2::PlayerMutation::TriggerChaosOn { .. }
-        | v2::PlayerMutation::ChooseAdditionalMode
-        | v2::PlayerMutation::TurnedToStone => {
+        | v2::PlayerMutation::ChooseAdditionalMode => {
             Err(LoweringError::Unsupported("v2:player-mutation:wave3"))
         }
     }
@@ -8791,7 +8820,16 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::TurnOver => {
-            Err(LoweringError::Unsupported("v2:state-action:turn-over"))
+            require_instant_duration(duration, "v2:turn-over-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::with_selection(
+                    source,
+                    selection,
+                    EngineObjectMutation::Orientation(OrientationOp::TurnOver),
+                ),
+            )));
+            Ok(())
         }
         v2::ObjectStateAction::Abandon => {
             if matches!(duration, v2::Duration::UntilEndOfCombat)

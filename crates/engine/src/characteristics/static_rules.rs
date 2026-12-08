@@ -979,6 +979,8 @@ pub enum StaticDamageRecipient {
     TargetPlayerOrPermanent,
     /// Matches the other chosen player in a two-player entry choice or a permanent they control (Bitter Feud).
     OtherChosenPlayerOrPermanent,
+    /// Matches either the source permanent itself or a player matching `PlayerRelation` (e.g. Collector Protector).
+    PlayerOrSelf(crate::program::PlayerRelation),
 }
 
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.

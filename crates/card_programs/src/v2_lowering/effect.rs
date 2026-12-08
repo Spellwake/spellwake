@@ -4369,6 +4369,18 @@ pub(crate) fn lower_effects_into(
             } else {
                 prev_len
             };
+            for ins in &mut acc.instructions[check_start..] {
+                if let Instruction::StackOp(spec) = ins
+                    && let StackOpKind::Copy {
+                        may_choose_new_targets,
+                        interactive_retarget,
+                        ..
+                    } = &mut spec.op
+                {
+                    *may_choose_new_targets = true;
+                    *interactive_retarget = true;
+                }
+            }
             if is_copy_retarget_followup_matching(
                 &effects[i + 1],
                 &effects[i],
@@ -14129,22 +14141,98 @@ fn lower_one_effect(
                         [v2::ZoneRef { zone: v2::ZoneKind::Library, .. }]
                     )
             );
-            if !is_ante_first || !is_library_top {
-                return Err(LoweringError::Unsupported("v2:effect:wave4-unsupported"));
+            if is_ante_first && is_library_top {
+                let q1 = atoms::lower_subject_to_query(first, acc, ctx)?;
+                let q2 = atoms::lower_subject_to_query(second, acc, ctx)?;
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    q2,
+                    EngineZoneDest::Ante,
+                ))));
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    q1,
+                    EngineZoneDest::Library {
+                        position: spellwake_engine::toolbox::LibraryOrderPos::Top,
+                    },
+                ))));
+                return Ok(());
             }
-            let q1 = atoms::lower_subject_to_query(first, acc, ctx)?;
-            let q2 = atoms::lower_subject_to_query(second, acc, ctx)?;
-            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                q2,
-                EngineZoneDest::Ante,
-            ))));
-            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                q1,
-                EngineZoneDest::Library {
-                    position: spellwake_engine::toolbox::LibraryOrderPos::Top,
-                },
-            ))));
-            Ok(())
+            // Outside-the-game / sideboard <-> hand exchange (e.g. Wizened Arbiter).
+            let is_hand_second = match second.as_ref() {
+                v2::SubjectRef::Counted { filter, .. } | v2::SubjectRef::Group(filter) => {
+                    matches!(
+                        filter.zones.as_slice(),
+                        [v2::ZoneRef {
+                            zone: v2::ZoneKind::Hand,
+                            ..
+                        }]
+                    )
+                }
+                _ => false,
+            };
+            let is_anaphora_first = matches!(
+                first.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject,
+                )
+            );
+            if is_anaphora_first
+                && is_hand_second
+                && let Some(bound_first) = ctx.last_moved_binding
+            {
+                let hand_zone = if let v2::SubjectRef::Counted { filter, .. }
+                | v2::SubjectRef::Group(filter) = second.as_ref()
+                {
+                    atoms::lower_zone_ref(filter.zones[0], acc, ctx)?
+                } else {
+                    QueryZone::Hand(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    )))
+                };
+                let hand_filter = match second.as_ref() {
+                    v2::SubjectRef::Counted { filter, .. } | v2::SubjectRef::Group(filter) => {
+                        filter::lower_object_filter(filter, ctx)?
+                    }
+                    _ => EngineObjectFilter::any(),
+                };
+                let chosen_hand_slot = ctx.alloc_binding()?;
+                let mut pick_hand = ZoneOpSpec::move_all(
+                    ObjectQuery::ZoneScan {
+                        zone: hand_zone,
+                        filter: Box::new(hand_filter),
+                        slice: QuerySlice::All,
+                    },
+                    EngineZoneDest::OutsideTheGame,
+                );
+                pick_hand.selection = ZoneSelection::Prompt {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                };
+                pick_hand.bind_moved = Some(chosen_hand_slot);
+                acc.push(Instruction::ZoneOp(Box::new(pick_hand)));
+                let skip_idx = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::NonEmpty(Box::new(
+                        ObjectQuery::Bound(chosen_hand_slot),
+                    ))),
+                    destination: 0,
+                });
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    ObjectQuery::Bound(bound_first),
+                    EngineZoneDest::Hand,
+                ))));
+                let end_idx = acc.instructions.len();
+                if let Instruction::BranchCondition { destination, .. } =
+                    &mut acc.instructions[skip_idx]
+                {
+                    *destination = end_idx;
+                }
+                return Ok(());
+            }
+            Err(LoweringError::Unsupported("v2:effect:wave4-unsupported"))
         }
         v2::Effect::Conjure {
             actor,
@@ -17108,24 +17196,33 @@ fn lower_prevent_damage_inner(
                     v2::SubjectRef::Player(pr) => Some(*pr),
                     _ => None,
                 });
+                let has_self_part = parts
+                    .iter()
+                    .any(|p| matches!(p, v2::SubjectRef::SelfObject));
                 let obj_filter_part = parts.iter().find_map(|p| match p {
                     v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
                         Some(f)
                     }
                     _ => None,
                 });
-                if let (Some(pr), Some(f)) = (player_part, obj_filter_part) {
-                    let players = match pr {
-                        v2::PlayerRef::You => Some(PlayerRelation::Controller),
-                        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
-                            Some(PlayerRelation::Opponent)
-                        }
-                        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
-                            Some(PlayerRelation::AnyParticipant)
-                        }
-                        _ => None,
-                    };
-                    if let Some(players) = players {
+                let map_player_rel = |pr: v2::PlayerRef| match pr {
+                    v2::PlayerRef::You => Some(PlayerRelation::Controller),
+                    v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                        Some(PlayerRelation::Opponent)
+                    }
+                    v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                        Some(PlayerRelation::AnyParticipant)
+                    }
+                    _ => None,
+                };
+                if let (Some(pr), true) = (player_part, has_self_part) {
+                    if let Some(players) = map_player_rel(pr) {
+                        StaticDamageRecipient::PlayerOrSelf(players)
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+                    }
+                } else if let (Some(pr), Some(f)) = (player_part, obj_filter_part) {
+                    if let Some(players) = map_player_rel(pr) {
                         register_filter_player_targets(f, acc, ctx)?;
                         let permanent = filter::lower_object_filter(f, ctx)?;
                         StaticDamageRecipient::MatchingPermanentOrPlayer { permanent, players }
@@ -27233,8 +27330,25 @@ fn lower_for_each(
             ))));
             Ok(())
         }
-        v2::ForEachDomain::DieResultParity { .. } => {
-            Err(LoweringError::Unsupported("v2:for-each-die-result-parity"))
+        v2::ForEachDomain::DieResultParity { odd } => {
+            let key_name = if *odd {
+                "last_roll_odd_count"
+            } else {
+                "last_roll_even_count"
+            };
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                        name: key_name.to_owned(),
+                    },
+                )),
+                sub_body,
+            ))));
+            Ok(())
         }
         v2::ForEachDomain::DistinctDieResult => {
             let mut sub_acc = BodyAcc::new();
@@ -29225,6 +29339,7 @@ fn infer_zone_dest_query_zone(
             PlayerSelector::Group(AffectedPlayers::EachPlayer),
         ))),
         EngineZoneDest::Hand
+        | EngineZoneDest::OutsideTheGame
         | EngineZoneDest::Library { .. }
         | EngineZoneDest::None
         | EngineZoneDest::RevealOnly

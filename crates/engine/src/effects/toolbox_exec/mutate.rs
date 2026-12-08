@@ -1201,6 +1201,63 @@ impl EffectWindow {
                 }
                 succeeded = !mutated.is_empty();
             }
+            ObjectMutation::Orientation(OrientationOp::TurnOver) => {
+                let mut to_transform = Vec::new();
+                for id in selected {
+                    let Some(card) = self.window.cards().get(id).cloned() else {
+                        continue;
+                    };
+                    if card.zone() != ObjectZone::Battlefield || card.is_token() {
+                        continue;
+                    }
+                    let is_dfc = card
+                        .card_id()
+                        .and_then(|cid| self.programs.get(&cid))
+                        .is_some_and(|p| p.back_face().is_some());
+                    if is_dfc {
+                        to_transform.push(id);
+                        mutated.push(id);
+                    } else if card.face_down().is_some() {
+                        let underlying = self
+                            .printed_face(&card)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        if underlying.has_type(CardType::Instant)
+                            || underlying.has_type(CardType::Sorcery)
+                        {
+                            continue;
+                        }
+                        let before = self.rules_snapshot(None)?;
+                        self.characteristics.turn_face_up_before_events.remove(&id);
+                        self.window.set_orientation(id, None)?;
+                        mutated.push(id);
+                        self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
+                            Ok(vec![RulesOccurrence::TurnedFaceUpByEffect {
+                                before: Box::new(
+                                    old.appearance(id).ok_or(EffectError::InconsistentProgram)?,
+                                ),
+                                after: Box::new(
+                                    new.appearance(id).ok_or(EffectError::InconsistentProgram)?,
+                                ),
+                            }])
+                        })?;
+                    } else {
+                        self.window
+                            .set_orientation(id, Some(crate::face_down::FaceDownKind::Morph))?;
+                        if self
+                            .characteristics
+                            .until_turned_face_down_entry_copies
+                            .remove(&id)
+                        {
+                            self.characteristics.entry_copies.remove(&id);
+                        }
+                        mutated.push(id);
+                    }
+                }
+                if !to_transform.is_empty() {
+                    self.transform_objects(entry, index, to_transform, ctx.append)?;
+                }
+                succeeded = !mutated.is_empty();
+            }
             ObjectMutation::Orientation(OrientationOp::Meld {
                 enters_tapped,
                 enters_attacking,
@@ -1689,7 +1746,9 @@ impl EffectWindow {
                 {
                     let before = self.rules_snapshot(None)?;
                     let end_ability = crate::activated::ActivatedAbility {
-                        id: crate::activated::ActivatedAbilityId(u64::MAX - 1),
+                        id: crate::activated::ActivatedAbilityId(
+                            u64::MAX.saturating_sub(1).saturating_sub(self.revision),
+                        ),
                         mana_cost: end_cost.clone(),
                         source_cost: crate::activated::SourceCost::None,
                         body: crate::program::ExecutableBody::new(
@@ -1711,6 +1770,9 @@ impl EffectWindow {
                             subtypes: crate::characteristics::SubtypeOperation::Set(BTreeSet::new()),
                             land_subtypes: crate::characteristics::SubtypeOperation::Keep,
                         }),
+                        ResolvedPart::Abilities(crate::characteristics::AbilityChange::remove(
+                            crate::characteristics::AbilityRemoval::All,
+                        )),
                         ResolvedPart::GrantActivated(Box::new(end_ability)),
                     ]);
                     let effect = self.characteristics.add_effect(
@@ -3205,6 +3267,21 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::StateMarker(
+                op @ (ObjectStateMarkerOp::ExileHaunting { .. }
+                | ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::SwitchHandWithBattlefield { .. }),
+            ) => {
+                succeeded = self.execute_mutate_object_wave5_r3(
+                    ctx,
+                    entry,
+                    index,
+                    controller,
+                    selected,
+                    op,
+                    &mut mutated,
+                )?;
+            }
+            ObjectMutation::StateMarker(
                 ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::BecomeMonstrous { .. }
@@ -3280,5 +3357,148 @@ impl EffectWindow {
 
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn execute_mutate_object_wave5_r3(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        controller: SeatId,
+        selected: Vec<ObjectId>,
+        op: &ObjectStateMarkerOp,
+        mutated: &mut Vec<ObjectId>,
+    ) -> Result<bool, EffectError> {
+        let mut succeeded = false;
+        match op {
+            ObjectStateMarkerOp::ExileHaunting { target } => {
+                let target_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    target,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&haunted_id) = target_ids.first() {
+                    let to_move: Vec<(ObjectId, ObjectDestination)> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| self.window.cards().get(*id).is_some())
+                        .map(|id| (id, ObjectDestination::Exile))
+                        .collect();
+                    if !to_move.is_empty() {
+                        let before = self.rules_snapshot(None)?;
+                        let movements = self.move_zone_op_batch(&to_move)?;
+                        self.emit_zone_op_moves(
+                            entry,
+                            index,
+                            &before,
+                            &movements,
+                            crate::occurrence::ZoneReason::ExiledByEffect,
+                            ctx.append,
+                        )?;
+                        for m in movements {
+                            self.characteristics
+                                .haunting_target
+                                .insert(m.after.id(), haunted_id);
+                            mutated.push(m.after.id());
+                        }
+                        succeeded = !mutated.is_empty();
+                    }
+                }
+            }
+            ObjectStateMarkerOp::StoreDieResult {
+                clear_first,
+                install_latest,
+            } => {
+                let latest = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.last_die_rolls.last().copied());
+                for id in selected {
+                    if *clear_first {
+                        self.characteristics.clear_stored_die_results(id);
+                    }
+                    if *install_latest && let Some(val) = latest {
+                        self.characteristics.store_die_results(id, 6, &[val]);
+                    }
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::SwitchHandWithBattlefield { battlefield_object } => {
+                let bf_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    battlefield_object,
+                    self.resolution_cursor(),
+                )?;
+                if let (Some(&hand_id), Some(&bf_id)) = (selected.first(), bf_ids.first())
+                    && let Some(bf_card) = self.window.cards().get(bf_id).cloned()
+                {
+                    let bf_ctrl = bf_card.controller().unwrap_or(controller);
+                    let was_tapped = bf_card.tapped() == Some(true);
+                    let kinds: Vec<CounterKind> = self
+                        .characteristics
+                        .present_permanent_counter_kinds(bf_id)
+                        .into_iter()
+                        .collect();
+                    let mut saved_counters = std::collections::BTreeMap::new();
+                    for k in kinds {
+                        let removed = self.remove_counters_from_objects(
+                            entry,
+                            index,
+                            &[bf_id],
+                            Some(k),
+                            None,
+                            ctx.append,
+                        )?;
+                        if removed.is_positive() {
+                            saved_counters.insert(k, removed);
+                        }
+                    }
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&[
+                        (bf_id, ObjectDestination::Hand),
+                        (
+                            hand_id,
+                            ObjectDestination::Battlefield {
+                                controller: bf_ctrl,
+                            },
+                        ),
+                    ])?;
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        crate::occurrence::ZoneReason::HandToBattlefield,
+                        ctx.append,
+                    )?;
+                    if let Some(new_bf) = movements.iter().find(|m| m.before.id() == hand_id) {
+                        let new_id = new_bf.after.id();
+                        if was_tapped
+                            && let Ok((window, _)) =
+                                self.window.tap_for_effect(entry.id(), &[new_id])
+                        {
+                            self.window = window;
+                        }
+                        if !saved_counters.is_empty() {
+                            self.place_moved_counters(
+                                entry.id(),
+                                index,
+                                new_id,
+                                &saved_counters,
+                                ctx.append,
+                            )?;
+                        }
+                        mutated.push(new_id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
+            _ => unreachable!("dispatched only for wave5 round3 ObjectStateMarkerOp variants"),
+        }
+        Ok(succeeded)
     }
 }

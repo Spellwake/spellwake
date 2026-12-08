@@ -1513,6 +1513,9 @@ pub struct EffectWindow {
     turn_camouflage_blockers: bool,
     /// Opt-in ante rules flag (CR 407). False in deterministic non-ante formats.
     playing_for_ante: bool,
+    /// External match-coordinator metadata (`Snap Judgment`): when true, whoever wins this
+    /// game also wins the enclosing match. Read via `EffectWindow::match_winner_on_game_win()`.
+    pub(crate) match_winner_on_game_win: bool,
     /// Winner(s) of the most recent subgame resolved in this game (CR 725, Shahrazad).
     last_subgame_winners: BTreeSet<SeatId>,
     /// Turn-scoped player override for choosing how each player votes (e.g. Illusion of Choice, CR 705.1).
@@ -3375,6 +3378,7 @@ impl EffectWindow {
             turn_blocking_chooser: None,
             turn_camouflage_blockers: false,
             playing_for_ante: false,
+            match_winner_on_game_win: false,
             last_subgame_winners: BTreeSet::new(),
             turn_vote_chooser: None,
             flash_through_cleanup: BTreeSet::new(),
@@ -5110,6 +5114,11 @@ impl EffectWindow {
     #[must_use]
     pub fn temporary_rules_count(&self) -> usize {
         self.temporary_rules.len()
+    }
+    /// External match-coordinator metadata: whether winning the current game also wins the match (`Snap Judgment`).
+    #[must_use]
+    pub fn match_winner_on_game_win(&self) -> bool {
+        self.match_winner_on_game_win
     }
     /// Whether an APNAP waiting instance is a delayed sacrifice from a spell copy.
     pub fn waiting_delayed_copy_trigger(
@@ -9228,9 +9237,11 @@ impl EffectWindow {
                 crate::program::PublicZoneDestination::Exile
             }
             Some(crate::toolbox::ZoneDest::Hand) => crate::program::PublicZoneDestination::Hand,
-            Some(crate::toolbox::ZoneDest::Command | crate::toolbox::ZoneDest::Ante) => {
-                crate::program::PublicZoneDestination::Command
-            }
+            Some(
+                crate::toolbox::ZoneDest::Command
+                | crate::toolbox::ZoneDest::Ante
+                | crate::toolbox::ZoneDest::OutsideTheGame,
+            ) => crate::program::PublicZoneDestination::Command,
             Some(crate::toolbox::ZoneDest::Library { .. }) => {
                 crate::program::PublicZoneDestination::Library
             }

@@ -1801,9 +1801,19 @@ fn lower_draw(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     reject_modifiers(modifiers, "v2:draw-with-modifiers")?;
-    let from_ok = from
-        .iter()
-        .all(|z| z.zone == v2::ZoneKind::Library && z.owner == v2::ZoneOwner::Default);
+    let neighbor_library = match from {
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Library,
+                owner: owner @ (v2::ZoneOwner::PlayerToRight | v2::ZoneOwner::PlayerToLeft),
+            },
+        ] => Some(*owner == v2::ZoneOwner::PlayerToLeft),
+        _ => None,
+    };
+    let from_ok = neighbor_library.is_some()
+        || from
+            .iter()
+            .all(|z| z.zone == v2::ZoneKind::Library && z.owner == v2::ZoneOwner::Default);
     let to_ok = to.is_none_or(|dest| {
         dest.zone == v2::ZoneKind::Hand
             && dest.library_position.is_none()
@@ -1822,6 +1832,30 @@ fn lower_draw(
         let _ = atoms::lower_subject_to_query(subj, acc, ctx)?;
     }
     let players = atoms::lower_player_ref(actor, acc, ctx)?;
+    if let Some(left) = neighbor_library {
+        if cs.any_number || cs.up_to {
+            return Err(LoweringError::Unsupported("v2:draw-with-zone-clauses"));
+        }
+        effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+        let amount = value::lower_value_expr(&cs.count, ctx)?;
+        let loop_player = PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer);
+        let draw_ins = Instruction::DrawCards(Box::new(DrawCardsSpec {
+            players: loop_player.clone(),
+            amount,
+            library_owner: Some(PlayerSelector::SeatingNeighbor {
+                base: Box::new(loop_player),
+                left,
+            }),
+            bind_drawn: None,
+        }));
+        let loop_bind = ctx.alloc_binding()?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(players),
+            bind_player: loop_bind,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, vec![draw_ins])),
+        });
+        return Ok(());
+    }
     let (amount, is_up_to_one) = if cs.any_number {
         return Err(LoweringError::Unsupported("v2:draw-any-number"));
     } else if cs.up_to {
@@ -2481,8 +2515,13 @@ fn lower_look_top(
         ));
     }
 
-    let cs =
-        extract_generic_library_count(actor, subject, count, "v2:look-top-unsupported-subject")?;
+    let cs = if let (Some(c), v2::SubjectRef::SelfObject) = (count, subject)
+        && !from.is_empty()
+    {
+        c
+    } else {
+        extract_generic_library_count(actor, subject, count, "v2:look-top-unsupported-subject")?
+    };
     let amount = if cs.up_to || cs.any_number {
         return Err(LoweringError::Unsupported("v2:look-top-variable-bounds"));
     } else {
