@@ -496,6 +496,11 @@ impl EffectWindow {
                     ControllerFilter::YourTeam => {
                         crate::variants::are_teammates(&self.seat_teams, controller, seat)
                     }
+                    ControllerFilter::TargetPlayersTeam => self
+                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                        .is_ok_and(|target_seat| {
+                            crate::variants::are_teammates(&self.seat_teams, target_seat, seat)
+                        }),
                     ControllerFilter::Opponent
                     | ControllerFilter::NotYou
                     | ControllerFilter::OwnerOpponent => seat != controller,

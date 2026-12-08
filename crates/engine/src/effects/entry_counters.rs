@@ -1162,7 +1162,13 @@ impl EffectWindow {
                         self.characteristics
                             .entry_option_choices
                             .insert(object, idx);
-                        if matches!(rule, EntryTap::ChooseOptions(_)) {
+                        if let EntryTap::ChooseOptions(opts) = rule {
+                            if let Some(n) = opts
+                                .get(usize::from(idx))
+                                .and_then(|label| label.parse::<u32>().ok())
+                            {
+                                self.characteristics.entry_chosen_numbers.insert(object, n);
+                            }
                             for ability in &current.printed_text.entry_counter_abilities {
                                 if let EntryCounterAbility::OptionChoiceEffect(effects) = ability
                                     && let Some(effect) = effects.get(usize::from(idx))

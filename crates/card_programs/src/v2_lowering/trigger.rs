@@ -246,6 +246,55 @@ fn lower_triggered_ability_with_engine_guards(
         &merged_spec_storage
     };
 
+    // CR 603.4: a triggered ability of the form `When <event>, if <cond>, <then>. Otherwise, <else>.`
+    // is NOT an intervening-if trigger — the ability always triggers, and resolves either `<then>`
+    // or `<else>` depending on `<cond>`. Guard strictly so action-failure follow-ups like
+    // `"you may pay {2}. If you don't, ..."` keep their CR 603.4 `intervening_if` intact.
+    if let Some(cond) = effective_spec.intervening_if.as_ref()
+        && let Some(v2::Effect::IfPrevious {
+            succeeded: false,
+            body: fallback,
+        }) = exec_effects.last()
+        && exec_effects.len() >= 2
+        && !exec_effects[..exec_effects.len() - 1].iter().any(|eff| {
+            matches!(
+                eff,
+                v2::Effect::Optional { .. }
+                    | v2::Effect::PromptChoice { .. }
+                    | v2::Effect::Unless { .. }
+                    | v2::Effect::UnlessEffect { .. }
+                    | v2::Effect::IfPrevious { .. }
+                    | v2::Effect::BranchCondition { .. }
+                    | v2::Effect::Vote { .. }
+                    | v2::Effect::FriendOrFoe { .. }
+                    | v2::Effect::SecretlyChoose { .. }
+                    | v2::Effect::MutatePlayer {
+                        mutation: v2::PlayerMutation::PayCost(_),
+                        ..
+                    }
+            )
+        })
+    {
+        let then_body = exec_effects[..exec_effects.len() - 1].to_vec();
+        let else_body = fallback.clone();
+        let uncond_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: None,
+        };
+        let branched = vec![v2::Effect::BranchCondition {
+            condition: cond.clone(),
+            then_body,
+            else_body,
+        }];
+        return lower_triggered_ability_with_engine_guards(
+            &uncond_spec,
+            &branched,
+            is_attachment,
+            &extra_engine_conds,
+            ctx,
+        );
+    }
+
     // CR 603.4: a triggered ability whose entire body is a single `if <cond>, <effects>`
     // (`BranchCondition` with empty `else_body`) has an intervening-if clause — hoist `condition`
     // into `spec.intervening_if` so world-evaluable conditions are enforced at trigger time!

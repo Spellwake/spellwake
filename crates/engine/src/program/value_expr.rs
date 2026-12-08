@@ -664,6 +664,23 @@ pub enum PlayerStatExpr {
     },
     /// `1` if `player` was the starting player of the game (CR 103.2), else `0`.
     IsStartingPlayer(ResolvingPlayer),
+    /// `1` if `player`'s starting library had at least `excess` cards over the format minimum, else `0`.
+    StartingLibraryOverMinimum {
+        player: ResolvingPlayer,
+        excess: u16,
+    },
+    /// `1` if `player` has lost at least one game in the current match, else `0`.
+    HasLostGameThisMatch(ResolvingPlayer),
+    /// `1` if `player` is "way behind" (at any point during this turn, an opponent had 10+ more life,
+    /// controlled 3+ more creatures, or had 3+ more cards in hand), else `0`.
+    IsWayBehind(ResolvingPlayer),
+    /// `1` if `player` is an opponent of `source_player` and became afraid of `source_player` this turn
+    /// (a Horror, Nightmare, enchantment, or face-down creature controlled by `source_player` entered
+    /// the battlefield or attacked `player` this turn), else `0`.
+    IsAfraidOf {
+        player: ResolvingPlayer,
+        source_player: ResolvingPlayer,
+    },
     /// Number of creatures matching `filter` that attacked under `players`' control this turn.
     AttackedMatchingThisTurn {
         players: super::AffectedPlayers,
@@ -1998,7 +2015,14 @@ impl ValueExpr {
                 }
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => player.is_none_or(world_player),
-                PlayerStatExpr::IsStartingPlayer(player) => world_player(*player),
+                PlayerStatExpr::IsStartingPlayer(player)
+                | PlayerStatExpr::StartingLibraryOverMinimum { player, .. }
+                | PlayerStatExpr::HasLostGameThisMatch(player)
+                | PlayerStatExpr::IsWayBehind(player) => world_player(*player),
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => world_player(*player) && world_player(*source_player),
                 PlayerStatExpr::DamageDealtThisTurn { subject, .. }
                 | PlayerStatExpr::DamageReceivedThisTurn { subject, .. } => matches!(
                     subject,
@@ -2407,7 +2431,14 @@ impl ValueExpr {
                 }
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => player.is_none_or(trig_player),
-                PlayerStatExpr::IsStartingPlayer(player) => trig_player(*player),
+                PlayerStatExpr::IsStartingPlayer(player)
+                | PlayerStatExpr::StartingLibraryOverMinimum { player, .. }
+                | PlayerStatExpr::HasLostGameThisMatch(player)
+                | PlayerStatExpr::IsWayBehind(player) => trig_player(*player),
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => trig_player(*player) && trig_player(*source_player),
                 PlayerStatExpr::DamageDealtThisTurn { subject, .. }
                 | PlayerStatExpr::DamageReceivedThisTurn { subject, .. } => matches!(
                     subject,
@@ -2876,7 +2907,14 @@ impl ValueExpr {
                     | PlayerStatExpr::IsInPhase {
                         player: Some(r), ..
                     }
-                    | PlayerStatExpr::IsStartingPlayer(r) => role_uses(*r),
+                    | PlayerStatExpr::IsStartingPlayer(r)
+                    | PlayerStatExpr::StartingLibraryOverMinimum { player: r, .. }
+                    | PlayerStatExpr::HasLostGameThisMatch(r)
+                    | PlayerStatExpr::IsWayBehind(r) => role_uses(*r),
+                    PlayerStatExpr::IsAfraidOf {
+                        player,
+                        source_player,
+                    } => role_uses(*player) || role_uses(*source_player),
                     PlayerStatExpr::SpellsCastMatchingThisTurn {
                         players, filter, ..
                     }
@@ -3176,7 +3214,22 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(r)
                 | PlayerStatExpr::CommanderCastCount(r)
                 | PlayerStatExpr::PlayerHasMostLife { player: r, .. }
-                | PlayerStatExpr::IsStartingPlayer(r) => role_family(*r),
+                | PlayerStatExpr::IsStartingPlayer(r)
+                | PlayerStatExpr::StartingLibraryOverMinimum { player: r, .. }
+                | PlayerStatExpr::HasLostGameThisMatch(r)
+                | PlayerStatExpr::IsWayBehind(r) => role_family(*r),
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => {
+                    let a = role_family(*player)?;
+                    let b = role_family(*source_player)?;
+                    match (a, b) {
+                        (None, other) | (other, None) => Ok(other),
+                        (Some(x), Some(y)) if x == y => Ok(Some(x)),
+                        _ => Err(DefinitionError::InvalidInstruction),
+                    }
+                }
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => {
                     if let Some(r) = player {
@@ -4121,7 +4174,40 @@ impl ValueExpr {
                         Err(DefinitionError::UnboundResolvingPlayer)
                     }
                 }
-                PlayerStatExpr::IsStartingPlayer(role) => {
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => {
+                    for role in [player, source_player] {
+                        if !matches!(
+                            role,
+                            ResolvingPlayer::Controller
+                                | ResolvingPlayer::TargetPlayer
+                                | ResolvingPlayer::TargetController
+                                | ResolvingPlayer::TargetOwner
+                                | ResolvingPlayer::TargetSpellController
+                                | ResolvingPlayer::UniqueRelatedPlayer
+                                | ResolvingPlayer::ActivePlayer
+                                | ResolvingPlayer::EnchantedPlayer
+                                | ResolvingPlayer::AttachedHostController
+                                | ResolvingPlayer::TriggerSubjectController
+                                | ResolvingPlayer::TriggerSubjectOwner
+                                | ResolvingPlayer::SourceChosenPlayer
+                                | ResolvingPlayer::DefendingPlayer
+                                | ResolvingPlayer::ChosenPlayer
+                                | ResolvingPlayer::LoopPlayer
+                                | ResolvingPlayer::RandomOpponent
+                                | ResolvingPlayer::SourceOwner
+                        ) {
+                            return Err(DefinitionError::UnboundResolvingPlayer);
+                        }
+                    }
+                    Ok(())
+                }
+                PlayerStatExpr::IsStartingPlayer(role)
+                | PlayerStatExpr::StartingLibraryOverMinimum { player: role, .. }
+                | PlayerStatExpr::HasLostGameThisMatch(role)
+                | PlayerStatExpr::IsWayBehind(role) => {
                     if !matches!(
                         role,
                         ResolvingPlayer::Controller

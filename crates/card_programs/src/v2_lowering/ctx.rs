@@ -146,9 +146,15 @@ pub(crate) struct LowerCtx<'a> {
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
     pub has_chosen_number: bool,
+    /// Card-scoped flag: true when this permanent has an `As ~ enters, choose a number` choice
+    /// persisted on the permanent's `entry_chosen_number` field.
+    pub has_entry_chosen_number: bool,
     /// Binding holding the amount of mana paid in a `PayAnyAmountMana` prompt (`ManaByPlayerThisWay`).
     pub last_paid_mana_binding: Option<BindingId>,
     pub use_unchosen_die_roll: bool,
+    /// True while lowering the `then_body` of a `RolledDoubles` branch so `"that result"`
+    /// reads the matching single-die face value rather than the sum of both dice.
+    pub in_rolled_doubles_branch: bool,
     pub has_prior_damage: bool,
     /// True only when the current face has strictly one top-level ability and zero printed
     /// keywords, static abilities, or replacements, so `CopyException::HasThisAbility` is
@@ -423,8 +429,10 @@ impl<'a> LowerCtx<'a> {
             is_spell_body: false,
             last_damage_was_self: false,
             has_chosen_number: false,
+            has_entry_chosen_number: false,
             last_paid_mana_binding: None,
             use_unchosen_die_roll: false,
+            in_rolled_doubles_branch: false,
             has_prior_damage: false,
             has_only_single_ability: false,
             last_zone_put: None,
@@ -516,6 +524,7 @@ impl<'a> LowerCtx<'a> {
         self.has_chosen_number = false;
         self.last_paid_mana_binding = None;
         self.use_unchosen_die_roll = false;
+        self.in_rolled_doubles_branch = false;
         self.has_prior_damage = false;
         self.last_zone_put = None;
         self.last_moved_to_zone.clear();

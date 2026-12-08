@@ -253,7 +253,8 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
                 | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
                 | crate::program::ControllerFilter::NextPlayerInDirection(_)
-                | crate::program::ControllerFilter::YourTeam => false,
+                | crate::program::ControllerFilter::YourTeam
+                | crate::program::ControllerFilter::TargetPlayersTeam => false,
             };
             if !ctrl_ok {
                 return false;

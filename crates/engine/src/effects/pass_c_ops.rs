@@ -3500,6 +3500,16 @@ impl EffectWindow {
                             );
                         }
                         let distinct_count = rolls.iter().copied().collect::<BTreeSet<u16>>().len();
+                        let mut face_counts: BTreeMap<u16, usize> = BTreeMap::new();
+                        for &r in &rolls {
+                            *face_counts.entry(r).or_insert(0) += 1;
+                        }
+                        let doubles_face_value = face_counts
+                            .iter()
+                            .filter(|&(_, &cnt)| cnt >= 2)
+                            .map(|(&face, _)| face)
+                            .max()
+                            .unwrap_or(0);
                         let rolled_doubles =
                             i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
                         self.state_tracks.set(
@@ -3507,6 +3517,23 @@ impl EffectWindow {
                             crate::toolbox::StateTrackValue::Int(RulesInteger::from(
                                 rolled_doubles,
                             )),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                roller,
+                                "last_roll_doubles".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                rolled_doubles,
+                            )),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_roll_doubles_value".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
+                                doubles_face_value,
+                            ))),
                         );
                         for (idx, &r) in rolls.iter().enumerate() {
                             self.state_tracks.set(
@@ -3616,6 +3643,39 @@ impl EffectWindow {
                                 crate::toolbox::StateTrackValue::Int(1.into()),
                             );
                         }
+                        let activated_path =
+                            self.payloads
+                                .get(&entry.id())
+                                .and_then(|payload| match payload {
+                                    StackPayload::Instructions(p) => p.activated_ability.clone(),
+                                    _ => None,
+                                });
+                        let ability_roll_key = match entry.kind() {
+                            StackKind::ActivatedAbility { source } => {
+                                Some((source.id(), activated_path))
+                            }
+                            StackKind::TriggeredAbility { source } => Some((source.id(), None)),
+                            StackKind::CardSpell(obj) => Some((*obj, None)),
+                            _ => None,
+                        };
+                        let matched_earlier_total = ability_roll_key.is_some_and(|key| {
+                            let prev = self
+                                .characteristics
+                                .turn_ability_die_totals
+                                .entry(key)
+                                .or_default();
+                            let seen = prev.contains(&final_result_int);
+                            prev.push(final_result_int.clone());
+                            seen
+                        });
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_roll_matched_earlier_this_turn".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
+                                matched_earlier_total,
+                            ))),
+                        );
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.reset_die_roll_state();
                             cur.results.last_die_rolls.clear();

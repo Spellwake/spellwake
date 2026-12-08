@@ -782,6 +782,7 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
+            | crate::program::ControllerFilter::TargetPlayersTeam
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
             | crate::program::ControllerFilter::FirstTargetController
@@ -817,6 +818,7 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
+            | crate::program::ControllerFilter::TargetPlayersTeam
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
             | crate::program::ControllerFilter::FirstTargetController
@@ -938,7 +940,18 @@ pub(super) fn matches_evaluated_permanent(
                 name_rule.matches_static(&candidate.current_names)
             {
                 static_ok
-            } else {
+            } else if matches!(
+                name_rule,
+                crate::program::NameRuleFilter::WordCountEqualsChosenNumber { slot: None, .. }
+            ) {
+                after
+                    .characteristics
+                    .entry_chosen_number(source.object.id())
+                    .is_some_and(|chosen| {
+                        name_rule
+                            .matches_with_chosen_number(&candidate.current_names, i64::from(chosen))
+                    })
+            } else if name_rule.needs_chosen_letter() && name_rule.letter_binding().is_none() {
                 after
                     .characteristics
                     .object_state_track_ints
@@ -946,6 +959,8 @@ pub(super) fn matches_evaluated_permanent(
                     .and_then(RulesInteger::to_usize)
                     .and_then(crate::program::decode_chosen_letter)
                     .is_some_and(|ch| name_rule.matches_with_letter(&candidate.current_names, ch))
+            } else {
+                false
             };
             if !matched {
                 return false;
@@ -8109,6 +8124,64 @@ fn matches_cast_spell_filter(
                 return false;
             }
         }
+        if let Some(bound) = c.dynamic_stat_bound
+            && !matches!(
+                (bound.stat, bound.value),
+                (
+                    crate::program::FilterStatKind::IsModal,
+                    crate::program::DynamicBoundValue::Const(_)
+                ) | (
+                    crate::program::FilterStatKind::Const(_),
+                    crate::program::DynamicBoundValue::CandidateColorManaSymbols(_)
+                )
+            )
+        {
+            let spell_prog = || {
+                after.cards.get(cast.spell().object.id()).and_then(|phys| {
+                    after.characteristics.copiable_definition_in_world(
+                        phys,
+                        after.cards,
+                        after.programs,
+                    )
+                })
+            };
+            let spell_view = after.evaluated.get(cast.spell().object.id());
+            let lhs: Option<RulesInteger> = match bound.stat {
+                crate::program::FilterStatKind::Power => spell_view
+                    .and_then(|v| v.power_toughness.as_ref())
+                    .map(|pt| pt.derived.power.clone()),
+                crate::program::FilterStatKind::Toughness => spell_view
+                    .and_then(|v| v.power_toughness.as_ref())
+                    .map(|pt| pt.derived.toughness.clone()),
+                crate::program::FilterStatKind::ManaValue => {
+                    spell_prog().map(|(prog, _)| prog.mana_value())
+                }
+                crate::program::FilterStatKind::Loyalty => {
+                    spell_prog().and_then(|(prog, _)| prog.printed_loyalty.clone())
+                }
+                crate::program::FilterStatKind::TotalPowerAndToughness => spell_view
+                    .and_then(|v| v.power_toughness.as_ref())
+                    .map(|pt| pt.derived.power.plus(&pt.derived.toughness)),
+                crate::program::FilterStatKind::ColorCount => {
+                    Some(RulesInteger::from_usize(cast.spell().colors.len()))
+                }
+                crate::program::FilterStatKind::Const(n) => Some(RulesInteger::from(i64::from(n))),
+                _ => None,
+            };
+            let rhs: Option<RulesInteger> = match bound.value {
+                crate::program::DynamicBoundValue::Const(n) => {
+                    Some(RulesInteger::from(i64::from(n)))
+                }
+                crate::program::DynamicBoundValue::EntryChosenNumber(None) => after
+                    .characteristics
+                    .entry_chosen_number(source.object.id())
+                    .map(|n| RulesInteger::from(i64::from(n))),
+                _ => None,
+            };
+            if !lhs.zip(rhs).is_some_and(|(l, r)| bound.op.evaluate(&l, &r)) {
+                return false;
+            }
+        }
         if c.flags.contains(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN)
             || c.flags
                 .contains(ObjectFilterFlags::PUT_INTO_GY_FROM_LIBRARY_THIS_TURN)
@@ -8305,16 +8378,35 @@ fn matches_cast_spell_filter(
         }
         let mut c = c;
         if let Some(name_rule) = c.name_rule
-            && name_rule.needs_chosen_letter()
+            && name_rule.needs_runtime_context()
         {
-            let letter_ok = after
-                .characteristics
-                .object_state_track_ints
-                .get(&(source.object.id(), "chosen_letter".to_string()))
-                .and_then(RulesInteger::to_usize)
-                .and_then(crate::program::decode_chosen_letter)
-                .is_some_and(|ch| name_rule.matches_with_letter(&cast.spell().current_names, ch));
-            if !letter_ok {
+            let rule_ok = if matches!(
+                name_rule,
+                crate::program::NameRuleFilter::WordCountEqualsChosenNumber { slot: None, .. }
+            ) {
+                after
+                    .characteristics
+                    .entry_chosen_number(source.object.id())
+                    .is_some_and(|chosen| {
+                        name_rule.matches_with_chosen_number(
+                            &cast.spell().current_names,
+                            i64::from(chosen),
+                        )
+                    })
+            } else if name_rule.needs_chosen_letter() && name_rule.letter_binding().is_none() {
+                after
+                    .characteristics
+                    .object_state_track_ints
+                    .get(&(source.object.id(), "chosen_letter".to_string()))
+                    .and_then(RulesInteger::to_usize)
+                    .and_then(crate::program::decode_chosen_letter)
+                    .is_some_and(|ch| {
+                        name_rule.matches_with_letter(&cast.spell().current_names, ch)
+                    })
+            } else {
+                false
+            };
+            if !rule_ok {
                 return false;
             }
             c.name_rule = None;

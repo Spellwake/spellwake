@@ -2596,12 +2596,23 @@ pub(crate) fn lower_value_expr(
                 PlayerStatExpr::MaxSimultaneousDistinctStackSourcesThisTurn,
             ))
         }
+        v2::ValueExpr::ChosenNumber => {
+            if let Some(slot) = ctx.bindings.last_chosen_number {
+                Ok(EngineValueExpr::BoundInt(slot))
+            } else if ctx.has_chosen_number || ctx.has_entry_chosen_number {
+                Ok(EngineValueExpr::ObjectStat {
+                    subject: ValueObjectRef::AbilitySource,
+                    stat: ObjectStatKind::EntryChosenNumber,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
+            }
+        }
         v2::ValueExpr::FreshDieRoll { .. }
         | v2::ValueExpr::HalfUnits(_)
         | v2::ValueExpr::ManaPaidForTax
         | v2::ValueExpr::LinesOfRulesText(_)
         | v2::ValueExpr::CountWatermarks { .. }
-        | v2::ValueExpr::ChosenNumber
         | v2::ValueExpr::CountInThatBand
         | v2::ValueExpr::LinesOfFlavorText(_)
         | v2::ValueExpr::Pi
@@ -3124,6 +3135,13 @@ fn lower_prior_action_count(
                     binding: spellwake_engine::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
                     filter: None,
                 })
+            } else if ctx.in_rolled_doubles_branch {
+                Ok(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                        name: "last_roll_doubles_value".to_owned(),
+                    },
+                )))
             } else {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
             }

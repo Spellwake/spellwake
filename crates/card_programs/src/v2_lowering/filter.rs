@@ -80,7 +80,9 @@ pub(crate) fn scan_filter_player_target(flt: &v2::ObjectFilter) -> Option<BodyTa
             v2::FilterPredicate::ControlledByPlayerRef(player)
             | v2::FilterPredicate::DealtDamageToPlayer { player, .. } => match player {
                 v2::PlayerRef::TargetOpponent => return Some(BodyTarget::SINGLE_OPPONENT),
-                v2::PlayerRef::TargetPlayer => return Some(BodyTarget::SINGLE_PLAYER),
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetPlayersTeam => {
+                    return Some(BodyTarget::SINGLE_PLAYER);
+                }
                 _ => {}
             },
             _ => {}
@@ -479,7 +481,12 @@ fn lower_dynamic_stat_anchor(
     ctx: &LowerCtx<'_>,
 ) -> Option<DynamicStatAnchor> {
     match expr {
-        v2::ValueExpr::Var(v2::VarName::X) => Some(DynamicStatAnchor::ChosenX),
+        v2::ValueExpr::Var(v2::VarName::X)
+            if !((ctx.has_chosen_number || ctx.has_entry_chosen_number)
+                && ctx.bound_x_slot.is_none()) =>
+        {
+            Some(DynamicStatAnchor::ChosenX)
+        }
         v2::ValueExpr::ColorsOfManaSpent => Some(DynamicStatAnchor::ColorsSpentToCast),
         v2::ValueExpr::EventCountThisTurn {
             event: v2::TurnEventKind::LifeGained,
@@ -1690,7 +1697,7 @@ fn apply_stat_bounds_to_clause(
                 }
             }
             ast::StatKind::ManaValue => {
-                if ctx.has_chosen_number
+                if (ctx.has_chosen_number || ctx.has_entry_chosen_number)
                     && ctx.bound_x_slot.is_none()
                     && bound.op == ast::CompareOp::Eq
                     && matches!(bound.value.as_ref(), v2::ValueExpr::Var(v2::VarName::X))
@@ -1724,7 +1731,18 @@ fn apply_stat_bounds_to_clause(
                 }
             }
             ast::StatKind::Loyalty => {
-                return Err(LoweringError::Unsupported("v2:filter:loyalty-stat-bound"));
+                if clause.dynamic_stat_bound.is_none()
+                    && let Some(dsb) = lower_dynamic_stat_bound(
+                        spellwake_engine::program::FilterStatKind::Loyalty,
+                        bound.op,
+                        bound.value.as_ref(),
+                        ctx,
+                    )
+                {
+                    clause.dynamic_stat_bound = Some(dsb);
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:loyalty-stat-bound"));
+                }
             }
         }
     }
@@ -1759,7 +1777,16 @@ fn lower_power_filter(
                 .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
         };
     }
-    if matches!(val, v2::ValueExpr::Var(v2::VarName::X)) {
+    if matches!(val, v2::ValueExpr::ChosenNumber)
+        && (ctx.has_chosen_number
+            || ctx.has_entry_chosen_number
+            || ctx.bindings.last_chosen_number.is_some())
+    {
+        return Err(LoweringError::Unsupported("v2:filter:dynamic-power-bound"));
+    }
+    if matches!(val, v2::ValueExpr::Var(v2::VarName::X))
+        && !((ctx.has_chosen_number || ctx.has_entry_chosen_number) && ctx.bound_x_slot.is_none())
+    {
         return Ok(match op {
             ast::CompareOp::Le => PowerFilter::AtMostX,
             ast::CompareOp::Eq => PowerFilter::EqualX,
@@ -1842,7 +1869,18 @@ fn lower_toughness_filter(
                 .map_err(|_| LoweringError::Unsupported("v2:filter:toughness-range")),
         };
     }
-    if matches!(val, v2::ValueExpr::Var(v2::VarName::X)) {
+    if matches!(val, v2::ValueExpr::ChosenNumber)
+        && (ctx.has_chosen_number
+            || ctx.has_entry_chosen_number
+            || ctx.bindings.last_chosen_number.is_some())
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:filter:dynamic-toughness-bound",
+        ));
+    }
+    if matches!(val, v2::ValueExpr::Var(v2::VarName::X))
+        && !((ctx.has_chosen_number || ctx.has_entry_chosen_number) && ctx.bound_x_slot.is_none())
+    {
         return Ok(match op {
             ast::CompareOp::Le => ToughnessFilter::AtMostX,
             ast::CompareOp::Eq => ToughnessFilter::EqualX,
@@ -3764,6 +3802,7 @@ fn apply_predicates_to_clause(
                     let ctrl = match player {
                         v2::PlayerRef::You => ControllerFilter::You,
                         v2::PlayerRef::YourTeam => ControllerFilter::YourTeam,
+                        v2::PlayerRef::TargetPlayersTeam => ControllerFilter::TargetPlayersTeam,
                         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
                             ControllerFilter::Opponent
                         }
@@ -5079,13 +5118,24 @@ fn apply_predicates_to_clause(
                 );
             }
             v2::FilterPredicate::WordsInNameCount { count, exact } => {
-                let Some(n) = lower_value_const(count).and_then(|v| u8::try_from(v).ok()) else {
-                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
-                };
-                let rule = spellwake_engine::program::NameRuleFilter::WordCount {
-                    count: n,
-                    exact: *exact,
-                };
+                let rule =
+                    if let Some(n) = lower_value_const(count).and_then(|v| u8::try_from(v).ok()) {
+                        spellwake_engine::program::NameRuleFilter::WordCount {
+                            count: n,
+                            exact: *exact,
+                        }
+                    } else if matches!(count.as_ref(), v2::ValueExpr::ChosenNumber)
+                        && (ctx.has_chosen_number
+                            || ctx.has_entry_chosen_number
+                            || ctx.bindings.last_chosen_number.is_some())
+                    {
+                        spellwake_engine::program::NameRuleFilter::WordCountEqualsChosenNumber {
+                            slot: ctx.bindings.last_chosen_number,
+                            exact: *exact,
+                        }
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                    };
                 if clause.name_rule.is_some() && clause.name_rule != Some(rule) {
                     return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
                 }
@@ -12601,6 +12651,22 @@ fn lower_dynamic_stat_bound(
         v2::ValueExpr::DomainCount(v2::PlayerRef::You) => DynamicBoundValue::ControllerDomain,
         v2::ValueExpr::CoinsHeadsCount => DynamicBoundValue::CoinFlipsWon,
         v2::ValueExpr::CoinsTailsCount => DynamicBoundValue::CoinFlipsLost,
+        v2::ValueExpr::ChosenNumber
+            if ctx.has_chosen_number
+                || ctx.has_entry_chosen_number
+                || ctx.bindings.last_chosen_number.is_some() =>
+        {
+            DynamicBoundValue::EntryChosenNumber(ctx.bindings.last_chosen_number)
+        }
+        v2::ValueExpr::Var(v2::VarName::X)
+            if (ctx.has_chosen_number || ctx.has_entry_chosen_number)
+                && ctx.bound_x_slot.is_none() =>
+        {
+            DynamicBoundValue::EntryChosenNumber(ctx.bindings.last_chosen_number)
+        }
+        v2::ValueExpr::Const(n) if stat == FilterStatKind::Loyalty => {
+            DynamicBoundValue::Const(i16::try_from(*n).ok()?)
+        }
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::ThatPlayer,
             stat: ast::PlayerStatKind::CardsInHand,
@@ -12680,6 +12746,58 @@ fn lower_dynamic_stat_bound(
                 None
             };
             DynamicBoundValue::ControllerSubtypeUnionCount(first, second)
+        }
+        v2::ValueExpr::Count(flt)
+            if flt.zones.len() == 1
+                && flt.zones[0].zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    flt.zones[0].owner,
+                    v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers
+                )
+                && flt.predicates.is_empty()
+                && flt.stat_bounds.is_empty()
+                && flt.flags.is_empty()
+                && flt.controller.is_none()
+                && flt.owner.is_none()
+                && flt.subtypes.is_empty()
+                && flt.forbidden_subtypes.is_empty()
+                && flt.any_colors.is_empty()
+                && flt.forbidden_colors.is_empty()
+                && flt.color_arity.is_none()
+                && flt.required_supertypes.is_empty()
+                && flt.forbidden_supertypes.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.required_keywords.is_empty()
+                && flt.forbidden_keywords.is_empty()
+                && flt.tapped.is_none()
+                && flt.token.is_none()
+                && flt.combat.is_none() =>
+        {
+            let mask = if !flt.all_types.is_empty() && flt.any_types.is_empty() {
+                flt.all_types
+            } else if !flt.any_types.is_empty() && flt.all_types.is_empty() {
+                flt.any_types
+            } else {
+                return None;
+            };
+            if mask.0.count_ones() != 1 {
+                return None;
+            }
+            let engine_mask = lower_engine_type_mask(mask);
+            let card_type = [
+                CardType::Artifact,
+                CardType::Battle,
+                CardType::Creature,
+                CardType::Enchantment,
+                CardType::Instant,
+                CardType::Kindred,
+                CardType::Land,
+                CardType::Planeswalker,
+                CardType::Sorcery,
+            ]
+            .into_iter()
+            .find(|&ct| engine_mask.matches_all(&BTreeSet::from([ct])))?;
+            DynamicBoundValue::ObjectControllerGraveyardTypeCount(card_type)
         }
         v2::ValueExpr::Add(lhs, rhs) => {
             if stat == FilterStatKind::ManaValue

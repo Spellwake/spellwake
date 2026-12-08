@@ -3435,23 +3435,31 @@ fn lower_as_enters(
                             "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
                         ]),
                         v2::CharacteristicKind::NumberInRange { min: 0, max: 7, .. } => {
+                            ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["0", "1", "2", "3", "4", "5", "6", "7"])
                         }
                         v2::CharacteristicKind::NumberInRange {
                             min: 1, max: 10, ..
-                        } => EntryTap::ChooseOptions(&[
-                            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
-                        ]),
+                        } => {
+                            ctx.has_entry_chosen_number = true;
+                            EntryTap::ChooseOptions(&[
+                                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                            ])
+                        }
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 6, .. } => {
+                            ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3", "4", "5", "6"])
                         }
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 5, .. } => {
+                            ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3", "4", "5"])
                         }
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 4, .. } => {
+                            ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3", "4"])
                         }
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 3, .. } => {
+                            ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3"])
                         }
                         v2::CharacteristicKind::BasicLandTypes(2) => EntryTap::ChooseOptions(
@@ -4309,6 +4317,11 @@ fn try_lower_as_enters_body(
     ctx.self_antecedent = true;
     let body_res = lower_effect_body(&rewritten_core, ctx);
     ctx.self_antecedent = prev_self;
+    if ctx.has_chosen_number {
+        ctx.has_entry_chosen_number = true;
+    }
+    ctx.has_chosen_number = false;
+    ctx.bindings.last_chosen_number = None;
 
     let Ok(mut exec_body) = body_res else {
         return Ok(false);

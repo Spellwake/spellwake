@@ -861,6 +861,21 @@ impl GameState {
         self.execution.set_challenge_deck_seat(seat);
     }
 
+    /// Configure the format's minimum deck size (default 60; e.g. 40 for Limited, 100 for Commander).
+    pub fn set_minimum_deck_size(&mut self, min_size: usize) {
+        self.execution.set_minimum_deck_size(min_size);
+    }
+
+    /// Override the recorded starting library size for `seat` (e.g. for tests or custom setups).
+    pub fn set_starting_library_size(&mut self, seat: SeatId, size: usize) {
+        self.execution.set_starting_library_size(seat, size);
+    }
+
+    /// Record how many games `seat` has lost in the current match (e.g. Ruff, Underdog Champ).
+    pub fn set_match_games_lost(&mut self, seat: SeatId, losses: u32) {
+        self.execution.set_match_games_lost(seat, losses);
+    }
+
     /// Emperor (3v3) state, if enabled for this game (CR 809).
     #[must_use]
     pub fn emperor(&self) -> Option<&crate::variants::EmperorState> {

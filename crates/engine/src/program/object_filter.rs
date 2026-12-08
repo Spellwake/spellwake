@@ -859,6 +859,9 @@ pub enum ControllerFilter {
     /// Controlled by a player on the acting/resolving player's team (CR 102.3 / CR 805.2).
     /// In non-team games, equivalent to `You`.
     YourTeam,
+    /// Controlled by a player on the targeted player's team (CR 102.3 / CR 805.2, e.g. Team Spirit).
+    /// In non-team games, equivalent to `TargetPlayer`.
+    TargetPlayersTeam,
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -1708,6 +1711,10 @@ pub enum FilterStatKind {
     ColorCount,
     /// `1` if the object's copiable definition is a modal spell (CR 700.2), else `0`.
     IsModal,
+    /// Loyalty of a planeswalker permanent (current loyalty counters on battlefield, CR 306.5b)
+    /// or printed starting loyalty of a spell/card in any other zone (CR 209.2). `None` if the
+    /// object has no loyalty.
+    Loyalty,
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
@@ -1739,6 +1746,11 @@ pub enum DynamicBoundValue {
     CoinFlipsWon,
     /// Number of coin flips lost during the most recent `Instruction::FlipCoins` in this resolution.
     CoinFlipsLost,
+    /// Number chosen for the source permanent (entry choice when `None`, or bound in `ExecEnv`
+    /// when `Some(slot)`). Fails closed (`None`) if unset.
+    EntryChosenNumber(Option<crate::toolbox::BindingId>),
+    /// Number of cards with `CardType` in the candidate object's controller's graveyard (e.g. Neural Network).
+    ObjectControllerGraveyardTypeCount(CardType),
 }
 
 impl DynamicBoundValue {
@@ -2383,6 +2395,12 @@ pub enum NameRuleFilter {
     /// Name shares at least one complete word with a card discarded to pay the resolving
     /// ability's activation cost (e.g. Urza's Hot Tub).
     SharesCompleteWordWithDiscardedCost,
+    /// Word count equals (`exact == true`) or is at least (`exact == false`) the chosen number
+    /// bound in `slot` (or stored on the source permanent as `entry_chosen_number` when `None`).
+    WordCountEqualsChosenNumber {
+        slot: Option<crate::toolbox::BindingId>,
+        exact: bool,
+    },
 }
 
 impl NameRuleFilter {
@@ -2412,7 +2430,8 @@ impl NameRuleFilter {
             Self::StartsWithChosenLetter(_)
             | Self::ContainsChosenLetter(_)
             | Self::ChosenLetterInFirstWord(_)
-            | Self::SharesCompleteWordWithDiscardedCost => None,
+            | Self::SharesCompleteWordWithDiscardedCost
+            | Self::WordCountEqualsChosenNumber { .. } => None,
         }
     }
 
@@ -2431,6 +2450,30 @@ impl NameRuleFilter {
         }
     }
 
+    /// Evaluate a chosen-number word-count predicate against `names`. Negative chosen numbers
+    /// never match.
+    #[must_use]
+    pub fn matches_with_chosen_number(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        chosen: i64,
+    ) -> bool {
+        let Ok(target) = usize::try_from(chosen) else {
+            return false;
+        };
+        match self {
+            Self::WordCountEqualsChosenNumber { exact, .. } => {
+                let words = count_words_in_names(names);
+                if exact {
+                    words == target
+                } else {
+                    words >= target
+                }
+            }
+            other => other.matches_static(names).unwrap_or(false),
+        }
+    }
+
     /// True if this predicate requires a runtime chosen letter from `ExecEnv` or source state.
     #[must_use]
     pub const fn needs_chosen_letter(self) -> bool {
@@ -2442,10 +2485,16 @@ impl NameRuleFilter {
         )
     }
 
-    /// True if this predicate requires runtime resolution context (chosen letter or cost-discarded names).
+    /// True if this predicate requires runtime resolution context (chosen letter, chosen number,
+    /// or cost-discarded names).
     #[must_use]
     pub const fn needs_runtime_context(self) -> bool {
-        self.needs_chosen_letter() || matches!(self, Self::SharesCompleteWordWithDiscardedCost)
+        self.needs_chosen_letter()
+            || matches!(
+                self,
+                Self::SharesCompleteWordWithDiscardedCost
+                    | Self::WordCountEqualsChosenNumber { .. }
+            )
     }
 
     /// Binding slot holding the chosen letter, if bound in `ExecEnv`.
@@ -2458,7 +2507,17 @@ impl NameRuleFilter {
             Self::WordCount { .. }
             | Self::WordCountParity { .. }
             | Self::Alliterative
-            | Self::SharesCompleteWordWithDiscardedCost => None,
+            | Self::SharesCompleteWordWithDiscardedCost
+            | Self::WordCountEqualsChosenNumber { .. } => None,
+        }
+    }
+
+    /// Binding slot holding the chosen number, if bound in `ExecEnv`.
+    #[must_use]
+    pub const fn chosen_number_binding(self) -> Option<crate::toolbox::BindingId> {
+        match self {
+            Self::WordCountEqualsChosenNumber { slot, .. } => slot,
+            _ => None,
         }
     }
 }
@@ -4526,10 +4585,14 @@ impl ObjectFilter {
         const fn is_tp(c: ObjectClause) -> bool {
             matches!(
                 c.controller,
-                ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+                ControllerFilter::TargetPlayer
+                    | ControllerFilter::TargetOpponent
+                    | ControllerFilter::TargetPlayersTeam
             ) || matches!(
                 c.owner,
-                ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+                ControllerFilter::TargetPlayer
+                    | ControllerFilter::TargetOpponent
+                    | ControllerFilter::TargetPlayersTeam
             )
         }
         any_const_clause!(self, is_tp)
@@ -5340,7 +5403,8 @@ impl ObjectFilter {
                 | ControllerFilter::PlayerToLeftOfLoopPlayer
                 | ControllerFilter::PlayerToRightOfLoopPlayer
                 | ControllerFilter::NextPlayerInDirection(_)
-                | ControllerFilter::YourTeam => false,
+                | ControllerFilter::YourTeam
+                | ControllerFilter::TargetPlayersTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
@@ -5374,7 +5438,8 @@ impl ObjectFilter {
                 | ControllerFilter::PlayerToLeftOfLoopPlayer
                 | ControllerFilter::PlayerToRightOfLoopPlayer
                 | ControllerFilter::NextPlayerInDirection(_)
-                | ControllerFilter::YourTeam => false,
+                | ControllerFilter::YourTeam
+                | ControllerFilter::TargetPlayersTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
