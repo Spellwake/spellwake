@@ -1017,9 +1017,11 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::CannotBeTargetedBySpellsOfColors(_)
         | ResolvedPart::CannotBeTargetedByPlayers(_)
         | ResolvedPart::SetPT(_)
+        | ResolvedPart::SetPTHalf { .. }
         | ResolvedPart::SetPower(_)
         | ResolvedPart::SetToughness(_)
         | ResolvedPart::ModifyPT(_)
+        | ResolvedPart::ModifyPTHalf { .. }
         | ResolvedPart::GrantLoyalty { .. }
         | ResolvedPart::ExtraPowerUpActivation
         | ResolvedPart::SwitchPT => Ok(()),

@@ -76,6 +76,32 @@ impl EffectWindow {
                     total_changed = amt.times(&count);
                 }
             }
+            LifeOp::GainHalfUnits(expr) => {
+                let halves = self.resolve_value_expr(controller, expr)?;
+                if halves.is_positive() && !seats.is_empty() {
+                    total_changed = self.adjust_players_half_units_at_cut(
+                        entry.id(),
+                        index,
+                        &seats,
+                        &halves,
+                        true,
+                        ctx.append,
+                    )?;
+                }
+            }
+            LifeOp::LoseHalfUnits(expr) => {
+                let halves = self.resolve_value_expr(controller, expr)?;
+                if halves.is_positive() && !seats.is_empty() {
+                    total_changed = self.adjust_players_half_units_at_cut(
+                        entry.id(),
+                        index,
+                        &seats,
+                        &halves,
+                        false,
+                        ctx.append,
+                    )?;
+                }
+            }
             LifeOp::Set(expr) => {
                 let amt = self.resolve_value_expr(controller, expr)?;
                 if !seats.is_empty() {
@@ -1398,9 +1424,36 @@ impl EffectWindow {
             | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
         };
 
-        let fixed_amount = match &spec.amount {
-            DamageAmountSpec::Expr(expr) => Some(self.resolve_value_expr(controller, expr)?),
-            DamageAmountSpec::SourcePower | DamageAmountSpec::SourceToughness => None,
+        let (fixed_amount, extra_half_remainder, extra_pi_units) = match &spec.amount {
+            DamageAmountSpec::Expr(expr) => (
+                Some(self.resolve_value_expr(controller, expr)?),
+                false,
+                0u32,
+            ),
+            DamageAmountSpec::HalfUnits(expr) => {
+                let halves = self.resolve_value_expr(controller, expr)?;
+                if halves.is_positive() {
+                    let (whole, rem_half) = halves.div_rem_euclid_two();
+                    (Some(whole), rem_half, 0u32)
+                } else {
+                    (Some(0.into()), false, 0u32)
+                }
+            }
+            DamageAmountSpec::PiUnits(expr) => {
+                let pi_count = self.resolve_value_expr(controller, expr)?;
+                let pi_u32 = pi_count
+                    .to_usize()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(0);
+                (
+                    Some(RulesInteger::from(i64::from(pi_u32) * 3)),
+                    false,
+                    pi_u32,
+                )
+            }
+            DamageAmountSpec::SourcePower | DamageAmountSpec::SourceToughness => {
+                (None, false, 0u32)
+            }
         };
 
         let mut inputs = Vec::new();
@@ -1408,7 +1461,9 @@ impl EffectWindow {
             DamageSourceQuery::EntrySource => {
                 let dmg_source = self.resolution_damage_source(entry)?;
                 let dmg_amount = match &spec.amount {
-                    DamageAmountSpec::Expr(_) => fixed_amount.unwrap_or_else(|| 0.into()),
+                    DamageAmountSpec::Expr(_)
+                    | DamageAmountSpec::HalfUnits(_)
+                    | DamageAmountSpec::PiUnits(_) => fixed_amount.unwrap_or_else(|| 0.into()),
                     DamageAmountSpec::SourcePower => self
                         .entry_source_object(Some(entry))
                         .and_then(|id| current.get(id))
@@ -1422,7 +1477,7 @@ impl EffectWindow {
                         .map(|pt| pt.derived.toughness.clone())
                         .unwrap_or_else(|| 0.into()),
                 };
-                if dmg_amount.is_positive()
+                if (dmg_amount.is_positive() || extra_half_remainder)
                     && let Some(target_list) = &fixed_targets
                 {
                     for recipient in target_list {
@@ -1458,7 +1513,9 @@ impl EffectWindow {
                         continue;
                     }
                     let dmg_amount = match &spec.amount {
-                        DamageAmountSpec::Expr(_) => {
+                        DamageAmountSpec::Expr(_)
+                        | DamageAmountSpec::HalfUnits(_)
+                        | DamageAmountSpec::PiUnits(_) => {
                             fixed_amount.clone().unwrap_or_else(|| 0.into())
                         }
                         DamageAmountSpec::SourcePower => src_view
@@ -1472,7 +1529,7 @@ impl EffectWindow {
                             .or_else(|| lki.and_then(|info| info.toughness.clone()))
                             .unwrap_or_else(|| 0.into()),
                     };
-                    if !dmg_amount.is_positive() {
+                    if !dmg_amount.is_positive() && !extra_half_remainder {
                         continue;
                     }
                     let dmg_source = DamageSource::Object {
@@ -1564,6 +1621,69 @@ impl EffectWindow {
         } else {
             inputs
         };
+        if extra_half_remainder || extra_pi_units > 0 {
+            self.pending_batch_half_remainders.clear();
+            self.pending_batch_pi_excess.clear();
+            let mut whole_inputs = Vec::with_capacity(inputs.len());
+            for mut input in inputs {
+                let mut deferred_half = false;
+                if extra_half_remainder {
+                    let total_halves = input.amount.times(&2.into()).plus(&1.into());
+                    let rem_halves = if self.is_half_damage_preventable(
+                        &current,
+                        Some(&input.source),
+                        input.target,
+                        DamageKind::Noncombat,
+                    ) {
+                        self.apply_half_prevention_shields(
+                            input.target,
+                            DamageKind::Noncombat,
+                            total_halves,
+                        )
+                    } else {
+                        total_halves
+                    };
+                    let (new_whole, new_half) = rem_halves.div_rem_euclid_two();
+                    input.amount = new_whole;
+                    deferred_half = new_half;
+                }
+                if input.amount.is_positive() {
+                    if deferred_half {
+                        self.pending_batch_half_remainders.push(input.target);
+                    }
+                    if extra_pi_units > 0
+                        && let DamageRecipient::Creature(id) = input.target
+                    {
+                        self.pending_batch_pi_excess.push((id, extra_pi_units));
+                    }
+                    whole_inputs.push(input);
+                } else if deferred_half {
+                    self.apply_half_damage_remainder(input.target);
+                }
+            }
+            if whole_inputs.is_empty() {
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = true;
+                    cursor.results.dealt_damage_this_resolution = true;
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = true;
+                cursor.results.dealt_damage_this_resolution = true;
+            }
+            self.install_damage_batch(
+                DamageOrigin::Resolution {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                DamageKind::Noncombat,
+                whole_inputs,
+                ctx.journal,
+            )?;
+            return Ok(StepOutcome::Continue);
+        }
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;
             cursor.results.dealt_damage_this_resolution = true;

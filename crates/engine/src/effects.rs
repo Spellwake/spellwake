@@ -1381,6 +1381,15 @@ pub struct NextGameDelayedTrigger {
     pub body: Box<ExecutableBody>,
 }
 
+/// Exact half-unit damage prevention shield (e.g. `Save Life`: "Prevent the next 2½ damage").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HalfDamagePreventionShield {
+    pub recipient: DamageRecipient,
+    pub remaining_halves: RulesInteger,
+    pub combat_only: bool,
+    pub duration: crate::characteristics::ResolvedDuration,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectWindow {
     revision: u64,
@@ -1415,6 +1424,18 @@ pub struct EffectWindow {
     creatures_died_this_turn: RulesInteger,
     token_creators_this_turn: BTreeSet<SeatId>,
     damage: BTreeMap<ObjectId, RulesInteger>,
+    /// Un-set fractional ½-damage remainder marked on battlefield creatures (cleared at cleanup).
+    damage_half: BTreeMap<ObjectId, bool>,
+    /// Un-set exact `π`-damage units marked on battlefield creatures (cleared at cleanup).
+    damage_pi: BTreeMap<ObjectId, u32>,
+    /// Un-set exact half-unit damage prevention shields remaining on recipients.
+    half_prevention_shields: Vec<HalfDamagePreventionShield>,
+    /// Deferred `½`-damage remainders for the currently resolving damage batch (committed only if non-prevented).
+    pending_batch_half_remainders: Vec<DamageRecipient>,
+    /// Deferred `(π - 3)` excess units for the currently resolving damage batch (committed only if non-prevented).
+    pending_batch_pi_excess: Vec<(ObjectId, u32)>,
+    /// Whether the active `PendingWork::ManaColor` frame carries exact half-units (`City of Ass`).
+    pending_mana_color_half: bool,
     /// Exact battlefield incarnations actually damaged by a temporary exile-if-dies effect.
     damage_exile_until_cleanup: BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>>,
     regeneration_shields: BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>>,
@@ -3427,6 +3448,12 @@ impl EffectWindow {
             creatures_died_this_turn:0.into(),
             token_creators_this_turn:BTreeSet::new(),
             damage: BTreeMap::new(),
+            damage_half: BTreeMap::new(),
+            damage_pi: BTreeMap::new(),
+            half_prevention_shields: Vec::new(),
+            pending_batch_half_remainders: Vec::new(),
+            pending_batch_pi_excess: Vec::new(),
+            pending_mana_color_half: false,
             damage_exile_until_cleanup: BTreeMap::new(),
             regeneration_shields: BTreeMap::new(),
             deathtouch_damage: BTreeSet::new(),
@@ -6218,6 +6245,189 @@ impl EffectWindow {
                 .unwrap_or_else(|| 0.into()),
         )
     }
+    /// Un-set fractional ½-damage remainder marked on a battlefield permanent.
+    pub fn battlefield_marked_half_damage(&self, object: ObjectId) -> bool {
+        self.damage_half.get(&object).copied().unwrap_or(false)
+    }
+    /// Un-set exact `π`-damage units marked on a battlefield permanent.
+    pub fn battlefield_marked_pi_damage(&self, object: ObjectId) -> u32 {
+        self.damage_pi.get(&object).copied().unwrap_or(0)
+    }
+    /// Mark `source`'s ransom as paid, expiring any `UntilSourceLeavesOrRansomPaid` effect.
+    pub fn mark_ransom_paid(&mut self, source: ObjectId) {
+        self.characteristics.mark_ransom_paid(source);
+    }
+    /// Check whether half-damage prevention shields may apply to `recipient` for `kind`.
+    pub(crate) fn is_half_damage_preventable(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        source: Option<&crate::damage::DamageSource>,
+        recipient: DamageRecipient,
+        kind: crate::damage::DamageKind,
+    ) -> bool {
+        if self.damage_state.prevention_disallowed_this_turn {
+            return false;
+        }
+        if let Some(src) = source
+            && self
+                .damage_source_keywords(evaluated, src)
+                .is_some_and(|kw| kw.contains(&KeywordAbility::DamageCannotBePrevented))
+        {
+            return false;
+        }
+        let static_no_prevent = evaluated.objects.values().any(|p| {
+            p.zone == ObjectZone::Battlefield
+                && p.printed_text
+                    .continuous
+                    .iter()
+                    .chain(&p.printed_text.additional_battlefield_abilities)
+                    .any(|ab| {
+                        (p.abilities.continuous == Some(ab.id())
+                            || p.abilities
+                                .additional_battlefield_abilities
+                                .contains(&ab.id()))
+                            && (matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::DamageRule {
+                                    rule: crate::characteristics::StaticDamageRule::DamageCannotBePrevented,
+                                    ..
+                                }
+                            ) || (kind == crate::damage::DamageKind::Combat
+                                && matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: crate::characteristics::StaticDamageRule::CombatDamageCannotBePrevented {
+                                            controlled_creatures_only: false,
+                                        },
+                                        ..
+                                    }
+                                )))
+                    })
+        });
+        if static_no_prevent {
+            return false;
+        }
+        let rec_obj = match recipient {
+            DamageRecipient::Creature(id)
+            | DamageRecipient::Planeswalker(id)
+            | DamageRecipient::Battle(id) => Some(id),
+            DamageRecipient::Player(_) => None,
+        };
+        if let Some(id) = rec_obj
+            && self.temporary_rules.iter().any(|active| {
+                active.resolved_objects.contains(&id)
+                    && matches!(
+                        self.active_temporary_static(active, evaluated),
+                        Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                            rule: crate::characteristics::StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(_),
+                            ..
+                        })
+                    )
+            })
+        {
+            return false;
+        }
+        true
+    }
+    /// Remaining half-unit damage prevention shield on a battlefield permanent.
+    pub fn battlefield_half_prevention_shield(&self, object: ObjectId) -> RulesInteger {
+        let mut total = RulesInteger::from(0);
+        for shield in &self.half_prevention_shields {
+            let matches_obj = matches!(
+                shield.recipient,
+                DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id)
+                    if id == object
+            );
+            if matches_obj && shield.remaining_halves.is_positive() {
+                total = total.plus(&shield.remaining_halves);
+            }
+        }
+        total
+    }
+    /// Deduct active half-unit damage prevention shields for `recipient` & `kind` from `halves`.
+    pub(crate) fn apply_half_prevention_shields(
+        &mut self,
+        recipient: DamageRecipient,
+        kind: crate::damage::DamageKind,
+        mut halves: RulesInteger,
+    ) -> RulesInteger {
+        if !halves.is_positive() || self.half_prevention_shields.is_empty() {
+            return halves;
+        }
+        for shield in &mut self.half_prevention_shields {
+            if !halves.is_positive() {
+                break;
+            }
+            if shield.recipient != recipient || !shield.remaining_halves.is_positive() {
+                continue;
+            }
+            if shield.combat_only && kind != crate::damage::DamageKind::Combat {
+                continue;
+            }
+            let prevented = halves.clone().min(shield.remaining_halves.clone());
+            halves = halves.minus(&prevented);
+            shield.remaining_halves = shield.remaining_halves.minus(&prevented);
+        }
+        self.half_prevention_shields
+            .retain(|s| s.remaining_halves.is_positive());
+        halves
+    }
+    /// Apply an exact `½`-damage remainder to `recipient`, combining two halves into `+1` whole damage.
+    pub(crate) fn apply_half_damage_remainder(&mut self, recipient: DamageRecipient) {
+        match recipient {
+            DamageRecipient::Player(p) => {
+                self.life.adjust_half_units(p, &(-1).into());
+            }
+            DamageRecipient::Creature(id) => {
+                let cur_whole = self.damage.get(&id).cloned().unwrap_or_else(|| 0.into());
+                let cur_half = i64::from(self.damage_half.get(&id).copied().unwrap_or(false));
+                let total_halves = cur_whole
+                    .times(&2.into())
+                    .plus(&cur_half.into())
+                    .plus(&1.into());
+                let (new_whole, new_half) = total_halves.div_rem_euclid_two();
+                self.damage.insert(id, new_whole);
+                if new_half {
+                    self.damage_half.insert(id, true);
+                } else {
+                    self.damage_half.remove(&id);
+                }
+            }
+            DamageRecipient::Planeswalker(id) | DamageRecipient::Battle(id) => {
+                let already_half = self.damage_half.get(&id).copied().unwrap_or(false);
+                if already_half {
+                    self.damage_half.remove(&id);
+                    let map = if matches!(recipient, DamageRecipient::Planeswalker(_)) {
+                        &mut self.characteristics.loyalty
+                    } else {
+                        &mut self.characteristics.defense
+                    };
+                    let cur = map.get(&id).cloned().unwrap_or_else(|| 0.into());
+                    let next_cnt = cur.minus(&1.into()).max(0.into());
+                    if next_cnt.is_positive() {
+                        map.insert(id, next_cnt);
+                    } else {
+                        map.remove(&id);
+                    }
+                } else {
+                    self.damage_half.insert(id, true);
+                }
+            }
+        }
+    }
+    /// Un-set fractional ½-life remainder for `player`.
+    pub fn player_half_life(&self, player: SeatId) -> bool {
+        self.life.half_life(player)
+    }
+    /// Un-set fractional ½-mana remainder of `mana_type` in `player`'s mana pool.
+    pub fn player_half_mana(&self, player: SeatId, mana_type: ManaType) -> bool {
+        self.floating_mana
+            .half_mana
+            .get(&(player, mana_type))
+            .is_some_and(RulesInteger::is_positive)
+    }
     pub fn continuous_effect(&self, id: ContinuousEffectId) -> Option<&ResolvedContinuousEffect> {
         self.characteristics.effect(id)
     }
@@ -7776,11 +7986,31 @@ impl EffectWindow {
             ManaParent::Payment(parent) => Some(PendingWork::ResolutionPayment(Box::new(parent))),
         };
         let mut append = RulesJournal::default();
+        let credit_amount = if std::mem::take(&mut next.pending_mana_color_half) {
+            let cur_half = next
+                .floating_mana
+                .half_mana
+                .get(&(actor, color))
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0));
+            let total_halves = frame.amount.plus(&cur_half);
+            let (whole, new_half) = total_halves.div_rem_euclid_two();
+            if new_half {
+                next.floating_mana
+                    .half_mana
+                    .insert((actor, color), RulesInteger::from(1));
+            } else {
+                next.floating_mana.half_mana.remove(&(actor, color));
+            }
+            whole
+        } else {
+            frame.amount.clone()
+        };
         let production = next.credit_mana_at_cut(
             frame.source,
             frame.ability,
             (activation_controller, actor),
-            BTreeMap::from([(color, frame.amount.clone())]),
+            BTreeMap::from([(color, credit_amount)]),
             restriction,
             triggered,
             sacrificed_source,
@@ -9023,6 +9253,47 @@ impl EffectWindow {
                 created_in_turn: Some(self.current_turn_number),
             }),
             ResolvedDuration::WhileBound(
+                crate::characteristics::ResolvedBoundDuration::WhileSourceAttached { source: None },
+            ) => {
+                let Some(src) = self.entry_source_object(Some(entry)) else {
+                    return Ok(None);
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let still_attached = evaluated
+                    .get(src)
+                    .is_some_and(|o| o.zone == ObjectZone::Battlefield && o.attached_to.is_some());
+                if !still_attached {
+                    return Ok(None);
+                }
+                Some(ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileSourceAttached {
+                        source: Some(src),
+                    },
+                ))
+            }
+            ResolvedDuration::WhileBound(
+                crate::characteristics::ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid {
+                    source: None,
+                },
+            ) => {
+                let Some(src) = self.entry_source_object(Some(entry)) else {
+                    return Ok(None);
+                };
+                let on_bf = self
+                    .window
+                    .cards()
+                    .get(src)
+                    .is_some_and(|c| c.zone() == ObjectZone::Battlefield);
+                if !on_bf {
+                    return Ok(None);
+                }
+                Some(ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid {
+                        source: Some(src),
+                    },
+                ))
+            }
+            ResolvedDuration::WhileBound(
                 crate::characteristics::ResolvedBoundDuration::WhileAttached { attachment: None },
             ) => {
                 let Some(att) = self
@@ -9210,7 +9481,10 @@ impl EffectWindow {
                 | ObjectZone::Battlefield
                 | ObjectZone::Stack
                 | ObjectZone::Ante
-                | ObjectZone::OutsideTheGame(_) => crate::program::PublicZoneDestination::Graveyard,
+                | ObjectZone::OutsideTheGame(_)
+                | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                    crate::program::PublicZoneDestination::Graveyard
+                }
             })
             .unwrap_or(crate::program::PublicZoneDestination::Graveyard)
     }
@@ -9228,9 +9502,11 @@ impl EffectWindow {
                 crate::program::PublicZoneDestination::Exile
             }
             Some(crate::toolbox::ZoneDest::Hand) => crate::program::PublicZoneDestination::Hand,
-            Some(crate::toolbox::ZoneDest::Command | crate::toolbox::ZoneDest::Ante) => {
-                crate::program::PublicZoneDestination::Command
-            }
+            Some(
+                crate::toolbox::ZoneDest::Command
+                | crate::toolbox::ZoneDest::Ante
+                | crate::toolbox::ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever,
+            ) => crate::program::PublicZoneDestination::Command,
             Some(crate::toolbox::ZoneDest::Library { .. }) => {
                 crate::program::PublicZoneDestination::Library
             }
@@ -9318,7 +9594,9 @@ impl EffectWindow {
                     ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
                     ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
                     ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
-                    ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
+                    ObjectZone::Ante
+                    | ObjectZone::OutsideTheGame(_)
+                    | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => 0,
                 };
                 (zones & zone_bit) != 0 && matches_seat_selector(owner, card.owner())
             }
@@ -18148,7 +18426,9 @@ impl EffectWindow {
             ManaOutput::Fixed(map) => map
                 .get(&ManaType::Colourless)
                 .is_some_and(RulesInteger::is_positive),
-            ManaOutput::ChooseColor { colors, .. } => colors.contains(&ManaType::Colourless),
+            ManaOutput::ChooseColor { colors, .. } | ManaOutput::ChooseColorHalf { colors, .. } => {
+                colors.contains(&ManaType::Colourless)
+            }
             ManaOutput::Modified { output, .. } => Self::mana_output_can_produce_colorless(output),
             ManaOutput::Counted { mana_type, .. } => *mana_type == Some(ManaType::Colourless),
             ManaOutput::CounterBased(
@@ -20070,6 +20350,19 @@ impl EffectWindow {
         self.encore_attack_targets
             .retain(|object, _| current.contains(object));
         self.damage.retain(|object, _| current.contains(object));
+        self.damage_half
+            .retain(|object, _| current.contains(object));
+        self.damage_pi.retain(|object, _| current.contains(object));
+        self.half_prevention_shields
+            .retain(|shield| match shield.recipient {
+                DamageRecipient::Player(_) => true,
+                DamageRecipient::Creature(id)
+                | DamageRecipient::Planeswalker(id)
+                | DamageRecipient::Battle(id) => current.contains(&id),
+            });
+        self.characteristics
+            .ransom_paid_sources
+            .retain(|id| current.contains(id));
         self.deathtouch_damage
             .retain(|object| current.contains(object));
         self.characteristics.time_counters.retain(|id, _| {

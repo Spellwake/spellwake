@@ -1151,8 +1151,6 @@ impl EffectWindow {
                 }
             }
         }
-        let (mut batch, append) = self.damage_state.begin_batch(origin, kind, inputs)?;
-        batch.disallow_prevention_from(&unpreventable);
         let static_no_prevent = evaluated.objects.values().any(|p| {
             p.zone == ObjectZone::Battlefield
                 && p.printed_text
@@ -1204,10 +1202,10 @@ impl EffectWindow {
                         ))
                 })
         });
-        if self.damage_state.prevention_disallowed_this_turn || static_no_prevent {
-            batch.disallow_all_prevention();
-        } else {
-            let mut unpreventable_recipients = BTreeSet::new();
+        let global_no_prevent =
+            self.damage_state.prevention_disallowed_this_turn || static_no_prevent;
+        let mut unpreventable_recipients = BTreeSet::new();
+        if !global_no_prevent {
             for active in &self.temporary_rules {
                 if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
                     rule:
@@ -1220,9 +1218,53 @@ impl EffectWindow {
                     unpreventable_recipients.extend(active.resolved_objects.iter().copied());
                 }
             }
-            if !unpreventable_recipients.is_empty() {
-                batch.disallow_prevention_to(&unpreventable_recipients);
+        }
+        let mut inputs = inputs;
+        if !global_no_prevent && !self.half_prevention_shields.is_empty() {
+            for input in &mut inputs {
+                if !input.amount.is_positive() || unpreventable.contains(&input.source.id()) {
+                    continue;
+                }
+                let recipient_unpreventable = match input.target {
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => unpreventable_recipients.contains(&id),
+                    DamageRecipient::Player(_) => false,
+                };
+                if recipient_unpreventable {
+                    continue;
+                }
+                let orig_halves = input.amount.times(&2.into());
+                let rem_halves =
+                    self.apply_half_prevention_shields(input.target, kind, orig_halves.clone());
+                if rem_halves != orig_halves {
+                    let (new_whole, has_half) = rem_halves.div_rem_euclid_two();
+                    input.amount = new_whole;
+                    if has_half {
+                        if input.amount.is_positive() {
+                            self.pending_batch_half_remainders.push(input.target);
+                        } else {
+                            self.apply_half_damage_remainder(input.target);
+                        }
+                    }
+                }
             }
+            inputs.retain(|i| i.amount.is_positive());
+            if inputs.is_empty() {
+                self.pending_batch_half_remainders.clear();
+                self.pending_batch_pi_excess.clear();
+                if matches!(origin, DamageOrigin::Resolution { .. }) {
+                    self.advance_instruction()?;
+                }
+                return Ok(());
+            }
+        }
+        let (mut batch, append) = self.damage_state.begin_batch(origin, kind, inputs)?;
+        batch.disallow_prevention_from(&unpreventable);
+        if global_no_prevent {
+            batch.disallow_all_prevention();
+        } else if !unpreventable_recipients.is_empty() {
+            batch.disallow_prevention_to(&unpreventable_recipients);
         }
         batch.set_recipient_controllers(&controllers);
         let parent = match self.pending_work.take() {
@@ -1759,7 +1801,7 @@ impl EffectWindow {
             }
         }
     }
-    fn damage_source_keywords<'a>(
+    pub(super) fn damage_source_keywords<'a>(
         &'a self,
         evaluated: &'a EvaluatedCharacteristics,
         source: &DamageSource,
@@ -2597,6 +2639,8 @@ impl EffectWindow {
             .collect();
         for object in healed_creatures {
             self.damage.remove(&object);
+            self.damage_half.remove(&object);
+            self.damage_pi.remove(&object);
             self.deathtouch_damage.remove(&object);
         }
         self.deathtouch_damage.extend(deathtouch);
@@ -2607,6 +2651,20 @@ impl EffectWindow {
                 .cloned()
                 .unwrap_or_else(|| 0.into());
             self.damage.insert(object, previous.plus(amount));
+        }
+        for recipient in std::mem::take(&mut self.pending_batch_half_remainders) {
+            let dealt_any = applied
+                .iter()
+                .any(|app| app.target == recipient && app.amount.is_positive());
+            if dealt_any {
+                self.apply_half_damage_remainder(recipient);
+            }
+        }
+        for (object, pi) in std::mem::take(&mut self.pending_batch_pi_excess) {
+            if marks.contains_key(&object) {
+                let entry_pi = self.damage_pi.entry(object).or_insert(0);
+                *entry_pi = entry_pi.saturating_add(pi);
+            }
         }
         let mut poison_results = Vec::new();
         for (player, contributions) in poison {

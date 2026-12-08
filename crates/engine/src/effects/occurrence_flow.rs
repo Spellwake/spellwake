@@ -6608,7 +6608,9 @@ fn appearance_to_zone_move_record(
         ObjectZone::Exile => Some(crate::program::SourceZoneKind::Exile),
         ObjectZone::Command => Some(crate::program::SourceZoneKind::Command),
         ObjectZone::Stack => Some(crate::program::SourceZoneKind::Stack),
-        ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => None,
+        ObjectZone::Ante
+        | ObjectZone::OutsideTheGame(_)
+        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => None,
     };
     crate::characteristics::ZoneMoveTurnRecord {
         owner: appearance.object.owner(),

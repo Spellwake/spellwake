@@ -71,6 +71,8 @@ pub struct LifeChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LifeState {
     current: BTreeMap<SeatId, RulesInteger>,
+    /// Un-set fractional ½-life remainder per seat (`false` for all black-border games).
+    half_life: BTreeMap<SeatId, bool>,
     starting: BTreeMap<SeatId, RulesInteger>,
     /// When present (Two-Headed Giant), teammates share one synchronized life total.
     shared_teams: Option<BTreeMap<SeatId, crate::variants::TeamId>>,
@@ -112,15 +114,53 @@ impl LifeState {
         Some(Self {
             starting: totals.clone(),
             current: totals,
+            half_life: BTreeMap::new(),
             shared_teams,
         })
     }
     pub(crate) fn get(&self, player: SeatId) -> Option<&RulesInteger> {
         self.current.get(&player)
     }
+    /// Whether `player` currently has an extra `½` life (Unhinged/Un-set fractional life).
+    pub(crate) fn half_life(&self, player: SeatId) -> bool {
+        self.half_life.get(&player).copied().unwrap_or(false)
+    }
+    /// Adjust `player`'s life total by `delta_halves` exact half-units (e.g. `+5` = `+2½`, `-1` = `-½`).
+    /// Returns `(before_whole, after_whole)` if `player` exists.
+    pub(crate) fn adjust_half_units(
+        &mut self,
+        player: SeatId,
+        delta_halves: &RulesInteger,
+    ) -> Option<(RulesInteger, RulesInteger)> {
+        let before = self.current.get(&player)?.clone();
+        let cur_half = i64::from(self.half_life(player));
+        let cur_halves = before.times(&2.into()).plus(&cur_half.into());
+        let new_halves = cur_halves.plus(delta_halves);
+        let (new_whole, is_odd) = new_halves.div_rem_euclid_two();
+        let seats: Vec<SeatId> = if let Some(teams) = &self.shared_teams
+            && let Some(&team) = teams.get(&player)
+        {
+            teams
+                .iter()
+                .filter_map(|(&s, &t)| (t == team).then_some(s))
+                .collect()
+        } else {
+            vec![player]
+        };
+        for s in seats {
+            self.current.insert(s, new_whole.clone());
+            if is_odd {
+                self.half_life.insert(s, true);
+            } else {
+                self.half_life.remove(&s);
+            }
+        }
+        Some((before, new_whole))
+    }
     /// CR 725.2: Reset every player's life total back to their starting life total.
     pub(crate) fn reset_to_starting(&mut self) {
         self.current = self.starting.clone();
+        self.half_life.clear();
     }
     pub(crate) fn starting_total(&self, player: SeatId) -> Option<&RulesInteger> {
         self.starting.get(&player)
@@ -129,7 +169,9 @@ impl LifeState {
     pub(crate) fn nonpositive_players(&self) -> impl Iterator<Item = SeatId> + '_ {
         self.current
             .iter()
-            .filter(|(_, total)| **total <= 0.into())
+            .filter(|&(&player, total)| {
+                *total < 0.into() || (*total == 0.into() && !self.half_life(player))
+            })
             .map(|(&player, _)| player)
     }
 }

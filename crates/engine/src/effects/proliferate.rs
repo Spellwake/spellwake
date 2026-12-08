@@ -165,6 +165,10 @@ pub enum CounterKind {
         power: i8,
         toughness: i8,
     },
+    /// Layer 7b base-power-setting counter (e.g. "base power 4 counter" from `Two by Four`).
+    BasePower(i8),
+    /// Layer 7b base-toughness-setting counter (e.g. "base toughness 4 counter" from `Two by Four`).
+    BaseToughness(i8),
     /// Any other named permanent counter (CR 122.1) stored by normalized lowercase label.
     Custom(CustomCounterKey),
     Poison,
@@ -172,6 +176,8 @@ pub enum CounterKind {
     Energy,
     /// CR 725 rad counter on a player.
     Rad,
+    /// Acorn counter (`{A}`) on a player (Un-set / Acornellian counter).
+    Acorn,
 }
 
 impl CounterKind {
@@ -326,7 +332,7 @@ impl CounterKind {
     pub const fn is_player_counter(self) -> bool {
         matches!(
             self,
-            Self::Poison | Self::Experience | Self::Energy | Self::Rad
+            Self::Poison | Self::Experience | Self::Energy | Self::Rad | Self::Acorn
         )
     }
 
@@ -352,6 +358,8 @@ impl CounterKind {
                 let ts = if toughness >= 0 { "+" } else { "" };
                 Cow::Owned(format!("{ps}{power}/{ts}{toughness}"))
             }
+            Self::BasePower(power) => Cow::Owned(format!("base power {power}")),
+            Self::BaseToughness(toughness) => Cow::Owned(format!("base toughness {toughness}")),
             Self::Custom(key) => Cow::Owned(key.as_str().to_owned()),
             Self::Page => Cow::Borrowed("page"),
             Self::Quest => Cow::Borrowed("quest"),
@@ -468,6 +476,7 @@ impl CounterKind {
             Self::Experience => Cow::Borrowed("experience"),
             Self::Energy => Cow::Borrowed("energy"),
             Self::Rad => Cow::Borrowed("rad"),
+            Self::Acorn => Cow::Borrowed("acorn"),
         }
     }
 
@@ -596,8 +605,19 @@ impl CounterKind {
             "experience" => Self::Experience,
             "energy" => Self::Energy,
             "rad" => Self::Rad,
+            "acorn" => Self::Acorn,
             other => {
                 let trimmed = other.trim();
+                if let Some(rest) = trimmed.strip_prefix("base power ")
+                    && let Ok(power) = rest.trim().parse::<i8>()
+                {
+                    return Some(Self::BasePower(power));
+                }
+                if let Some(rest) = trimmed.strip_prefix("base toughness ")
+                    && let Ok(toughness) = rest.trim().parse::<i8>()
+                {
+                    return Some(Self::BaseToughness(toughness));
+                }
                 if let Some((p_str, t_str)) = trimmed.split_once('/')
                     && (p_str.starts_with('+') || p_str.starts_with('-'))
                     && (t_str.starts_with('+') || t_str.starts_with('-'))
@@ -791,7 +811,8 @@ impl CharacteristicState {
             | CounterKind::Experience
             | CounterKind::Poison
             | CounterKind::Energy
-            | CounterKind::Rad => return None,
+            | CounterKind::Rad
+            | CounterKind::Acorn => return None,
             _ => self.named_counters.entry(kind).or_default(),
         })
     }
@@ -824,7 +845,8 @@ impl CharacteristicState {
             CounterKind::Poison
             | CounterKind::Experience
             | CounterKind::Energy
-            | CounterKind::Rad => return 0.into(),
+            | CounterKind::Rad
+            | CounterKind::Acorn => return 0.into(),
             _ => {
                 return self
                     .named_counters
@@ -983,7 +1005,10 @@ impl EffectWindow {
                     after,
                 }))
             }
-            CounterKind::Energy | CounterKind::Rad | CounterKind::Custom(_) => {
+            CounterKind::Energy
+            | CounterKind::Rad
+            | CounterKind::Acorn
+            | CounterKind::Custom(_) => {
                 let before = self.player_counters_of_kind(player, kind);
                 let after = before.plus(amount);
                 self.characteristics
@@ -1051,7 +1076,7 @@ impl EffectWindow {
             if self.experience_counters(player).is_positive() {
                 counters.insert(CounterKind::Experience);
             }
-            for kind in [CounterKind::Energy, CounterKind::Rad] {
+            for kind in [CounterKind::Energy, CounterKind::Rad, CounterKind::Acorn] {
                 if self.player_counters_of_kind(player, kind).is_positive() {
                     counters.insert(kind);
                 }
@@ -1310,7 +1335,7 @@ impl EffectWindow {
                             changes.push(self.give_experience_counter(player));
                         }
                     }
-                    for kind in [CounterKind::Energy, CounterKind::Rad] {
+                    for kind in [CounterKind::Energy, CounterKind::Rad, CounterKind::Acorn] {
                         if kinds.contains(&kind) {
                             let before = self.player_counters_of_kind(player, kind);
                             let delta = if double { before.clone() } else { 1.into() };

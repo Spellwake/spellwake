@@ -5995,7 +5995,7 @@ fn substitute_chosen_x_in_expr(expr: &mut ValueExpr, resolved_x: &RulesInteger) 
         ValueExpr::Scale { expr: inner, .. } | ValueExpr::UnaryMath { expr: inner, .. } => {
             substitute_chosen_x_in_expr(inner, resolved_x);
         }
-        ValueExpr::Add(left, right) | ValueExpr::Sub(left, right) => {
+        ValueExpr::Add(left, right) | ValueExpr::Sub(left, right) | ValueExpr::Mul(left, right) => {
             substitute_chosen_x_in_expr(left, resolved_x);
             substitute_chosen_x_in_expr(right, resolved_x);
         }

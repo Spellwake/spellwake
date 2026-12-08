@@ -70,6 +70,9 @@ pub enum ObjectZone {
     Ante,
     /// Unordered sideboard/wishboard cards owned by `SeatId` outside the game (CR 400.11).
     OutsideTheGame(SeatId),
+    /// Un-set (`AWOL`): the absolutely-removed-from-the-freaking-game-forever zone,
+    /// completely disjoint from Exile so no Exile-referencing effect can ever return objects from it.
+    AbsolutelyRemovedFromTheFreakingGameForever,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -118,6 +121,8 @@ pub enum ObjectDestination {
     Ante,
     /// Place a card outside the game in its owner's sideboard/wishboard (CR 400.11).
     OutsideTheGame,
+    /// Un-set (`AWOL`): move a card into the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
 }
 impl ObjectDestination {
     fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
@@ -134,6 +139,10 @@ impl ObjectDestination {
             Self::Command => (ObjectZone::Command, None),
             Self::Ante => (ObjectZone::Ante, None),
             Self::OutsideTheGame => (ObjectZone::OutsideTheGame(owner), None),
+            Self::AbsolutelyRemovedFromTheFreakingGameForever => (
+                ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever,
+                None,
+            ),
         }
     }
 }

@@ -285,6 +285,8 @@ fn untouched_queries_are_exact_read_only_and_have_no_runtime_effects() {
         copiable: Some(pt(2, 3).into()),
         base: pt(2, 3),
         derived: pt(2, 3),
+        half_power: false,
+        half_toughness: false,
         applied_effects: vec![],
     };
     assert_eq!(evaluation(&game, FIRST), expected);

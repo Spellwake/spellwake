@@ -1752,6 +1752,11 @@ pub enum ManaOutput {
         amount: RulesInteger,
         colors: BTreeSet<ManaType>,
     },
+    /// Choose one color from `colors` and add `half_amount` exact half-units of it (e.g. `3` = `1½` mana for `City of Ass`).
+    ChooseColorHalf {
+        half_amount: RulesInteger,
+        colors: BTreeSet<ManaType>,
+    },
     /// Triggered mana ability (resolves immediately without using the stack, never activated directly).
     Triggered(TriggeredManaRule),
     /// Compose an orthogonal cost, condition, restriction, spend effect, or side effect over an inner output.
@@ -1965,6 +1970,14 @@ impl ManaOutput {
             }
             Self::ChooseColor { amount, colors } => {
                 amount.is_positive()
+                    && !colors.is_empty()
+                    && !colors.contains(&ManaType::Colourless)
+            }
+            Self::ChooseColorHalf {
+                half_amount,
+                colors,
+            } => {
+                half_amount.is_positive()
                     && !colors.is_empty()
                     && !colors.contains(&ManaType::Colourless)
             }

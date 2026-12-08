@@ -199,6 +199,8 @@ pub enum ZoneDest {
     Command,
     /// CR 407: Move to the ante zone (only when `playing_for_ante` is enabled).
     Ante,
+    /// Un-set (`AWOL`): move to the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
     Library {
         position: LibraryOrderPos,
     },
@@ -890,6 +892,7 @@ impl ZoneOpSpec {
             | ZoneDest::Hand
             | ZoneDest::Command
             | ZoneDest::Ante
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -1002,6 +1005,7 @@ impl ZoneOpSpec {
             | ZoneDest::Hand
             | ZoneDest::Command
             | ZoneDest::Ante
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}

@@ -230,7 +230,9 @@ impl EffectWindow {
         };
         let colors = match output {
             ManaOutput::Fixed(produced) => produced.keys().copied().collect(),
-            ManaOutput::ChooseColor { colors, .. } => colors.clone(),
+            ManaOutput::ChooseColor { colors, .. } | ManaOutput::ChooseColorHalf { colors, .. } => {
+                colors.clone()
+            }
             // Activation restrictions, costs, restrictions, and side effects do not limit what an ability could produce.
             ManaOutput::Modified { output, .. } => {
                 self.possible_output(output, source, controller, world, domains)?

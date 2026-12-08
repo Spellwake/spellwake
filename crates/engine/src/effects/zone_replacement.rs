@@ -2703,6 +2703,8 @@ impl EffectWindow {
                                     copiable: Some(two_two.clone().into()),
                                     base: two_two.clone(),
                                     derived: two_two,
+                                    half_power: false,
+                                    half_toughness: false,
                                     applied_effects: Vec::new(),
                                 });
                             } else if !self.characteristics.bestowed_spells.contains(&cid)

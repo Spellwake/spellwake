@@ -1023,7 +1023,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
         ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             expr_uses_entrant_source(expr)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             expr_uses_entrant_source(a) || expr_uses_entrant_source(b)
         }
         ValueExpr::Conditional {

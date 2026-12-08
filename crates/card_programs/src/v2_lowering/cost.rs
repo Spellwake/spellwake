@@ -1631,6 +1631,11 @@ pub(crate) fn lower_extra_cost_atom(
                     .map_err(|_| LoweringError::Unsupported("v2:cost:life-overflow"))?;
                 Ok(ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(amt)))
             }
+            v2::ValueExpr::HalfUnits(h) if *h > 0 => {
+                let amt = u16::try_from(*h)
+                    .map_err(|_| LoweringError::Unsupported("v2:cost:life-overflow"))?;
+                Ok(ExtraActivationCost::PayLife(ExtraLifeCost::HalfUnits(amt)))
+            }
             v2::ValueExpr::Var(v2::VarName::X) => {
                 Ok(ExtraActivationCost::PayLife(ExtraLifeCost::ChosenX))
             }
@@ -4531,6 +4536,12 @@ fn try_lower_mana_spec_outputs(
             amount,
             single_color,
         } => match amount {
+            v2::ValueExpr::HalfUnits(h) if *h > 0 && *single_color => {
+                Ok(Some(vec![ManaOutput::ChooseColorHalf {
+                    half_amount: i64::from(*h).into(),
+                    colors: ManaOutput::all_colors(),
+                }]))
+            }
             v2::ValueExpr::Const(n) if *n > 0 => {
                 if *n == 1 || *single_color {
                     Ok(Some(vec![ManaOutput::ChooseColor {

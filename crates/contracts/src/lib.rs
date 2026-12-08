@@ -111,6 +111,21 @@ impl RulesInteger {
     pub fn is_positive(&self) -> bool {
         self.0 > BigInt::from(0)
     }
+
+    /// Exact Euclidean division by 2: returns `(floor(self / 2), self mod 2 != 0)`.
+    /// Works identically for positive, zero, and negative values (e.g. `-1 -> (-1, true)`).
+    pub fn div_rem_euclid_two(&self) -> (Self, bool) {
+        let two = BigInt::from(2);
+        let q = &self.0 / &two;
+        let r = &self.0 % &two;
+        if r == BigInt::from(0) {
+            (Self(q), false)
+        } else if r < BigInt::from(0) {
+            (Self(q - BigInt::from(1)), true)
+        } else {
+            (Self(q), true)
+        }
+    }
 }
 
 #[cfg(test)]

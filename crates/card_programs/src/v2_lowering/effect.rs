@@ -15858,6 +15858,12 @@ fn lower_deal_damage_body(
         ctx.has_object_target = false;
         ctx.self_antecedent = true;
     } else if matches!(source, v2::SubjectRef::SelfObject)
+        && !acc.target_set
+        && matches!(target, v2::SubjectRef::TargetObject { .. })
+        && ctx.is_spell_body
+    {
+        ctx.has_object_target = true;
+    } else if matches!(source, v2::SubjectRef::SelfObject)
         && !ctx.has_object_target
         && ctx.last_moved_binding.is_none()
         && !ctx.trigger_has_object_subject
@@ -15874,6 +15880,43 @@ fn lower_deal_damage_body(
         )
     {
         ctx.has_object_target = true;
+    }
+    if matches!(amount, v2::ValueExpr::Pi) && divided_by.is_none() {
+        let src_query = match source {
+            v2::SubjectRef::SelfObject => {
+                ctx.self_antecedent = true;
+                DamageSourceQuery::EntrySource
+            }
+            other => DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?),
+        };
+        let recipients = lower_damage_recipients(target, acc, ctx)?;
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            src_query,
+            recipients,
+            DamageAmountSpec::PiUnits(EngineValueExpr::literal(1)),
+        ))));
+        ctx.last_damage_was_self = matches!(source, v2::SubjectRef::SelfObject);
+        return Ok(());
+    }
+    if divided_by.is_none()
+        && let Some(halves_res) = value::extract_half_units_expr(amount, ctx)
+    {
+        let halves = halves_res?;
+        let src_query = match source {
+            v2::SubjectRef::SelfObject => {
+                ctx.self_antecedent = true;
+                DamageSourceQuery::EntrySource
+            }
+            other => DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?),
+        };
+        let recipients = lower_damage_recipients(target, acc, ctx)?;
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            src_query,
+            recipients,
+            DamageAmountSpec::HalfUnits(halves),
+        ))));
+        ctx.last_damage_was_self = matches!(source, v2::SubjectRef::SelfObject);
+        return Ok(());
     }
     let amt_res =
         if amass_source_anaphora && let Some(amass_amt) = lower_amass_stat_value_expr(amount) {
@@ -16805,6 +16848,27 @@ fn lower_prevent_damage_inner(
         other => atoms::lower_duration_with_ctx(other, ctx)?,
     };
 
+    if source.is_none()
+        && let Some(amt_expr) = amount
+        && let Some(halves_res) = value::extract_half_units_expr(amt_expr, ctx)
+    {
+        let halves = halves_res?;
+        let Some(target_subj) = target else {
+            return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+        };
+        let query = atoms::lower_subject_to_query(target_subj, acc, ctx)?;
+        let mut spec = ApplyContinuousSpec::temporary_rule(
+            TemporaryRuleKind::PreventHalfDamageShield {
+                half_amount: Box::new(halves),
+                recipient: StaticDamageRecipient::TargetAny,
+                combat_only,
+            },
+            dur,
+        );
+        spec.selector = Some(query);
+        acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+        return Ok(());
+    }
     if amount.is_none() && combat_only && source.is_none() && target.is_none() {
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(
@@ -17344,6 +17408,20 @@ fn lower_adjust_life(
         sync_ctx_target_flags(acc, ctx);
     }
 
+    if matches!(op, v2::LifeOp::Gain | v2::LifeOp::Lose)
+        && let Some(halves_res) = value::extract_half_units_expr(amount, ctx)
+    {
+        let halves = halves_res?;
+        let engine_op = match op {
+            v2::LifeOp::Gain => EngineLifeOp::GainHalfUnits(halves),
+            v2::LifeOp::Lose => EngineLifeOp::LoseHalfUnits(halves),
+            v2::LifeOp::Set => unreachable!(),
+        };
+        acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+            ps, engine_op,
+        ))));
+        return Ok(());
+    }
     let amt = if let v2::ValueExpr::ObjectStat { subject, stat } = amount
         && matches!(
             subject.as_ref(),
@@ -20295,7 +20373,9 @@ fn cond_mentions_anaphora(cond: &v2::ConditionExpr) -> bool {
         | v2::ConditionExpr::ManaCostContains { subject, .. }
         | v2::ConditionExpr::InZone { subject, .. }
         | v2::ConditionExpr::CastFromZone { subject, .. }
-        | v2::ConditionExpr::SubjectCheck { subject, .. } => {
+        | v2::ConditionExpr::SubjectCheck { subject, .. }
+        | v2::ConditionExpr::ObjectHasNonKeywordAbilities(subject)
+        | v2::ConditionExpr::ObjectRefersToAnyCounter(subject) => {
             matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
         }
         v2::ConditionExpr::ControlsSubject { player, subject } => {
@@ -29230,7 +29310,8 @@ fn infer_zone_dest_query_zone(
         | EngineZoneDest::RevealOnly
         | EngineZoneDest::LookOnly { .. }
         | EngineZoneDest::Delayed(_)
-        | EngineZoneDest::SwapZones { .. } => None,
+        | EngineZoneDest::SwapZones { .. }
+        | EngineZoneDest::AbsolutelyRemovedFromTheFreakingGameForever => None,
     }
 }
 
@@ -31881,6 +31962,48 @@ fn lower_scoped_duration(
                     subject1,
                     subject2.as_ref(),
                     outer_duration,
+                    acc,
+                    ctx,
+                )?;
+            }
+            v2::Effect::TransformOwnedCards {
+                filter,
+                duration: inner_dur,
+                colors,
+                card_types,
+                name,
+                mana_cost,
+                granted_effects,
+                lose_all_other_characteristics,
+            } => {
+                let effective = merge_scoped_duration(outer_duration, inner_dur)?;
+                lower_one_effect(
+                    &v2::Effect::TransformOwnedCards {
+                        filter: filter.clone(),
+                        duration: effective.clone(),
+                        colors: *colors,
+                        card_types: *card_types,
+                        name: name.clone(),
+                        mana_cost: mana_cost.clone(),
+                        granted_effects: granted_effects.clone(),
+                        lose_all_other_characteristics: *lose_all_other_characteristics,
+                    },
+                    acc,
+                    ctx,
+                )?;
+            }
+            v2::Effect::CastCopyOfNamedSpell {
+                player,
+                duration: inner_dur,
+                any_type_mana,
+            } => {
+                let effective = merge_scoped_duration(outer_duration, inner_dur)?;
+                lower_one_effect(
+                    &v2::Effect::CastCopyOfNamedSpell {
+                        player: *player,
+                        duration: effective.clone(),
+                        any_type_mana: *any_type_mana,
+                    },
                     acc,
                     ctx,
                 )?;
@@ -39941,6 +40064,8 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
             match &mut spec.op {
                 EngineLifeOp::Gain(v)
                 | EngineLifeOp::Lose(v)
+                | EngineLifeOp::GainHalfUnits(v)
+                | EngineLifeOp::LoseHalfUnits(v)
                 | EngineLifeOp::Set(v)
                 | EngineLifeOp::Pay(v) => rewrite_value_expr_target_refs(v, slot, is_player_slot),
                 EngineLifeOp::Drain {
@@ -39990,7 +40115,10 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 }
                 _ => {}
             }
-            if let DamageAmountSpec::Expr(v) = &mut spec.amount {
+            if let DamageAmountSpec::Expr(v)
+            | DamageAmountSpec::HalfUnits(v)
+            | DamageAmountSpec::PiUnits(v) = &mut spec.amount
+            {
                 rewrite_value_expr_target_refs(v, slot, is_player_slot);
             }
         }
@@ -40520,7 +40648,7 @@ fn rewrite_value_expr_target_refs(
         EngineValueExpr::QueryCount(q) | EngineValueExpr::QueryAggregate { query: q, .. } => {
             rewrite_object_query_target_refs(q, slot, is_player_slot);
         }
-        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) | EngineValueExpr::Mul(a, b) => {
             rewrite_value_expr_target_refs(a, slot, is_player_slot);
             rewrite_value_expr_target_refs(b, slot, is_player_slot);
         }

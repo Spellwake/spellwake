@@ -240,6 +240,40 @@ impl EffectWindow {
                     *entry = entry.plus(&amount);
                 }
             }
+            let old_half = std::mem::take(&mut self.floating_mana.half_mana);
+            for ((player, kind), amount) in old_half {
+                if !amount.is_positive() {
+                    continue;
+                }
+                let dest_kind = if retained.contains(&(player, kind)) {
+                    Some(kind)
+                } else {
+                    converted.get(&player).copied()
+                };
+                if let Some(target) = dest_kind {
+                    let cur = self
+                        .floating_mana
+                        .half_mana
+                        .get(&(player, target))
+                        .cloned()
+                        .unwrap_or_else(|| RulesInteger::from(0));
+                    let (whole, rem) = cur.plus(&amount).div_rem_euclid_two();
+                    if whole.is_positive() {
+                        let mana_entry = self
+                            .mana
+                            .entry((player, target))
+                            .or_insert_with(|| RulesInteger::from(0));
+                        *mana_entry = mana_entry.plus(&whole);
+                    }
+                    if rem {
+                        self.floating_mana
+                            .half_mana
+                            .insert((player, target), RulesInteger::from(1));
+                    } else {
+                        self.floating_mana.half_mana.remove(&(player, target));
+                    }
+                }
+            }
         }
         if !converted_keys.is_empty() {
             let old_traits = std::mem::take(&mut self.floating_mana.source_traits);

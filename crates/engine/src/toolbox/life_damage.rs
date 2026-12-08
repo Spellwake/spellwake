@@ -21,6 +21,10 @@ use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 pub enum LifeOp {
     Gain(ValueExpr),
     Lose(ValueExpr),
+    /// Gain life in exact half-units (e.g. `5` = `2½` life, `1 * WordsInName` = `½` per word).
+    GainHalfUnits(ValueExpr),
+    /// Lose life in exact half-units (e.g. `5` = `2½` life).
+    LoseHalfUnits(ValueExpr),
     Set(ValueExpr),
     Pay(ValueExpr),
     Drain {
@@ -51,7 +55,12 @@ impl LifeOp {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v.uses_target(),
+            Self::Gain(v)
+            | Self::Lose(v)
+            | Self::GainHalfUnits(v)
+            | Self::LoseHalfUnits(v)
+            | Self::Set(v)
+            | Self::Pay(v) => v.uses_target(),
             Self::Drain {
                 amount, gain_to, ..
             } => amount.uses_target() || gain_to.uses_target(),
@@ -66,7 +75,12 @@ impl LifeOp {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         match self {
-            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v
+            Self::Gain(v)
+            | Self::Lose(v)
+            | Self::GainHalfUnits(v)
+            | Self::LoseHalfUnits(v)
+            | Self::Set(v)
+            | Self::Pay(v) => v
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::Drain {
@@ -596,7 +610,13 @@ impl DealDamageSpec {
     pub fn uses_target(&self) -> bool {
         self.source.uses_target()
             || self.recipients.uses_target()
-            || matches!(&self.amount, DamageAmountSpec::Expr(e) if e.uses_target())
+            || matches!(
+                &self.amount,
+                DamageAmountSpec::Expr(e)
+                    | DamageAmountSpec::HalfUnits(e)
+                    | DamageAmountSpec::PiUnits(e)
+                    if e.uses_target()
+            )
     }
 
     pub(crate) fn validate_vocabulary(
@@ -605,7 +625,10 @@ impl DealDamageSpec {
     ) -> Result<(), DefinitionError> {
         self.source.validate_vocabulary(vocabulary)?;
         self.recipients.validate_vocabulary(vocabulary)?;
-        if let DamageAmountSpec::Expr(e) = &self.amount {
+        if let DamageAmountSpec::Expr(e)
+        | DamageAmountSpec::HalfUnits(e)
+        | DamageAmountSpec::PiUnits(e) = &self.amount
+        {
             e.validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction)?;
         }

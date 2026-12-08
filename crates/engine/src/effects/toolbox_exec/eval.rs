@@ -66,6 +66,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::HasHat
         | ObjectStatKind::HeldAboveBattlefield
         | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
         | ObjectStatKind::ArtCracksCovered
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount
@@ -159,6 +160,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::HasHat
         | ObjectStatKind::HeldAboveBattlefield
         | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
         | ObjectStatKind::ArtCracksCovered
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount

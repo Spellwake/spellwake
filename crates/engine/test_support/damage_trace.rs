@@ -26,6 +26,7 @@ pub enum ZoneView {
     Command,
     Ante,
     OutsideTheGame { player: u32 },
+    AbsolutelyRemovedFromTheFreakingGameForever,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -59,6 +60,9 @@ pub fn game_object_view(object: &GameObject) -> GameObjectView {
         ObjectZone::Command => ZoneView::Command,
         ObjectZone::Ante => ZoneView::Ante,
         ObjectZone::OutsideTheGame(player) => ZoneView::OutsideTheGame { player: player.0 },
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+            ZoneView::AbsolutelyRemovedFromTheFreakingGameForever
+        }
     };
     GameObjectView {
         object: format!("{:?}", object.id()),

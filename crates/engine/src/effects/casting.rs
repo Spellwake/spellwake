@@ -6319,6 +6319,27 @@ impl EffectWindow {
                 active.consumed = true;
             }
         }
+        let cast_card_id = next.window.cards().get(spell).and_then(|o| o.card_id());
+        for active in &mut next.temporary_rules {
+            if matches!(
+                active.duration,
+                crate::characteristics::ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilNextCast
+                )
+            ) && (active.resolved_objects.contains(&spell)
+                || cast_card_id.is_some_and(|cid| {
+                    active
+                        .resolved_objects
+                        .iter()
+                        .any(|&o| next.window.cards().get(o).and_then(|c| c.card_id()) == Some(cid))
+                })
+                || (active.resolved_objects.is_empty() && active.controller == actor))
+            {
+                active.consumed = true;
+            }
+        }
+        next.characteristics
+            .expire_until_next_cast(spell, cast_card_id, next.window.cards());
         if mark_entry_uncounterable {
             next.uncounterable_stack_entries.insert(entry);
         }
