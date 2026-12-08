@@ -291,6 +291,8 @@ pub enum ManaSourceTrait {
     AbilitySource,
     /// Mana of a specific color or colorless type spent to cast the spell (e.g. Clay Champion).
     ManaType(crate::mana::ManaType),
+    /// Mana produced by a source that could produce two or more colors of mana (e.g. Experiment Five `{Z}`).
+    MulticolorProducer,
 }
 
 /// Source-permanent state or turn-history scalar read by [`ValueExpr::SourceState`].
@@ -3346,7 +3348,11 @@ impl ValueExpr {
                         ..
                     } => Ok(Some(OperandFamily::GraveyardCard)),
                     BodyTarget::Object {
-                        zone: TargetZone::Exile { .. } | TargetZone::Ante,
+                        zone:
+                            TargetZone::Exile { .. }
+                            | TargetZone::Ante
+                            | TargetZone::Stack
+                            | TargetZone::Hand { .. },
                         ..
                     } => Ok(Some(OperandFamily::ExiledCard)),
                     BodyTarget::Spell {

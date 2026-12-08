@@ -12025,6 +12025,163 @@ fn lower_optional_mana_payment(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let v2::Cost::Mana(mc) = cost
+        && !mc.symbols.is_empty()
+        && mc
+            .symbols
+            .iter()
+            .all(|s| matches!(s, v2::ManaSymbol::LandDrop))
+    {
+        let count = u8::try_from(mc.symbols.len())
+            .map_err(|_| LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+        let payer_rp = atoms::lower_resolving_player(payer, acc, ctx)?;
+        let paid_slot = ctx.alloc_binding()?;
+        let bind_to = ctx.alloc_binding()?;
+        acc.push(Instruction::BindEnv {
+            binding: paid_slot,
+            value: Box::new(ExecValue::Bool(false)),
+        });
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(payer_rp),
+            domain: PromptDomain::Options {
+                labels: vec!["Pay {D}".to_string(), "Decline".to_string()],
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: vec![
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Resolving(payer_rp),
+                        EnginePlayerMutation::KeywordAction(
+                            spellwake_engine::toolbox::PlayerKeywordAction::PayLandDrop {
+                                count,
+                                bind_paid: Some(paid_slot),
+                            },
+                        ),
+                    )))],
+                ),
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::BindEnv {
+                        binding: paid_slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    }],
+                ),
+            ],
+        })));
+        return lower_optional_paid_declined_from_flag(
+            paid_slot,
+            paid_body,
+            declined_body,
+            reflexive,
+            acc,
+            ctx,
+        );
+    }
+    if let v2::Cost::Mana(mc) = cost
+        && mc
+            .symbols
+            .iter()
+            .any(|s| matches!(s, v2::ManaSymbol::HalfGeneric | v2::ManaSymbol::HalfRed))
+    {
+        let mut whole_syms = Vec::new();
+        let mut half_generic: u8 = 0;
+        let mut half_red: u8 = 0;
+        for sym in &mc.symbols {
+            match sym {
+                v2::ManaSymbol::HalfGeneric => {
+                    half_generic = half_generic
+                        .checked_add(1)
+                        .ok_or(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+                }
+                v2::ManaSymbol::HalfRed => {
+                    half_red = half_red
+                        .checked_add(1)
+                        .ok_or(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+                }
+                other => whole_syms.push(other.clone()),
+            }
+        }
+        let (fixed, x_count, hybrids) = if whole_syms.is_empty() {
+            (ManaCost::free(), 0, Vec::new())
+        } else {
+            atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: whole_syms,
+            })?
+        };
+        if x_count != 0 || !hybrids.is_empty() {
+            return Err(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"));
+        }
+        let mut half_colored = Vec::new();
+        if half_red > 0 {
+            half_colored.push((spellwake_engine::mana::ManaType::Red, half_red));
+        }
+        let payer_rp = atoms::lower_resolving_player(payer, acc, ctx)?;
+        let paid_slot = ctx.alloc_binding()?;
+        let bind_to = ctx.alloc_binding()?;
+        acc.push(Instruction::BindEnv {
+            binding: paid_slot,
+            value: Box::new(ExecValue::Bool(false)),
+        });
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(payer_rp),
+            domain: PromptDomain::Options {
+                labels: vec!["Pay".to_string(), "Decline".to_string()],
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: vec![
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Resolving(payer_rp),
+                        EnginePlayerMutation::KeywordAction(
+                            spellwake_engine::toolbox::PlayerKeywordAction::PayManaWithHalf {
+                                fixed,
+                                half_generic,
+                                half_colored,
+                                bind_paid: Some(paid_slot),
+                            },
+                        ),
+                    )))],
+                ),
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::BindEnv {
+                        binding: paid_slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    }],
+                ),
+            ],
+        })));
+        return lower_optional_paid_declined_from_flag(
+            paid_slot,
+            paid_body,
+            declined_body,
+            reflexive,
+            acc,
+            ctx,
+        );
+    }
     let (options, extra_generic) = zone_op::lower_unless_mana_cost_options(cost, ctx)?;
     let payer_rp = atoms::lower_resolving_player(payer, acc, ctx)?;
 
@@ -14413,6 +14570,7 @@ fn lower_one_effect(
                 chooser: controller_sel.clone(),
                 domain: PromptDomain::YesNo {
                     prompt: "Create two Treasure tokens? (Otherwise draw a card.)".to_owned(),
+                    against: None,
                 },
                 category: ChoiceCategory::Generic,
                 bind_to: choice_slot,
@@ -18967,24 +19125,24 @@ fn lower_prompt_choice(
             let mut labels = Vec::with_capacity(keywords.len());
             let mut option_branches = Vec::with_capacity(keywords.len());
             use spellwake_engine::characteristics::KeywordAbility;
-            let mut push_kw_branch = |label: String, engine_kw: KeywordAbility| {
+            let mut push_ability_change_branch = |label: String, change: AbilityChange| {
                 labels.push(label);
                 option_branches.push(ExecutableBody::new(
                     BodyTarget::None,
                     vec![Instruction::ApplyContinuous(Box::new(
                         ApplyContinuousSpec::resolved_parts(
                             query.clone(),
-                            ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
-                                AbilityChange::grant_keywords([engine_kw]),
-                            )]),
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(change)]),
                             dur.clone(),
                         ),
                     ))],
                 ));
             };
             for kw in keywords {
-                if kw.kind == v2::KeywordKind::Protection
-                    && matches!(kw.param, Some(v2::KeywordParam::ChosenColor))
+                if (kw.kind == v2::KeywordKind::Protection
+                    && matches!(kw.param, Some(v2::KeywordParam::ChosenColor)))
+                    || (kw.kind == v2::KeywordKind::ProtectionFromColorOfChoice
+                        && kw.param.is_none())
                 {
                     for (label, engine_kw) in [
                         ("ProtectionFromWhite", KeywordAbility::ProtectionFromWhite),
@@ -18993,12 +19151,105 @@ fn lower_prompt_choice(
                         ("ProtectionFromRed", KeywordAbility::ProtectionFromRed),
                         ("ProtectionFromGreen", KeywordAbility::ProtectionFromGreen),
                     ] {
-                        push_kw_branch(label.to_string(), engine_kw);
+                        push_ability_change_branch(
+                            label.to_string(),
+                            AbilityChange::grant_keywords([engine_kw]),
+                        );
                     }
                     continue;
                 }
+                if kw.kind == v2::KeywordKind::LandwalkOfChoice && kw.param.is_none() {
+                    for (label, engine_kw) in [
+                        ("Plainswalk", KeywordAbility::Plainswalk),
+                        ("Islandwalk", KeywordAbility::Islandwalk),
+                        ("Swampwalk", KeywordAbility::Swampwalk),
+                        ("Mountainwalk", KeywordAbility::Mountainwalk),
+                        ("Forestwalk", KeywordAbility::Forestwalk),
+                        ("Desertwalk", KeywordAbility::Desertwalk),
+                        ("NonbasicLandwalk", KeywordAbility::NonbasicLandwalk),
+                        ("LegendaryLandwalk", KeywordAbility::LegendaryLandwalk),
+                        ("ArtifactLandwalk", KeywordAbility::ArtifactLandwalk),
+                        ("SnowLandwalk", KeywordAbility::SnowLandwalk),
+                        ("SnowForestwalk", KeywordAbility::SnowForestwalk),
+                        ("SnowSwampwalk", KeywordAbility::SnowSwampwalk),
+                    ] {
+                        push_ability_change_branch(
+                            label.to_string(),
+                            AbilityChange::grant_keywords([engine_kw]),
+                        );
+                    }
+                    continue;
+                }
+                if kw.kind == v2::KeywordKind::Bushido
+                    && let Some(v2::KeywordParam::Number(n)) = kw.param
+                    && n > 0
+                {
+                    push_ability_change_branch(
+                        format!("Bushido {n}"),
+                        AbilityChange {
+                            granted_combat_keywords: vec![
+                                spellwake_engine::program::CombatTriggerKeyword::Bushido(
+                                    i64::from(n).into(),
+                                ),
+                            ],
+                            ..AbilityChange::default()
+                        },
+                    );
+                    continue;
+                }
+                if kw.kind == v2::KeywordKind::Provoke && kw.param.is_none() {
+                    let trigger = spellwake_engine::program::TriggeredAbility {
+                        id: ctx.alloc_triggered_id(),
+                        condition: spellwake_engine::program::TriggerSpec::attacks(
+                            spellwake_engine::program::ObjectFilter::self_object(),
+                            spellwake_engine::program::AttackTriggerMode::Individual {
+                                capture_defender: true,
+                            },
+                        ),
+                        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                        body: ExecutableBody::new(
+                            BodyTarget::filtered_permanent(
+                                spellwake_engine::program::ObjectFilter::creature().opposing(),
+                            ),
+                            vec![
+                                Instruction::OptionalSequence {
+                                    chooser: ResolvingPlayer::Controller,
+                                    instructions: 1,
+                                },
+                                Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                                    ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ObjectMutation::TapState(
+                                        spellwake_engine::toolbox::TapStateOp::Set(false),
+                                    ),
+                                ))),
+                                Instruction::ApplyContinuous(Box::new(
+                                    ApplyContinuousSpec::resolved_parts(
+                                        ObjectQuery::Targets,
+                                        ResolvedPartsSpec(vec![
+                                            ResolvedPartSpec::BlockingRestriction(
+                                                spellwake_engine::characteristics::BlockingRestriction::MustBlockSource,
+                                            ),
+                                        ]),
+                                        ResolvedDuration::UntilEndOfTurn,
+                                    ),
+                                )),
+                            ],
+                        ),
+                    };
+                    push_ability_change_branch(
+                        "Provoke".to_string(),
+                        AbilityChange {
+                            granted_triggers: vec![trigger],
+                            ..AbilityChange::default()
+                        },
+                    );
+                    continue;
+                }
                 let engine_kw = atoms::lower_keyword_ability(kw, ctx)?;
-                push_kw_branch(format!("{:?}", kw.kind), engine_kw);
+                push_ability_change_branch(
+                    format!("{:?}", kw.kind),
+                    AbilityChange::grant_keywords([engine_kw]),
+                );
             }
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
@@ -25201,6 +25452,122 @@ fn lower_unless(
             if matches!(cost_ir, v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. })
                 && !is_energy_only_mana_cost(cost_ir)
             {
+                if let v2::Cost::Mana(mc) = cost_ir
+                    && mc.symbols.iter().any(|s| {
+                        matches!(
+                            s,
+                            v2::ManaSymbol::HalfGeneric
+                                | v2::ManaSymbol::HalfRed
+                                | v2::ManaSymbol::LandDrop
+                        )
+                    })
+                {
+                    let payer_ref = payer.unwrap_or(v2::PlayerRef::ItsController);
+                    let payer_rp = atoms::lower_resolving_player(payer_ref, acc, ctx)?;
+                    let paid_slot = ctx.alloc_binding()?;
+                    let bind_to = ctx.alloc_binding()?;
+                    let pay_action = if mc
+                        .symbols
+                        .iter()
+                        .all(|s| matches!(s, v2::ManaSymbol::LandDrop))
+                    {
+                        let count = u8::try_from(mc.symbols.len())
+                            .map_err(|_| LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+                        spellwake_engine::toolbox::PlayerKeywordAction::PayLandDrop {
+                            count,
+                            bind_paid: Some(paid_slot),
+                        }
+                    } else {
+                        let mut whole_syms = Vec::new();
+                        let mut half_generic: u8 = 0;
+                        let mut half_red: u8 = 0;
+                        for sym in &mc.symbols {
+                            match sym {
+                                v2::ManaSymbol::HalfGeneric => {
+                                    half_generic = half_generic.checked_add(1).ok_or(
+                                        LoweringError::Unsupported("v2:mana-cost:chaos-symbol"),
+                                    )?;
+                                }
+                                v2::ManaSymbol::HalfRed => {
+                                    half_red = half_red.checked_add(1).ok_or(
+                                        LoweringError::Unsupported("v2:mana-cost:chaos-symbol"),
+                                    )?;
+                                }
+                                other => whole_syms.push(other.clone()),
+                            }
+                        }
+                        let (fixed, x_count, hybrids) = if whole_syms.is_empty() {
+                            (ManaCost::free(), 0, Vec::new())
+                        } else {
+                            atoms::lower_mana_cost(&v2::ManaCost {
+                                symbols: whole_syms,
+                            })?
+                        };
+                        if x_count != 0 || !hybrids.is_empty() {
+                            return Err(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"));
+                        }
+                        let mut half_colored = Vec::new();
+                        if half_red > 0 {
+                            half_colored.push((spellwake_engine::mana::ManaType::Red, half_red));
+                        }
+                        spellwake_engine::toolbox::PlayerKeywordAction::PayManaWithHalf {
+                            fixed,
+                            half_generic,
+                            half_colored,
+                            bind_paid: Some(paid_slot),
+                        }
+                    };
+                    acc.push(Instruction::BindEnv {
+                        binding: paid_slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    });
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(payer_rp),
+                        domain: PromptDomain::Options {
+                            labels: vec!["Pay".to_string(), "Decline".to_string()],
+                            min: 1,
+                            max: 1,
+                            allow_repeat: false,
+                            secret: false,
+                            exclude_used_on_source: false,
+                            dynamic_count: None,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: vec![
+                            ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                                    PlayerSelector::Resolving(payer_rp),
+                                    EnginePlayerMutation::KeywordAction(pay_action),
+                                )))],
+                            ),
+                            ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::BindEnv {
+                                    binding: paid_slot,
+                                    value: Box::new(ExecValue::Bool(false)),
+                                }],
+                            ),
+                        ],
+                    })));
+                    let base = acc.instructions.len() + 1;
+                    let skip_dest = base + body_acc.instructions.len();
+                    acc.push(Instruction::BranchCondition {
+                        condition: Box::new(EngineConditionExpr::Not(Box::new(
+                            EngineConditionExpr::BoundBool(paid_slot),
+                        ))),
+                        destination: skip_dest,
+                    });
+                    for mut ins in body_acc.instructions {
+                        ins.shift_jumps(isize::try_from(base).unwrap_or(0), 0);
+                        acc.push(ins);
+                    }
+                    return Ok(());
+                }
                 let (options, extra_generic, scaled_mana_opt) =
                     if let v2::Cost::ScaledMana { base, scale } = cost_ir
                         && let Ok((unit, 0, hybrids)) = atoms::lower_mana_cost(base)

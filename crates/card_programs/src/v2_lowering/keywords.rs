@@ -1036,7 +1036,7 @@ pub(crate) fn lower_granted_keywords(
                 v2::KeywordKind::Banding | v2::KeywordKind::BandsWithOther,
                 Some(v2::KeywordParam::Filter(flt)),
             ) => {
-                let quality = lower_bands_with_other_filter(flt)?;
+                let quality = lower_bands_with_other_filter(flt, ctx)?;
                 out.ability_change
                     .granted_keywords
                     .insert(KeywordAbility::BandsWithOther(quality));
@@ -4598,7 +4598,7 @@ pub(crate) fn apply_face_keyword(
             let Some(v2::KeywordParam::Filter(flt)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:banding-param"));
             };
-            let quality = lower_bands_with_other_filter(flt)?;
+            let quality = lower_bands_with_other_filter(flt, ctx)?;
             program
                 .printed_keywords
                 .insert(KeywordAbility::BandsWithOther(quality));
@@ -5870,14 +5870,25 @@ fn has_no_extra_kw_filter_fields(flt: &v2::ObjectFilter) -> bool {
         && flt.color_arity.is_none()
 }
 
-pub(crate) fn lower_bands_with_other_filter(flt: &v2::ObjectFilter) -> LowerResult<BandQuality> {
-    if !has_no_extra_kw_filter_fields(flt)
-        || !flt.forbidden_supertypes.is_empty()
-        || !flt.subtypes.is_empty()
-    {
+pub(crate) fn lower_bands_with_other_filter(
+    flt: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<BandQuality> {
+    if !has_no_extra_kw_filter_fields(flt) || !flt.forbidden_supertypes.is_empty() {
         return Err(LoweringError::Unsupported("v2:kw:bands-with-other-filter"));
     }
     let types = flt.all_types.union(flt.any_types);
+    if flt.subtypes.len() == 1
+        && (types.is_empty() || types == AstCardTypeMask::CREATURE)
+        && flt.required_supertypes.is_empty()
+        && flt.predicates.is_empty()
+        && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0])
+    {
+        return Ok(BandQuality::CreatureSubtype(ct));
+    }
+    if !flt.subtypes.is_empty() {
+        return Err(LoweringError::Unsupported("v2:kw:bands-with-other-filter"));
+    }
     if types == AstCardTypeMask::CREATURE
         && flt.required_supertypes == SupertypeMask::LEGENDARY
         && flt.predicates.is_empty()
@@ -6544,6 +6555,42 @@ fn lower_enchant_filter(
         gy_flt.any_card = false;
         let obj = lower_object_filter(&gy_flt, ctx)?;
         return Ok(EnchantRestriction::GraveyardCard(obj));
+    }
+    if flt.zones.len() == 1
+        && flt.zones[0].zone == v2::ZoneKind::Hand
+        && !flt.any_spell
+        && !flt.is_ability
+    {
+        let mut hand_flt = flt.clone();
+        let owner_rel = match hand_flt.zones.remove(0).owner {
+            v2::ZoneOwner::You | v2::ZoneOwner::Default => {
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+            }
+            v2::ZoneOwner::Opponent => {
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent)
+            }
+            v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => None,
+            _ => return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent")),
+        };
+        if let Some(rel) = owner_rel
+            && hand_flt.owner.is_none()
+        {
+            hand_flt.owner = Some(rel);
+        }
+        hand_flt.any_card = false;
+        let obj = lower_object_filter(&hand_flt, ctx)?;
+        return Ok(EnchantRestriction::HandCard(obj));
+    }
+    if ((flt.zones.len() == 1 && flt.zones[0].zone == v2::ZoneKind::Stack)
+        || (flt.zones.is_empty() && flt.any_spell))
+        && !flt.is_ability
+    {
+        let mut stack_flt = flt.clone();
+        stack_flt.zones.clear();
+        stack_flt.any_spell = false;
+        stack_flt.any_card = false;
+        let obj = lower_object_filter(&stack_flt, ctx)?;
+        return Ok(EnchantRestriction::StackSpell(obj));
     }
     if !flt.zones.is_empty() || flt.any_spell || flt.any_card || flt.is_ability {
         return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent"));
@@ -7429,6 +7476,12 @@ fn lower_protection_clause(
             }
             v2::FilterPredicate::HasCounterKind(ck) if counter_kind.is_none() => {
                 counter_kind = Some(super::atoms::lower_counter_kind(ck).map_err(|_| fail())?);
+            }
+            v2::FilterPredicate::IsWordy => {
+                flags |= PC::FLAG_WORDY;
+            }
+            v2::FilterPredicate::HasArtFeature(v2::ArtFeature::OpenMouthLooseLips) => {
+                flags |= PC::FLAG_OPEN_MOUTH_ART;
             }
             _ => return Err(fail()),
         }

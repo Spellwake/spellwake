@@ -908,7 +908,7 @@ impl EffectWindow {
                     min_per_pile: *min_per_pile,
                 }
             }
-            PromptDomain::YesNo { prompt } => ResolvedPromptDomain::Options {
+            PromptDomain::YesNo { prompt, .. } => ResolvedPromptDomain::Options {
                 labels: vec![format!("Yes — {prompt}"), format!("No — {prompt}")],
                 min: 1,
                 max: 1,

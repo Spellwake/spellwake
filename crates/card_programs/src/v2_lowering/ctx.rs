@@ -987,6 +987,9 @@ impl BodyAcc {
             TargetCount::AnyNumber => {
                 self.target_bounds = Some((0, u16::MAX));
             }
+            TargetCount::NamedVariable('Y' | 'y' | 'Z' | 'z') => {
+                self.target_bounds = Some((0, u16::MAX));
+            }
             _ => return Err(LoweringError::Unsupported("v2:invalid-target-count")),
         }
         Ok(())
@@ -1005,6 +1008,12 @@ impl BodyAcc {
             }
             TargetCount::OneOrMore => Ok((TargetBound::Fixed(1), TargetBound::AnyNumber)),
             TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
+            TargetCount::NamedVariable('Y' | 'y') => {
+                Ok((TargetBound::ChosenY, TargetBound::ChosenY))
+            }
+            TargetCount::NamedVariable('Z' | 'z') => {
+                Ok((TargetBound::ChosenZ, TargetBound::ChosenZ))
+            }
             _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
         }
     }
@@ -1737,6 +1746,12 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
                 spellwake_engine::toolbox::PromptDomain::Players { selector, .. } => {
                     c |= rewrite_player_selector_legacy_target(selector, bind_to);
                 }
+                spellwake_engine::toolbox::PromptDomain::YesNo {
+                    against: Some(selector),
+                    ..
+                } => {
+                    c |= rewrite_player_selector_legacy_target(selector, bind_to);
+                }
                 spellwake_engine::toolbox::PromptDomain::Objects { query, .. } => {
                     c |= rewrite_object_query_legacy_player_target(query, bind_to);
                 }
@@ -2464,6 +2479,12 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
                     collect_obj_query_bindings(query, out);
                 }
                 spellwake_engine::toolbox::PromptDomain::Players { selector, .. } => {
+                    collect_player_sel_bindings(selector, out);
+                }
+                spellwake_engine::toolbox::PromptDomain::YesNo {
+                    against: Some(selector),
+                    ..
+                } => {
                     collect_player_sel_bindings(selector, out);
                 }
                 spellwake_engine::toolbox::PromptDomain::ManaPayment {

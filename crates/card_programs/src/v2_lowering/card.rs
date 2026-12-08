@@ -3533,7 +3533,15 @@ fn lower_face_v2_inner(
                 .abilities
                 .iter()
                 .any(is_spell_self_cast_trigger_ability);
-        if spell_exec_effects.is_empty() && !has_spell_delayed_trigger && !has_cast_trigger {
+        let has_spell_activated = compiled
+            .abilities
+            .iter()
+            .any(|ab| matches!(ab, v2::Ability::Activated { .. }));
+        if spell_exec_effects.is_empty()
+            && !has_spell_delayed_trigger
+            && !has_cast_trigger
+            && !has_spell_activated
+        {
             return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
         }
         if !spell_restrictions.is_empty() {
@@ -3860,6 +3868,69 @@ fn lower_face_v2_inner(
                     spell.x_mana_allowed_types = spell_x_mana_allowed;
                 }
                 consumed_delay_exile_ability = Some(ab_idx);
+            } else if let Some(letter_ranges_len) = compiled.statics.iter().find_map(|st| {
+                if let v2::StaticAbility::AdditionalCost {
+                    costs,
+                    optional: false,
+                    spell_filter: None,
+                } = st
+                    && let [v2::Cost::ChooseLetterRange { ranges }] = costs.as_slice()
+                    && ranges.len() >= 2
+                {
+                    Some(ranges.len())
+                } else {
+                    None
+                }
+            }) {
+                let mut lowered_modes = Vec::with_capacity(letter_ranges_len);
+                let prev_letter = ctx.bindings.last_chosen_letter;
+                for idx in 0..letter_ranges_len {
+                    let slot = ctx.alloc_binding()?;
+                    ctx.bindings.last_chosen_letter = Some(slot);
+                    let mut mb = lower_effect_body(&spell_exec_effects, &mut ctx)?;
+                    let mut ins = Vec::with_capacity(mb.instructions.len() + 1);
+                    ins.push(Instruction::BindEnv {
+                        binding: slot,
+                        value: Box::new(spellwake_engine::toolbox::ExecValue::Int(
+                            RulesInteger::from(idx as i64),
+                        )),
+                    });
+                    for mut op in mb.instructions {
+                        op.shift_jumps(1, 0);
+                        ins.push(op);
+                    }
+                    mb.instructions = ins;
+                    lowered_modes.push(mb);
+                }
+                ctx.bindings.last_chosen_letter = prev_letter;
+                ctx.is_spell_body = prev_is_spell;
+                ctx.has_exiled_cost_card = prev_exiled_cost;
+                ctx.has_revealed_cost_card = prev_revealed_cost;
+                let first = lowered_modes.remove(0);
+                if let ProgramKind::Spell(spell) = &mut program.kind {
+                    spell.body = first;
+                    spell.modes = Some(SpellModes {
+                        minimum: 1,
+                        maximum: 1,
+                        conditional_maximum: None,
+                        allow_repeat: false,
+                        distinct_targets: false,
+                        uniqueness: spellwake_engine::program::ModalUniqueness::None,
+                        mode_costs: Vec::new(),
+                        escalate_mana: None,
+                        escalate_extra_costs: Vec::new(),
+                        pawprint_budget: None,
+                        mode_pawprint_costs: Vec::new(),
+                        prefix: None,
+                        suffix: None,
+                        additional: lowered_modes,
+                        dynamic_count: None,
+                        random: false,
+                        up_to_x: false,
+                        kicked_count: None,
+                    });
+                    spell.x_mana_allowed_types = spell_x_mana_allowed;
+                }
             } else {
                 let spell_res = lower_spell_effects_v2(&spell_exec_effects, is_tiered, &mut ctx);
                 ctx.is_spell_body = prev_is_spell;
@@ -4217,6 +4288,19 @@ fn lower_face_v2_inner(
             let st_cur_idx = st_idx;
             let st = &compiled.statics[st_idx];
             st_idx += 1;
+            if is_spell
+                && matches!(
+                    st,
+                    v2::StaticAbility::AdditionalCost {
+                        costs,
+                        optional: false,
+                        spell_filter: None,
+                    } if matches!(costs.as_slice(), [v2::Cost::ChooseLetterRange { ranges }] if ranges.len() >= 2)
+                )
+            {
+                last_battlefield_static_ids.clear();
+                continue;
+            }
             if is_spell
                 && (matches!(st, v2::StaticAbility::NextSpellModifier { .. })
                     || matches!(
@@ -4897,7 +4981,7 @@ fn lower_face_v2_inner(
                 }
             )
         });
-        if has_self_cast_trigger {
+        if has_self_cast_trigger || !program.activated.is_empty() {
             spell.body =
                 ExecutableBody::new(BodyTarget::None, vec![Instruction::Jump { destination: 1 }]);
         } else {
@@ -6454,6 +6538,7 @@ fn lower_spell_effects_v2(
                 }),
             ));
         }
+        let mut inline_prefix_into_modes = false;
         let prefix = if prefix_effs.is_empty() {
             None
         } else {
@@ -6464,9 +6549,15 @@ fn lower_spell_effects_v2(
                     .iter()
                     .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
             {
-                return Err(LoweringError::Unsupported("v2:spell:modal-prefix-target"));
+                if modal_spec.min == 1 && modal_spec.max == 1 {
+                    inline_prefix_into_modes = true;
+                    None
+                } else {
+                    return Err(LoweringError::Unsupported("v2:spell:modal-prefix-target"));
+                }
+            } else {
+                Some(Box::new(pb))
             }
-            Some(Box::new(pb))
         };
         let suffix = if suffix_effs.is_empty() {
             None
@@ -6484,9 +6575,16 @@ fn lower_spell_effects_v2(
         };
         let mut lowered_modes = Vec::with_capacity(modes.len());
         for m in modes {
-            let hoisted_mode_body = hoist_delayed_trigger_target_subject(&m.body);
+            let mode_effs: Vec<v2::Effect> = if inline_prefix_into_modes {
+                let mut combined = prefix_effs.to_vec();
+                combined.extend_from_slice(&m.body);
+                combined
+            } else {
+                m.body.clone()
+            };
+            let hoisted_mode_body = hoist_delayed_trigger_target_subject(&mode_effs);
             let mut mb = lower_effect_body(&hoisted_mode_body, ctx)?;
-            patch_missing_add_mana_player_target(&m.body, &mut mb);
+            patch_missing_add_mana_player_target(&mode_effs, &mut mb);
             if mb.instructions.is_empty() {
                 return Err(LoweringError::Unsupported("v2:spell:modal-empty-mode"));
             }

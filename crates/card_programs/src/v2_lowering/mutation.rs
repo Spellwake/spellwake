@@ -3790,6 +3790,66 @@ fn lower_player_mutation_inner(
                 ))));
                 return Ok(());
             }
+            if let v2::ManaSpec::ColorFromDomain {
+                domain: v2::ManaColorDomain::OnPlayerClothing { .. },
+                amount,
+            } = spec
+            {
+                ctx.require_tabletop_honor_system()?;
+                let amt_expr = value::lower_value_expr(amount, ctx)?;
+                let mut labels = Vec::with_capacity(6);
+                let mut option_branches = Vec::with_capacity(6);
+                for (label, mt) in [
+                    ("White", spellwake_engine::mana::ManaType::White),
+                    ("Blue", spellwake_engine::mana::ManaType::Blue),
+                    ("Black", spellwake_engine::mana::ManaType::Black),
+                    ("Red", spellwake_engine::mana::ManaType::Red),
+                    ("Green", spellwake_engine::mana::ManaType::Green),
+                ] {
+                    labels.push(label.to_string());
+                    let mut bundle = std::collections::BTreeMap::new();
+                    bundle.insert(mt, RulesInteger::from(1));
+                    let yield_kind = if amt_expr == EngineValueExpr::literal(1) {
+                        spellwake_engine::program::EffectManaYield::Fixed(bundle)
+                    } else {
+                        spellwake_engine::program::EffectManaYield::Counted {
+                            kind: mt,
+                            amount: amt_expr.clone(),
+                        }
+                    };
+                    option_branches.push(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::add_mana(rp, yield_kind),
+                        ))],
+                    ));
+                }
+                labels.push("None".to_string());
+                option_branches.push(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::Jump { destination: 1 }],
+                ));
+                let bind_to = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(rp),
+                    domain: PromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                        secret: false,
+                        exclude_used_on_source: false,
+                        dynamic_count: None,
+                    },
+                    category: ChoiceCategory::TabletopHonorSystem,
+                    bind_to,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches,
+                })));
+                return Ok(());
+            }
             let yield_kind = atoms::lower_mana_spec(spec, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::add_mana(rp, yield_kind),
@@ -10325,6 +10385,33 @@ fn lower_inline_pay_cost(
         }
         v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. } => {
             if let v2::Cost::Mana(mc) = cost
+                && !mc.symbols.is_empty()
+                && mc
+                    .symbols
+                    .iter()
+                    .all(|sym| matches!(sym, v2::ManaSymbol::LandDrop))
+            {
+                let count = u8::try_from(mc.symbols.len())
+                    .map_err(|_| LoweringError::Unsupported("v2:cost:land-drop-overflow"))?;
+                let ps = atoms::lower_player_ref(player, acc, ctx)?;
+                let ok = ctx.alloc_binding()?;
+                acc.push(Instruction::BindEnv {
+                    binding: ok,
+                    value: Box::new(ExecValue::Bool(false)),
+                });
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    ps,
+                    EnginePlayerMutation::KeywordAction(
+                        spellwake_engine::toolbox::PlayerKeywordAction::PayLandDrop {
+                            count,
+                            bind_paid: Some(ok),
+                        },
+                    ),
+                ))));
+                ctx.last_succeeded_binding = Some(ok);
+                return Ok(());
+            }
+            if let v2::Cost::Mana(mc) = cost
                 && let Some(expanded) = expand_hybrid_mana_cost(mc)
             {
                 let mut iter = expanded.into_iter().map(v2::Cost::Mana);
@@ -14302,6 +14389,42 @@ fn lower_enchant_spec(
                 let obj = filter::lower_object_filter(&gy_flt, ctx)?;
                 return Ok(EnchantRestriction::GraveyardCard(obj));
             }
+            if flt.zones.len() == 1
+                && flt.zones[0].zone == v2::ZoneKind::Hand
+                && !flt.any_spell
+                && !flt.is_ability
+            {
+                let mut hand_flt = flt.clone();
+                let owner_rel = match hand_flt.zones.remove(0).owner {
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default => {
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+                    }
+                    v2::ZoneOwner::Opponent => {
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent)
+                    }
+                    v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => None,
+                    _ => return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent")),
+                };
+                if let Some(rel) = owner_rel
+                    && hand_flt.owner.is_none()
+                {
+                    hand_flt.owner = Some(rel);
+                }
+                hand_flt.any_card = false;
+                let obj = filter::lower_object_filter(&hand_flt, ctx)?;
+                return Ok(EnchantRestriction::HandCard(obj));
+            }
+            if ((flt.zones.len() == 1 && flt.zones[0].zone == v2::ZoneKind::Stack)
+                || (flt.zones.is_empty() && flt.any_spell))
+                && !flt.is_ability
+            {
+                let mut stack_flt = flt.clone();
+                stack_flt.zones.clear();
+                stack_flt.any_spell = false;
+                stack_flt.any_card = false;
+                let obj = filter::lower_object_filter(&stack_flt, ctx)?;
+                return Ok(EnchantRestriction::StackSpell(obj));
+            }
             if !flt.zones.is_empty() || flt.any_spell || flt.any_card || flt.is_ability {
                 return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent"));
             }
@@ -16305,7 +16428,7 @@ pub(super) fn lower_prevent_damage_source(
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatObject
             | v2::AnaphoraRef::SameTarget,
-        )) if acc.target_set => Ok((None, true, false, None)),
+        )) if acc.target_set && ctx.has_object_target => Ok((None, true, false, None)),
         Some(v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
         )) if allow_prevent_it_as_self => {
@@ -16313,7 +16436,7 @@ pub(super) fn lower_prevent_damage_source(
         }
         Some(v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatObject,
-        )) if !acc.target_set
+        )) if !ctx.has_object_target
             && ctx.last_moved_binding.is_none()
             && ctx.in_loop_object.is_none()
             && !ctx.in_trigger =>

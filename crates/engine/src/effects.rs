@@ -11033,6 +11033,10 @@ impl EffectWindow {
             .settled_entry_destinations
             .remove(&object)
             .ok_or(EffectError::InconsistentProgram)?;
+        if entry.bought_back() && destination == crate::program::PublicZoneDestination::Battlefield
+        {
+            destination = crate::program::PublicZoneDestination::Hand;
+        }
         if destination == crate::program::PublicZoneDestination::Battlefield
             && let Some(frame) = self.copied_spell_aura_frame(entry, object)?
         {
@@ -18958,6 +18962,53 @@ impl EffectWindow {
                     if !self.window.cards().get(id).is_some_and(|card| {
                         card.card_id().is_some() && card.zone() == ObjectZone::Ante
                     }) {
+                        return false;
+                    }
+                    if filter == crate::program::ObjectFilter::any() {
+                        return true;
+                    }
+                    let Some(p) = evaluated.get(id) else {
+                        return false;
+                    };
+                    let excluded = BTreeSet::new();
+                    self.matches_object_filter_with_source(
+                        filter, p, controller, source, &excluded, evaluated,
+                    )
+                }
+                TargetZone::Stack => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    if !self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Stack)
+                    {
+                        return false;
+                    }
+                    if filter == crate::program::ObjectFilter::any() {
+                        return true;
+                    }
+                    let Some(p) = evaluated.get(id) else {
+                        return false;
+                    };
+                    let excluded = BTreeSet::new();
+                    self.matches_object_filter_with_source(
+                        filter, p, controller, source, &excluded, evaluated,
+                    )
+                }
+                TargetZone::Hand { own_only } => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    let Some(card) = self.window.cards().get(id) else {
+                        return false;
+                    };
+                    let ObjectZone::Hand(owner) = card.zone() else {
+                        return false;
+                    };
+                    if own_only && owner != controller {
                         return false;
                     }
                     if filter == crate::program::ObjectFilter::any() {

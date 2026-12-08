@@ -33,6 +33,8 @@ pub enum ActivationRestriction {
     OnlyFromExile,
     /// CR 113.6m: Activate only while this spell is on the stack (e.g. Lightning Storm).
     OnlyFromStack,
+    /// Un-set (`_____`): Activate from any zone at any time.
+    AnywhereAnytime,
     /// Activate only as a sorcery.
     Sorcery,
     /// CR 605.3a: Activate only as an instant (requires priority; cannot activate during mana payment).
@@ -200,6 +202,16 @@ impl ActivationRestriction {
         match self {
             Self::OnlyFromStack => true,
             Self::All(items) => items.iter().any(Self::is_only_from_stack),
+            _ => false,
+        }
+    }
+
+    /// Whether this ability can be activated from any zone at any time (`_____`).
+    #[must_use]
+    pub fn is_anywhere_anytime(&self) -> bool {
+        match self {
+            Self::AnywhereAnytime => true,
+            Self::All(items) => items.iter().any(Self::is_anywhere_anytime),
             _ => false,
         }
     }
@@ -1056,6 +1068,8 @@ pub enum CostExileZone {
     Hand,
     /// Exile from among permanents the actor controls and/or cards in the actor's graveyard (CR 702.167 Craft).
     BattlefieldOrGraveyard,
+    /// Exile cards owned by the actor from outside the game (e.g. `Greatest Show in the Multiverse`).
+    OutsideTheGame,
 }
 
 /// Recipient of a life-gain cost (`ExtraActivationCost::HavePlayerGainLife`).
@@ -1229,6 +1243,8 @@ pub enum ExtraActivationCost {
     PaySnowMana(std::num::NonZeroU8),
     /// Playtest (`Keeper of the Crown`): pay `{L}` mana from legendary sources.
     PayLegendaryMana(std::num::NonZeroU8),
+    /// Playtest (`Experiment Five`): pay `{Z}` mana from any source that could produce two or more colors of mana.
+    PayMulticolorSourceMana(std::num::NonZeroU8),
     /// Playtest (`Boulder Jockey`): pay `{D}` by giving up remaining land drop(s) this turn.
     PayLandDrop(std::num::NonZeroU8),
     /// Unhinged (`Little Girl`): pay half-mana symbol(s) (`{HW}`, `{HR}`, etc.).
@@ -1345,6 +1361,7 @@ impl ExtraActivationCost {
             | Self::HavePlayerGainLife { .. }
             | Self::PaySnowMana(_)
             | Self::PayLegendaryMana(_)
+            | Self::PayMulticolorSourceMana(_)
             | Self::PayLandDrop(_)
             | Self::PayHalfMana { .. }
             | Self::ExileTopLibrary { .. }
@@ -1450,7 +1467,8 @@ impl ExtraActivationCost {
                     CostExileZone::Battlefield
                     | CostExileZone::Graveyard
                     | CostExileZone::Hand
-                    | CostExileZone::BattlefieldOrGraveyard,
+                    | CostExileZone::BattlefieldOrGraveyard
+                    | CostExileZone::OutsideTheGame,
                 ..
             }
             | Self::ExileAnyNumber { .. }
@@ -1480,6 +1498,7 @@ impl ExtraActivationCost {
             | Self::PayMana(_)
             | Self::PaySnowMana(_)
             | Self::PayLegendaryMana(_)
+            | Self::PayMulticolorSourceMana(_)
             | Self::PayLandDrop(_)
             | Self::PayHalfMana { .. }
             | Self::ExileTopLibrary { .. }

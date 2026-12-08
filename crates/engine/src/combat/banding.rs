@@ -1,17 +1,14 @@
 //! Ordinary attacking bands and their combat relationships (CR 702.22).
 use super::*;
 use crate::characteristics::{KeywordAbility, ObjectCharacteristics};
-/// The two qualities printed on cards in the dated tournament catalogue.
+/// The qualities supported by "bands with other [quality]" (CR 702.22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BandQuality {
     LegendaryCreatures,
     CreaturesNamedWolvesOfTheHunt,
+    CreatureSubtype(spellwake_contracts::creature_types::CreatureTypeId),
 }
 impl BandQuality {
-    pub const ALL: [Self; 2] = [
-        Self::LegendaryCreatures,
-        Self::CreaturesNamedWolvesOfTheHunt,
-    ];
     pub(crate) fn matches(
         self,
         object: &crate::characteristics::ObjectCharacteristics,
@@ -35,6 +32,7 @@ impl BandQuality {
                 });
                 names.has_name(&object.current_names, name)
             }
+            Self::CreatureSubtype(subtype) => object.current_creature_subtypes.contains(&subtype),
         }
     }
 }
@@ -45,19 +43,27 @@ pub(crate) fn controls_opposing_assignment<'a>(
     others: impl Iterator<Item = &'a ObjectCharacteristics>,
     names: &spellwake_contracts::names::NameRules,
 ) -> bool {
-    let mut counts = [(0_usize, false); 2];
-    for card in others {
+    let cards: Vec<&ObjectCharacteristics> = others.collect();
+    let mut active_qualities = BTreeSet::new();
+    for &card in &cards {
         if card.has_keyword(KeywordAbility::Banding) {
             return true;
         }
-        for (i, quality) in BandQuality::ALL.into_iter().enumerate() {
-            if quality.matches(card, names) {
-                counts[i].0 += 1;
-                counts[i].1 |= card.has_keyword(KeywordAbility::BandsWithOther(quality));
-                if counts[i].0 > 1 && counts[i].1 {
-                    return true;
-                }
+        for &kw in &card.keywords {
+            if let KeywordAbility::BandsWithOther(quality) = kw
+                && quality.matches(card, names)
+            {
+                active_qualities.insert(quality);
             }
+        }
+    }
+    for quality in active_qualities {
+        let count = cards
+            .iter()
+            .filter(|card| quality.matches(card, names))
+            .count();
+        if count > 1 {
+            return true;
         }
     }
     false
@@ -83,6 +89,7 @@ impl AttackersDecision {
         current: &crate::characteristics::EvaluatedCharacteristics,
         names: &spellwake_contracts::names::NameRules,
     ) {
+        let mut qualities = BTreeSet::new();
         for &id in &self.attackers {
             let Some(view) = current.get(id) else {
                 continue;
@@ -90,9 +97,21 @@ impl AttackersDecision {
             if view.has_keyword(KeywordAbility::Banding) {
                 self.banding_attackers.insert(id);
             }
-            for quality in BandQuality::ALL {
+            for &kw in &view.keywords {
+                if let KeywordAbility::BandsWithOther(quality) = kw
+                    && quality.matches(view, names)
+                {
+                    qualities.insert(quality);
+                }
+            }
+        }
+        for quality in qualities {
+            let (members, leaders) = self.band_qualities.entry(quality).or_default();
+            for &id in &self.attackers {
+                let Some(view) = current.get(id) else {
+                    continue;
+                };
                 if quality.matches(view, names) {
-                    let (members, leaders) = self.band_qualities.entry(quality).or_default();
                     members.insert(id);
                     if view.has_keyword(KeywordAbility::BandsWithOther(quality)) {
                         leaders.insert(id);
@@ -100,8 +119,6 @@ impl AttackersDecision {
                 }
             }
         }
-        self.band_qualities
-            .retain(|_, (_, leaders)| !leaders.is_empty());
     }
 
     /// Attackers that currently have ordinary banding when this declaration is offered.

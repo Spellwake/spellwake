@@ -519,7 +519,13 @@ impl SingleTargetKind {
 pub enum TargetBound {
     Fixed(u16),
     ChosenX,
-    KickerCount { base: u16 },
+    /// Un-set (`The Ultimate Nightmare of Wizards of the Coast® Customer Service`): `{Y}` variable target count.
+    ChosenY,
+    /// Un-set (`The Ultimate Nightmare of Wizards of the Coast® Customer Service`): `{Z}` variable target count.
+    ChosenZ,
+    KickerCount {
+        base: u16,
+    },
     Dynamic(Box<ValueExpr>),
     AnyNumber,
 }
@@ -776,6 +782,12 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 }
                 PromptDomain::SnowManaPayment { amount, .. } => {
                     collect_value_expr_bindings(amount, out);
+                }
+                PromptDomain::YesNo {
+                    against: Some(selector),
+                    ..
+                } => {
+                    collect_player_selector_bindings(selector, out);
                 }
                 _ => {}
             }

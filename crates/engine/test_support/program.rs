@@ -11616,6 +11616,12 @@ pub fn body(value: &ExecutableBody) -> Value {
                 TargetZone::Ante => {
                     json!({"tag":"Ante","filter":permanent_group_wire(filter)})
                 }
+                TargetZone::Stack => {
+                    json!({"tag":"Stack","filter":permanent_group_wire(filter)})
+                }
+                TargetZone::Hand { own_only } => {
+                    json!({"tag":"Hand","filter":permanent_group_wire(filter),"own_only":own_only})
+                }
             },
             BodyTarget::Player { opponents_only } => {
                 if opponents_only {

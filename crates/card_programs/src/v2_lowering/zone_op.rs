@@ -3041,54 +3041,46 @@ fn lower_counter_spell(
                 "v2:counter-unless-pay-non-single",
             ));
         };
-        let (options, extra_generic) = lower_unless_mana_cost_options(cost, ctx)?;
-        if options.len() == 1 {
-            let fixed = options.into_iter().next().unwrap_or_else(ManaCost::free);
-            let counter_idx = acc.instructions.len() + 1;
-            let skip_idx = acc.instructions.len() + 2;
-            acc.push(Instruction::PromptChoice(Box::new(
-                PromptChoiceSpec::offer_dynamic_mana_payment(
-                    payer,
-                    fixed,
-                    extra_generic,
-                    skip_idx,
-                    counter_idx,
-                ),
-            )));
-        } else {
+        if let v2::Cost::Mana(mc) = cost
+            && mc
+                .symbols
+                .iter()
+                .any(|s| matches!(s, v2::ManaSymbol::HalfGeneric | v2::ManaSymbol::HalfRed))
+        {
+            let mut whole_syms = Vec::new();
+            let mut half_generic: u8 = 0;
+            let mut half_red: u8 = 0;
+            for sym in &mc.symbols {
+                match sym {
+                    v2::ManaSymbol::HalfGeneric => {
+                        half_generic = half_generic
+                            .checked_add(1)
+                            .ok_or(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+                    }
+                    v2::ManaSymbol::HalfRed => {
+                        half_red = half_red
+                            .checked_add(1)
+                            .ok_or(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"))?;
+                    }
+                    other => whole_syms.push(other.clone()),
+                }
+            }
+            let (fixed, x_count, hybrids) = if whole_syms.is_empty() {
+                (ManaCost::free(), 0, Vec::new())
+            } else {
+                atoms::lower_mana_cost(&v2::ManaCost {
+                    symbols: whole_syms,
+                })?
+            };
+            if x_count != 0 || !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:mana-cost:chaos-symbol"));
+            }
+            let mut half_colored = Vec::new();
+            if half_red > 0 {
+                half_colored.push((spellwake_engine::mana::ManaType::Red, half_red));
+            }
             let paid_slot = ctx.alloc_binding()?;
             let bind_to = ctx.alloc_binding()?;
-            let mut labels = Vec::with_capacity(options.len() + 1);
-            let mut option_branches = Vec::with_capacity(options.len() + 1);
-            for (idx, opt_cost) in options.into_iter().enumerate() {
-                labels.push(format!("Pay option {}", idx + 1));
-                option_branches.push(ExecutableBody::new(
-                    BodyTarget::None,
-                    vec![
-                        Instruction::PromptChoice(Box::new(
-                            PromptChoiceSpec::offer_dynamic_mana_payment(
-                                payer,
-                                opt_cost,
-                                extra_generic.clone(),
-                                1,
-                                2,
-                            ),
-                        )),
-                        Instruction::BindEnv {
-                            binding: paid_slot,
-                            value: Box::new(ExecValue::Bool(true)),
-                        },
-                    ],
-                ));
-            }
-            labels.push("Decline".to_string());
-            option_branches.push(ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::BindEnv {
-                    binding: paid_slot,
-                    value: Box::new(ExecValue::Bool(false)),
-                }],
-            ));
             acc.push(Instruction::BindEnv {
                 binding: paid_slot,
                 value: Box::new(ExecValue::Bool(false)),
@@ -3096,7 +3088,7 @@ fn lower_counter_spell(
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: PlayerSelector::Resolving(payer),
                 domain: PromptDomain::Options {
-                    labels,
+                    labels: vec!["Pay".to_string(), "Decline".to_string()],
                     min: 1,
                     max: 1,
                     allow_repeat: false,
@@ -3109,7 +3101,31 @@ fn lower_counter_spell(
                 bind_unchosen: None,
                 tag_partition: None,
                 auto_resolve_trivial: false,
-                option_branches,
+                option_branches: vec![
+                    ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::new(
+                                PlayerSelector::Resolving(payer),
+                                spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+                                    spellwake_engine::toolbox::PlayerKeywordAction::PayManaWithHalf {
+                                        fixed,
+                                        half_generic,
+                                        half_colored,
+                                        bind_paid: Some(paid_slot),
+                                    },
+                                ),
+                            ),
+                        ))],
+                    ),
+                    ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::BindEnv {
+                            binding: paid_slot,
+                            value: Box::new(ExecValue::Bool(false)),
+                        }],
+                    ),
+                ],
             })));
             let skip_idx = acc.instructions.len() + 2;
             acc.push(Instruction::BranchCondition {
@@ -3118,6 +3134,85 @@ fn lower_counter_spell(
                 ))),
                 destination: skip_idx,
             });
+        } else {
+            let (options, extra_generic) = lower_unless_mana_cost_options(cost, ctx)?;
+            if options.len() == 1 {
+                let fixed = options.into_iter().next().unwrap_or_else(ManaCost::free);
+                let counter_idx = acc.instructions.len() + 1;
+                let skip_idx = acc.instructions.len() + 2;
+                acc.push(Instruction::PromptChoice(Box::new(
+                    PromptChoiceSpec::offer_dynamic_mana_payment(
+                        payer,
+                        fixed,
+                        extra_generic,
+                        skip_idx,
+                        counter_idx,
+                    ),
+                )));
+            } else {
+                let paid_slot = ctx.alloc_binding()?;
+                let bind_to = ctx.alloc_binding()?;
+                let mut labels = Vec::with_capacity(options.len() + 1);
+                let mut option_branches = Vec::with_capacity(options.len() + 1);
+                for (idx, opt_cost) in options.into_iter().enumerate() {
+                    labels.push(format!("Pay option {}", idx + 1));
+                    option_branches.push(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![
+                            Instruction::PromptChoice(Box::new(
+                                PromptChoiceSpec::offer_dynamic_mana_payment(
+                                    payer,
+                                    opt_cost,
+                                    extra_generic.clone(),
+                                    1,
+                                    2,
+                                ),
+                            )),
+                            Instruction::BindEnv {
+                                binding: paid_slot,
+                                value: Box::new(ExecValue::Bool(true)),
+                            },
+                        ],
+                    ));
+                }
+                labels.push("Decline".to_string());
+                option_branches.push(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::BindEnv {
+                        binding: paid_slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    }],
+                ));
+                acc.push(Instruction::BindEnv {
+                    binding: paid_slot,
+                    value: Box::new(ExecValue::Bool(false)),
+                });
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(payer),
+                    domain: PromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                        secret: false,
+                        exclude_used_on_source: false,
+                        dynamic_count: None,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches,
+                })));
+                let skip_idx = acc.instructions.len() + 2;
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Not(Box::new(
+                        EngineConditionExpr::BoundBool(paid_slot),
+                    ))),
+                    destination: skip_idx,
+                });
+            }
         }
     }
 
@@ -3609,6 +3704,10 @@ fn build_source_and_selection(
                     QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Bound(player_slot)))
                 }
                 TargetZone::Ante => QueryZone::Ante,
+                TargetZone::Stack => QueryZone::Stack,
+                TargetZone::Hand { .. } => {
+                    QueryZone::Hand(Box::new(PlayerSelector::Bound(player_slot)))
+                }
             };
             let source = ObjectQuery::Intersect(
                 Box::new(ObjectQuery::Bound(obj_slot)),

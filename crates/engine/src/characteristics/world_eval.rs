@@ -1157,7 +1157,7 @@ fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
         || !p.inherited_mana.is_empty()
 }
 
-fn object_can_produce_mana_in_mask(
+pub(crate) fn object_can_produce_mana_in_mask(
     p: &ObjectCharacteristics,
     mask: crate::program::ColorMask,
 ) -> bool {

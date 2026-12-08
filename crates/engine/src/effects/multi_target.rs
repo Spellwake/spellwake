@@ -218,7 +218,7 @@ impl EffectWindow {
                 )?;
                 val.max(0.into()).to_usize().unwrap_or(0)
             }
-            TargetBound::AnyNumber => {
+            TargetBound::AnyNumber | TargetBound::ChosenY | TargetBound::ChosenZ => {
                 if is_min {
                     0
                 } else {
