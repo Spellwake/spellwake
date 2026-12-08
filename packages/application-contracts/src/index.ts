@@ -780,6 +780,7 @@ export * from "./ante.ts";
 export * from "./supply-ballot.ts";
 
 export * from "./player.ts";
+export * from "./ai-worker.ts";
 export * from "./ui-surface.ts";
 export * from "./feature-systems.ts";
 export { parseStrictJson, type RawJsonResult } from "./raw-json.ts";
