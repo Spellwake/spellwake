@@ -508,6 +508,7 @@ fn reply(fixture: &Fixture, history: &History, value: &DecisionReply) -> Result<
             choice: match v {
                 MulliganChoice::Keep => "keep",
                 MulliganChoice::Mulligan => "mulligan",
+                MulliganChoice::ExileHandAndDraw => "exile-hand-and-draw",
             },
         },
         DecisionReply::DeclareBandedAttackers { .. } => {
@@ -1519,6 +1520,7 @@ pub(super) fn header(
                 ("exile", 0),
                 ("command", 0),
                 ("ante", 0),
+                ("absolutely-removed", 0),
             ]),
         );
     }
@@ -1533,6 +1535,7 @@ pub(super) fn header(
             ObjectZone::Command => "command",
             ObjectZone::OutsideTheGame(_) => "outside-the-game",
             ObjectZone::Ante => "ante",
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "absolutely-removed",
         };
         *counts
             .get_mut(&card.owner().0)
