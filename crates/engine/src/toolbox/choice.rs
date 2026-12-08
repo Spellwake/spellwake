@@ -171,6 +171,9 @@ pub enum PromptDomain {
     /// Freeform text input prompt carrying an explicit instruction label.
     /// Resolves to `ResolvedPromptDomain::Text`, binding `ExecValue::Text(value)` into `bind_to`.
     Text { prompt: String },
+    /// Uniformly select one option at random from `labels` via the deterministic `EntropyTape`,
+    /// binding `ExecValue::OptionIndex(idx)` into `bind_to` and recording `chosen_option_index`.
+    RandomOption { labels: Vec<String> },
 }
 
 /// English alphabet consonant labels (`Y` counts as a consonant per Unfinity rules).
@@ -356,7 +359,8 @@ impl PromptDomain {
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
-            | Self::Text { .. } => false,
+            | Self::Text { .. }
+            | Self::RandomOption { .. } => false,
         }
     }
 
@@ -460,6 +464,11 @@ impl PromptDomain {
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
             | Self::Text { .. } => {}
+            Self::RandomOption { labels } => {
+                if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+            }
             Self::CounterKindOn { query } => {
                 query.validate_vocabulary(vocabulary)?;
             }

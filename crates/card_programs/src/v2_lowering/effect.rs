@@ -8227,6 +8227,7 @@ fn try_fuse_roll_die_parity_loops(
                 max: face,
                 body: body.clone(),
                 roll_again: None,
+                roll_again_times: 1,
             });
         }
     }
@@ -14136,11 +14137,59 @@ fn lower_one_effect(
             Ok(())
         }
         v2::Effect::PlaySubgame {
-            starting_life: None,
+            starting_life: _,
             using_libraries_as_decks,
-            under_the_table: false,
-            starting_battlefield_unique_permanents_up_to: None,
+            under_the_table,
+            starting_battlefield_unique_permanents_up_to,
         } => {
+            if *under_the_table {
+                ctx.require_tabletop_honor_system()?;
+            }
+            if let Some(max_cards) = starting_battlefield_unique_permanents_up_to {
+                let start_slot = ctx.alloc_binding()?;
+                let loop_slot = ctx.alloc_binding()?;
+                let perm_filter = filter::lower_object_filter(
+                    &v2::ObjectFilter {
+                        any_permanent: true,
+                        ..Default::default()
+                    },
+                    ctx,
+                )?;
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                    bind_player: loop_slot,
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                            chooser: PlayerSelector::Bound(loop_slot),
+                            domain: PromptDomain::Objects {
+                                query: ObjectQuery::zone(
+                                    QueryZone::Library(Box::new(PlayerSelector::Bound(loop_slot))),
+                                    perm_filter,
+                                ),
+                                min: Box::new(EngineValueExpr::literal(0)),
+                                max: Box::new(EngineValueExpr::literal(
+                                    spellwake_contracts::RulesInteger::from(i64::from(*max_cards)),
+                                )),
+                                constraint: Some(
+                                    spellwake_engine::toolbox::SelectionConstraint::DistinctNames,
+                                ),
+                                max_total_power: None,
+                                min_total_power: None,
+                                hidden: false,
+                                append_bindings: true,
+                            },
+                            category: ChoiceCategory::Subgame,
+                            bind_to: start_slot,
+                            bind_unchosen: None,
+                            tag_partition: None,
+                            auto_resolve_trivial: false,
+                            option_branches: Vec::new(),
+                        }))],
+                    )),
+                });
+                ctx.bindings.last_subgame_starting_cards_binding = Some(start_slot);
+            }
             let winners_slot = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
@@ -14171,18 +14220,25 @@ fn lower_one_effect(
         }
         v2::Effect::PhysicalFlip {
             object: _,
-            onto: Some(v2::PhysicalSurface::Battlefield | v2::PhysicalSurface::PlayingArea),
+            onto,
             min_height_feet: _,
         } => {
             let flip_slot = ctx.alloc_binding()?;
-            let touched_slot = ctx.alloc_binding()?;
+            let labels = if onto.is_none() {
+                vec![
+                    "Turned over completely and landed face up".to_owned(),
+                    "Did not".to_owned(),
+                ]
+            } else {
+                vec![
+                    "Turned over completely".to_owned(),
+                    "Did not turn over".to_owned(),
+                ]
+            };
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                 domain: PromptDomain::Options {
-                    labels: vec![
-                        "Turned over completely".to_owned(),
-                        "Did not turn over".to_owned(),
-                    ],
+                    labels,
                     min: 1,
                     max: 1,
                     allow_repeat: false,
@@ -14197,41 +14253,48 @@ fn lower_one_effect(
                 auto_resolve_trivial: false,
                 option_branches: Vec::new(),
             })));
-            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
-                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                domain: PromptDomain::Objects {
-                    query: ObjectQuery::zone(QueryZone::Battlefield, EngineObjectFilter::any()),
-                    min: Box::new(EngineValueExpr::literal(0)),
-                    max: Box::new(EngineValueExpr::literal(
-                        spellwake_contracts::RulesInteger::from(i64::from(u16::MAX)),
-                    )),
-                    constraint: None,
-                    max_total_power: None,
-                    min_total_power: None,
-                    hidden: false,
-                    append_bindings: false,
-                },
-                category: ChoiceCategory::PhysicalFlip,
-                bind_to: touched_slot,
-                bind_unchosen: None,
-                tag_partition: None,
-                auto_resolve_trivial: false,
-                option_branches: Vec::new(),
-            })));
+            let touched_binding = if matches!(
+                onto,
+                Some(v2::PhysicalSurface::Battlefield | v2::PhysicalSurface::PlayingArea)
+            ) {
+                let touched_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Objects {
+                        query: ObjectQuery::zone(QueryZone::Battlefield, EngineObjectFilter::any()),
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(
+                            spellwake_contracts::RulesInteger::from(i64::from(u16::MAX)),
+                        )),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::PhysicalFlip,
+                    bind_to: touched_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                Some(touched_slot)
+            } else {
+                None
+            };
             acc.push(Instruction::MutatePlayer(Box::new(
                 spellwake_engine::toolbox::MutatePlayerSpec::new(
                     PlayerSelector::Resolving(ResolvingPlayer::Controller),
                     EnginePlayerMutation::CommitPhysicalFlip {
                         turned_over_binding: flip_slot,
-                        touched_binding: Some(touched_slot),
+                        touched_binding,
                     },
                 ),
             )));
             Ok(())
         }
-        v2::Effect::PlaySubgame { .. }
-        | v2::Effect::PhysicalFlip { .. }
-        | v2::Effect::RerollDie { .. }
+        v2::Effect::RerollDie { .. }
         | v2::Effect::ReflipCoin { .. }
         | v2::Effect::DieBecomesCreatureToken { .. }
         | v2::Effect::CombineWithHost { .. }
@@ -14407,7 +14470,7 @@ fn lower_one_effect(
             options,
             at_random,
         } => {
-            if *at_random || options.is_empty() || options.len() > usize::from(u8::MAX) {
+            if options.is_empty() || options.len() > usize::from(u8::MAX) {
                 return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
             }
             let chooser_sel = atoms::lower_player_ref(*chooser, acc, ctx)?;
@@ -14415,9 +14478,12 @@ fn lower_one_effect(
             ctx.bindings.last_option_labels = options.clone();
             ctx.bindings.last_option_choice_binding = Some(bind_to);
             ctx.bindings.last_option_chooser = Some(*chooser);
-            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
-                chooser: chooser_sel,
-                domain: PromptDomain::Options {
+            let domain = if *at_random {
+                PromptDomain::RandomOption {
+                    labels: options.clone(),
+                }
+            } else {
+                PromptDomain::Options {
                     labels: options.clone(),
                     min: 1,
                     max: 1,
@@ -14425,7 +14491,11 @@ fn lower_one_effect(
                     secret: false,
                     exclude_used_on_source: false,
                     dynamic_count: None,
-                },
+                }
+            };
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain,
                 category: ChoiceCategory::Generic,
                 bind_to,
                 bind_unchosen: None,
@@ -23538,6 +23608,9 @@ pub(super) fn lower_branch_condition(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if wave5_honor_system::try_lower_honor_branch_condition(cond, then_body, else_body, acc, ctx)? {
+        return Ok(());
+    }
     // CR 201.5 / 601.2c / 602.2b: "Target player/opponent dealt [combat] damage by this creature
     // this turn <effect>" must enforce the damage-history predicate at target-selection time using
     // this exact source object's ObjectId rather than accepting any player and checking by name.

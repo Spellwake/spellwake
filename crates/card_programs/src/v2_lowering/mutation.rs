@@ -9644,8 +9644,28 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::CircleTwoColors
-        | v2::PlayerActionKind::ApplyIndicatedDieTableResult => Err(LoweringError::Unsupported(
+        v2::PlayerActionKind::ApplyIndicatedDieTableResult => {
+            let has_roll = acc.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            EnginePlayerMutation::RandomEvent(
+                                spellwake_engine::toolbox::RandomEventOp::RollDie { .. }
+                            )
+                        )
+                )
+            });
+            if !has_roll {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-action-circle-two-colors",
+                ));
+            }
+            ctx.pending_die_table_dispatch = true;
+            Ok(())
+        }
+        v2::PlayerActionKind::CircleTwoColors => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-circle-two-colors",
         )),
     }

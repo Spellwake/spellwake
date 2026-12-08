@@ -3733,7 +3733,9 @@ impl EffectWindow {
                                         },
                                     )));
                                 } else {
-                                    spliced.push(repeat_roll);
+                                    for _ in 0..band.roll_again_times.max(1) {
+                                        spliced.push(repeat_roll.clone());
+                                    }
                                 }
                             }
                             self.splice_replacing_current(entry.id(), index, &spliced)?;

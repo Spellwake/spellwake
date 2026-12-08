@@ -1658,6 +1658,88 @@ impl GameObjects {
         self.revision = revision;
         Ok(())
     }
+    /// Atomically exchange cards in hands, libraries, and/or graveyards between two seats
+    /// (e.g. `Mirror Mirror`), preserving each ordered zone's card sequence.
+    pub(crate) fn exchange_player_zones(
+        &mut self,
+        seat_a: SeatId,
+        seat_b: SeatId,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
+    ) -> Result<(), ObjectIdentityError> {
+        if seat_a == seat_b || (!include_hands && !include_libraries && !include_graveyards) {
+            return Ok(());
+        }
+        let revision = self.next_revision(self.revision)?;
+        if include_hands {
+            for obj in self.current.values_mut() {
+                if obj.zone == ObjectZone::Hand(seat_a) {
+                    obj.zone = ObjectZone::Hand(seat_b);
+                } else if obj.zone == ObjectZone::Hand(seat_b) {
+                    obj.zone = ObjectZone::Hand(seat_a);
+                }
+            }
+        }
+        if include_libraries {
+            let lib_a = self
+                .ordered_zones
+                .remove(&OrderedZone::Library(seat_a))
+                .unwrap_or_default();
+            let lib_b = self
+                .ordered_zones
+                .remove(&OrderedZone::Library(seat_b))
+                .unwrap_or_default();
+            for &id in &lib_a {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Library(seat_b);
+                }
+            }
+            for &id in &lib_b {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Library(seat_a);
+                }
+            }
+            if !lib_b.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Library(seat_a), lib_b);
+            }
+            if !lib_a.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Library(seat_b), lib_a);
+            }
+        }
+        if include_graveyards {
+            let gy_a = self
+                .ordered_zones
+                .remove(&OrderedZone::Graveyard(seat_a))
+                .unwrap_or_default();
+            let gy_b = self
+                .ordered_zones
+                .remove(&OrderedZone::Graveyard(seat_b))
+                .unwrap_or_default();
+            for &id in &gy_a {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Graveyard(seat_b);
+                }
+            }
+            for &id in &gy_b {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Graveyard(seat_a);
+                }
+            }
+            if !gy_b.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Graveyard(seat_a), gy_b);
+            }
+            if !gy_a.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Graveyard(seat_b), gy_a);
+            }
+        }
+        self.revision = revision;
+        Ok(())
+    }
     /// Apply a trusted tap status change while preserving the incarnation.
     pub fn set_tapped(
         &self,

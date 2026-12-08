@@ -2262,6 +2262,70 @@ pub(crate) fn lower_condition_expr(
                 EngineConditionExpr::BoundBool(slot),
             )))
         }
+        v2::ConditionExpr::RolledAnyOf(vals) => {
+            if vals.is_empty() {
+                return Err(LoweringError::Unsupported("v2:cond:wave5"));
+            }
+            ctx.bindings
+                .last_rolled_any_of_values
+                .extend(vals.iter().copied());
+            let die = EngineValueExpr::EventValue(EventValueKind::LastDieRoll);
+            let clauses: Vec<EngineConditionExpr> = vals
+                .iter()
+                .map(|&v| {
+                    EngineConditionExpr::compare(
+                        die.clone(),
+                        Comparison::Equal,
+                        EngineValueExpr::literal(spellwake_contracts::RulesInteger::from(
+                            i64::from(v),
+                        )),
+                    )
+                })
+                .collect();
+            Ok(if clauses.len() == 1 {
+                clauses.into_iter().next().expect("checked non-empty")
+            } else {
+                EngineConditionExpr::Or(clauses)
+            })
+        }
+        v2::ConditionExpr::RolledAnyOtherTotal => {
+            if ctx.bindings.last_rolled_any_of_values.is_empty() {
+                return Err(LoweringError::Unsupported("v2:cond:wave5"));
+            }
+            let die = EngineValueExpr::EventValue(EventValueKind::LastDieRoll);
+            let clauses: Vec<EngineConditionExpr> = ctx
+                .bindings
+                .last_rolled_any_of_values
+                .iter()
+                .map(|&v| {
+                    EngineConditionExpr::compare(
+                        die.clone(),
+                        Comparison::Equal,
+                        EngineValueExpr::literal(spellwake_contracts::RulesInteger::from(
+                            i64::from(v),
+                        )),
+                    )
+                })
+                .collect();
+            let any_prior = if clauses.len() == 1 {
+                clauses.into_iter().next().expect("checked non-empty")
+            } else {
+                EngineConditionExpr::Or(clauses)
+            };
+            Ok(EngineConditionExpr::Not(Box::new(any_prior)))
+        }
+        v2::ConditionExpr::RolledNotedTotal => Ok(EngineConditionExpr::compare(
+            EngineValueExpr::EventValue(EventValueKind::LastDieRoll),
+            Comparison::Equal,
+            EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        ObjectQuery::Source,
+                    )),
+                    name: "noted_die_roll_total".to_owned(),
+                },
+            )),
+        )),
         v2::ConditionExpr::DroppedCardsCompletelyCover { .. }
         | v2::ConditionExpr::ThrownCardTouches { .. }
         | v2::ConditionExpr::GuessedCorrectly { .. }
@@ -5897,9 +5961,13 @@ pub(crate) fn lower_resolution_condition(
         }
         v2::ConditionExpr::FlipTurnedOver {
             object,
-            must_land_face_up: false,
+            must_land_face_up: _,
             negated,
-        } if matches!(object.as_ref(), v2::SubjectRef::SelfObject) => {
+        } if matches!(
+            object.as_ref(),
+            v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+        ) =>
+        {
             let expr = EngineValueExpr::PlayerStat(PlayerStatExpr::PhysicalFlipTurnedOver);
             if *negated {
                 Ok(ResolutionCondition {

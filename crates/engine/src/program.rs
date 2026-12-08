@@ -1841,6 +1841,9 @@ pub struct DieRollBand {
     /// When `Some(true)`, the roller may choose to roll again after executing `body`
     /// (e.g. Delina, Wild Mage). When `Some(false)`, the roller must roll again.
     pub roll_again: Option<bool>,
+    /// Number of times to repeat the roll when `roll_again == Some(false)` (0 or 1 means once;
+    /// e.g. 2 for `Strategy, Schmategy` "Repeat this process two more times").
+    pub roll_again_times: u8,
 }
 
 /// How coin flips are performed in `Instruction::FlipCoins`.
@@ -9120,7 +9123,8 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::Letter { .. }
                         | crate::toolbox::PromptDomain::PrintedCounterKind
                         | crate::toolbox::PromptDomain::YesNo { .. }
-                        | crate::toolbox::PromptDomain::Text { .. } => {}
+                        | crate::toolbox::PromptDomain::Text { .. }
+                        | crate::toolbox::PromptDomain::RandomOption { .. } => {}
                     }
                     for branch in &spec.option_branches {
                         if branch.target != BodyTarget::None {

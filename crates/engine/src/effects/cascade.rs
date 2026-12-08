@@ -124,6 +124,7 @@ impl EffectWindow {
             Instruction::PromptChoice(spec) => matches!(
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
+                    | crate::toolbox::PromptDomain::RandomOption { .. }
             ),
             _ => false,
         }
@@ -412,6 +413,7 @@ impl EffectWindow {
             Some(Instruction::PromptChoice(spec)) => matches!(
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
+                    | crate::toolbox::PromptDomain::RandomOption { .. }
             ),
             _ => false,
         }
@@ -1012,6 +1014,37 @@ impl EffectWindow {
                     cur.chosen_opponent = Some(seat);
                 }
                 cur.results.random_player_ready = true;
+            }
+            return Ok((
+                self.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )?,
+                entropy,
+            ));
+        }
+        if let Some(Instruction::PromptChoice(spec)) = self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|ops| ops.get(work.cursor.instruction))
+            .cloned()
+            && let crate::toolbox::PromptDomain::RandomOption { labels } = &spec.domain
+        {
+            let cursor = work.cursor;
+            self.pending_work = Some(PendingWork::Resolution(cursor));
+            let (chosen_idx, entropy) = if labels.is_empty() {
+                (None, tape.clone())
+            } else {
+                let (idx, entropy) = tape.uniform_index(labels.len())?;
+                (u8::try_from(idx).ok(), entropy)
+            };
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.chosen_option_index = chosen_idx;
+                cur.results.random_option_ready = true;
             }
             return Ok((
                 self.progress_rules(

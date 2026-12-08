@@ -683,6 +683,39 @@ impl PlanechaseState {
         Ok(occurrences)
     }
 
+    /// Planeswalk directly to a specific named plane in the planar deck (e.g. `Seek Bolas's Counsel`:
+    /// "Planeswalk to Pools of Becoming."). If the named plane is already active or not present in
+    /// the planar deck, returns an empty occurrence list without altering active planes.
+    pub fn planeswalk_to_named(&mut self, actor: SeatId, plane_name: &str) -> Vec<RulesOccurrence> {
+        let Some(pos) = self
+            .planar_deck
+            .iter()
+            .position(|c| c.name.eq_ignore_ascii_case(plane_name))
+        else {
+            return Vec::new();
+        };
+        let Some(dest) = self.planar_deck.remove(pos) else {
+            return Vec::new();
+        };
+        let mut occurrences = Vec::new();
+        let departed: Vec<PlaneCard> = std::mem::take(&mut self.active_planes);
+        for previous in departed {
+            occurrences.push(RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                plane: previous.object_id,
+                player: actor,
+            });
+            self.planar_deck.push_back(previous);
+        }
+        occurrences.push(RulesOccurrence::PlanarEvent {
+            event: PlanarTriggerEvent::PlaneswalkToSelf,
+            plane: dest.object_id,
+            player: actor,
+        });
+        self.active_planes.push(dest);
+        occurrences
+    }
+
     /// Roll the planar die using deterministic entropy and apply the resulting transition.
     ///
     /// # Errors
