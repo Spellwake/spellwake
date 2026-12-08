@@ -155,6 +155,7 @@ pub struct CompanionDeckCard {
     pub creature_types: BTreeSet<CreatureTypeId>,
     pub has_activated_ability: bool,
     pub max_duplicate_mana_symbol: u8,
+    pub has_non_common_expansion_symbol: bool,
 }
 
 /// Isolated deckbuilding constraint for Companion cards (CR 702.139a).
@@ -180,6 +181,8 @@ pub enum CompanionConstraint {
     MinDeckSizeExtra(u16),
     /// No card in your starting deck has more than `max` of the same mana symbol in its mana cost (Jegantha).
     MaxDuplicateManaSymbols(u8),
+    /// Your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol (Lutri, Pauper Otter).
+    NoNonCommonExpansionSymbols,
 }
 
 impl CompanionConstraint {
@@ -253,6 +256,9 @@ impl CompanionConstraint {
             }
             Self::MaxDuplicateManaSymbols(max) => {
                 deck.iter().all(|c| c.max_duplicate_mana_symbol <= *max)
+            }
+            Self::NoNonCommonExpansionSymbols => {
+                deck.iter().all(|c| !c.has_non_common_expansion_symbol)
             }
         }
     }
@@ -538,6 +544,12 @@ pub enum SpellCostModifier {
         colored_only: bool,
         scale: Option<Box<crate::program::ValueExpr>>,
     },
+    /// Reduce cost of qualifying spells by exact half-generic increments (`halves` half-mana, e.g. Cheap Ass `{½}`).
+    DiscountHalfGeneric {
+        any_player: bool,
+        matching: SpellFilter,
+        halves: u8,
+    },
     /// Reduce cost of other spells of `subtype` from battlefield or command zone (eminence).
     SubtypeDiscountFromCommandOrBattlefield {
         subtype: CreatureTypeId,
@@ -792,6 +804,14 @@ pub enum CastPermissionRule {
     LoyaltyAsInstant {
         selector: Option<Box<PermanentSelector>>,
     },
+    /// Players matching `player` may cast cards matching `filter` as though they were the named card (Form of the Mulldrifter, The Colossal Dreadmaw).
+    CastAsThoughNamedCard {
+        player: crate::program::PlayerRelation,
+        filter: Box<crate::program::ObjectFilter>,
+        card_name: String,
+    },
+    /// While this card is in an opponent's hand, its owner may cast it and activate its abilities (X).
+    OwnerMayCastFromOpponentHand,
 }
 
 /// Parameterized or non-static keyword ability granted to spells or cards by static or temporary rules.
@@ -1524,6 +1544,8 @@ pub enum StaticDrawRule {
     DrawDuringOpponentsDrawStep,
     /// Controller draws cards from the bottom of their library instead of the top (River Song).
     DrawFromBottom,
+    /// Controller may draw cards from anywhere in their library (Heart of a Duelist).
+    DrawFromAnywhereInLibrary,
     /// Affected player(s) reveal each card they draw (Booby Trap, Telepathy-style draw reveal).
     RevealEachCardDrawn {
         player: Option<crate::program::PlayerRelation>,
@@ -1753,6 +1775,18 @@ pub enum StaticRestriction {
         selector: Box<PermanentSelector>,
         include_exile: bool,
     },
+    /// Spells and abilities controlled by this permanent's controller can't destroy, exile, target, or cause sacrifice of matching permanents (A Good Thing).
+    ControllerEffectsCantAffect {
+        selector: Box<PermanentSelector>,
+        cant_destroy: bool,
+        cant_exile: bool,
+        cant_target: bool,
+        cant_sacrifice: bool,
+    },
+    /// Affected players don't lose the game for drawing from an empty library (Mine, Mine, Mine!).
+    CantLoseForEmptyLibrary {
+        player: crate::program::PlayerRelation,
+    },
     /// Matching permanents can't become untapped by untap steps or effects (Blossombind, Frozen in Ice).
     CannotBeUntapped(Box<PermanentSelector>),
     /// Matching permanents can't be the targets of Aura spells and/or spells or abilities of the specified colors (Bartel Runeaxe, Raiding Party, Autumn's Veil).
@@ -1917,6 +1951,23 @@ pub enum StaticModifierRule {
     },
     /// Halve (rounded down) counters placed on opponents or permanents opponents control (Vorinclex).
     HalveOpponentCounters,
+    /// Halve the number of tokens created by players matching `controller` (optionally restricted by `filter`, e.g. Halving Season).
+    HalveTokens {
+        controller: crate::program::PlayerRelation,
+        filter: Option<Box<crate::program::ObjectFilter>>,
+        round_up: bool,
+    },
+    /// If any player would add mana, all players add that mana instead (e.g. Mana Abundance).
+    AllPlayersAddMana,
+    /// Players matching `player` may ignore "Activate only as a sorcery" while activating abilities (Terry Pin, Turboturtle).
+    IgnoreSorceryActivationRestriction {
+        player: crate::program::PlayerRelation,
+    },
+    /// Players matching `player` have the given creature subtype (e.g. Enroll in the Coalition: "You are a Flagbearer.").
+    PlayerIsSubtype {
+        player: crate::program::PlayerRelation,
+        subtype: CreatureTypeId,
+    },
     /// Modify or invert life gained by players matching `player` (Boon Reflection, Angel of Vitality, Tainted Remedy).
     ModifyLifeGain {
         player: crate::program::PlayerRelation,
@@ -2899,6 +2950,7 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::SkipControllerDrawStep
                         | StaticDrawRule::DrawDuringOpponentsDrawStep
                         | StaticDrawRule::DrawFromBottom
+                        | StaticDrawRule::DrawFromAnywhereInLibrary
                         | StaticDrawRule::RevealEachCardDrawn { .. }
                         | StaticDrawRule::ModifyDraw { .. }
                         | StaticDrawRule::EmptyDrawPutCounters { .. }
@@ -2934,6 +2986,8 @@ impl StaticContinuousAbility {
                         | StaticRestriction::CantBeBeamedUp(_)
                         | StaticRestriction::CantBeBeamedUpForGranted(_)
                         | StaticRestriction::TriggeredAbilitiesCantCauseSacrificeOrExile { .. }
+                        | StaticRestriction::ControllerEffectsCantAffect { .. }
+                        | StaticRestriction::CantLoseForEmptyLibrary { .. }
                         | StaticRestriction::CannotBeUntapped(_)
                         | StaticRestriction::CantBeTargetedBy { .. }
                         | StaticRestriction::CantBeTargetedByExtended { .. }
@@ -3046,6 +3100,10 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::OthersEnterWithCopyOfEachCounterKindOnSelf { .. }
                         | StaticModifierRule::ModifyCounters { .. }
                         | StaticModifierRule::HalveOpponentCounters
+                        | StaticModifierRule::HalveTokens { .. }
+                        | StaticModifierRule::AllPlayersAddMana
+                        | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                        | StaticModifierRule::PlayerIsSubtype { .. }
                         | StaticModifierRule::ModifyTokens { .. }
                         | StaticModifierRule::ModifyTokenSubtype { .. }
                         | StaticModifierRule::BonusTokenOnCreate { .. }
@@ -3529,6 +3587,16 @@ impl StaticContinuousAbility {
                 | SpellCostModifier::NonartifactSpellsHaveImprovise
                 | SpellCostModifier::HighManaValueProtected { .. }
                 | SpellCostModifier::MinimumSpellCost(_) => return Ok(()),
+                SpellCostModifier::DiscountHalfGeneric {
+                    matching, halves, ..
+                } => {
+                    if *halves == 0 {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    return matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
             },
             Self::CastPermission { permission, .. } => match permission {
                 CastPermissionRule::Flash { matching, .. } => {
@@ -3588,7 +3656,18 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::UnlimitedLandPlays { .. }
                 | CastPermissionRule::LookAtSourceExiledCards
                 | CastPermissionRule::TapFilterForMana { .. }
-                | CastPermissionRule::LookAtFaceDown { .. } => return Ok(()),
+                | CastPermissionRule::LookAtFaceDown { .. }
+                | CastPermissionRule::OwnerMayCastFromOpponentHand => return Ok(()),
+                CastPermissionRule::CastAsThoughNamedCard {
+                    filter, card_name, ..
+                } => {
+                    if card_name.is_empty() {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    return filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
                 CastPermissionRule::SuspendFromHandAtManaValue { filter } => {
                     return filter
                         .validate_vocabulary(vocabulary)
@@ -4233,6 +4312,14 @@ impl StaticContinuousAbility {
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
+                    StaticModifierRule::HalveTokens {
+                        filter: Some(filter),
+                        ..
+                    } => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
                     StaticModifierRule::BonusTokenFiltered {
                         filter,
                         token,
@@ -4659,6 +4746,7 @@ impl StaticContinuousAbility {
                         expression.validate(vocabulary)?;
                     }
                 }
+                StaticPart::ModifyPTHalfUnits { .. } => {}
                 StaticPart::SetPower(expression) | StaticPart::SetToughness(expression) => {
                     expression.validate(vocabulary)?;
                 }
@@ -4800,6 +4888,7 @@ fn validate_static_restriction(
         | StaticRestriction::CantBeBeamedUp(selector)
         | StaticRestriction::CantBeBeamedUpForGranted(selector)
         | StaticRestriction::TriggeredAbilitiesCantCauseSacrificeOrExile { selector, .. }
+        | StaticRestriction::ControllerEffectsCantAffect { selector, .. }
         | StaticRestriction::CannotBeUntapped(selector)
         | StaticRestriction::CantBeTargetedBy { selector, .. }
         | StaticRestriction::CantBeTargetedByExtended { selector, .. }
@@ -4878,6 +4967,7 @@ mod companion_tests {
             creature_types: subtypes.iter().copied().collect(),
             has_activated_ability: activated,
             max_duplicate_mana_symbol: dup_sym,
+            has_non_common_expansion_symbol: false,
         }
     }
 

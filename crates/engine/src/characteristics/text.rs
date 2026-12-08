@@ -205,6 +205,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 numeric(change, &mut value.power);
                 numeric(change, &mut value.toughness);
             }
+            StaticPart::ModifyPTHalfUnits { .. } => {}
             StaticPart::SetPower(value) | StaticPart::SetToughness(value) => {
                 numeric(change, value);
             }

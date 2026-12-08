@@ -307,6 +307,8 @@ pub(crate) struct BindingEnv {
     pub last_chosen_direction: Option<BindingId>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Letter))` binding in the current body.
     pub last_chosen_letter: Option<BindingId>,
+    pub last_chosen_keyword_text_binding: Option<BindingId>,
+    pub last_secret_guess_pair: Option<(BindingId, BindingId)>,
     /// Binding holding a `Bool` (`true` iff the card played via `PlaysChosenCardIfAble` was cast as a spell).
     pub last_played_as_spell_binding: Option<BindingId>,
     /// True while lowering a delayed event trigger (`Effect::DelayedTrigger`).

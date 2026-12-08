@@ -156,6 +156,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         any_number_in_deck: false,
         forbidden_in_starting_deck: false,
         max_copies_in_deck: None,
+        mulligan_exile_hand_draw: false,
         printing_metadata: None,
         extended_printing_metadata: None,
         y_mana_symbols: 0,

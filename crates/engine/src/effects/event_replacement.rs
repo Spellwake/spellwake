@@ -318,6 +318,15 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                         | crate::toolbox::ObjectMutation::Control(
                             crate::toolbox::ControlOp::Gain { .. }
                         )
+                        | crate::toolbox::ObjectMutation::StateMarker(
+                            crate::toolbox::ObjectStateMarkerOp::PutSticker {
+                                kind: crate::toolbox::StickerKind::Name
+                                    | crate::toolbox::StickerKind::Art
+                                    | crate::toolbox::StickerKind::Ability
+                                    | crate::toolbox::StickerKind::PowerToughness,
+                                ..
+                            }
+                        )
                 ) && match &spec.op {
                     crate::toolbox::ObjectMutation::Control(
                         crate::toolbox::ControlOp::Gain { controller, duration },
@@ -6297,6 +6306,78 @@ impl EffectWindow {
                             }
                             inline_env.last_action_count = Some(changed);
                         }
+                        crate::toolbox::ObjectMutation::StateMarker(
+                            crate::toolbox::ObjectStateMarkerOp::PutSticker { kind, .. },
+                        ) => {
+                            let resolved_kind = *kind;
+                            let kind_str = match resolved_kind {
+                                crate::toolbox::StickerKind::Any => "any",
+                                crate::toolbox::StickerKind::Name => "name",
+                                crate::toolbox::StickerKind::Art => "art",
+                                crate::toolbox::StickerKind::Ability => "ability",
+                                crate::toolbox::StickerKind::PowerToughness => "power_toughness",
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            let mut stickered_ids: Vec<ObjectId> = Vec::new();
+                            for id in targets {
+                                if self.window.cards().get(id).is_some() {
+                                    let sheet_card = {
+                                        let deck = self.side_decks.get_mut_or_default(
+                                            Some(rep.controller),
+                                            crate::toolbox::SideDeckKind::Sticker,
+                                        );
+                                        deck.active.or_else(|| deck.advance_top())
+                                    };
+                                    let sticker_val =
+                                        if resolved_kind == crate::toolbox::StickerKind::Name {
+                                            let name = sheet_card
+                                                .and_then(|cid| self.programs.get(&cid))
+                                                .and_then(|prog| prog.names.iter().next())
+                                                .map(|n| n.as_str().to_owned())
+                                                .unwrap_or_else(|| "Name Sticker".to_owned());
+                                            crate::toolbox::TagValue::Text(name)
+                                        } else {
+                                            crate::toolbox::TagValue::Flag(true)
+                                        };
+                                    if resolved_kind == crate::toolbox::StickerKind::Name
+                                        && let crate::toolbox::TagValue::Text(ref name) =
+                                            sticker_val
+                                    {
+                                        self.characteristics
+                                            .name_stickers
+                                            .entry(id)
+                                            .or_default()
+                                            .push(name.clone());
+                                    }
+                                    self.object_tags.set(
+                                        id,
+                                        crate::toolbox::TagKey::Label(format!(
+                                            "sticker:{kind_str}"
+                                        )),
+                                        sticker_val,
+                                    );
+                                    self.object_tags.set(
+                                        id,
+                                        crate::toolbox::TagKey::Label("STICKERED".to_owned()),
+                                        crate::toolbox::TagValue::Flag(true),
+                                    );
+                                    stickered_ids.push(id);
+                                }
+                            }
+                            if !stickered_ids.is_empty() {
+                                self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                                    Ok(stickered_ids
+                                        .iter()
+                                        .map(|&object| RulesOccurrence::StickerPut {
+                                            player: rep.controller,
+                                            object,
+                                            kind: resolved_kind,
+                                        })
+                                        .collect())
+                                })?;
+                            }
+                            inline_env.last_action_count = Some(stickered_ids.len());
+                        }
                         _ => {}
                     }
                 }
@@ -8911,6 +8992,29 @@ impl EffectWindow {
             }
         }
         None
+    }
+
+    /// Returns true if an active `StaticModifierRule::AllPlayersAddMana` replacement is in effect
+    /// (e.g. Mana Abundance: "If a player would add mana, instead all players add that mana.").
+    pub(super) fn has_all_players_add_mana(&self, evaluated: &EvaluatedCharacteristics) -> bool {
+        let is_rule = |ab: &crate::characteristics::StaticContinuousAbility| {
+            matches!(
+                ab,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::AllPlayersAddMana,
+                    ..
+                }
+            )
+        };
+        if evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield && perm.active_battlefield_rules().any(is_rule)
+        }) {
+            return true;
+        }
+        self.temporary_rules
+            .iter()
+            .filter_map(|active| self.active_temporary_static(active, evaluated))
+            .any(is_rule)
     }
 
     /// Apply active `StaticContinuousAbility::ManaReplacement` rules to mana about to be added

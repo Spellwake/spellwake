@@ -1393,6 +1393,10 @@ pub struct EffectWindow {
     programs: Arc<BTreeMap<CardId, Program>>,
     /// Named-card conjure catalog keyed by lowercase canonical card name.
     conjure_catalog: Arc<BTreeMap<String, Program>>,
+    /// Chosen card to draw when `StaticDrawRule::DrawFromAnywhereInLibrary` is active (Heart of a Duelist).
+    preferred_library_draw: BTreeMap<SeatId, ObjectId>,
+    /// Tabletop Honor System daytime override (`Some(true)` = sunrise to sunset, `Some(false)` = sunset to sunrise).
+    tabletop_honor_daytime: Option<bool>,
     creature_vocabulary: Arc<CreatureTypeVocabulary>,
     name_rules: Arc<spellwake_contracts::names::NameRules>,
     payloads: BTreeMap<StackEntryId, StackPayload>,
@@ -3411,6 +3415,8 @@ impl EffectWindow {
             })).then(BTreeMap::new),
             programs: Arc::new(programs),
             conjure_catalog: Arc::new(BTreeMap::new()),
+            preferred_library_draw: BTreeMap::new(),
+            tabletop_honor_daytime: None,
             creature_vocabulary,
             name_rules,
             payloads: BTreeMap::new(),
@@ -3622,6 +3628,16 @@ impl EffectWindow {
                 self.characteristics.way_behind_this_turn.insert(seat);
             }
         }
+    }
+    /// Set a preferred card to draw from `player`'s library when
+    /// `StaticDrawRule::DrawFromAnywhereInLibrary` is active (Heart of a Duelist).
+    pub fn set_preferred_library_draw(&mut self, player: SeatId, card: ObjectId) {
+        self.preferred_library_draw.insert(player, card);
+    }
+    /// Set the Tabletop Honor System time-of-day state (`true` = sunrise to sunset / daytime,
+    /// `false` = sunset to sunrise / nighttime) for `ActivationRestriction::TabletopHonorTimeOfDay`.
+    pub fn set_tabletop_honor_daytime(&mut self, daytime: bool) {
+        self.tabletop_honor_daytime = Some(daytime);
     }
     /// Register a validated card program in this window's named-card conjure catalog under `name`.
     ///

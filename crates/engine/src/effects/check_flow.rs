@@ -3180,13 +3180,34 @@ impl EffectWindow {
             }
         }
         dead.retain(|id, _| {
-            !current.get(*id).is_some_and(|c| c.cant_leave_battlefield)
+            !current
+                .get(*id)
+                .is_some_and(|c| c.cant_leave_battlefield || c.cant_die)
                 && !self.sba_exempt_permanent(&current, *id)
         });
         detach.retain(|id| !self.sba_exempt_permanent(&current, *id));
         let mut losses = BTreeSet::new();
         for &player in &self.failed_draws {
+            let exempt_empty_lib = current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && perm.controller.is_some_and(|rule_ctrl| {
+                        perm.active_battlefield_rules().any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule: crate::characteristics::StaticRestriction::CantLoseForEmptyLibrary { player: rel },
+                                    ..
+                                } if match rel {
+                                    crate::program::PlayerRelation::Controller => rule_ctrl == player,
+                                    crate::program::PlayerRelation::Opponent => rule_ctrl != player,
+                                    crate::program::PlayerRelation::AnyParticipant => true,
+                                }
+                            )
+                        })
+                    })
+            });
             if self.window.participants().contains(&player)
+                && !exempt_empty_lib
                 && !self.player_cannot_lose(&current, player, false)?
             {
                 losses.insert(player);

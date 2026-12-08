@@ -338,6 +338,7 @@ impl EffectWindow {
         });
         let mut total_add = 0usize;
         let mut factors: Vec<usize> = Vec::new();
+        let mut halvers: Vec<bool> = Vec::new();
         let mut apply_rule = |ability: &crate::characteristics::StaticContinuousAbility,
                               rule_ctrl: SeatId,
                               count_doubler: bool|
@@ -413,6 +414,26 @@ impl EffectWindow {
                         }
                     }
                 }
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::HalveTokens {
+                            controller,
+                            filter,
+                            round_up,
+                        },
+                    ..
+                } => {
+                    let filter_ok = match filter {
+                        None => true,
+                        Some(f) => token_program
+                            .is_some_and(|p| Self::token_program_matches_filter(p, **f)),
+                    };
+                    if filter_ok
+                        && self.token_player_relation_matches(*controller, rule_ctrl, creator)?
+                    {
+                        halvers.push(*round_up);
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -453,6 +474,13 @@ impl EffectWindow {
             count = count
                 .checked_mul(eff_factor)
                 .ok_or(EffectError::TokenCapacity)?;
+        }
+        for round_up in halvers {
+            count = if round_up {
+                count.div_ceil(2)
+            } else {
+                count / 2
+            };
         }
         Ok(count)
     }

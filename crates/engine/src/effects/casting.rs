@@ -1042,9 +1042,16 @@ impl EffectWindow {
         }
         let face_down_price = ManaCost::generic(3.into());
         let triggered_base_price = ManaCost::free();
-        let program = source
-            .face_down()
-            .map(|kind| kind.definition())
+        let cast_as_named_prog = if source.face_down().is_none()
+            && (payment.use_alternative || definition.is_some_and(|p| p.has_type(CardType::Land)))
+        {
+            self.cast_as_though_named_program(actor, source)?
+        } else {
+            None
+        };
+        let program = cast_as_named_prog
+            .as_ref()
+            .or_else(|| source.face_down().map(|kind| kind.definition()))
             .or(definition)
             .ok_or(EffectError::NotCastableSpell)?;
         let cast_mutating = payment.use_alternative
@@ -5056,6 +5063,7 @@ impl EffectWindow {
                 }
             }
         }
+        let mut total_half_generic_discount: u32 = 0;
         for permanent in current.objects.values() {
             use crate::characteristics::{
                 SpellCostModifier, SpellDiscount, StaticContinuousAbility,
@@ -5207,6 +5215,37 @@ impl EffectWindow {
                         .generic
                         .minus(&i64::from(*discount).into())
                         .max(0.into());
+                }
+                if let StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
+                        SpellCostModifier::DiscountHalfGeneric {
+                            any_player,
+                            matching,
+                            halves,
+                        },
+                } = rule
+                    && active_rule(id)
+                    && (*any_player || permanent.controller == Some(actor))
+                    && self.cast_targets_match_spell_target_shape(
+                        target,
+                        &payment,
+                        matching.target_shape,
+                        Some(permanent),
+                        actor,
+                        &current,
+                    )
+                    && self.spell_filter_matches_cast(
+                        *matching,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    total_half_generic_discount =
+                        total_half_generic_discount.saturating_add(u32::from(*halves));
                 }
                 if let StaticContinuousAbility::CostModifier {
                     id,
@@ -5528,6 +5567,36 @@ impl EffectWindow {
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
+                    crate::characteristics::SpellCostModifier::DiscountHalfGeneric {
+                        any_player,
+                        matching,
+                        halves,
+                    },
+                ..
+            } = rule
+                && (*any_player || *seat == actor)
+                && self.cast_targets_match_spell_target_shape(
+                    target,
+                    &payment,
+                    matching.target_shape,
+                    None,
+                    actor,
+                    &current,
+                )
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                total_half_generic_discount =
+                    total_half_generic_discount.saturating_add(u32::from(*halves));
+            }
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
                         keyword,
                         controller,
@@ -5596,6 +5665,36 @@ impl EffectWindow {
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
+                    crate::characteristics::SpellCostModifier::DiscountHalfGeneric {
+                        any_player,
+                        matching,
+                        halves,
+                    },
+                ..
+            } = rule
+                && (*any_player || active.controller == actor)
+                && self.cast_targets_match_spell_target_shape(
+                    target,
+                    &payment,
+                    matching.target_shape,
+                    None,
+                    actor,
+                    &current,
+                )
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                total_half_generic_discount =
+                    total_half_generic_discount.saturating_add(u32::from(*halves));
+            }
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
                         keyword,
                         controller,
@@ -5640,6 +5739,12 @@ impl EffectWindow {
                     .minus(&i64::from(*discount).into())
                     .max(0.into());
             }
+        }
+        if total_half_generic_discount >= 2 {
+            cost.generic = cost
+                .generic
+                .minus(&i64::from(total_half_generic_discount / 2).into())
+                .max(0.into());
         }
         // CR 601.2f step 4: Effects that directly affect the total cost (e.g. Trinisphere).
         let mut minimum_total_mana: u8 = 0;
@@ -6849,11 +6954,48 @@ impl EffectWindow {
                 if !chooser_matches {
                     continue;
                 }
-                let already_targets_matching = chosen.iter().any(|t| {
-                    let TargetRef::Object(id) = t else {
-                        return false;
+                let required_player_subtype = match filter.as_ref() {
+                    crate::program::ObjectFilter::Clause(clause) => match clause.subtypes {
+                        crate::program::SubtypeFilter::Has(id) => Some(id),
+                        crate::program::SubtypeFilter::AnyOfList(list) => {
+                            list.iter().find_map(|sub| match sub {
+                                crate::program::SingleSubtype::Creature(id) => Some(*id),
+                                _ => None,
+                            })
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let player_has_subtype =
+                    |seat: SeatId,
+                     req_sub: spellwake_contracts::creature_types::CreatureTypeId|
+                     -> bool {
+                        current.objects.values().any(|perm| {
+                        perm.zone == ObjectZone::Battlefield
+                            && perm.controller.is_some_and(|perm_ctrl| {
+                                perm.active_battlefield_rules().any(|mod_ab| {
+                                    matches!(
+                                        mod_ab,
+                                        crate::characteristics::StaticContinuousAbility::Modifier {
+                                            rule: crate::characteristics::StaticModifierRule::PlayerIsSubtype {
+                                                player,
+                                                subtype,
+                                            },
+                                            ..
+                                        } if *subtype == req_sub
+                                            && match player {
+                                                crate::program::PlayerRelation::Controller => seat == perm_ctrl,
+                                                crate::program::PlayerRelation::Opponent => seat != perm_ctrl,
+                                                crate::program::PlayerRelation::AnyParticipant => true,
+                                            }
+                                    )
+                                })
+                            })
+                    })
                     };
-                    current.get(*id).is_some_and(|obj| {
+                let already_targets_matching = chosen.iter().any(|t| match t {
+                    TargetRef::Object(id) => current.get(*id).is_some_and(|obj| {
                         obj.zone == ObjectZone::Battlefield
                             && self.matches_object_filter(
                                 **filter,
@@ -6863,12 +7005,15 @@ impl EffectWindow {
                                 &empty,
                                 current,
                             )
-                    })
+                    }),
+                    TargetRef::Player(seat) => required_player_subtype
+                        .is_some_and(|req_sub| player_has_subtype(*seat, req_sub)),
+                    TargetRef::Stack(_) => false,
                 });
                 if already_targets_matching {
                     continue;
                 }
-                let has_legal_matching_candidate = current.objects.values().any(|cand| {
+                let has_legal_matching_permanent = current.objects.values().any(|cand| {
                     cand.zone == ObjectZone::Battlefield
                         && self.matches_object_filter(
                             **filter,
@@ -6890,12 +7035,86 @@ impl EffectWindow {
                             current,
                         )
                 });
-                if has_legal_matching_candidate {
+                let has_legal_matching_player = required_player_subtype.is_some_and(|req_sub| {
+                    self.window.participants().iter().any(|&seat| {
+                        player_has_subtype(seat, req_sub)
+                            && !self.protected_target_in_window(
+                                TargetRef::Player(seat),
+                                prot_source,
+                                current,
+                            )
+                            && self.legal_target_kind_in(
+                                target_contract,
+                                TargetRef::Player(seat),
+                                actor,
+                                current,
+                            )
+                    })
+                });
+                if has_legal_matching_permanent || has_legal_matching_player {
                     return Err(EffectError::IllegalTarget);
                 }
             }
         }
         Ok(())
+    }
+
+    /// Resolve a `CastPermissionRule::CastAsThoughNamedCard` replacement program when `actor`
+    /// casts a matching card from hand (e.g. The Colossal Dreadmaw, Form of the Mulldrifter).
+    fn cast_as_though_named_program(
+        &self,
+        actor: SeatId,
+        source: &GameObject,
+    ) -> Result<Option<Program>, EffectError> {
+        if source.zone() != ObjectZone::Hand(actor) {
+            return Ok(None);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(source_char) = evaluated.get(source.id()) else {
+            return Ok(None);
+        };
+        let empty = BTreeSet::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield && !perm.is_active_command_conspiracy() {
+                continue;
+            }
+            let Some(ctrl) = perm.active_rule_controller() else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::CastAsThoughNamedCard {
+                            player,
+                            filter,
+                            card_name,
+                        },
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    crate::program::PlayerRelation::Controller => actor == ctrl,
+                    crate::program::PlayerRelation::Opponent => actor != ctrl,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if player_ok
+                    && self.matches_object_filter(
+                        **filter,
+                        source_char,
+                        ctrl,
+                        Some(perm.object),
+                        &empty,
+                        &evaluated,
+                    )
+                    && let Some(named_prog) = self.lookup_conjure_program(card_name)
+                {
+                    return Ok(Some(named_prog));
+                }
+            }
+        }
+        Ok(None)
     }
 
     pub(super) fn cast_timing_satisfied(

@@ -395,7 +395,7 @@ impl EffectWindow {
         for p in current
             .objects
             .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
+            .filter(|p| p.zone == ObjectZone::Battlefield || p.is_active_command_conspiracy())
         {
             single_attacker |= p.abilities.combat_limits.one_attacker;
             if let Some(cap) = p.abilities.combat_limits.max_attackers {
@@ -505,6 +505,23 @@ impl EffectWindow {
                                 } else {
                                     None
                                 });
+                        }
+                    }
+                    AttackRequirement::CantAttackWithCreatureCountParity { odd, player } => {
+                        let active = self.window.active_player();
+                        let applies = match player {
+                            crate::program::PlayerRelation::Controller => {
+                                p.active_rule_controller() == Some(active)
+                            }
+                            crate::program::PlayerRelation::Opponent => {
+                                p.active_rule_controller().is_some_and(|c| c != active)
+                            }
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                p.active_rule_controller().is_some()
+                            }
+                        };
+                        if applies {
+                            frame.forbid_attacker_count_parity = Some(odd);
                         }
                     }
                     _ => {}

@@ -2338,6 +2338,18 @@ pub(crate) fn lower_condition_expr(
                 },
             )),
         )),
+        v2::ConditionExpr::GuessedCorrectly { .. }
+            if ctx.bindings.last_secret_guess_pair.is_some() =>
+        {
+            let (secret_slot, guess_slot) = ctx.bindings.last_secret_guess_pair.unwrap();
+            Ok(EngineConditionExpr::Resolution(Box::new(
+                ResolutionCondition {
+                    left: EngineValueExpr::BoundInt(secret_slot),
+                    comparison: Comparison::Equal,
+                    right: EngineValueExpr::BoundInt(guess_slot),
+                },
+            )))
+        }
         v2::ConditionExpr::DroppedCardsCompletelyCover { .. }
         | v2::ConditionExpr::ThrownCardTouches { .. }
         | v2::ConditionExpr::GuessedCorrectly { .. }
@@ -9198,6 +9210,16 @@ fn lower_player_check_condition(
                     name: "last_roll_doubles".to_owned(),
                 },
             ))))
+        }
+        v2::PlayerConditionKind::GuessedCorrectly
+            if ctx.bindings.last_secret_guess_pair.is_some() =>
+        {
+            let (secret_slot, guess_slot) = ctx.bindings.last_secret_guess_pair.unwrap();
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::BoundInt(secret_slot),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::BoundInt(guess_slot),
+            })
         }
         v2::PlayerConditionKind::GuessedCorrectly
         | v2::PlayerConditionKind::AttackingPlayer(_)

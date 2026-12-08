@@ -360,6 +360,29 @@ impl<'a> DrawBatch<'a> {
     }
 
     /// Draw the next card in the batch, from the bottom of the library when `from_bottom` is true.
+    pub(crate) fn next_draw_specific(
+        mut self,
+        target: ObjectId,
+    ) -> Result<DrawBatchProgress<'a>, StackWindowError> {
+        if self.remaining > 0.into() {
+            let before = self.cards().clone();
+            let drawn = self.cards.draw_specific_card_from_library_in_place(
+                self.player,
+                self.library_owner,
+                target,
+            )?;
+            if let Some(movement) = drawn {
+                self.journal.record_draw(self.player, &movement);
+                self.remaining = self.remaining.minus(&1.into());
+                return Ok(DrawBatchProgress::Drawn {
+                    before,
+                    next: self,
+                    movement,
+                });
+            }
+        }
+        self.next_draw_with_bottom(false)
+    }
     pub(crate) fn next_draw_with_bottom(
         mut self,
         from_bottom: bool,

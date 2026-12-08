@@ -1098,6 +1098,24 @@ impl GameObjects {
             .and_then(ZoneMoveOutcome::into_moved)
             .map(Some)
     }
+    pub(crate) fn draw_specific_card_from_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+        card: ObjectId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        if !self.library(library_owner).contains(&card) {
+            return Ok(None);
+        }
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), card, dest)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
     /// Administrative native lookup only. Rules targets must retain ObjectId,
     /// never follow this stable bookkeeping key through a zone change.
     pub fn current_identity(&self, card: CardId) -> Option<ObjectId> {

@@ -76,6 +76,18 @@ fn player_scope_matches(
                 == Some(&player)
         }
         TriggerPlayerScope::Specific(seat) => seat == Some(player),
+        TriggerPlayerScope::ExiledCardOwner => after
+            .characteristics
+            .linked_exiles
+            .get(&source.object.id())
+            .is_some_and(|exiled| {
+                exiled.iter().any(|&id| {
+                    after
+                        .cards
+                        .get(id)
+                        .is_some_and(|card| card.owner() == player)
+                })
+            }),
     }
 }
 
@@ -1781,6 +1793,62 @@ pub(super) fn match_trigger_event(
                     related_player: Some(*actor),
                     related: TriggerRelated::ManaSource(*target),
                 });
+            }
+        }
+        TriggerEvent::EnchantedZoneChanged {
+            enter,
+            leave,
+            subject,
+        } => {
+            if let RulesOccurrence::ZoneChange(change) = value
+                && !change.before.object.is_token()
+                && !change.after.object.is_token()
+                && change.before.object.zone() != change.after.object.zone()
+            {
+                let zone_owner = match source.attached_to {
+                    Some(crate::targets::TargetRef::Player(seat)) => seat,
+                    _ => controller,
+                };
+                let zone_matches = |z: ObjectZone| -> bool {
+                    if let Some(tag) = after
+                        .characteristics
+                        .entry_option_choices
+                        .get(&source.object.id())
+                        .copied()
+                    {
+                        match tag {
+                            0 => z == ObjectZone::Battlefield,
+                            1 => z == ObjectZone::Command,
+                            2 => z == ObjectZone::Exile,
+                            3 => z == ObjectZone::Stack,
+                            4 => z == ObjectZone::Graveyard(zone_owner),
+                            5 => z == ObjectZone::Hand(zone_owner),
+                            6 => z == ObjectZone::Library(zone_owner),
+                            _ => false,
+                        }
+                    } else {
+                        false
+                    }
+                };
+                let entered = *enter && zone_matches(change.after.object.zone());
+                let left = *leave && zone_matches(change.before.object.zone());
+                if (entered || left)
+                    && subject.matches_appearance_with_names(
+                        source,
+                        controller,
+                        &change.after,
+                        after,
+                    )
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(change.after.object.owner()),
+                        related: TriggerRelated::ZoneChange {
+                            before: change.before.clone(),
+                            after: change.after.clone(),
+                        },
+                    });
+                }
             }
         }
         TriggerEvent::PlayerCountersChanged {
@@ -7247,6 +7315,31 @@ pub(super) fn match_trigger_event(
                             .or_else(|| change.before.object.controller())
                         && player_matches(*relation, controller, caster, after)
                     {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(caster),
+                            related: TriggerRelated::ZoneChange {
+                                before: change.before.clone(),
+                                after: change.after.clone(),
+                            },
+                        });
+                    }
+                }
+                PlayerTriggerAction::SelfSpellCounteredOrFizzled => {
+                    if let RulesOccurrence::ZoneChange(change) = value
+                        && matches!(
+                            change.reason,
+                            ZoneReason::Countered | ZoneReason::AllTargetsIllegalExit
+                        )
+                        && change.before.object.zone() == ObjectZone::Stack
+                        && change.before.object.id() == source.object.id()
+                    {
+                        let caster = change
+                            .before
+                            .cast_origin
+                            .map(|(caster, _)| caster)
+                            .or_else(|| change.before.object.controller())
+                            .unwrap_or(controller);
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(caster),

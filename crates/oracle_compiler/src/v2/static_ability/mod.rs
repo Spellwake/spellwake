@@ -4603,10 +4603,22 @@ fn parse_static_core_inner(
                 } else {
                     parse_static_value_expr(ts)?
                 };
+                let toughness = if ts.eat_phrase(&["and", "its", "toughness", "is", "equal", "to"])
+                {
+                    if ts.eat_phrase(&["that", "number", "plus"])
+                        && let Some(n) = ts.next_number(false)
+                    {
+                        ValueExpr::Add(Box::new(val.clone()), Box::new(ValueExpr::Const(n)))
+                    } else {
+                        parse_static_value_expr(ts)?
+                    }
+                } else {
+                    val.clone()
+                };
                 return Ok(StaticAbility::DynamicBasePT {
                     subject: None,
-                    power: Some(val.clone()),
-                    toughness: Some(val),
+                    power: Some(val),
+                    toughness: Some(toughness),
                 });
             }
             if ts.eat_phrase(&["power", "and", "toughness", "are", "each"])

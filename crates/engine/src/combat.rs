@@ -255,6 +255,8 @@ pub struct AttackersDecision {
     /// Per-rule requirement that at least one creature must attack (`None` = any legal defender,
     /// `Some(seat)` = `seat` or a planeswalker controlled by `seat`) if able (CR 508.1d).
     pub(crate) must_attack_with_at_least_one: Vec<Option<SeatId>>,
+    /// If `Some(true)`, player cannot attack with an odd number of creatures; if `Some(false)`, cannot attack with an even nonzero number (Rule with an Even Hand).
+    pub(crate) forbid_attacker_count_parity: Option<bool>,
     revision: u64,
     chooser: SeatId,
     attackers: Vec<ObjectId>,
@@ -286,6 +288,7 @@ impl AttackersDecision {
             forbidden: BTreeMap::new(),
             required: BTreeMap::new(),
             must_attack_with_at_least_one: Vec::new(),
+            forbid_attacker_count_parity: None,
             planeswalkers: Vec::new(),
             battles: Vec::new(),
         }

@@ -1006,6 +1006,11 @@ impl EffectWindow {
                                             }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
+                                        crate::program::EntryOptionEffect::ChooseBorder(border) => {
+                                            self.characteristics
+                                                .entry_chosen_borders
+                                                .insert(object, *border);
+                                        }
                                         crate::program::EntryOptionEffect::PutCounters(_)
                                         | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
                                     }
@@ -1205,6 +1210,11 @@ impl EffectWindow {
                                                     .insert(object, color);
                                             }
                                             self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseBorder(border) => {
+                                            self.characteristics
+                                                .entry_chosen_borders
+                                                .insert(object, *border);
                                         }
                                         crate::program::EntryOptionEffect::PutCounters(_)
                                         | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
@@ -2858,7 +2868,8 @@ impl EffectWindow {
                                 | crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
                                     _,
                                     _,
-                                ) => {}
+                                )
+                                | crate::program::EntryOptionEffect::ChooseBorder(_) => {}
                             }
                         }
                     }

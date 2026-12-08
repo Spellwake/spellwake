@@ -30262,9 +30262,23 @@ fn lower_delayed_trigger(
         v2::DelayedTriggerKind::WhenStatBecomesThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:delayed-trigger-stat-becomes-this-way",
         )),
-        v2::DelayedTriggerKind::NextGameUpkeepOnTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:delayed-trigger-next-game-upkeep",
-        )),
+        v2::DelayedTriggerKind::NextGameUpkeepOnTurn { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::YesNo {
+                    prompt: "Record cross-game return trigger for upkeep on turn X of your next game with an opponent (honor system)".to_owned(),
+                },
+                category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
     }
 }
 
@@ -43548,6 +43562,15 @@ fn lower_condition_with_guess(
             kind: v2::PlayerConditionKind::GuessedCorrectly,
             ..
         } => {
+            if let Some((secret_slot, guess_slot)) = ctx.bindings.last_secret_guess_pair {
+                return Ok(EngineConditionExpr::Resolution(Box::new(
+                    ResolutionCondition {
+                        left: EngineValueExpr::BoundInt(secret_slot),
+                        comparison: Comparison::Equal,
+                        right: EngineValueExpr::BoundInt(guess_slot),
+                    },
+                )));
+            }
             let slot = ctx.last_guess_binding.ok_or(LoweringError::Unsupported(
                 "v2:cond:flag:unsupported-pillar5",
             ))?;
@@ -43562,6 +43585,15 @@ fn lower_condition_with_guess(
                 }
             ) =>
         {
+            if let Some((secret_slot, guess_slot)) = ctx.bindings.last_secret_guess_pair {
+                return Ok(EngineConditionExpr::Not(Box::new(
+                    EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+                        left: EngineValueExpr::BoundInt(secret_slot),
+                        comparison: Comparison::Equal,
+                        right: EngineValueExpr::BoundInt(guess_slot),
+                    })),
+                )));
+            }
             let slot = ctx.last_guess_binding.ok_or(LoweringError::Unsupported(
                 "v2:cond:flag:unsupported-pillar5",
             ))?;

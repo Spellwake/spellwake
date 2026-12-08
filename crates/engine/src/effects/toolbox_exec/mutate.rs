@@ -3125,6 +3125,122 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::CombineIntoOne) => {
+                if let Some((&primary, rest)) = selected.split_first() {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.characteristics.combined_permanents.insert(primary);
+                    let mut parts = Vec::new();
+                    let mut extra_power = RulesInteger::from(0);
+                    let mut extra_toughness = RulesInteger::from(0);
+                    let mut extra_keywords = BTreeSet::new();
+                    let mut to_exile = Vec::new();
+                    for &secondary in rest {
+                        if let Some(sec_obj) = evaluated.get(secondary) {
+                            if let Some(pt) = &sec_obj.power_toughness {
+                                extra_power = extra_power.plus(&pt.derived.power);
+                                extra_toughness = extra_toughness.plus(&pt.derived.toughness);
+                            }
+                            extra_keywords.extend(sec_obj.keywords.iter().copied());
+                        }
+                        if self.window.cards().get(secondary).is_some() {
+                            to_exile.push((secondary, ObjectDestination::Exile));
+                        }
+                    }
+                    if !to_exile.is_empty()
+                        && let Ok(movements) = self.move_zone_op_batch(&to_exile)
+                    {
+                        for m in movements {
+                            self.characteristics
+                                .linked_exiles
+                                .entry(primary)
+                                .or_default()
+                                .push(m.after.id());
+                        }
+                    }
+                    if extra_power != RulesInteger::from(0)
+                        || extra_toughness != RulesInteger::from(0)
+                    {
+                        parts.push(crate::characteristics::ResolvedPart::ModifyPT(
+                            crate::characteristics::PowerToughness {
+                                power: extra_power,
+                                toughness: extra_toughness,
+                            },
+                        ));
+                    }
+                    if !extra_keywords.is_empty() {
+                        parts.push(crate::characteristics::ResolvedPart::Abilities(
+                            crate::characteristics::AbilityChange::grant_keywords(extra_keywords),
+                        ));
+                    }
+                    if !parts.is_empty() {
+                        let _ = self.characteristics.add_effect_for_objects(
+                            entry.id(),
+                            BTreeSet::from([primary]),
+                            crate::characteristics::ResolvedParts(parts),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                        );
+                    }
+                    mutated.push(primary);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantKeywordFromTextBinding(slot)) => {
+                let chosen_text = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.get(*slot))
+                    .and_then(|v| match v {
+                        crate::toolbox::ExecValue::Text(s) => Some(s.clone()),
+                        _ => None,
+                    });
+                if let Some(kw_text) = chosen_text
+                    && !kw_text.trim().is_empty()
+                {
+                    let lower = kw_text.trim().to_ascii_lowercase();
+                    let kw = match lower.as_str() {
+                        "flying" => Some(crate::characteristics::KeywordAbility::Flying),
+                        "first strike" => Some(crate::characteristics::KeywordAbility::FirstStrike),
+                        "double strike" => {
+                            Some(crate::characteristics::KeywordAbility::DoubleStrike)
+                        }
+                        "deathtouch" => Some(crate::characteristics::KeywordAbility::Deathtouch),
+                        "haste" => Some(crate::characteristics::KeywordAbility::Haste),
+                        "hexproof" => Some(crate::characteristics::KeywordAbility::Hexproof),
+                        "indestructible" => {
+                            Some(crate::characteristics::KeywordAbility::Indestructible)
+                        }
+                        "lifelink" => Some(crate::characteristics::KeywordAbility::Lifelink),
+                        "menace" => Some(crate::characteristics::KeywordAbility::Menace),
+                        "reach" => Some(crate::characteristics::KeywordAbility::Reach),
+                        "shroud" => Some(crate::characteristics::KeywordAbility::Shroud),
+                        "trample" => Some(crate::characteristics::KeywordAbility::Trample),
+                        "vigilance" => Some(crate::characteristics::KeywordAbility::Vigilance),
+                        "defender" => Some(crate::characteristics::KeywordAbility::Defender),
+                        "flash" => Some(crate::characteristics::KeywordAbility::Flash),
+                        _ => None,
+                    };
+                    for id in selected {
+                        if let Some(k) = kw {
+                            let _ = self.characteristics.add_effect_for_objects(
+                                entry.id(),
+                                BTreeSet::from([id]),
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Abilities(
+                                        crate::characteristics::AbilityChange::grant_keywords([k]),
+                                    ),
+                                ]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            );
+                        }
+                        self.object_tags.set(
+                            id,
+                            crate::toolbox::TagKey::Label(format!("granted_keyword:{lower}")),
+                            crate::toolbox::TagValue::Flag(true),
+                        );
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::AdvanceFourFacedStage) => {
                 for id in selected {
                     let cur_stage = self

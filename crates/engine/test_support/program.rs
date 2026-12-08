@@ -8424,6 +8424,7 @@ pub fn decode_for_owner(
         any_number_in_deck: false,
         forbidden_in_starting_deck: false,
         max_copies_in_deck: None,
+        mulligan_exile_hand_draw: false,
         printing_metadata: None,
         extended_printing_metadata: None,
         y_mana_symbols: 0,
@@ -9180,6 +9181,12 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::ExtraPowerUpActivation => {
                     json!({"tag":"ExtraPowerUpActivation"})
                 }
+                ResolvedPart::ModifyPTHalfUnits {
+                    power_halves,
+                    toughness_halves,
+                } => {
+                    json!({"tag":"ModifyPTHalfUnits","power_halves":power_halves,"toughness_halves":toughness_halves})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9736,6 +9743,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::PlayWithTopOnForeheadRevealedToOthers => {
                     json!({"tag":"PlayWithTopOnForeheadRevealedToOthers","id":id.0})
                 }
+                CastPermissionRule::CastAsThoughNamedCard {
+                    player,
+                    filter,
+                    card_name,
+                } => {
+                    json!({"tag":"CastAsThoughNamedCard","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}"),"card_name":card_name})
+                }
+                CastPermissionRule::OwnerMayCastFromOpponentHand => {
+                    json!({"tag":"OwnerMayCastFromOpponentHand","id":id.0})
+                }
             };
         }
         StaticContinuousAbility::CostModifier { id, modifier } => {
@@ -9895,6 +9912,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 SpellCostModifier::KeywordCastCostDynamic { .. } => {
                     json!({"tag":"KeywordCastCostDynamic","id":id.0,"modifier":format!("{modifier:?}")})
+                }
+                SpellCostModifier::DiscountHalfGeneric {
+                    any_player,
+                    matching,
+                    halves,
+                } => {
+                    json!({"tag":"DiscountHalfGeneric","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"halves":halves})
                 }
             };
         }
@@ -10085,6 +10109,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     chosen_player,
                 } => {
                     json!({"tag":"RevealEachCardDrawn","id":id.0,"player":format!("{player:?}"),"chosen_player":chosen_player})
+                }
+                StaticDrawRule::DrawFromAnywhereInLibrary => {
+                    json!({"tag":"DrawFromAnywhereInLibrary","id":id.0})
                 }
             };
         }
@@ -10345,6 +10372,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticRestriction::PreventMatchingManaActivations { selector } => {
                     json!({"tag":"PreventMatchingManaActivations","id":id.0,"selector":format!("{selector:?}")})
+                }
+                StaticRestriction::ControllerEffectsCantAffect {
+                    selector,
+                    cant_destroy,
+                    cant_exile,
+                    cant_target,
+                    cant_sacrifice,
+                } => {
+                    json!({"tag":"ControllerEffectsCantAffect","id":id.0,"selector":format!("{selector:?}"),"cant_destroy":cant_destroy,"cant_exile":cant_exile,"cant_target":cant_target,"cant_sacrifice":cant_sacrifice})
+                }
+                StaticRestriction::CantLoseForEmptyLibrary { player } => {
+                    json!({"tag":"CantLoseForEmptyLibrary","id":id.0,"player":format!("{player:?}")})
                 }
             };
         }
@@ -10905,6 +10944,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticPart::GrantStickerAbilities(source) => {
                     json!({"tag":"GrantStickerAbilities","source":format!("{source:?}")})
+                }
+                StaticPart::ModifyPTHalfUnits {
+                    power_halves,
+                    toughness_halves,
+                } => {
+                    json!({"tag":"ModifyPTHalfUnits","power_halves":power_halves,"toughness_halves":toughness_halves})
                 }
     }).collect::<Vec<_>>();
     json!({"tag":"Battlefield","id":id.0,"selector":selector(target),"parts":parts})
