@@ -869,6 +869,22 @@ impl EffectWindow {
                 }
                 return Ok(out);
             }
+            PlayerSelector::SubgameWinners => {
+                for seat in self.window.apnap_players()? {
+                    if self.last_subgame_winners.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::SubgameNonWinners => {
+                for seat in self.window.apnap_players()? {
+                    if !self.last_subgame_winners.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
             PlayerSelector::TeamMembers { include_self } => {
                 for seat in self.window.apnap_players()? {
                     if (*include_self || seat != controller)
@@ -1367,6 +1383,11 @@ impl EffectWindow {
             QueryZone::Command => Ok(cards
                 .iter()
                 .filter(|obj| obj.zone() == ObjectZone::Command)
+                .map(GameObject::id)
+                .collect()),
+            QueryZone::Ante => Ok(cards
+                .iter()
+                .filter(|obj| obj.zone() == ObjectZone::Ante)
                 .map(GameObject::id)
                 .collect()),
             QueryZone::OutsideTheGame(players) => {

@@ -57,6 +57,10 @@ pub enum PlayerSelector {
     Union(Vec<PlayerSelector>),
     /// Every player currently being attacked by a creature controlled by the resolving controller (CR 508.1).
     AttackedByController,
+    /// CR 725: Player(s) who won the most recent subgame.
+    SubgameWinners,
+    /// CR 725: Active player(s) who did not win the most recent subgame (Shahrazad).
+    SubgameNonWinners,
     /// Filter players produced by `base` to those holding the specified game-wide designation.
     WithDesignation {
         base: Box<PlayerSelector>,
@@ -155,7 +159,11 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. }
             | Self::WithDesignation { base, .. } => base.uses_target(),
-            Self::AttackedByController | Self::VotersFor(_) | Self::TeamMembers { .. } => false,
+            Self::AttackedByController
+            | Self::SubgameWinners
+            | Self::SubgameNonWinners
+            | Self::VotersFor(_)
+            | Self::TeamMembers { .. } => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
             Self::SeatingNeighbor { base, .. } => base.uses_target(),
             Self::LastDamageSourceController {
@@ -206,7 +214,10 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. }
             | Self::WithDesignation { base, .. } => base.validate_vocabulary(vocabulary),
-            Self::AttackedByController | Self::TeamMembers { .. } => Ok(()),
+            Self::AttackedByController
+            | Self::SubgameWinners
+            | Self::SubgameNonWinners
+            | Self::TeamMembers { .. } => Ok(()),
             Self::Union(sels) => {
                 for sel in sels {
                     sel.validate_vocabulary(vocabulary)?;
@@ -249,6 +260,8 @@ pub enum QueryZone {
     ExileOwnedBy(Box<PlayerSelector>),
     Stack,
     Command,
+    /// CR 407: Ante zone.
+    Ante,
     /// Unordered sideboard/wishboard cards owned by matching players outside the game (CR 400.11).
     OutsideTheGame(Box<PlayerSelector>),
     AllZones,
@@ -264,7 +277,12 @@ impl QueryZone {
             | Self::ExileOwnedBy(p)
             | Self::BattlefieldControlledBy(p)
             | Self::OutsideTheGame(p) => p.uses_target(),
-            Self::Battlefield | Self::Exile | Self::Stack | Self::Command | Self::AllZones => false,
+            Self::Battlefield
+            | Self::Exile
+            | Self::Stack
+            | Self::Command
+            | Self::Ante
+            | Self::AllZones => false,
         }
     }
 
@@ -279,9 +297,12 @@ impl QueryZone {
             | Self::ExileOwnedBy(p)
             | Self::BattlefieldControlledBy(p)
             | Self::OutsideTheGame(p) => p.validate_vocabulary(vocabulary),
-            Self::Battlefield | Self::Exile | Self::Stack | Self::Command | Self::AllZones => {
-                Ok(())
-            }
+            Self::Battlefield
+            | Self::Exile
+            | Self::Stack
+            | Self::Command
+            | Self::Ante
+            | Self::AllZones => Ok(()),
         }
     }
 }
@@ -708,7 +729,8 @@ impl ObjectQuery {
                     QueryZone::Battlefield
                     | QueryZone::Exile
                     | QueryZone::Stack
-                    | QueryZone::Command => true,
+                    | QueryZone::Command
+                    | QueryZone::Ante => true,
                     QueryZone::BattlefieldControlledBy(ps)
                     | QueryZone::Hand(ps)
                     | QueryZone::Graveyard(ps)

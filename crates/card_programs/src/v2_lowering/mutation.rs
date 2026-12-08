@@ -11911,6 +11911,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::PregameRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -14905,6 +14906,28 @@ pub(super) fn lower_effect_restriction_note(
         v2::EffectRestrictionNote::ResolvesIfTargetBecomesIllegal => {
             acc.resolves_if_target_illegal = true;
             Ok(())
+        }
+        v2::EffectRestrictionNote::OwnershipChangePermanent => {
+            let has_ownership_op = acc.instructions.iter().any(|instr| {
+                matches!(
+                    instr,
+                    Instruction::MutateObject(spec)
+                        if matches!(
+                            spec.op,
+                            spellwake_engine::toolbox::ObjectMutation::Control(
+                                spellwake_engine::toolbox::ControlOp::ChangeOwnership { .. }
+                                    | spellwake_engine::toolbox::ControlOp::ExchangeOwnership { .. }
+                            )
+                        )
+                )
+            });
+            if has_ownership_op {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:effect-restriction-note",
+                ))
+            }
         }
         v2::EffectRestrictionNote::OnlyCreaturesCanBeEnchanted => {
             for instr in acc.instructions.iter_mut().rev() {

@@ -4841,6 +4841,103 @@ impl EffectWindow {
                     .chosen_effect_color = None;
                 [(color, resolved)].into()
             }
+            EffectManaYield::DraftColorsForCardsNamed { card_name, amount } => {
+                let resolved = self.resolve_value_expr(entry.controller(), amount)?;
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let mask = self
+                    .characteristics
+                    .draft_notes
+                    .noted_colors(entry.controller(), card_name);
+                let mut colors = BTreeSet::new();
+                for (c, mt) in [
+                    (crate::characteristics::Color::White, ManaType::White),
+                    (crate::characteristics::Color::Blue, ManaType::Blue),
+                    (crate::characteristics::Color::Black, ManaType::Black),
+                    (crate::characteristics::Color::Red, ManaType::Red),
+                    (crate::characteristics::Color::Green, ManaType::Green),
+                ] {
+                    if mask.contains(c) {
+                        colors.insert(mt);
+                    }
+                }
+                if colors.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let color = self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.chosen_effect_color);
+                let Some(color) = color else {
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                };
+                if !colors.contains(&color) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_effect_color = None;
+                [(color, resolved)].into()
+            }
+            EffectManaYield::SourceCircledColors { amount } => {
+                let resolved = self.resolve_value_expr(entry.controller(), amount)?;
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let mask = resolve_entry_mana_source(self)
+                    .and_then(|src| self.window.cards().get(src.object.id()))
+                    .and_then(|card| card.card_id())
+                    .map(|cid| self.characteristics.draft_notes.circled_colors(cid))
+                    .unwrap_or(crate::program::ColorMask::EMPTY);
+                let mut colors = BTreeSet::new();
+                for (c, mt) in [
+                    (crate::characteristics::Color::White, ManaType::White),
+                    (crate::characteristics::Color::Blue, ManaType::Blue),
+                    (crate::characteristics::Color::Black, ManaType::Black),
+                    (crate::characteristics::Color::Red, ManaType::Red),
+                    (crate::characteristics::Color::Green, ManaType::Green),
+                ] {
+                    if mask.contains(c) {
+                        colors.insert(mt);
+                    }
+                }
+                if colors.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let color = self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.chosen_effect_color);
+                let Some(color) = color else {
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                };
+                if !colors.contains(&color) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_effect_color = None;
+                [(color, resolved)].into()
+            }
             EffectManaYield::SourceChosenColor {
                 amount,
                 restriction,

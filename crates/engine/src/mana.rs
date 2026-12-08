@@ -1661,6 +1661,10 @@ pub enum SpecialColorYield {
     ColorsAmong(Box<PermanentSelector>),
     /// Add one mana of any color among cards exiled with this source permanent.
     ExiledWithSource,
+    /// Add one mana of any color noted in draft notes for cards named `card_name` (e.g. Paliano, the High City).
+    DraftColorsForCardsNamed(String),
+    /// Add one mana of any color circled on this source card in draft notes (e.g. Cryptic Spires).
+    SourceCircledColors,
     /// Add `amount` mana in any combination of the given colored mana types.
     ColorCombination {
         amount: u8,
@@ -1963,6 +1967,8 @@ impl ManaOutput {
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ExiledWithSource
+                | SpecialColorYield::DraftColorsForCardsNamed(_)
+                | SpecialColorYield::SourceCircledColors
                 | SpecialColorYield::ChosenPlayerColor
                 | SpecialColorYield::SacrificedPermanentProducible => true,
                 SpecialColorYield::ColorsAmong(selector) => selector.validate(vocabulary).is_ok(),

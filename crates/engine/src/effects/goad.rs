@@ -971,6 +971,20 @@ impl EffectWindow {
                                 };
                                 host_ctrl.is_some_and(|seat| target == TargetRef::Player(seat))
                             }
+                            crate::characteristics::MustAttackPlayerTarget::DraftNotedPlayer => {
+                                let TargetRef::Player(player) = target else {
+                                    return false;
+                                };
+                                let Some(ctrl) = att_ctrl else {
+                                    return false;
+                                };
+                                rule_perm.current_names.iter().any(|name| {
+                                    self.characteristics
+                                        .draft_notes
+                                        .noted_players(ctrl, name.as_str())
+                                        .is_some_and(|noted| noted.contains(&player))
+                                })
+                            }
                         })
                         .count()
                 });

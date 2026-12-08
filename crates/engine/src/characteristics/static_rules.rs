@@ -48,6 +48,31 @@ pub struct AgendaSpec {
     pub named_slots: u8,
 }
 
+/// Pre-game / deckbuilding / opening-hand rule carried by Conspiracy cards in the command zone
+/// (CR 313, Conspiracy rules).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PregameRule {
+    /// Power Play: You are the starting player (random tie-break if multiple players have this).
+    YouAreStartingPlayer,
+    /// Advantageous Proclamation: Modify starting minimum deck size by `delta`.
+    MinimumDeckSizeDelta {
+        player: crate::program::PlayerRelation,
+        delta: i16,
+    },
+    /// Backup Plan: Draw an additional opening hand of `cards` cards; shuffle unkept hands before mulligans.
+    AdditionalOpeningHand {
+        cards: u8,
+        shuffle_unkept_before_mulligans: bool,
+    },
+    /// Emissary's Ploy: Before drawing your opening hand, choose one of `choices`.
+    BeforeOpeningHandNumberChoice { choices: Vec<u8> },
+    /// Sovereign's Realm: Starting deck card restriction and optional starting hand size override.
+    StartingDeckRestriction {
+        forbidden_cards: Option<Box<crate::program::ObjectFilter>>,
+        starting_hand_size: Option<u8>,
+    },
+}
+
 /// Summary of a starting-deck card checked against a [`CompanionConstraint`] (CR 702.139a).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionDeckCard {
@@ -2190,6 +2215,11 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         agenda: AgendaSpec,
     },
+    /// Pre-game / opening-hand / deckbuilding rule (Conspiracy cards in the command zone).
+    PregameRule {
+        id: StaticAbilityId,
+        rule: PregameRule,
+    },
     /// CR 702.139a: Companion starting-deck constraint.
     Companion {
         id: StaticAbilityId,
@@ -2422,6 +2452,8 @@ pub enum MustAttackPlayerTarget {
     OpponentWithMostLife,
     /// The controller of the permanent the rule's source is attached to (Public Enemy).
     AttachedController,
+    /// A player noted during the draft for cards with the source's name (Cogwork Tracker).
+    DraftNotedPlayer,
 }
 
 impl StaticContinuousAbility {
@@ -2439,6 +2471,7 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
+            | Self::PregameRule { id, .. }
             | Self::Companion { id, .. }
             | Self::CommanderDeckRule { id, .. }
             | Self::DeckMaxCopies { id, .. }
@@ -2480,6 +2513,7 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
+            | Self::PregameRule { id, .. }
             | Self::Companion { id, .. }
             | Self::CommanderDeckRule { id, .. }
             | Self::DeckMaxCopies { id, .. }
@@ -2515,6 +2549,7 @@ impl StaticContinuousAbility {
         match self {
             Self::CharacteristicDefining { .. }
             | Self::CommandZoneActive { .. }
+            | Self::PregameRule { .. }
             | Self::Companion { .. }
             | Self::CommanderDeckRule { .. }
             | Self::DeckMaxCopies { .. }
@@ -2648,6 +2683,7 @@ impl StaticContinuousAbility {
                 | Self::PayLifeAsManaAbility { .. }
                 | Self::DynamicCardCopy { .. }
                 | Self::AsYouCascade { .. }
+                | Self::PregameRule { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -3722,6 +3758,25 @@ impl StaticContinuousAbility {
             Self::DeckMaxCopies { max, name, .. } => {
                 if *max == 0 || name.is_empty() {
                     return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                return Ok(());
+            }
+            Self::PregameRule { rule, .. } => {
+                match rule {
+                    PregameRule::BeforeOpeningHandNumberChoice { choices }
+                        if choices.is_empty() =>
+                    {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    PregameRule::StartingDeckRestriction {
+                        forbidden_cards: Some(filter),
+                        ..
+                    } => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    _ => {}
                 }
                 return Ok(());
             }

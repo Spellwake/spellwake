@@ -809,6 +809,7 @@ impl EffectWindow {
             self.creatures_required_to_attack.clear();
             self.turn_attacking_chooser = None;
             self.turn_blocking_chooser = None;
+            self.turn_camouflage_blockers = false;
             self.turn_vote_chooser = None;
             self.damage_exile_until_cleanup.clear();
             self.temporary_rules

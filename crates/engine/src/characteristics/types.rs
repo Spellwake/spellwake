@@ -1743,6 +1743,17 @@ impl SelectorZoneScope {
     pub const ZONE_COMMAND: u8 = 1 << 6;
 }
 
+/// Boxed draft-note predicates on [`PermanentSelector`] to keep stack frames compact.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftPermanentFilter {
+    /// Require the recipient to have a creature type noted during the draft for cards with this name (Paliano Vanguard).
+    pub noted_creature_type_for: Option<String>,
+    /// Require the recipient to have a card name noted during the draft for cards with this name (Noble Banneret).
+    pub noted_name_for: Option<String>,
+    /// Require the recipient to have at least one color chosen during the draft for cards with this name.
+    pub colors_for: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentSelector {
     /// Physical zone scanned by this selector (defaults to Battlefield).
@@ -1878,6 +1889,8 @@ pub struct PermanentSelector {
     pub entered_this_turn: bool,
     /// Require the recipient to share the color chosen as the ability source entered.
     pub matches_source_entry_color: bool,
+    /// Optional draft-note predicates (boxed to keep `PermanentSelector` compact).
+    pub draft_filter: Option<Box<DraftPermanentFilter>>,
     /// Require the recipient to have zero counters of any kind.
     pub without_counters: bool,
     /// Require the recipient to be attached to the ability source permanent.
@@ -1993,6 +2006,7 @@ impl Default for PermanentSelector {
             face_down: None,
             entered_this_turn: false,
             matches_source_entry_color: false,
+            draft_filter: None,
             without_counters: false,
             attached_to_source_permanent: false,
             attached_to_source_host: false,

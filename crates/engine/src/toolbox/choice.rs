@@ -47,6 +47,10 @@ pub enum ChoiceCategory {
     /// Interactive Tabletop Honor System prompt strictly isolated to non-deterministic
     /// Un-set / Acorn / casual tabletop cards (never emitted for black-border base formats).
     TabletopHonorSystem,
+    /// CR 725: Subgame outcome prompt (`Shahrazad`).
+    Subgame,
+    /// Honor-system physical dexterity flip prompt (`Chaos Orb`, `Falling Star`).
+    PhysicalFlip,
     Custom(u16),
 }
 

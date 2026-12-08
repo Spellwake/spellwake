@@ -1340,6 +1340,7 @@ fn selector_uses_source(sel: &PermanentSelector) -> bool {
         || sel.exclude_source
         || sel.matches_source_entry_type
         || sel.matches_source_entry_color
+        || sel.draft_filter.is_some()
         || sel.source_has_imprinted_creature
         || sel.attached_to_source_permanent
         || sel.attached_to_source_host

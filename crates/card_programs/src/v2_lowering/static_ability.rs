@@ -1543,6 +1543,20 @@ pub(crate) fn lower_static_into_program(
             rule,
             condition,
         } => {
+            if matches!(
+                rule,
+                v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom
+            ) && matches!(
+                condition,
+                Some(v2::ConditionExpr::Flag(
+                    v2::ConditionFlag::FaceUpDuringDraft
+                ))
+            ) {
+                let meta = program.draft_metadata.get_or_insert_default();
+                meta.rule_tags
+                    .push("cant_look_at_packs_must_draft_random".to_string());
+                return Ok(());
+            }
             let prev_host_ant = ctx.attached_host_antecedent;
             if subject.as_ref().is_some_and(subject_is_attached_host)
                 || condition
@@ -5834,6 +5848,36 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
+        v2::StaticAbility::ModifyMinimumDeckSize { player, delta } => {
+            let rel = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                    PlayerRelation::Opponent
+                }
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static:unsupported-supplemental-rule",
+                    ));
+                }
+            };
+            let delta_i16 = i16::try_from(*delta).map_err(|_| {
+                LoweringError::Unsupported("v2:static:unsupported-supplemental-rule")
+            })?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::MinimumDeckSizeDelta {
+                        player: rel,
+                        delta: delta_i16,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::TokensBecomeCards { owner } => {
             let rel = match owner {
                 v2::PlayerRef::You => PlayerRelation::Controller,
@@ -5969,16 +6013,76 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
+        v2::StaticAbility::AdditionalOpeningHand {
+            cards,
+            shuffle_unkept_before_mulligans,
+        } => {
+            let cards_u8 = u8::try_from(*cards).map_err(|_| {
+                LoweringError::Unsupported("v2:static:unsupported-supplemental-rule")
+            })?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::AdditionalOpeningHand {
+                        cards: cards_u8,
+                        shuffle_unkept_before_mulligans: *shuffle_unkept_before_mulligans,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::BeforeOpeningHandChoice { choices } => {
+            if choices.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static:unsupported-supplemental-rule",
+                ));
+            }
+            let choices_u8: Vec<u8> = choices
+                .iter()
+                .map(|&c| {
+                    u8::try_from(c).map_err(|_| {
+                        LoweringError::Unsupported("v2:static:unsupported-supplemental-rule")
+                    })
+                })
+                .collect::<LowerResult<_>>()?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::BeforeOpeningHandNumberChoice {
+                        choices: choices_u8,
+                    },
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::StartingDeckRestriction {
+            forbidden_cards,
+            starting_hand_size,
+        } => {
+            let forbidden = forbidden_cards
+                .as_ref()
+                .map(|f| lower_object_filter(f, ctx).map(Box::new))
+                .transpose()?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::PregameRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::PregameRule::StartingDeckRestriction {
+                        forbidden_cards: forbidden,
+                        starting_hand_size: *starting_hand_size,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::EnterDungeonOnlyVia(_)
         | v2::StaticAbility::MaxSpeed(_)
         | v2::StaticAbility::AdditionalCardPlayStatic { .. }
         | v2::StaticAbility::OnDayNightTransition { .. }
         | v2::StaticAbility::PermanentsEnterNightbound
         | v2::StaticAbility::DayNightShiftRule { .. }
-        | v2::StaticAbility::ModifyMinimumDeckSize { .. }
-        | v2::StaticAbility::BeforeOpeningHandChoice { .. }
-        | v2::StaticAbility::StartingDeckRestriction { .. }
-        | v2::StaticAbility::AdditionalOpeningHand { .. }
         | v2::StaticAbility::TapToRerollDie { .. }
         | v2::StaticAbility::TopOfLibraryIsFoodToken { .. }
         | v2::StaticAbility::ActivateAugmentAsInstant
@@ -7828,6 +7932,7 @@ fn temporary_static_allowed_in_context(
         }
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::PregameRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -7907,6 +8012,7 @@ pub(super) fn push_static_ability(
             &ability,
             StaticContinuousAbility::CharacteristicDefining { .. }
                 | StaticContinuousAbility::CommandZoneActive { .. }
+                | StaticContinuousAbility::PregameRule { .. }
                 | StaticContinuousAbility::Companion { .. }
                 | StaticContinuousAbility::CommanderDeckRule { .. }
                 | StaticContinuousAbility::CostModifier {
@@ -11791,6 +11897,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::PregameRule { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::CommanderDeckRule { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -20436,6 +20543,9 @@ fn lower_subject_rule_into_program(
                 v2::PlayerRef::ItsController | v2::PlayerRef::EnchantedPlayer => {
                     spellwake_engine::characteristics::MustAttackPlayerTarget::AttachedController
                 }
+                v2::PlayerRef::NotedPlayer => {
+                    spellwake_engine::characteristics::MustAttackPlayerTarget::DraftNotedPlayer
+                }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-must-attack-player"));
                 }
@@ -21080,6 +21190,10 @@ fn lower_global_flag_into_program(
             });
             Ok(())
         }
+        v2::StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte => {
+            program.requires_ante = true;
+            Ok(())
+        }
         v2::StaticFlagKind::YouAreStartingPlayer => push_static_ability(
             program,
             StaticContinuousAbility::Modifier {
@@ -21088,9 +21202,6 @@ fn lower_global_flag_into_program(
             },
             None,
         ),
-        v2::StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte => Err(LoweringError::Unsupported(
-            "v2:static-flag:wave4-unsupported",
-        )),
     }
 }
 
@@ -26065,6 +26176,28 @@ fn substitute_keyword_in_condition(
         v2::ConditionExpr::Not(inner) => {
             let (ni, ci) = substitute_keyword_in_condition(inner, from, to);
             (v2::ConditionExpr::Not(Box::new(ni)), ci)
+        }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => {
+            let mut next_flt = filter.clone();
+            let mut changed = false;
+            for kw in &mut next_flt.required_keywords {
+                if *kw == from {
+                    *kw = to;
+                    changed = true;
+                }
+            }
+            (
+                v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+                    player: *player,
+                    name: name.clone(),
+                    filter: next_flt,
+                },
+                changed,
+            )
         }
         other => (other.clone(), false),
     }

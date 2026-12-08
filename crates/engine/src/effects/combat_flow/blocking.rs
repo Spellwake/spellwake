@@ -1232,4 +1232,97 @@ impl EffectWindow {
         }
         keywords
     }
+
+    /// Resolve Camouflage's blocker-pile random assignment for `defender`:
+    /// validates pile count equals attacking creatures defending against `defender`,
+    /// validates each creature appears in at most `1 + additional_blocks` piles,
+    /// deterministically assigns each pile to a distinct attacker using `seed`,
+    /// and returns `(blocker, attacker)` pairs for every creature that can legally
+    /// block its assigned attacker.
+    ///
+    /// # Errors
+    /// Returns an error if Camouflage is not active this turn, combat is absent,
+    /// pile count does not match attacker count, or a creature is placed in too many piles.
+    pub fn resolve_camouflage_blocker_piles(
+        &self,
+        defender: SeatId,
+        piles: &[Vec<ObjectId>],
+        seed: u64,
+    ) -> Result<Vec<(ObjectId, ObjectId)>, EffectError> {
+        if !self.turn_camouflage_blockers {
+            return Err(EffectError::InconsistentProgram);
+        }
+        let combat = self
+            .combat
+            .as_ref()
+            .ok_or(EffectError::InconsistentProgram)?;
+        let attackers: Vec<ObjectId> = combat
+            .attackers()
+            .filter(|att| att.defender() == defender)
+            .map(|att| att.combatant().object())
+            .collect();
+        if piles.len() != attackers.len() {
+            return Err(EffectError::InconsistentProgram);
+        }
+        if attackers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let mut appearances: BTreeMap<ObjectId, usize> = BTreeMap::new();
+        for pile in piles {
+            let mut seen_in_pile = BTreeSet::new();
+            for &blocker_id in pile {
+                if !seen_in_pile.insert(blocker_id) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                let blocker = evaluated
+                    .get(blocker_id)
+                    .ok_or(EffectError::UnknownObject)?;
+                if blocker.zone != ObjectZone::Battlefield
+                    || blocker.controller != Some(defender)
+                    || !blocker.is_creature()
+                {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                let count = appearances.entry(blocker_id).or_insert(0);
+                *count += 1;
+                let max_blocks = self.max_attackers_blocker_can_block(&evaluated, blocker);
+                if *count > max_blocks {
+                    return Err(EffectError::InconsistentProgram);
+                }
+            }
+        }
+        // Deterministic Fisher-Yates shuffle of pile indices to assign each pile to a distinct attacker.
+        let mut perm: Vec<usize> = (0..attackers.len()).collect();
+        let mut state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        for i in (1..perm.len()).rev() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let j = (state as usize) % (i + 1);
+            perm.swap(i, j);
+        }
+        let defenders_lands = landwalk_abilities(&evaluated, defender);
+        let mut assignments = Vec::new();
+        for (att_idx, &attacker_id) in attackers.iter().enumerate() {
+            let pile = &piles[perm[att_idx]];
+            let Some(attacker) = evaluated.get(attacker_id) else {
+                continue;
+            };
+            for &blocker_id in pile {
+                let Some(blocker) = evaluated.get(blocker_id) else {
+                    continue;
+                };
+                if blocker.tapped == Some(true)
+                    && !self.can_block_as_though_untapped(&evaluated, blocker_id)
+                {
+                    continue;
+                }
+                if self.can_block(&evaluated, attacker, blocker, &defenders_lands)? {
+                    assignments.push((blocker_id, attacker_id));
+                }
+            }
+        }
+        Ok(assignments)
+    }
 }

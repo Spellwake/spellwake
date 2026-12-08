@@ -7938,7 +7938,7 @@ impl EffectWindow {
             }
         }
         let match_clause = |c: crate::program::ObjectClause| -> bool {
-            if c.exact_name.is_some()
+            if c.name_or_draft.is_some()
                 || c.name_contains.is_some()
                 || c.originally_printed_in_expansion.is_some()
                 || c.mana_cost_payable_by_spent_x

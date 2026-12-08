@@ -366,7 +366,7 @@ fn activated_ability_matches_kind(
         ActivatedAbilityKindFilter::WithoutTapCost => {
             activated_ab.is_some_and(|ab| !ab.source_cost.taps_source())
         }
-        ActivatedAbilityKindFilter::WithTapCost => {
+        ActivatedAbilityKindFilter::WithTapCost { .. } => {
             activated_ab.is_some_and(|ab| ab.source_cost.taps_source())
         }
         ActivatedAbilityKindFilter::Boast => tables.is_some_and(|t| {
@@ -937,7 +937,7 @@ pub(super) fn matches_evaluated_permanent(
         {
             return false;
         }
-        if let Some(exact) = c.exact_name
+        if let Some(exact) = c.exact_name()
             && !candidate.has_all_card_names
             && !exact.matches_with_rules(&candidate.current_names, after.name_rules)
         {
@@ -953,6 +953,63 @@ pub(super) fn matches_evaluated_permanent(
             && !expansion.matches_object_names(&candidate.current_names)
         {
             return false;
+        }
+        if let Some(da) = c.draft_or_agenda() {
+            use crate::program::DraftOrAgendaFilter;
+            let src_id = source.object.id();
+            let matched = match da {
+                DraftOrAgendaFilter::NotedCardName(key) => {
+                    candidate.current_names.iter().any(|n| {
+                        after.characteristics.draft_notes.has_noted_card_name(
+                            controller,
+                            key.as_str(),
+                            n.as_str(),
+                        )
+                    })
+                }
+                DraftOrAgendaFilter::NotedCreatureType(key) => {
+                    after.characteristics.draft_notes.has_noted_creature_type(
+                        controller,
+                        key.as_str(),
+                        &candidate.current_creature_subtypes,
+                    )
+                }
+                DraftOrAgendaFilter::DraftColors(key) => {
+                    let mask = after
+                        .characteristics
+                        .draft_notes
+                        .noted_colors(controller, key.as_str());
+                    candidate.current_colors.iter().any(|c| mask.contains(*c))
+                }
+                DraftOrAgendaFilter::ExiledWithCardsNamed(key) => after
+                    .characteristics
+                    .draft_notes
+                    .is_exiled_with_named(controller, key.as_str(), candidate.object),
+                DraftOrAgendaFilter::SourceDoubleAgendaAnyName
+                | DraftOrAgendaFilter::SourceDoubleAgendaOtherName => {
+                    let first = after.characteristics.named_cards.get(&src_id);
+                    let second = after.characteristics.second_named_cards.get(&src_id);
+                    first.is_some_and(|n| {
+                        candidate
+                            .current_names
+                            .iter()
+                            .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                    }) || second.is_some_and(|n| {
+                        candidate
+                            .current_names
+                            .iter()
+                            .any(|cn| cn.as_str().eq_ignore_ascii_case(n))
+                    })
+                }
+                DraftOrAgendaFilter::TouchedBySourceFlip => after
+                    .characteristics
+                    .last_physical_flip_touched
+                    .get(&src_id)
+                    .is_some_and(|touched| touched.contains(&candidate.object)),
+            };
+            if !matched {
+                return false;
+            }
         }
         if let Some(name_rule) = c.name_rule {
             let matched = if let Some(static_ok) =
@@ -1401,11 +1458,11 @@ impl AppearanceFilterExt for ObjectFilter {
             {
                 return false;
             }
-            if let Some(exact) = clause.exact_name {
+            if let Some(exact) = clause.exact_name() {
                 if !exact.matches_with_rules(&object.current_names, after.name_rules) {
                     return false;
                 }
-                clause.exact_name = None;
+                clause.clear_exact_name();
             }
             if let Some(substr) = clause.name_contains {
                 if !substr.matches_with_rules(&object.current_names, after.name_rules) {

@@ -875,6 +875,9 @@ impl EffectWindow {
                 crate::program::BlockDeclarationRule::ControllerChoosesAttackers => {
                     self.turn_attacking_chooser = Some(controller);
                 }
+                crate::program::BlockDeclarationRule::CamouflageRandomPiles => {
+                    self.turn_camouflage_blockers = true;
+                }
             },
             ContinuousPayload::ChosenColorProtection { recipients } => {
                 use crate::characteristics::Color;

@@ -651,7 +651,9 @@ pub(crate) fn lower_mana_spec(
             include_amount: *include_amount,
             restriction: None,
         }),
-        v2::ManaSpec::CircledColors => Err(LoweringError::Unsupported("v2:stage4c:mana-spec")),
+        v2::ManaSpec::CircledColors => Ok(EffectManaYield::SourceCircledColors {
+            amount: EngineValueExpr::literal(RulesInteger::from(1)),
+        }),
     }
 }
 
@@ -729,6 +731,17 @@ fn lower_mana_color_from_domain(
             _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
         },
         v2::ManaColorDomain::Among(f) => {
+            if let [v2::FilterPredicate::DraftColorsForCardsNamed(card_name)] =
+                f.predicates.as_slice()
+                && f.zones.is_empty()
+                && f.any_types.is_empty()
+                && f.all_types.is_empty()
+            {
+                return Ok(EffectManaYield::DraftColorsForCardsNamed {
+                    card_name: card_name.clone(),
+                    amount,
+                });
+            }
             let zone = if f.zones.len() == 1 {
                 match (f.zones[0].zone, f.zones[0].owner) {
                     (v2::ZoneKind::Graveyard, v2::ZoneOwner::You) => {
@@ -2461,7 +2474,8 @@ pub(crate) fn lower_resolving_player(
                         zone:
                             TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     } => Ok(ResolvingPlayer::TargetOwner),
                     BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
@@ -2492,7 +2506,8 @@ pub(crate) fn lower_resolving_player(
                                 zone:
                                     TargetZone::OwnGraveyard
                                     | TargetZone::AnyGraveyard { .. }
-                                    | TargetZone::Exile { .. },
+                                    | TargetZone::Exile { .. }
+                                    | TargetZone::Ante,
                                 ..
                             } => Ok(ResolvingPlayer::TargetOwner),
                             spellwake_engine::program::SingleTargetKind::Spell { .. }
@@ -2558,7 +2573,8 @@ pub(crate) fn lower_resolving_player(
                         zone:
                             TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     } => {
                         return Ok(ResolvingPlayer::TargetOwner);
@@ -2597,7 +2613,8 @@ pub(crate) fn lower_resolving_player(
                         zone:
                             TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     } => {
                         return Ok(ResolvingPlayer::TargetOwner);
@@ -2630,7 +2647,8 @@ pub(crate) fn lower_resolving_player(
                             TargetZone::Battlefield
                             | TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     }
                     | BodyTarget::Spell {
@@ -3238,6 +3256,8 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachPlayerWithFewest => {
             Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
         }
+        v2::PlayerRef::SubgameWinner => Ok(PlayerSelector::SubgameWinners),
+        v2::PlayerRef::EachSubgameNonWinner => Ok(PlayerSelector::SubgameNonWinners),
         v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
             if matches!(player, v2::PlayerRef::ThosePlayers)
                 && ctx.bindings.those_players_secret_min_tied
@@ -3298,7 +3318,8 @@ pub(crate) fn lower_player_ref(
                         zone: TargetZone::Battlefield
                             | TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     } | BodyTarget::Spell { .. }
                         | BodyTarget::StackEntry(_)
@@ -3346,7 +3367,8 @@ pub(crate) fn lower_player_ref(
                         zone: TargetZone::Battlefield
                             | TargetZone::OwnGraveyard
                             | TargetZone::AnyGraveyard { .. }
-                            | TargetZone::Exile { .. },
+                            | TargetZone::Exile { .. }
+                            | TargetZone::Ante,
                         ..
                     } | BodyTarget::Spell {
                         include_abilities: false,
@@ -3797,10 +3819,10 @@ pub(crate) fn lower_zone_ref(
         v2::ZoneKind::OutsideTheGame => Ok(QueryZone::OutsideTheGame(Box::new(
             lower_zone_owner_selector(zone.owner, acc, ctx)?,
         ))),
+        v2::ZoneKind::Ante => Ok(QueryZone::Ante),
         v2::ZoneKind::PlanarDeck
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack
-        | v2::ZoneKind::Ante
         | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
@@ -3950,10 +3972,10 @@ pub(crate) fn lower_world_query_zone(
         v2::ZoneKind::OutsideTheGame => {
             Ok(QueryZone::OutsideTheGame(Box::new(owner_sel(zone.owner)?)))
         }
+        v2::ZoneKind::Ante => Ok(QueryZone::Ante),
         v2::ZoneKind::PlanarDeck
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack
-        | v2::ZoneKind::Ante
         | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
@@ -4374,6 +4396,7 @@ pub(crate) fn lower_zone_dest(
             Ok(EngineZoneDest::Library { position })
         }
         v2::ZoneKind::CommandZone => Ok(EngineZoneDest::Command),
+        v2::ZoneKind::Ante => Ok(EngineZoneDest::Ante),
         v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:zone-dest:stack")),
         v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:zone-dest:outside-the-game"))
@@ -4381,7 +4404,6 @@ pub(crate) fn lower_zone_dest(
         v2::ZoneKind::PlanarDeck
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack
-        | v2::ZoneKind::Ante
         | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
@@ -5409,10 +5431,15 @@ fn lower_target_object_filter(
             | v2::ZoneKind::CommandZone
             | v2::ZoneKind::OutsideTheGame
             | v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:target:unsupported-zone")),
+            v2::ZoneKind::Ante => {
+                let mut stripped = filter.clone();
+                stripped.zones.clear();
+                let obj = super::filter::lower_object_filter(&stripped, ctx)?;
+                Ok(BodyTarget::filtered_ante(obj))
+            }
             v2::ZoneKind::PlanarDeck
             | v2::ZoneKind::DraftPool
             | v2::ZoneKind::BoosterPack
-            | v2::ZoneKind::Ante
             | v2::ZoneKind::Sideboard
             | v2::ZoneKind::Program
             | v2::ZoneKind::EnchantedZone

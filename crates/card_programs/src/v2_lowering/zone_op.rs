@@ -704,7 +704,46 @@ pub(crate) fn lower_zone_op(
         v2::ZoneOpKind::DiscardTotal { .. } => {
             Err(LoweringError::Unsupported("v2:zone-op:discard-total"))
         }
-        v2::ZoneOpKind::Ante => Err(LoweringError::Unsupported("v2:zone-op:ante")),
+        v2::ZoneOpKind::Ante => {
+            if let v2::SubjectRef::Counted { filter, count: cs } = subject
+                && let [zref] = filter.zones.as_slice()
+                && zref.zone == v2::ZoneKind::Library
+            {
+                let zone = atoms::lower_zone_ref(*zref, acc, ctx)?;
+                let mut stripped = (**filter).clone();
+                stripped.zones.clear();
+                let engine_flt = filter::lower_object_filter(&stripped, ctx)?;
+                let n = value::lower_value_expr(&cs.count, ctx)?;
+                let query = ObjectQuery::ZoneScan {
+                    zone,
+                    filter: Box::new(engine_flt),
+                    slice: QuerySlice::Top(Box::new(n)),
+                };
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    query,
+                    EngineZoneDest::Ante,
+                ))));
+                return Ok(());
+            }
+            let ante_dest = v2::ZoneDest {
+                zone: v2::ZoneKind::Ante,
+                owner: v2::ZoneOwner::Default,
+                library_position: None,
+                library_order: None,
+                under_control: None,
+            };
+            lower_move(
+                actor,
+                subject,
+                from,
+                Some(&ante_dest),
+                modifiers,
+                except,
+                count,
+                acc,
+                ctx,
+            )
+        }
         v2::ZoneOpKind::ShuffleTransformed => {
             Err(LoweringError::Unsupported("v2:zone-op:shuffle-transformed"))
         }
@@ -3538,6 +3577,7 @@ fn build_source_and_selection(
                 TargetZone::Exile { .. } => {
                     QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Bound(player_slot)))
                 }
+                TargetZone::Ante => QueryZone::Ante,
             };
             let source = ObjectQuery::Intersect(
                 Box::new(ObjectQuery::Bound(obj_slot)),
@@ -5357,6 +5397,9 @@ fn should_loop_zone_op_per_player(
             | v2::ZoneOpKind::ChoosePile
     ) {
         return false;
+    }
+    if matches!(op, v2::ZoneOpKind::Ante) {
+        return true;
     }
     if matches!(op, v2::ZoneOpKind::Mill | v2::ZoneOpKind::Draw) {
         let has_per_player_dep = from

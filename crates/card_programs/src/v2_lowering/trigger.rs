@@ -5020,11 +5020,6 @@ fn lower_single_trigger_event(
             subject,
             non_mana_only,
         } => {
-            if !*non_mana_only {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger:activate-ability-with-tap-mana",
-                ));
-            }
             let rel = lower_trigger_player_relation(*player)?;
             let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
             let specs = filters
@@ -5033,7 +5028,9 @@ fn lower_single_trigger_event(
                     EngineTriggerSpec::new(EngineTriggerEvent::AbilityActivated {
                         player: rel,
                         source_filter,
-                        kind: ActivatedAbilityKindFilter::WithTapCost,
+                        kind: ActivatedAbilityKindFilter::WithTapCost {
+                            non_mana_only: *non_mana_only,
+                        },
                     })
                 })
                 .collect();

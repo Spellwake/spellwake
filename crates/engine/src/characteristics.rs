@@ -299,9 +299,19 @@ pub(crate) struct CharacteristicState {
     /// True during an additional combat phase created by `KeywordAbility::Aggressive` (only
     /// creatures with `Aggressive` may attack).
     pub(crate) current_combat_aggressive_only: bool,
+    /// Secondary card name for Double Agenda conspiracies (CR 702.105b).
+    pub(crate) second_named_cards: BTreeMap<ObjectId, String>,
     /// CR 702.106a: Secretly chosen card names for face-down Conspiracies with Hidden Agenda.
     /// Promoted into `named_cards` when the conspiracy is turned face up (CR 702.106b).
     pub(crate) hidden_agenda_names: BTreeMap<ObjectId, String>,
+    /// CR 702.105b: Second secretly chosen card name for face-down Conspiracies with Double Agenda.
+    /// Promoted into `second_named_cards` when the conspiracy is turned face up.
+    pub(crate) hidden_agenda_second_names: BTreeMap<ObjectId, String>,
+    /// Pre-game and draft-phase notes (Conspiracy / draft-matters cards).
+    pub(crate) draft_notes: Box<crate::draft_notes::DraftNoteStore>,
+    /// Physical dexterity flip outcomes keyed by source object (honor-system tabletop hook).
+    pub(crate) last_physical_flip_turned_over: BTreeMap<ObjectId, bool>,
+    pub(crate) last_physical_flip_touched: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Union of names of all nonlegendary creature cards registered in the game (CR 201.3 / Spy Kit).
     pub(crate) nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames,
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
@@ -846,7 +856,12 @@ impl Default for CharacteristicState {
             blurry_cast_glasses_seats: BTreeMap::new(),
             aggressive_only_next_combat: false,
             current_combat_aggressive_only: false,
+            second_named_cards: BTreeMap::new(),
             hidden_agenda_names: BTreeMap::new(),
+            hidden_agenda_second_names: BTreeMap::new(),
+            draft_notes: Box::default(),
+            last_physical_flip_turned_over: BTreeMap::new(),
+            last_physical_flip_touched: BTreeMap::new(),
             nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames::nameless(),
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),

@@ -1007,6 +1007,18 @@ pub enum PlayerMutation {
     RemoveSourceEmblem,
     /// Conjure one or more real non-token card objects from the named-card catalog into a zone.
     ConjureCards(Box<ConjureSpec>),
+    /// CR 725: Commit the subgame outcome from `winners_binding` and shuffle all players' libraries (Shahrazad).
+    CommitSubgameOutcome {
+        winners_binding: crate::toolbox::BindingId,
+        shuffle_libraries: bool,
+    },
+    /// Honor-system physical dexterity flip commit (`Chaos Orb`, `Falling Star`):
+    /// records whether the flip turned over completely (`turned_over_binding` option index 0)
+    /// and which permanents were touched (`touched_binding`).
+    CommitPhysicalFlip {
+        turned_over_binding: crate::toolbox::BindingId,
+        touched_binding: Option<crate::toolbox::BindingId>,
+    },
 }
 
 /// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
@@ -1086,7 +1098,9 @@ impl PlayerMutation {
             | Self::OfferSourceCounters { .. }
             | Self::RequireCondition(_)
             | Self::LoseAllCounters(_)
-            | Self::RemoveSourceEmblem => false,
+            | Self::RemoveSourceEmblem
+            | Self::CommitSubgameOutcome { .. }
+            | Self::CommitPhysicalFlip { .. } => false,
             Self::SacrificeRandomUntilLand
             | Self::ExileOnePerPlayerUntilSourceLeaves
             | Self::ChooseRevealedHandCard { .. } => true,

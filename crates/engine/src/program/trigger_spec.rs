@@ -560,8 +560,8 @@ pub enum ActivatedAbilityKindFilter {
     Loyalty,
     /// An activated ability that does not have `{T}` in its activation cost.
     WithoutTapCost,
-    /// A non-mana activated ability that has `{T}` in its activation cost (CR 602.2).
-    WithTapCost,
+    /// An activated ability that has `{T}` in its activation cost (optionally excluding mana abilities, e.g. Imprison).
+    WithTapCost { non_mana_only: bool },
     /// A boast activated ability (CR 702.142).
     Boast,
     /// A ninjutsu or commander ninjutsu activated ability (CR 702.49).

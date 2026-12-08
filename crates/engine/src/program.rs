@@ -539,12 +539,12 @@ pub use control::{Comparison, ResolutionCondition};
 pub use expansion::OriginalExpansion;
 pub use object_filter::{
     AttachedHostFilter, AttachmentDirection, BoundObjectRelation, CardTypeMask, ColorMask,
-    CombatFilter, ControllerFilter, CreatureSizeFilter, DynamicBoundValue, DynamicStatAnchor,
-    DynamicStatBound, EffectSubject, ExactNameFingerprint, ExactNameKey, FilterStatKind,
-    GraveyardPositionFilter, KeywordTag, ManaValueFilter, NameRuleFilter, NameSubstringKey,
-    ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation,
-    ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, RelationReference,
-    SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
+    CombatFilter, ControllerFilter, CreatureSizeFilter, DraftOrAgendaFilter, DynamicBoundValue,
+    DynamicStatAnchor, DynamicStatBound, EffectSubject, ExactNameFingerprint, ExactNameKey,
+    ExactNameOrDraft, FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter,
+    NameRuleFilter, NameSubstringKey, ObjectClause, ObjectColorFilter, ObjectFilter,
+    ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter,
+    RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
     StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
     ToughnessFilter, alphabet_letter_mask, count_ascii_letters_in_names,
     count_letter_occurrences_in_names, count_unique_vowels_in_names, count_words_in_names,
@@ -936,7 +936,7 @@ impl ResolvingPlayer {
                     ..
                 } => Ok(Some(OperandFamily::GraveyardCard)),
                 BodyTarget::Object {
-                    zone: TargetZone::Exile { .. },
+                    zone: TargetZone::Exile { .. } | TargetZone::Ante,
                     ..
                 } => Ok(Some(OperandFamily::ExiledCard)),
                 BodyTarget::Spell {
@@ -967,7 +967,7 @@ impl ResolvingPlayer {
                             ..
                         } => Ok(Some(OperandFamily::GraveyardCard)),
                         SingleTargetKind::Object {
-                            zone: TargetZone::Exile { .. },
+                            zone: TargetZone::Exile { .. } | TargetZone::Ante,
                             ..
                         } => Ok(Some(OperandFamily::ExiledCard)),
                         SingleTargetKind::Spell {
@@ -2721,6 +2721,7 @@ pub enum BlockDeclarationRule {
     EachOpponentOneBlocker,
     ControllerChooses,
     ControllerChoosesAttackers,
+    CamouflageRandomPiles,
 }
 /// Recipients of a resolving instruction that grants protection from one chosen color.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3260,6 +3261,13 @@ pub enum EffectManaYield {
     },
     /// Add `amount` mana of any color in the resolving controller's commanders' color identity.
     CommanderIdentity { amount: ValueExpr },
+    /// Add `amount` mana of any color chosen during the draft for cards named `card_name` (Paliano, the High City).
+    DraftColorsForCardsNamed {
+        card_name: String,
+        amount: ValueExpr,
+    },
+    /// Add `amount` mana of any color circled on the source card during deck creation (Cryptic Spires).
+    SourceCircledColors { amount: ValueExpr },
     /// Add `amount` mana of the color chosen for the ability source permanent, with an optional spending restriction.
     SourceChosenColor {
         amount: ValueExpr,
@@ -3320,6 +3328,8 @@ impl EffectManaYield {
             | Self::Split { amount, .. }
             | Self::Choice { amount, .. }
             | Self::CommanderIdentity { amount }
+            | Self::DraftColorsForCardsNamed { amount, .. }
+            | Self::SourceCircledColors { amount }
             | Self::DistinctColors { amount }
             | Self::SourceChosenColor { amount, .. } => amount.uses_target(),
             Self::AnyCombination { amount, .. } => amount.uses_target(),
@@ -3353,6 +3363,8 @@ impl EffectManaYield {
             | Self::Choice { amount, .. }
             | Self::LandProducible { amount, .. }
             | Self::CommanderIdentity { amount }
+            | Self::DraftColorsForCardsNamed { amount, .. }
+            | Self::SourceCircledColors { amount }
             | Self::SourceChosenColor { amount, .. }
             | Self::DistinctColors { amount } => amount
                 .validate_vocabulary(vocabulary)
@@ -4399,6 +4411,8 @@ pub enum TargetZone {
     RecentlyDiscardedOrFromLibrary,
     /// Permanent on the battlefield or card in any graveyard (e.g. Taskmaster, Mercenary Mimic).
     BattlefieldOrAnyGraveyard,
+    /// CR 407: Card in the ante zone (Darkpact).
+    Ante,
 }
 
 /// Recipient scope for a [`BodyTarget::AnyTarget`] target.
@@ -4558,6 +4572,13 @@ impl BodyTarget {
             filter,
         }
     }
+    #[must_use]
+    pub const fn filtered_ante(filter: ObjectFilter) -> Self {
+        Self::Object {
+            zone: TargetZone::Ante,
+            filter,
+        }
+    }
 
     #[must_use]
     pub const fn single_spell(filter: SpellFilter) -> Self {
@@ -4693,7 +4714,7 @@ fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, De
             ..
         } => Ok(OperandFamily::GraveyardCard),
         BodyTarget::Object {
-            zone: TargetZone::Exile { .. },
+            zone: TargetZone::Exile { .. } | TargetZone::Ante,
             ..
         } => Ok(OperandFamily::ExiledCard),
         BodyTarget::Spell {
@@ -4737,7 +4758,7 @@ fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
         }
         | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
         BodyTarget::Object {
-            zone: TargetZone::Exile { .. },
+            zone: TargetZone::Exile { .. } | TargetZone::Ante,
             ..
         } => Some(OperandFamily::ExiledCard),
         BodyTarget::MultiTarget(_) | BodyTarget::None => None,
@@ -4835,6 +4856,8 @@ fn validate_toolbox_player_selector(
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController
+        | PlayerSelector::SubgameWinners
+        | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
         | PlayerSelector::TeamMembers { .. } => Ok(None),
         PlayerSelector::LastDamageSourceController { recipient, .. } => {
@@ -4954,6 +4977,7 @@ fn validate_toolbox_zone(
         | QueryZone::Exile
         | QueryZone::Stack
         | QueryZone::Command
+        | QueryZone::Ante
         | QueryZone::AllZones => Ok(None),
     }
 }
@@ -5207,6 +5231,7 @@ fn validate_toolbox_zone_op(
         | ZoneDest::Graveyard { .. }
         | ZoneDest::Hand
         | ZoneDest::Command
+        | ZoneDest::Ante
         | ZoneDest::RevealOnly
         | ZoneDest::Delayed(_) => None,
     };
@@ -7191,6 +7216,8 @@ impl ExecutableBody {
                                     None
                                 }
                                 EffectManaYield::CommanderIdentity { amount }
+                                | EffectManaYield::DraftColorsForCardsNamed { amount, .. }
+                                | EffectManaYield::SourceCircledColors { amount }
                                 | EffectManaYield::DistinctColors { amount }
                                 | EffectManaYield::TriggerProducedMana { amount } => {
                                     amount.validate_amount(
@@ -7559,7 +7586,9 @@ impl ExecutableBody {
                         )
                         | crate::toolbox::ObjectMutation::Connive { .. }
                         | crate::toolbox::ObjectMutation::Control(
-                            crate::toolbox::ControlOp::Exchange { .. },
+                            crate::toolbox::ControlOp::Exchange { .. }
+                            | crate::toolbox::ControlOp::ExchangeOwnership { .. }
+                            | crate::toolbox::ControlOp::ChangeOwnership { .. },
                         )
                         | crate::toolbox::ObjectMutation::Attach(
                             crate::toolbox::AttachOp::ToObject {
@@ -7669,6 +7698,52 @@ impl ExecutableBody {
                             &self.target,
                             facts.definitely_exiled_target,
                         )?,
+                        crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::ChangeOwnership { new_owner },
+                        ) => {
+                            let f1 = validate_toolbox_object_query(
+                                &spec.source,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let f2 = validate_toolbox_player_selector(
+                                new_owner,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            match (f1, f2) {
+                                (Some(a), Some(b)) if a != b => {
+                                    return Err(DefinitionError::OperandFamily);
+                                }
+                                (Some(a), _) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            }
+                        }
+                        crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::ExchangeOwnership { other },
+                        ) => {
+                            let f1 = validate_toolbox_object_query(
+                                &spec.source,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let f2 = validate_toolbox_object_query(
+                                other,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            match (f1, f2) {
+                                (Some(a), Some(b)) if a != b => {
+                                    return Err(DefinitionError::OperandFamily);
+                                }
+                                (Some(a), _) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            }
+                        }
                         crate::toolbox::ObjectMutation::Control(
                             crate::toolbox::ControlOp::Exchange { other },
                         ) => {
@@ -7944,7 +8019,7 @@ impl ExecutableBody {
                                         ..
                                     } => Some(OperandFamily::GraveyardCard),
                                     BodyTarget::Object {
-                                        zone: TargetZone::Exile { .. },
+                                        zone: TargetZone::Exile { .. } | TargetZone::Ante,
                                         ..
                                     } => Some(OperandFamily::ExiledCard),
                                     _ => return Err(DefinitionError::OperandFamily),
@@ -8691,6 +8766,7 @@ impl ExecutableBody {
                                             }
                                             StaticContinuousAbility::CharacteristicDefining { .. }
                                             | StaticContinuousAbility::CommandZoneActive { .. }
+                    | StaticContinuousAbility::PregameRule { .. }
                                             | StaticContinuousAbility::Companion { .. }
                                             | StaticContinuousAbility::CommanderDeckRule { .. }
                                             | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -8808,7 +8884,8 @@ impl ExecutableBody {
                                                 TargetZone::Battlefield
                                                 | TargetZone::OwnGraveyard
                                                 | TargetZone::AnyGraveyard { .. }
-                                                | TargetZone::Exile { .. },
+                                                | TargetZone::Exile { .. }
+                                                | TargetZone::Ante,
                                             ..
                                         } => Some(toolbox_object_target_family(&self.target)?),
                                         _ => return Err(DefinitionError::OperandFamily),
@@ -10503,7 +10580,7 @@ impl ExecutableBody {
                             OperandFamily::GraveyardCard
                         ) | (
                             BodyTarget::Object {
-                                zone: TargetZone::Exile { .. },
+                                zone: TargetZone::Exile { .. } | TargetZone::Ante,
                                 ..
                             },
                             OperandFamily::ExiledCard
@@ -11192,6 +11269,7 @@ impl ExecutableBody {
                     }
                     StaticContinuousAbility::CharacteristicDefining { .. }
                     | StaticContinuousAbility::CommandZoneActive { .. }
+                    | StaticContinuousAbility::PregameRule { .. }
                     | StaticContinuousAbility::Companion { .. }
                     | StaticContinuousAbility::CommanderDeckRule { .. }
                     | StaticContinuousAbility::DeckMaxCopies { .. }
@@ -13129,6 +13207,8 @@ pub struct Program {
     /// Optional printed/physical card metadata (artist, watermark, border color, collector number,
     /// art figure count) used by silver-border/Un-set protection and art-based mechanics.
     pub printing_metadata: Option<Box<PrintingMetadata>>,
+    /// CR 407: Remove this card from your deck before playing if you're not playing for ante.
+    pub requires_ante: bool,
 }
 /// Printed border color of a physical card printing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -13462,6 +13542,7 @@ impl Program {
             compleated: false,
             draft_metadata: None,
             printing_metadata: None,
+            requires_ante: false,
         }
     }
     /// Returns `true` if any executable body on this program instructs a player to roll a die

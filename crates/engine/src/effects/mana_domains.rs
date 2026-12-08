@@ -331,6 +331,47 @@ impl EffectWindow {
                 SpecialColorYield::ExiledWithSource => {
                     self.exiled_with_source_colors(source, world)
                 }
+                SpecialColorYield::DraftColorsForCardsNamed(card_name) => {
+                    let mask = self
+                        .characteristics
+                        .draft_notes
+                        .noted_colors(controller, card_name);
+                    let mut colors = BTreeSet::new();
+                    for (c, mt) in [
+                        (crate::characteristics::Color::White, ManaType::White),
+                        (crate::characteristics::Color::Blue, ManaType::Blue),
+                        (crate::characteristics::Color::Black, ManaType::Black),
+                        (crate::characteristics::Color::Red, ManaType::Red),
+                        (crate::characteristics::Color::Green, ManaType::Green),
+                    ] {
+                        if mask.contains(c) {
+                            colors.insert(mt);
+                        }
+                    }
+                    colors
+                }
+                SpecialColorYield::SourceCircledColors => {
+                    let mask = self
+                        .window
+                        .cards()
+                        .get(source)
+                        .and_then(|card| card.card_id())
+                        .map(|cid| self.characteristics.draft_notes.circled_colors(cid))
+                        .unwrap_or(crate::program::ColorMask::EMPTY);
+                    let mut colors = BTreeSet::new();
+                    for (c, mt) in [
+                        (crate::characteristics::Color::White, ManaType::White),
+                        (crate::characteristics::Color::Blue, ManaType::Blue),
+                        (crate::characteristics::Color::Black, ManaType::Black),
+                        (crate::characteristics::Color::Red, ManaType::Red),
+                        (crate::characteristics::Color::Green, ManaType::Green),
+                    ] {
+                        if mask.contains(c) {
+                            colors.insert(mt);
+                        }
+                    }
+                    colors
+                }
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }

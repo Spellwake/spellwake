@@ -48,7 +48,7 @@ impl EffectWindow {
                     || clause.creature_size.is_some()
                     || clause.required_counter_kind.is_some()
                     || clause.forbidden_counter_kind.is_some()
-                    || clause.exact_name.is_some()
+                    || clause.name_or_draft.is_some()
                     || clause.name_contains.is_some()
                     || clause.power != crate::program::PowerFilter::Any
                     || clause.toughness != crate::program::ToughnessFilter::Any
@@ -167,6 +167,7 @@ impl EffectWindow {
                 | ObjectZone::Graveyard(_)
                 | ObjectZone::Exile
                 | ObjectZone::Stack
+                | ObjectZone::Ante
                 | ObjectZone::OutsideTheGame(_) => false,
             };
             if public_zone && matches_object(card.id()) {

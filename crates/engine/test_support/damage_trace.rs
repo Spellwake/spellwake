@@ -24,6 +24,7 @@ pub enum ZoneView {
     Stack,
     Exile,
     Command,
+    Ante,
     OutsideTheGame { player: u32 },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -56,6 +57,7 @@ pub fn game_object_view(object: &GameObject) -> GameObjectView {
         ObjectZone::Stack => ZoneView::Stack,
         ObjectZone::Exile => ZoneView::Exile,
         ObjectZone::Command => ZoneView::Command,
+        ObjectZone::Ante => ZoneView::Ante,
         ObjectZone::OutsideTheGame(player) => ZoneView::OutsideTheGame { player: player.0 },
     };
     GameObjectView {

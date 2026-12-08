@@ -5514,13 +5514,44 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::literal(RulesInteger::from(0)),
             })
         }
+        v2::ConditionExpr::PlayerGuessedForCardsNamed { player, name } => {
+            let p = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DraftGuessedCorrectly {
+                    player: p,
+                    card_name: name.clone(),
+                },
+            )))
+        }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => {
+            let p = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            if filter.required_keywords.len() != 1 {
+                return Err(LoweringError::Unsupported("v2:stage4c:cond"));
+            }
+            let kw = super::atoms::lower_keyword_kind_plain(filter.required_keywords[0])
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let creature_only = (filter.any_types.0 & ast::CardTypeMask::CREATURE.0) != 0
+                || (filter.all_types.0 & ast::CardTypeMask::CREATURE.0) != 0;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DraftRemovedWithKeyword {
+                    player: p,
+                    card_name: name.clone(),
+                    keyword: kw,
+                    creature_only,
+                },
+            )))
+        }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
-        | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
-        | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
         | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
@@ -5824,8 +5855,26 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::BystanderAnswered { .. }
         | v2::ConditionExpr::BystanderChoseSameObject { .. }
         | v2::ConditionExpr::BystanderGuessInCardName
-        | v2::ConditionExpr::CanSeePlayerFromSeat { .. }
-        | v2::ConditionExpr::FlipTurnedOver { .. }
+        | v2::ConditionExpr::CanSeePlayerFromSeat { .. } => {
+            Err(LoweringError::Unsupported("v2:cond:wave5"))
+        }
+        v2::ConditionExpr::FlipTurnedOver {
+            object,
+            must_land_face_up: false,
+            negated,
+        } if matches!(object.as_ref(), v2::SubjectRef::SelfObject) => {
+            let expr = EngineValueExpr::PlayerStat(PlayerStatExpr::PhysicalFlipTurnedOver);
+            if *negated {
+                Ok(ResolutionCondition {
+                    left: expr,
+                    comparison: Comparison::Equal,
+                    right: EngineValueExpr::literal(RulesInteger::from(0)),
+                })
+            } else {
+                Ok(rc_ge_one(expr))
+            }
+        }
+        v2::ConditionExpr::FlipTurnedOver { .. }
         | v2::ConditionExpr::CaughtWithOneHand { .. }
         | v2::ConditionExpr::PlayerTouchingCards { .. }
         | v2::ConditionExpr::PlayerSwatsTableWithinSeconds { .. }
@@ -8082,8 +8131,12 @@ fn lower_condition_flag(
         v2::ConditionFlag::WasStartingPlayer => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::IsStartingPlayer(ResolvingPlayer::Controller),
         ))),
-        v2::ConditionFlag::EveryCardInPoolStartedInLibraryOrCommandZone
-        | v2::ConditionFlag::RolledDoubles
+        v2::ConditionFlag::EveryCardInPoolStartedInLibraryOrCommandZone => {
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::AllPoolCardsInLibraryOrCommand(ResolvingPlayer::Controller),
+            )))
+        }
+        v2::ConditionFlag::RolledDoubles
         | v2::ConditionFlag::DieRollTotalMatchesEarlierRollThisTurn => {
             Err(LoweringError::Unsupported("v2:cond:flag:wave5"))
         }

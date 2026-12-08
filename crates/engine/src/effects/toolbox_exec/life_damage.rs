@@ -3219,6 +3219,61 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            PlayerMutation::CommitSubgameOutcome {
+                winners_binding,
+                shuffle_libraries,
+            } => {
+                let winners: BTreeSet<SeatId> = self
+                    .resolution_cursor()
+                    .map(|c| c.env.players(*winners_binding).iter().copied().collect())
+                    .unwrap_or_default();
+                self.last_subgame_winners = winners;
+                if *shuffle_libraries {
+                    let participants: Vec<SeatId> = self.window.participants().to_vec();
+                    let cause = crate::occurrence::EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    };
+                    for seat in participants {
+                        if !self.window.cards().library(seat).is_empty() {
+                            self.pending_post_resolution_shuffles
+                                .push_back((seat, cause.clone()));
+                        }
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::CommitPhysicalFlip {
+                turned_over_binding,
+                touched_binding,
+            } => {
+                let src = match entry.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => source.id(),
+                    _ => ObjectId::SENTINEL,
+                };
+                let turned_over = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.option_index(*turned_over_binding))
+                    == Some(0);
+                self.characteristics
+                    .last_physical_flip_turned_over
+                    .insert(src, turned_over);
+                let touched: BTreeSet<ObjectId> = if turned_over && let Some(tb) = touched_binding {
+                    self.resolution_cursor()
+                        .map(|c| c.env.objects(*tb).iter().copied().collect())
+                        .unwrap_or_default()
+                } else {
+                    BTreeSet::new()
+                };
+                self.characteristics
+                    .last_physical_flip_touched
+                    .insert(src, touched);
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::ConjureCards(conjure) => {
                 let raw_count = self.resolve_value_expr(controller, &conjure.count)?;
                 let count = if raw_count.is_positive() {

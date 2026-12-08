@@ -2505,7 +2505,7 @@ fn apply_greatest_or_least_stat(
             && clause.token.is_none()
             && clause.required_counter_kind.is_none()
             && clause.forbidden_counter_kind.is_none()
-            && clause.exact_name.is_none()
+            && clause.name_or_draft.is_none()
             && clause.name_contains.is_none()
             && clause.flags == ObjectFilterFlags::EMPTY;
         if !clause_is_plain {
@@ -3123,20 +3123,25 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::Named(name) => {
                 let key = ExactNameKey::from_name(name)
                     .ok_or(LoweringError::Unsupported("v2:filter:pred:invalid-name"))?;
-                if let Some(existing) = clause.exact_name {
+                if let Some(existing) = clause.exact_name() {
                     if existing != key {
                         if let Some(partner) = ctx.meld_partner_name.as_deref()
                             && let Some(partner_key) = ExactNameKey::from_name(partner)
                         {
-                            clause.exact_name = Some(partner_key);
+                            clause.name_or_draft = Some(
+                                spellwake_engine::program::ExactNameOrDraft::Exact(partner_key),
+                            );
                         } else {
                             return Err(LoweringError::Unsupported(
                                 "v2:filter:pred:multiple-names",
                             ));
                         }
                     }
+                } else if clause.name_or_draft.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:multiple-names"));
                 } else {
-                    clause.exact_name = Some(key);
+                    clause.name_or_draft =
+                        Some(spellwake_engine::program::ExactNameOrDraft::Exact(key));
                 }
             }
             v2::FilterPredicate::NameContains(substr) => {
@@ -3641,6 +3646,10 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::BlockedByTarget(subj) => {
                 if clause.combat == CombatFilter::BlockedBySource && is_self_combat_ref(subj, ctx) {
                     // Already encoded by `CombatState::BlockedBySelf` on the same filter.
+                } else if clause.combat == CombatFilter::BlockedByAttachedHost
+                    && is_attached_host_combat_ref(subj, ctx)
+                {
+                    // Already encoded by an earlier `BlockedByTarget` for the attached host.
                 } else if !matches!(clause.combat, CombatFilter::Any | CombatFilter::Blocked) {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:blocked-by-target",
@@ -4912,10 +4921,46 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::ManaCostPayableBySpentX => {
                 clause.mana_cost_payable_by_spent_x = true;
             }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind,
+                for_cards_named: Some(card_name),
+            } => {
+                let key = spellwake_engine::program::ExactNameKey::from_name(card_name)
+                    .ok_or(LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+                let filter = match kind {
+                    v2::CharacteristicKind::CardName => {
+                        spellwake_engine::program::DraftOrAgendaFilter::NotedCardName(key)
+                    }
+                    v2::CharacteristicKind::CreatureType => {
+                        spellwake_engine::program::DraftOrAgendaFilter::NotedCreatureType(key)
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:stage4c:filter:pred")),
+                };
+                if !clause.set_draft_or_agenda(filter) {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+            }
+            v2::FilterPredicate::DraftColorsForCardsNamed(card_name) => {
+                let key = spellwake_engine::program::ExactNameKey::from_name(card_name)
+                    .ok_or(LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::DraftColors(key),
+                ) {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+            }
+            v2::FilterPredicate::ExiledWithCardsNamed(card_name) => {
+                let key = spellwake_engine::program::ExactNameKey::from_name(card_name)
+                    .ok_or(LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::ExiledWithCardsNamed(key),
+                ) {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
-            | v2::FilterPredicate::ExiledWithCardsNamed(_)
             | v2::FilterPredicate::DraftedNotInDeck
             | v2::FilterPredicate::InSectorOfChoice
             | v2::FilterPredicate::InSameSector
@@ -4944,7 +4989,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::RevealedBy(_)
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
-            | v2::FilterPredicate::DraftColorsForCardsNamed(_)
             | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenKind
@@ -5058,12 +5102,24 @@ fn apply_predicates_to_clause(
                     "v2:filter:pred:dealt-damage-to-player-this-combat",
                 ));
             }
+            v2::FilterPredicate::HasOneOfChosenNames => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::SourceDoubleAgendaAnyName,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+            }
+            v2::FilterPredicate::HasOtherChosenName => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::SourceDoubleAgendaOtherName,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave3"));
+                }
+            }
             v2::FilterPredicate::ControlledByPlayerWhoLastChose(_)
             | v2::FilterPredicate::AnyOfFilters(_)
             | v2::FilterPredicate::NotInZone(_)
             | v2::FilterPredicate::ExactCopyCount(_)
-            | v2::FilterPredicate::HasOneOfChosenNames
-            | v2::FilterPredicate::HasOtherChosenName
             | v2::FilterPredicate::OrAttractionVisit
             | v2::FilterPredicate::CausedDieRoll { .. }
             | v2::FilterPredicate::IsCombined
@@ -5199,8 +5255,21 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::OfTypeShowingOnSource
             | v2::FilterPredicate::StuckTogetherFormingSelf
             | v2::FilterPredicate::InAnyGameVisibleFromSeat
-            | v2::FilterPredicate::WithChosenKeywordOrAbilityWord
-            | v2::FilterPredicate::TouchedBy { .. }
+            | v2::FilterPredicate::WithChosenKeywordOrAbilityWord => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+            }
+            v2::FilterPredicate::TouchedBy {
+                source,
+                negated: false,
+                as_entered: false,
+            } if matches!(source.as_ref(), v2::SubjectRef::SelfObject) => {
+                if !clause.set_draft_or_agenda(
+                    spellwake_engine::program::DraftOrAgendaFilter::TouchedBySourceFlip,
+                ) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:wave5"));
+                }
+            }
+            v2::FilterPredicate::TouchedBy { .. }
             | v2::FilterPredicate::WithChosenItemInArt
             | v2::FilterPredicate::HasArtFeature(_)
             | v2::FilterPredicate::DoesNotShareColorWithControllerClothing
@@ -5241,12 +5310,12 @@ fn apply_predicates_to_clause(
             for &base in &clauses_out {
                 for &sub_clause in sub_f.iter_clauses() {
                     if subs.len() == 1
-                        && base.exact_name.is_some()
-                        && sub_clause.exact_name.is_some()
-                        && base.exact_name != sub_clause.exact_name
+                        && base.exact_name().is_some()
+                        && sub_clause.exact_name().is_some()
+                        && base.exact_name() != sub_clause.exact_name()
                     {
                         let mut base_without_name = base;
-                        base_without_name.exact_name = None;
+                        base_without_name.clear_exact_name();
                         next_clauses.push(base);
                         next_clauses.push(merge_clauses(base_without_name, sub_clause)?);
                     } else {
@@ -8671,11 +8740,11 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.forbidden_counter_kind = Some(ck);
     }
-    if let Some(name) = extra.exact_name {
-        if base.exact_name.is_some_and(|prev| prev != name) {
+    if let Some(slot) = extra.name_or_draft {
+        if base.name_or_draft.is_some_and(|prev| prev != slot) {
             return Err(LoweringError::Unsupported("v2:filter:merge-name"));
         }
-        base.exact_name = Some(name);
+        base.name_or_draft = Some(slot);
     }
     if let Some(substr) = extra.name_contains {
         if base.name_contains.is_some_and(|prev| prev != substr) {
@@ -11895,6 +11964,39 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     .extra_flags
                     .union(ObjectFilterFlags::ATTACHED_TO_ANY_PERMANENT);
             }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CreatureType,
+                for_cards_named: Some(card_name),
+            } => {
+                let df = sel.draft_filter.get_or_insert_with(Default::default);
+                if df.noted_creature_type_for.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                df.noted_creature_type_for = Some(card_name.clone());
+            }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CardName,
+                for_cards_named: Some(card_name),
+            } => {
+                let df = sel.draft_filter.get_or_insert_with(Default::default);
+                if df.noted_name_for.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                df.noted_name_for = Some(card_name.clone());
+            }
+            v2::FilterPredicate::DraftColorsForCardsNamed(card_name) => {
+                let df = sel.draft_filter.get_or_insert_with(Default::default);
+                if df.colors_for.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                df.colors_for = Some(card_name.clone());
+            }
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:selector:unsupported-predicate",
@@ -12617,6 +12719,9 @@ fn lower_dynamic_stat_bound(
         v2::ValueExpr::DomainCount(v2::PlayerRef::You) => DynamicBoundValue::ControllerDomain,
         v2::ValueExpr::CoinsHeadsCount => DynamicBoundValue::CoinFlipsWon,
         v2::ValueExpr::CoinsTailsCount => DynamicBoundValue::CoinFlipsLost,
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(_) => {
+            DynamicBoundValue::SourceDraftNotedMaxNumber
+        }
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::ThatPlayer,
             stat: ast::PlayerStatKind::CardsInHand,

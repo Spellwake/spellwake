@@ -524,7 +524,9 @@ fn try_lower_meld_sequence(
     let partner_clause = spellwake_engine::program::ObjectClause {
         controller: spellwake_engine::program::ControllerFilter::You,
         owner: spellwake_engine::program::ControllerFilter::OwnerYou,
-        exact_name: Some(partner_key),
+        name_or_draft: Some(spellwake_engine::program::ExactNameOrDraft::Exact(
+            partner_key,
+        )),
         ..spellwake_engine::program::ObjectClause::default()
     };
     let partner_filter = spellwake_engine::program::ObjectFilter::from_clause(partner_clause);
@@ -3583,6 +3585,120 @@ pub(crate) fn lower_effects_into(
                 spellwake_engine::toolbox::StackOpSpec::immediate_cast(spec),
             )));
             i += 2;
+            continue;
+        }
+
+        // Camouflage: `[ScopedDuration(UntilEndOfTurn, [DivideBlockersStep(DivideCreaturesIntoPiles)]), DivideBlockersStep(AdditionalPilesForMultiBlockers), DivideBlockersStep(AssignPilesAtRandom), DivideBlockersStep(BlockAssignedCreature)]`
+        if i + 3 < effects.len()
+            && let v2::Effect::ScopedDuration {
+                duration: v2::Duration::UntilEndOfTurn,
+                body,
+            } = &effects[i]
+            && matches!(
+                body.as_slice(),
+                [v2::Effect::DivideBlockersStep {
+                    step: v2::BlockerPileStep::DivideCreaturesIntoPiles { .. },
+                    ..
+                }]
+            )
+            && matches!(
+                &effects[i + 1],
+                v2::Effect::DivideBlockersStep {
+                    step: v2::BlockerPileStep::AdditionalPilesForMultiBlockers { .. },
+                    ..
+                }
+            )
+            && matches!(
+                &effects[i + 2],
+                v2::Effect::DivideBlockersStep {
+                    step: v2::BlockerPileStep::AssignPilesAtRandom { .. },
+                    ..
+                }
+            )
+            && matches!(
+                &effects[i + 3],
+                v2::Effect::DivideBlockersStep {
+                    step: v2::BlockerPileStep::BlockAssignedCreature { .. },
+                    ..
+                }
+            )
+        {
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::block_declarations(
+                    spellwake_engine::program::BlockDeclarationRule::CamouflageRandomPiles,
+                ),
+            )));
+            i += 4;
+            continue;
+        }
+
+        // Falling Star trailing guard: `BranchCondition(FlipTurnedOver { negated: true }, [HasNoEffect(_)], [])`
+        // after a preceding `CommitPhysicalFlip` (which already guarantees empty touched set when !turned_over).
+        if let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::FlipTurnedOver {
+                    must_land_face_up: false,
+                    negated: true,
+                    ..
+                },
+            then_body,
+            else_body,
+        } = &effects[i]
+            && else_body.is_empty()
+            && matches!(then_body.as_slice(), [v2::Effect::HasNoEffect(_)])
+            && acc.instructions.iter().any(|instr| {
+                matches!(
+                    instr,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            EnginePlayerMutation::CommitPhysicalFlip { .. }
+                        )
+                )
+            })
+        {
+            i += 1;
+            continue;
+        }
+
+        // Shahrazad follow-up: `AdjustLife { player: EachSubgameNonWinner, amount: Div { expr: PlayerStat { player: EachSubgameNonWinner, stat: LifeTotal }, denom, rounding }, op: Lose }`
+        if let v2::Effect::AdjustLife {
+            player: v2::PlayerRef::EachSubgameNonWinner,
+            amount:
+                v2::ValueExpr::Div {
+                    expr,
+                    denom,
+                    rounding,
+                },
+            op: v2::LifeOp::Lose,
+        } = &effects[i]
+            && matches!(
+                expr.as_ref(),
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::EachSubgameNonWinner,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                }
+            )
+        {
+            let loop_eff = v2::Effect::ForEach {
+                over: v2::ForEachDomain::PlayersMatching(Box::new(v2::SubjectRef::Player(
+                    v2::PlayerRef::EachSubgameNonWinner,
+                ))),
+                body: vec![v2::Effect::AdjustLife {
+                    player: v2::PlayerRef::ThatPlayer,
+                    amount: v2::ValueExpr::Div {
+                        expr: Box::new(v2::ValueExpr::PlayerStat {
+                            player: v2::PlayerRef::ThatPlayer,
+                            stat: ast::PlayerStatKind::LifeTotal,
+                        }),
+                        denom: *denom,
+                        rounding: *rounding,
+                    },
+                    op: v2::LifeOp::Lose,
+                }],
+            };
+            lower_one_effect(&loop_eff, acc, ctx)?;
+            i += 1;
             continue;
         }
 
@@ -13892,10 +14008,85 @@ fn lower_one_effect(
             "v2:stage4c:effect-divide-blockers-step",
         )),
         v2::Effect::AsATeam(_) => Err(LoweringError::Unsupported("v2:effect:as-a-team")),
-        v2::Effect::ChangeOwnership { .. }
-        | v2::Effect::ExchangeOwnership { .. }
-        | v2::Effect::ExchangeZones { .. } => {
-            Err(LoweringError::Unsupported("v2:effect:wave4-unsupported"))
+        v2::Effect::ChangeOwnership { new_owner, subject } => {
+            let owner_sel = atoms::lower_player_ref(*new_owner, acc, ctx)?;
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    query,
+                    spellwake_engine::toolbox::ObjectMutation::Control(
+                        spellwake_engine::toolbox::ControlOp::ChangeOwnership {
+                            new_owner: owner_sel,
+                        },
+                    ),
+                ),
+            )));
+            Ok(())
+        }
+        v2::Effect::ExchangeOwnership { first, second } => {
+            let q1 = atoms::lower_subject_to_query(first, acc, ctx)?;
+            let q2 = atoms::lower_subject_to_query(second, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    q1,
+                    spellwake_engine::toolbox::ObjectMutation::Control(
+                        spellwake_engine::toolbox::ControlOp::ExchangeOwnership {
+                            other: Box::new(q2),
+                        },
+                    ),
+                ),
+            )));
+            Ok(())
+        }
+        v2::Effect::ExchangeZones { first, second } => {
+            // CR 407 / Darkpact: Exchange target card in ante with top card of your library.
+            // Fail closed unless `first` is in the Ante zone (directly or via anaphora to an
+            // Ante target) AND `second` is the top card of a library.
+            let is_ante_first = match first.as_ref() {
+                v2::SubjectRef::TargetObject { filter, .. }
+                | v2::SubjectRef::Group(filter)
+                | v2::SubjectRef::Counted { filter, .. } => matches!(
+                    filter.zones.as_slice(),
+                    [v2::ZoneRef {
+                        zone: v2::ZoneKind::Ante,
+                        ..
+                    }]
+                ),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject,
+                ) => matches!(
+                    acc.target,
+                    BodyTarget::Object {
+                        zone: TargetZone::Ante,
+                        ..
+                    }
+                ),
+                _ => false,
+            };
+            let is_library_top = matches!(
+                second.as_ref(),
+                v2::SubjectRef::Counted { filter, .. }
+                    if matches!(
+                        filter.zones.as_slice(),
+                        [v2::ZoneRef { zone: v2::ZoneKind::Library, .. }]
+                    )
+            );
+            if !is_ante_first || !is_library_top {
+                return Err(LoweringError::Unsupported("v2:effect:wave4-unsupported"));
+            }
+            let q1 = atoms::lower_subject_to_query(first, acc, ctx)?;
+            let q2 = atoms::lower_subject_to_query(second, acc, ctx)?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                q2,
+                EngineZoneDest::Ante,
+            ))));
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                q1,
+                EngineZoneDest::Library {
+                    position: spellwake_engine::toolbox::LibraryOrderPos::Top,
+                },
+            ))));
+            Ok(())
         }
         v2::Effect::Conjure {
             actor,
@@ -13936,7 +14127,102 @@ fn lower_one_effect(
             )));
             Ok(())
         }
+        v2::Effect::PlaySubgame {
+            starting_life: None,
+            using_libraries_as_decks,
+            under_the_table: false,
+            starting_battlefield_unique_permanents_up_to: None,
+        } => {
+            let winners_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Players {
+                    selector: PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                    min: 0,
+                    max: u8::MAX,
+                    random: false,
+                    append_to: None,
+                },
+                category: ChoiceCategory::Subgame,
+                bind_to: winners_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    EnginePlayerMutation::CommitSubgameOutcome {
+                        winners_binding: winners_slot,
+                        shuffle_libraries: *using_libraries_as_decks,
+                    },
+                ),
+            )));
+            Ok(())
+        }
+        v2::Effect::PhysicalFlip {
+            object: _,
+            onto: Some(v2::PhysicalSurface::Battlefield | v2::PhysicalSurface::PlayingArea),
+            min_height_feet: _,
+        } => {
+            let flip_slot = ctx.alloc_binding()?;
+            let touched_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Options {
+                    labels: vec![
+                        "Turned over completely".to_owned(),
+                        "Did not turn over".to_owned(),
+                    ],
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                    secret: false,
+                    exclude_used_on_source: false,
+                    dynamic_count: None,
+                },
+                category: ChoiceCategory::PhysicalFlip,
+                bind_to: flip_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(QueryZone::Battlefield, EngineObjectFilter::any()),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(
+                        spellwake_contracts::RulesInteger::from(i64::from(u16::MAX)),
+                    )),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::PhysicalFlip,
+                bind_to: touched_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    EnginePlayerMutation::CommitPhysicalFlip {
+                        turned_over_binding: flip_slot,
+                        touched_binding: Some(touched_slot),
+                    },
+                ),
+            )));
+            Ok(())
+        }
         v2::Effect::PlaySubgame { .. }
+        | v2::Effect::PhysicalFlip { .. }
         | v2::Effect::RerollDie { .. }
         | v2::Effect::ReflipCoin { .. }
         | v2::Effect::DieBecomesCreatureToken { .. }
@@ -14049,7 +14335,6 @@ fn lower_one_effect(
         | v2::Effect::PreventAdvice { .. }
         | v2::Effect::ChoosePersonOutsideTheGame { .. }
         | v2::Effect::PutArtStickerOnBalancingPole { .. }
-        | v2::Effect::PhysicalFlip { .. }
         | v2::Effect::TearIntoPieces { .. }
         | v2::Effect::ThrowPieces { .. }
         | v2::Effect::RemovePiecesFromGame
@@ -28542,6 +28827,7 @@ fn infer_zone_dest_query_zone(
         EngineZoneDest::Battlefield { .. } => Some(QueryZone::Battlefield),
         EngineZoneDest::Exile { .. } => Some(QueryZone::Exile),
         EngineZoneDest::Command => Some(QueryZone::Command),
+        EngineZoneDest::Ante => Some(QueryZone::Ante),
         EngineZoneDest::Graveyard { .. } => Some(QueryZone::Graveyard(Box::new(
             PlayerSelector::Group(AffectedPlayers::EachPlayer),
         ))),
@@ -39603,6 +39889,7 @@ fn rewrite_query_zone_target_refs(z: &mut QueryZone, slot: BindingId, is_player_
         | QueryZone::Exile
         | QueryZone::Stack
         | QueryZone::Command
+        | QueryZone::Ante
         | QueryZone::AllZones => {}
     }
 }
@@ -39647,6 +39934,8 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::Group(_)
         | PlayerSelector::EachOtherOpponent
         | PlayerSelector::AttackedByController
+        | PlayerSelector::SubgameWinners
+        | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
         | PlayerSelector::TeamMembers { .. } => {}
         PlayerSelector::LastDamageSourceController { recipient, .. } => {

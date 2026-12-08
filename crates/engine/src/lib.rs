@@ -13,6 +13,7 @@ pub mod checks;
 pub mod combat;
 pub mod damage;
 pub mod day_night;
+pub mod draft_notes;
 pub mod draw;
 pub mod dungeon;
 pub mod emblem;

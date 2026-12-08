@@ -215,6 +215,10 @@ pub enum ControlOp {
     },
     /// Exchange control of each selected permanent with the first permanent in `other` (CR 701.10a).
     Exchange { other: Box<ObjectQuery> },
+    /// CR 407.3: Permanently change ownership of each selected card/object to `new_owner`.
+    ChangeOwnership { new_owner: PlayerSelector },
+    /// CR 407.3: Permanently exchange ownership of each selected card/object with the first object in `other`.
+    ExchangeOwnership { other: Box<ObjectQuery> },
 }
 
 /// Compositional per-counter-kind operation executed by [`CounterOp::EachKind`].
@@ -517,7 +521,10 @@ impl ObjectMutation {
                 ..
             }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
-            Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
+            Self::Control(
+                ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
+            ) => other.uses_target(),
+            Self::Control(ControlOp::ChangeOwnership { new_owner }) => new_owner.uses_target(),
             Self::Counters(
                 CounterOp::Add { amount, .. }
                 | CounterOp::AddBoundKind { amount, .. }
@@ -663,7 +670,12 @@ impl ObjectMutation {
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }
-            Self::Control(ControlOp::Exchange { other }) => other.validate_vocabulary(vocabulary),
+            Self::Control(
+                ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
+            ) => other.validate_vocabulary(vocabulary),
+            Self::Control(ControlOp::ChangeOwnership { new_owner }) => {
+                new_owner.validate_vocabulary(vocabulary)
+            }
             Self::Counters(
                 CounterOp::Add { amount, .. }
                 | CounterOp::AddBoundKind { amount, .. }

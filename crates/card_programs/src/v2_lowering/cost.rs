@@ -4551,6 +4551,16 @@ fn try_lower_mana_spec_outputs(
                             },
                         )]));
                     }
+                    if let [v2::FilterPredicate::DraftColorsForCardsNamed(card_name)] =
+                        filter.predicates.as_slice()
+                        && filter.zones.is_empty()
+                        && filter.any_types.is_empty()
+                        && filter.all_types.is_empty()
+                    {
+                        return Ok(Some(vec![ManaOutput::SpecialColor(
+                            SpecialColorYield::DraftColorsForCardsNamed(card_name.clone()),
+                        )]));
+                    }
                     let subj = v2::SubjectRef::Each(filter.clone());
                     let Ok(sel) = lower_permanent_selector(&subj, ctx) else {
                         return Ok(None);
@@ -4801,6 +4811,9 @@ fn try_lower_mana_spec_outputs(
             left.extend(right);
             Ok(Some(left))
         }
+        v2::ManaSpec::CircledColors => Ok(Some(vec![ManaOutput::SpecialColor(
+            SpecialColorYield::SourceCircledColors,
+        )])),
         _ => Ok(None),
     }
 }

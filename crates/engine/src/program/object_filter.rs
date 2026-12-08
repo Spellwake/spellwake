@@ -1751,6 +1751,92 @@ pub enum DynamicBoundValue {
     CoinFlipsWon,
     /// Number of coin flips lost during the most recent `Instruction::FlipCoins` in this resolution.
     CoinFlipsLost,
+    /// Highest number noted during the draft by the controller for cards with the source's name (Custodi Peacekeeper).
+    SourceDraftNotedMaxNumber,
+}
+
+/// Combined exact-name or draft/agenda/physical-flip slot on [`ObjectClause`].
+/// Stored as a single flat enum so `Option<ExactNameOrDraft>` has the exact same
+/// size (66 bytes) as `Option<ExactNameKey>` — adding zero bytes to `ObjectClause`
+/// and `ObjectFilter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExactNameOrDraft {
+    /// Require the object to have this exact English card name.
+    Exact(ExactNameKey),
+    /// Object's name was noted during the draft for cards named `key`.
+    DraftNotedCardName(ExactNameKey),
+    /// Object has a creature type noted during the draft for cards named `key`.
+    DraftNotedCreatureType(ExactNameKey),
+    /// Object is one or more of the colors chosen during the draft for cards named `key`.
+    DraftColors(ExactNameKey),
+    /// Object was exiled before the game with cards named `key`.
+    DraftExiledWithCardsNamed(ExactNameKey),
+    /// Double Agenda: object has one of the two card names chosen for the source conspiracy.
+    SourceDoubleAgendaAnyName,
+    /// Double Agenda: object has the other card name chosen for the source conspiracy.
+    SourceDoubleAgendaOtherName,
+    /// Physical dexterity flip: object was touched by the ability source's most recent physical flip.
+    TouchedBySourceFlip,
+}
+
+impl ExactNameOrDraft {
+    #[must_use]
+    pub const fn as_exact_name(self) -> Option<ExactNameKey> {
+        match self {
+            Self::Exact(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_draft_or_agenda(self) -> Option<DraftOrAgendaFilter> {
+        match self {
+            Self::Exact(_) => None,
+            Self::DraftNotedCardName(k) => Some(DraftOrAgendaFilter::NotedCardName(k)),
+            Self::DraftNotedCreatureType(k) => Some(DraftOrAgendaFilter::NotedCreatureType(k)),
+            Self::DraftColors(k) => Some(DraftOrAgendaFilter::DraftColors(k)),
+            Self::DraftExiledWithCardsNamed(k) => {
+                Some(DraftOrAgendaFilter::ExiledWithCardsNamed(k))
+            }
+            Self::SourceDoubleAgendaAnyName => Some(DraftOrAgendaFilter::SourceDoubleAgendaAnyName),
+            Self::SourceDoubleAgendaOtherName => {
+                Some(DraftOrAgendaFilter::SourceDoubleAgendaOtherName)
+            }
+            Self::TouchedBySourceFlip => Some(DraftOrAgendaFilter::TouchedBySourceFlip),
+        }
+    }
+
+    #[must_use]
+    pub const fn from_draft_or_agenda(filter: DraftOrAgendaFilter) -> Self {
+        match filter {
+            DraftOrAgendaFilter::NotedCardName(k) => Self::DraftNotedCardName(k),
+            DraftOrAgendaFilter::NotedCreatureType(k) => Self::DraftNotedCreatureType(k),
+            DraftOrAgendaFilter::DraftColors(k) => Self::DraftColors(k),
+            DraftOrAgendaFilter::ExiledWithCardsNamed(k) => Self::DraftExiledWithCardsNamed(k),
+            DraftOrAgendaFilter::SourceDoubleAgendaAnyName => Self::SourceDoubleAgendaAnyName,
+            DraftOrAgendaFilter::SourceDoubleAgendaOtherName => Self::SourceDoubleAgendaOtherName,
+            DraftOrAgendaFilter::TouchedBySourceFlip => Self::TouchedBySourceFlip,
+        }
+    }
+}
+
+/// Draft-note, Double Agenda, or physical-flip filter predicate on [`ObjectClause`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DraftOrAgendaFilter {
+    /// Object's name was noted during the draft for cards named `key`.
+    NotedCardName(ExactNameKey),
+    /// Object has a creature type noted during the draft for cards named `key`.
+    NotedCreatureType(ExactNameKey),
+    /// Object is one or more of the colors chosen during the draft for cards named `key`.
+    DraftColors(ExactNameKey),
+    /// Object was exiled before the game with cards named `key`.
+    ExiledWithCardsNamed(ExactNameKey),
+    /// Double Agenda: object has one of the two card names chosen for the source conspiracy.
+    SourceDoubleAgendaAnyName,
+    /// Double Agenda: object has the other card name chosen for the source conspiracy (excluding the triggering spell's name).
+    SourceDoubleAgendaOtherName,
+    /// Physical dexterity flip: object was touched by the ability source's most recent physical flip.
+    TouchedBySourceFlip,
 }
 
 impl DynamicBoundValue {
@@ -2534,8 +2620,8 @@ pub struct ObjectClause {
     pub required_counter_min: u8,
     /// Forbid any counter of this specific permanent counter kind on the object.
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
-    /// Require the object to have this exact English card name.
-    pub exact_name: Option<ExactNameKey>,
+    /// Require the object to have an exact English card name or satisfy a draft/agenda/flip predicate.
+    pub name_or_draft: Option<ExactNameOrDraft>,
     /// Require the object to have a name containing this substring (case-insensitively).
     pub name_contains: Option<NameSubstringKey>,
     /// Require the object to have this parameterized or non-static keyword tag.
@@ -2618,7 +2704,7 @@ impl ObjectClause {
             required_counter_kind: None,
             required_counter_min: 0,
             forbidden_counter_kind: None,
-            exact_name: None,
+            name_or_draft: None,
             name_contains: None,
             required_keyword_tag: None,
             forbidden_keyword_tag: None,
@@ -2666,8 +2752,48 @@ impl ObjectClause {
 
     #[must_use]
     pub const fn named(mut self, name: ExactNameKey) -> Self {
-        self.exact_name = Some(name);
+        self.name_or_draft = Some(ExactNameOrDraft::Exact(name));
         self
+    }
+
+    #[must_use]
+    pub const fn exact_name(&self) -> Option<ExactNameKey> {
+        match self.name_or_draft {
+            Some(slot) => slot.as_exact_name(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn draft_or_agenda(&self) -> Option<DraftOrAgendaFilter> {
+        match self.name_or_draft {
+            Some(slot) => slot.as_draft_or_agenda(),
+            None => None,
+        }
+    }
+
+    pub fn set_draft_or_agenda(&mut self, filter: DraftOrAgendaFilter) -> bool {
+        if self.name_or_draft.is_some() {
+            return false;
+        }
+        self.name_or_draft = Some(ExactNameOrDraft::from_draft_or_agenda(filter));
+        true
+    }
+
+    pub fn clear_exact_name(&mut self) {
+        if matches!(self.name_or_draft, Some(ExactNameOrDraft::Exact(_))) {
+            self.name_or_draft = None;
+        }
+    }
+
+    pub fn take_exact_name(&mut self) -> Option<ExactNameKey> {
+        match self.name_or_draft {
+            Some(ExactNameOrDraft::Exact(k)) => {
+                self.name_or_draft = None;
+                Some(k)
+            }
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -3341,7 +3467,7 @@ impl ObjectClause {
         if self.flags.contains(ObjectFilterFlags::NON_HISTORIC) && is_historic {
             return false;
         }
-        if let Some(exact) = self.exact_name
+        if let Some(exact) = self.exact_name()
             && !exact.matches_exact_names(&p.current_names)
         {
             return false;
@@ -5123,7 +5249,7 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
-                || c.exact_name.is_some()
+                || c.name_or_draft.is_some()
                 || c.name_contains.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
@@ -5244,7 +5370,7 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if let Some(exact) = c.exact_name
+            if let Some(exact) = c.exact_name()
                 && !exact.matches_exact_names(&spell.current_names)
             {
                 return false;
@@ -5566,7 +5692,7 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if let Some(exact) = c.exact_name
+            if let Some(exact) = c.exact_name()
                 && !exact.matches_exact_names(&object.current_names)
             {
                 return false;
