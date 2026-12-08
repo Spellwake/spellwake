@@ -556,6 +556,11 @@ impl ConditionExpr {
     pub fn source_is_harnessed() -> Self {
         Self::ge(ValueExpr::SourceState(SourceStateExpr::Harnessed), 1)
     }
+    /// Source permanent is motivated (`Lazier Goblin`).
+    #[must_use]
+    pub fn source_is_motivated() -> Self {
+        Self::ge(ValueExpr::SourceState(SourceStateExpr::Motivated), 1)
+    }
 
     /// Source permanent's entry option index equals `option`.
     #[must_use]
@@ -1324,6 +1329,8 @@ fn controller_selector_uses_source(ctrl: ControllerSelector) -> bool {
             | ControllerSelector::SelfAtMaxSpeed
             | ControllerSelector::EnchantedPlayer
             | ControllerSelector::ChosenPlayer
+            | ControllerSelector::ChallengeDeck
+            | ControllerSelector::ChallengeHeroes
     )
 }
 

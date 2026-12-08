@@ -1214,6 +1214,7 @@ pub(super) fn object_has_keyword_tag(
                 f,
                 FaceUpAbility::Morph(_)
                     | FaceUpAbility::Megamorph(_)
+                    | FaceUpAbility::Negamorph(_)
                     | FaceUpAbility::MorphWithExtra { .. }
                     | FaceUpAbility::VariableX {
                         kind: crate::face_down::FaceDownKind::Morph,
@@ -1449,6 +1450,13 @@ fn matches_world_clause_with_loop(
             ctx.state.attachments.get(&ctx.source),
             Some(TargetRef::Player(seat)) if p.controller == Some(*seat)
         ),
+        ControllerFilter::ChallengeDeck => {
+            ctx.state.challenge_deck_seat.is_some() && p.controller == ctx.state.challenge_deck_seat
+        }
+        ControllerFilter::ChallengeHeroes => ctx
+            .state
+            .challenge_deck_seat
+            .is_some_and(|cd| p.controller.is_some_and(|c| c != cd)),
         ControllerFilter::FirstTargetController
         | ControllerFilter::OtherOpponent
         | ControllerFilter::PlayerToLeft
@@ -1482,6 +1490,11 @@ fn matches_world_clause_with_loop(
             ctx.state.attachments.get(&ctx.source),
             Some(TargetRef::Player(seat)) if p.owner == *seat
         ),
+        ControllerFilter::ChallengeDeck => ctx.state.challenge_deck_seat == Some(p.owner),
+        ControllerFilter::ChallengeHeroes => ctx
+            .state
+            .challenge_deck_seat
+            .is_some_and(|cd| p.owner != cd),
         ControllerFilter::FirstTargetController
         | ControllerFilter::OtherOpponent
         | ControllerFilter::PlayerToLeft
@@ -4900,6 +4913,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             SourceStateExpr::Prepared => i64::from(ctx.state.prepared.contains(&ctx.source)).into(),
             SourceStateExpr::Harnessed => {
                 i64::from(ctx.state.harnessed.contains(&ctx.source)).into()
+            }
+            SourceStateExpr::Motivated => {
+                i64::from(ctx.state.motivated.contains(&ctx.source)).into()
             }
             SourceStateExpr::EntryOptionChosen(expected) => {
                 i64::from(ctx.state.entry_option_choices.get(&ctx.source) == Some(expected)).into()

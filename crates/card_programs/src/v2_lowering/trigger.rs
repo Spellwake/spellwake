@@ -6258,6 +6258,10 @@ fn lower_damage_trigger_recipient(
                 Ok(DamageTriggerRecipient::AnyPlayer)
             }
             v2::PlayerRef::EnchantedPlayer => Ok(DamageTriggerRecipient::EnchantedPlayer),
+            v2::PlayerRef::ChallengeDeck(
+                v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+            ) => Ok(DamageTriggerRecipient::ChallengeHeroes),
+            v2::PlayerRef::ChallengeDeck(_) => Ok(DamageTriggerRecipient::ChallengeDeck),
             v2::PlayerRef::ItsOwner => Ok(DamageTriggerRecipient::SourceOwner),
             v2::PlayerRef::ThatPlayer if in_granted_ability => {
                 Ok(DamageTriggerRecipient::Grantor(None))
@@ -7942,6 +7946,12 @@ fn lower_trigger_player_scope(
         v2::PlayerRef::EnchantedPlayer => Ok(TriggerPlayerScope::EnchantedPlayer),
         v2::PlayerRef::Monarch => Ok(TriggerPlayerScope::Monarch),
         v2::PlayerRef::ChosenPlayer => Ok(TriggerPlayerScope::ChosenPlayer),
+        v2::PlayerRef::ChallengeDeck(
+            v2::ChallengeDeckPlayer::Bosses
+            | v2::ChallengeDeckPlayer::Hydra
+            | v2::ChallengeDeckPlayer::Horde
+            | v2::ChallengeDeckPlayer::Xenagos,
+        ) => Ok(TriggerPlayerScope::ChallengeDeck),
         v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController if is_attachment => {
             Ok(TriggerPlayerScope::AttachedHostController)
         }
@@ -8043,6 +8053,10 @@ fn apply_player_controller_to_filter(
         | v2::PlayerRef::EachOtherPlayer => Ok(filter.opposing()),
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Ok(filter),
         v2::PlayerRef::EnchantedPlayer => Ok(filter.of_enchanted_player()),
+        v2::PlayerRef::ChallengeDeck(
+            v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+        ) => Ok(filter.of_challenge_heroes()),
+        v2::PlayerRef::ChallengeDeck(_) => Ok(filter.of_challenge_deck()),
         _ => Err(LoweringError::Unsupported(
             "v2:trigger-subject-controller-player",
         )),

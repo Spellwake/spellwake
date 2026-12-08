@@ -1303,6 +1303,29 @@ impl EffectWindow {
                 let DecisionReply::Proliferate(selected) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
+                if matches!(
+                    &self.pending_work,
+                    Some(PendingWork::Damage(work)) if work.pending_proliferate.as_ref() == Some(bound)
+                ) {
+                    let revision = self.next_revision(expected)?;
+                    if actor != bound.chooser() {
+                        return Err(EffectError::WrongChooser);
+                    }
+                    let mut next = self.clone();
+                    next.revision = revision;
+                    if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+                        work.pending_proliferate = None;
+                    }
+                    let mut append = RulesJournal::default();
+                    next.proliferate_damage_followup(bound, selected, &mut append)?;
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        append,
+                    );
+                }
                 let revision = self.next_revision(expected)?;
                 if self.proliferate_choice()? != *bound {
                     return Err(EffectError::WrongResolutionFrame);

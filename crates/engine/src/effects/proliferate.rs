@@ -1015,28 +1015,21 @@ impl EffectWindow {
         }
     }
 
-    pub(super) fn proliferate_choice(&self) -> Result<ProliferateChoice, EffectError> {
-        let is_proliferate = matches!(
-            self.current_instruction()?,
-            Instruction::MutatePlayer(spec)
-                if matches!(
-                    spec.op,
-                    crate::toolbox::PlayerMutation::KeywordAction(
-                        crate::toolbox::PlayerKeywordAction::Proliferate
-                    )
-                )
-        );
-        if !is_proliferate {
-            return Err(EffectError::WrongResolutionFrame);
+    pub(super) fn damage_followup_proliferate_choice(
+        &self,
+        chooser: SeatId,
+        domain: BTreeMap<TargetRef, BTreeSet<CounterKind>>,
+    ) -> ProliferateChoice {
+        ProliferateChoice {
+            revision: self.revision,
+            entry: StackEntryId::entry_replacement_creator(),
+            instruction: 0,
+            chooser,
+            domain,
         }
-        let cursor = self
-            .resolution_cursor()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let entry = self
-            .window
-            .resolving()
-            .filter(|entry| entry.id() == cursor.entry)
-            .ok_or(EffectError::WrongResolutionFrame)?;
+    }
+
+    pub(super) fn build_proliferate_domain(&self) -> BTreeMap<TargetRef, BTreeSet<CounterKind>> {
         let mut domain = BTreeMap::new();
         for object in self
             .window
@@ -1067,6 +1060,32 @@ impl EffectWindow {
                 domain.insert(TargetRef::Player(player), counters);
             }
         }
+        domain
+    }
+
+    pub(super) fn proliferate_choice(&self) -> Result<ProliferateChoice, EffectError> {
+        let is_proliferate = matches!(
+            self.current_instruction()?,
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::Proliferate
+                    )
+                )
+        );
+        if !is_proliferate {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        let cursor = self
+            .resolution_cursor()
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let entry = self
+            .window
+            .resolving()
+            .filter(|entry| entry.id() == cursor.entry)
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let domain = self.build_proliferate_domain();
         Ok(ProliferateChoice {
             revision: self.revision,
             entry: entry.id(),
@@ -1186,12 +1205,33 @@ impl EffectWindow {
         self.increase_existing_counters(frame, chosen, false, None, journal)
     }
 
+    pub(super) fn proliferate_damage_followup(
+        &mut self,
+        frame: &ProliferateChoice,
+        chosen: Vec<TargetRef>,
+        journal: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.increase_existing_counters_inner(frame, chosen, false, None, false, journal)
+    }
+
     fn increase_existing_counters(
         &mut self,
         frame: &ProliferateChoice,
         chosen: Vec<TargetRef>,
         double: bool,
         kind_filter: Option<CounterKind>,
+        journal: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.increase_existing_counters_inner(frame, chosen, double, kind_filter, true, journal)
+    }
+
+    fn increase_existing_counters_inner(
+        &mut self,
+        frame: &ProliferateChoice,
+        chosen: Vec<TargetRef>,
+        double: bool,
+        kind_filter: Option<CounterKind>,
+        advance_cursor: bool,
         journal: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let chosen_set = chosen.iter().copied().collect::<BTreeSet<_>>();
@@ -1457,6 +1497,9 @@ impl EffectWindow {
                 Ok(changes)
             },
         )?;
+        if !advance_cursor {
+            return Ok(());
+        }
         if !double
             && let Some(rem) = self.pending_proliferates
             && rem > 1

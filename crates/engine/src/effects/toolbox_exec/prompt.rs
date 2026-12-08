@@ -810,6 +810,7 @@ impl EffectWindow {
             PromptDomain::CardName { nonland_only } => ResolvedPromptDomain::CardName {
                 nonland_only: *nonland_only,
             },
+            PromptDomain::Artist => ResolvedPromptDomain::Artist,
             PromptDomain::Letter { consonants_only } => {
                 let labels = if *consonants_only {
                     crate::toolbox::choice::CONSONANT_LABELS
@@ -1428,6 +1429,22 @@ impl EffectWindow {
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env
                         .bind(spec.bind_to, ExecValue::CardName(pw.label().to_owned()));
+                }
+            }
+            PromptChoiceReply::Artist(artist) => {
+                chosen_count = 1;
+                let normalized = artist.trim().to_ascii_lowercase();
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .eot_chosen_artists
+                        .entry(source.id())
+                        .or_default()
+                        .insert(normalized);
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env.bind(spec.bind_to, ExecValue::CardName(artist));
                 }
             }
             PromptChoiceReply::CardName(name) => {

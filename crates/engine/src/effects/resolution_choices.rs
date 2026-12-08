@@ -1885,6 +1885,7 @@ impl EffectWindow {
                             | crate::toolbox::ObjectStateMarkerOp::SolveCase
                             | crate::toolbox::ObjectStateMarkerOp::SetPrepared
                             | crate::toolbox::ObjectStateMarkerOp::Harness
+                            | crate::toolbox::ObjectStateMarkerOp::Motivate
                             | crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { .. }
                             | crate::toolbox::ObjectStateMarkerOp::UnlockDoor { .. }
                             | crate::toolbox::ObjectStateMarkerOp::PutSticker { .. }

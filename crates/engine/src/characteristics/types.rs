@@ -694,6 +694,8 @@ pub struct ProtectionClause {
     pub mana_value_min: u8,
     /// Inclusive maximum mana value (active only when `FLAG_HAS_MV_MAX` is set in `flags`).
     pub mana_value_max: u8,
+    /// Exact word count in source's name (active only when `FLAG_WORD_COUNT_IN_NAME` is set).
+    pub word_count_in_name: u8,
     /// Packed boolean/tri-state protection predicate flags (`Self::FLAG_*`).
     pub flags: u64,
 }
@@ -733,6 +735,13 @@ impl ProtectionClause {
     pub const FLAG_WITH_ANY_COUNTER: u64 = 1 << 31;
     pub const FLAG_RING_BEARER: u64 = 1 << 32;
     pub const FLAG_ENEMY_COLORED_MULTICOLORED: u64 = 1 << 33;
+    pub const FLAG_BLACK_BORDERS: u64 = 1 << 34;
+    pub const FLAG_WATERMARKS: u64 = 1 << 35;
+    pub const FLAG_EVEN_COLLECTOR_NUMBER: u64 = 1 << 36;
+    pub const FLAG_ODD_COLLECTOR_NUMBER: u64 = 1 << 37;
+    pub const FLAG_DIE_ROLLS: u64 = 1 << 38;
+    pub const FLAG_CHOSEN_ARTIST: u64 = 1 << 39;
+    pub const FLAG_WORD_COUNT_IN_NAME: u64 = 1 << 40;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -798,6 +807,35 @@ pub enum KeywordAbility {
     Skulk,
     /// A creature with power 2 or less cannot block this attacker.
     Daunt,
+    /// Playtest (`Brigid, Who's Seen Some Stuff`): a creature with power 3 or greater cannot block this attacker.
+    Nimble,
+    /// Unfinity (`Jetpack Janitor`, `Aardwolf's Advantage`): has first strike while blocking or being
+    /// blocked by a creature whose name comes after it alphabetically.
+    AlphaStrike,
+    /// Unstable (`Garbage Elemental`): can't be blocked except by creatures with two or more visible
+    /// figures in their art (`PrintingMetadata::art_figure_count >= 2`).
+    ArtMenace,
+    /// Playtest (`Toddler's Rage`, `Oddric, Lunar Marquis`): excess combat damage assigned by this
+    /// blocking creature may be assigned to the attacking creature's controller.
+    Tantrum,
+    /// Playtest (`Phyrexian Seedling`): damage dealt by this creature also causes its controller to
+    /// proliferate that many times before checking for lethal damage.
+    Proliferatelink,
+    /// Unfinity (`Nearby Planet`): this object has every land type in all zones.
+    Rangeling,
+    /// Playtest (`Muraganda Eldrazi`): this creature counts as having no abilities.
+    Deworded,
+    /// Playtest (`Brigid, Who's Seen Some Stuff`): this creature has all printed keyword abilities
+    /// of other creatures its controller controls with thoughtweft.
+    Thoughtweft,
+    /// Unstable (`Blurry Beeble`): can be blocked only if defending player was wearing glasses as it was cast.
+    Blurry,
+    /// Playtest (`Night of the Flying Merfolk`): Saga enters without a lore counter and gains a lore
+    /// counter at the beginning of its controller's end step instead of precombat main phase.
+    BedtimeStory,
+    /// Playtest (`Bear with Set's Mechanic`): during its controller's turn, there is an additional
+    /// combat phase after the first, and only creatures with aggressive may attack during it.
+    Aggressive,
     /// Prevent all damage that would be dealt to this creature while it is attacking.
     Hope,
     /// Damage dealt by this source also causes its controller to create that many 1/1 green Squirrel creature tokens.
@@ -1631,6 +1669,10 @@ pub enum ControllerSelector {
     EntryChosenPermanent,
     /// Permanents controlled by the player chosen for the source permanent/scheme (`entry_player_choices`).
     ChosenPlayer,
+    /// Permanents controlled by the PvE Challenge Deck / Boss team (`challenge_deck_seat`).
+    ChallengeDeck,
+    /// Permanents controlled by the PvE Hero team (players other than `challenge_deck_seat`).
+    ChallengeHeroes,
 }
 
 /// Independent owner predicate on a [`PermanentSelector`] when both controller
@@ -4001,6 +4043,9 @@ impl ObjectCharacteristics {
     /// True when this object has no surviving abilities after layers (CR 113.1 / CR 613.1f).
     #[must_use]
     pub fn has_no_abilities(&self) -> bool {
+        if self.has_keyword(KeywordAbility::Deworded) {
+            return true;
+        }
         self.keywords.is_empty()
             && self.intrinsic_mana.is_empty()
             && !self

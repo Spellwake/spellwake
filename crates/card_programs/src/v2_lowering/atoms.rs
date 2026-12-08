@@ -1381,6 +1381,17 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::Intimidate => Ok(KeywordAbility::Intimidate),
         v2::KeywordKind::Skulk => Ok(KeywordAbility::Skulk),
         v2::KeywordKind::Daunt => Ok(KeywordAbility::Daunt),
+        v2::KeywordKind::Nimble => Ok(KeywordAbility::Nimble),
+        v2::KeywordKind::AlphaStrike => Ok(KeywordAbility::AlphaStrike),
+        v2::KeywordKind::ArtMenace => Ok(KeywordAbility::ArtMenace),
+        v2::KeywordKind::Tantrum => Ok(KeywordAbility::Tantrum),
+        v2::KeywordKind::Proliferatelink => Ok(KeywordAbility::Proliferatelink),
+        v2::KeywordKind::Rangeling => Ok(KeywordAbility::Rangeling),
+        v2::KeywordKind::Deworded => Ok(KeywordAbility::Deworded),
+        v2::KeywordKind::Thoughtweft => Ok(KeywordAbility::Thoughtweft),
+        v2::KeywordKind::Blurry => Ok(KeywordAbility::Blurry),
+        v2::KeywordKind::BedtimeStory => Ok(KeywordAbility::BedtimeStory),
+        v2::KeywordKind::Aggressive => Ok(KeywordAbility::Aggressive),
         v2::KeywordKind::Hope => Ok(KeywordAbility::Hope),
         v2::KeywordKind::Squirrellink => Ok(KeywordAbility::Squirrellink),
         v2::KeywordKind::Knightlifelink => Ok(KeywordAbility::Knightlifelink),
@@ -2897,6 +2908,9 @@ pub(crate) fn lower_affected_players(
         v2::PlayerRef::EachOpponent => Ok(AffectedPlayers::EachOpponent),
         v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
         v2::PlayerRef::YourTeam => Ok(AffectedPlayers::YourTeam),
+        v2::PlayerRef::ChallengeDeck(
+            v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+        ) => Ok(AffectedPlayers::OpponentsOf(ResolvingPlayer::ChallengeDeck)),
         v2::PlayerRef::ItsControllersOpponents => Ok(AffectedPlayers::OpponentsOf(
             lower_resolving_player(v2::PlayerRef::ItsController, acc, ctx)?,
         )),
@@ -4197,6 +4211,14 @@ pub(crate) fn lower_zone_dest(
                         "v2:zone-dest:ambiguous-bf-controller",
                     ));
                 }
+                v2::ZoneOwner::ChallengeDeck(
+                    v2::ChallengeDeckPlayer::Bosses
+                    | v2::ChallengeDeckPlayer::Hydra
+                    | v2::ChallengeDeckPlayer::Horde
+                    | v2::ChallengeDeckPlayer::Xenagos,
+                ) => ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::ChallengeDeck,
+                ))),
                 v2::ZoneOwner::ThoseOpponents
                 | v2::ZoneOwner::ThosePlayers
                 | v2::ZoneOwner::TargetPlayers(_)

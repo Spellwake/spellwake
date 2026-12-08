@@ -44,6 +44,8 @@ pub(crate) struct CastCopySource {
     traits: CopiableSpellTraits,
     pub(crate) copy_exceptions: Option<Box<crate::program::CopyExceptions>>,
     pub(crate) prior_spells: RulesInteger,
+    /// Distinct mana values among other spells and lands played by the caster earlier this turn.
+    pub(crate) prior_distinct_mana_values: RulesInteger,
 }
 impl CastCopySource {
     pub(crate) fn replicated(&self, index: usize) -> RulesInteger {
@@ -319,6 +321,11 @@ impl EffectWindow {
             Some(StackPayload::Instructions(p)) => Some(p),
             _ => None,
         };
+        let prior_distinct_mana_values = self
+            .cast_history
+            .as_ref()
+            .and_then(|h| h.played_mana_values.get(&entry.controller()))
+            .map_or_else(|| 0.into(), |s| RulesInteger::from(s.len() as i64));
         Ok(CastCopySource {
             mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
@@ -351,6 +358,7 @@ impl EffectWindow {
             traits,
             copy_exceptions: None,
             prior_spells,
+            prior_distinct_mana_values,
         })
     }
     /// Collect each printed target occurrence in order. The final target plan is
@@ -1085,6 +1093,7 @@ impl EffectWindow {
                 | CastCopyKeyword::Casualty => 1.into(),
                 CastCopyKeyword::OfferCopyToOtherPlayers => 0.into(),
                 CastCopyKeyword::Storm => captured.prior_spells.clone(),
+                CastCopyKeyword::Coststorm => captured.prior_distinct_mana_values.clone(),
                 CastCopyKeyword::Gravestorm => self
                     .cast_history
                     .as_ref()

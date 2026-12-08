@@ -518,7 +518,7 @@ impl EffectWindow {
             if chooser != actor || !eligible(source) {
                 continue;
             }
-            let recipients = blocker
+            let mut recipients = blocker
                 .attackers()
                 .iter()
                 .filter_map(|id| combat.attacker(*id))
@@ -554,15 +554,100 @@ impl EffectWindow {
                 blocker_pt.derived.power.clone()
             };
             if power.is_positive() {
-                domains.push(DamageAssignmentDomain::new(
-                    source.object(),
-                    power,
-                    recipients,
-                ));
+                if blocker_view.has_keyword(KeywordAbility::Tantrum) {
+                    let has_deathtouch = blocker_view.has_keyword(KeywordAbility::Deathtouch);
+                    let mut lethal = BTreeMap::new();
+                    for attacker_id in blocker.attackers() {
+                        let Some(atk_row) = combat.attacker(*attacker_id) else {
+                            continue;
+                        };
+                        if !self.current_damage_combatant(evaluated, atk_row.combatant()) {
+                            continue;
+                        }
+                        if let Some(atk_view) = evaluated.get(*attacker_id)
+                            && let Some(threshold) = evaluated.lethal_damage_threshold(atk_view)
+                        {
+                            let req = if has_deathtouch {
+                                RulesInteger::from(1)
+                            } else {
+                                let marked = self
+                                    .damage
+                                    .get(attacker_id)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into());
+                                threshold.minus(&marked).max(0.into())
+                            };
+                            lethal.insert(*attacker_id, req);
+                        }
+                        let atk_ctrl = DamageRecipient::Player(atk_row.combatant().controller());
+                        if !recipients.contains(&atk_ctrl) {
+                            recipients.push(atk_ctrl);
+                        }
+                    }
+                    domains.push(
+                        DamageAssignmentDomain::new(source.object(), power, recipients)
+                            .with_trample_lethal(lethal),
+                    );
+                } else {
+                    domains.push(DamageAssignmentDomain::new(
+                        source.object(),
+                        power,
+                        recipients,
+                    ));
+                }
             }
         }
         domains.sort_by_key(DamageAssignmentDomain::source);
         Ok(domains)
+    }
+
+    /// Returns `true` if `view` participates in the first-strike combat damage step (FirstStrike,
+    /// DoubleStrike, TripleStrike, or AlphaStrike while blocking/blocked by a creature whose name
+    /// comes after it alphabetically).
+    fn has_effective_first_strike(
+        combat: &crate::combat::CombatState,
+        evaluated: &EvaluatedCharacteristics,
+        view: &ObjectCharacteristics,
+        object_id: ObjectId,
+    ) -> bool {
+        if view.has_keyword(KeywordAbility::FirstStrike)
+            || view.has_keyword(KeywordAbility::DoubleStrike)
+            || view.has_keyword(KeywordAbility::TripleStrike)
+        {
+            return true;
+        }
+        if !view.has_keyword(KeywordAbility::AlphaStrike) {
+            return false;
+        }
+        let Some(self_name) = view
+            .current_names
+            .iter()
+            .next()
+            .map(|n| n.as_str().to_ascii_lowercase())
+        else {
+            return false;
+        };
+        let comes_after = |other_id: ObjectId| {
+            evaluated.get(other_id).is_some_and(|other| {
+                other
+                    .current_names
+                    .iter()
+                    .any(|n| n.as_str().to_ascii_lowercase() > self_name)
+            })
+        };
+        if combat.attacker(object_id).is_some()
+            && combat
+                .blockers()
+                .any(|b| b.attackers().contains(&object_id) && comes_after(b.combatant().object()))
+        {
+            return true;
+        }
+        if let Some(b) = combat.blocker(object_id)
+            && b.attackers().iter().any(|&aid| comes_after(aid))
+        {
+            return true;
+        }
+        false
     }
 
     pub(super) fn require_damage_work(&self, turn: &TurnScheduler) -> Result<(), EffectError> {
@@ -608,9 +693,12 @@ impl EffectWindow {
                     .any(|source| {
                         next.current_damage_combatant(&evaluated_pre, source)
                             && evaluated_pre.get(source.object()).is_some_and(|view| {
-                                view.has_keyword(KeywordAbility::FirstStrike)
-                                    || view.has_keyword(KeywordAbility::DoubleStrike)
-                                    || view.has_keyword(KeywordAbility::TripleStrike)
+                                Self::has_effective_first_strike(
+                                    combat,
+                                    &evaluated_pre,
+                                    view,
+                                    source.object(),
+                                )
                             })
                     });
             let mut combatants = Vec::new();
@@ -623,9 +711,7 @@ impl EffectWindow {
                     continue;
                 };
                 if any_first_strike
-                    && !view.has_keyword(KeywordAbility::FirstStrike)
-                    && !view.has_keyword(KeywordAbility::DoubleStrike)
-                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                    && !Self::has_effective_first_strike(combat, &evaluated_pre, view, c.object())
                 {
                     continue;
                 }
@@ -682,9 +768,7 @@ impl EffectWindow {
                     continue;
                 };
                 if any_first_strike
-                    && !view.has_keyword(KeywordAbility::FirstStrike)
-                    && !view.has_keyword(KeywordAbility::DoubleStrike)
-                    && !view.has_keyword(KeywordAbility::TripleStrike)
+                    && !Self::has_effective_first_strike(combat, &evaluated_pre, view, c.object())
                 {
                     continue;
                 }
@@ -741,9 +825,12 @@ impl EffectWindow {
                     .filter(|&source| {
                         next.current_damage_combatant(&evaluated, source)
                             && evaluated.get(source.object()).is_some_and(|view| {
-                                view.has_keyword(KeywordAbility::FirstStrike)
-                                    || view.has_keyword(KeywordAbility::DoubleStrike)
-                                    || view.has_keyword(KeywordAbility::TripleStrike)
+                                Self::has_effective_first_strike(
+                                    combat,
+                                    &evaluated,
+                                    view,
+                                    source.object(),
+                                )
                             })
                     })
                     .map(|source| (source.object(), source))

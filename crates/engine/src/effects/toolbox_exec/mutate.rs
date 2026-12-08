@@ -2904,6 +2904,20 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::Motivate) => {
+                for &id in &selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                        && self.characteristics.motivated.insert(id)
+                    {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearGoaded) => {
                 for &id in &selected {
                     let removed = self.goaded.remove(&id).is_some()

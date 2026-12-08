@@ -1566,6 +1566,11 @@ impl EffectWindow {
                 for kw in &mod_ext.remove_keywords {
                     program.printed_keywords.remove(kw);
                 }
+                if !mod_ext.remove_triggered.is_empty() {
+                    program
+                        .triggered
+                        .retain(|tr| !mod_ext.remove_triggered.contains(&tr.id));
+                }
                 if mod_ext
                     .remove_keyword_tags
                     .contains(&crate::program::KeywordTag::Soulbond)

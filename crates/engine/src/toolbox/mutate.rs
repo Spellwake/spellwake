@@ -46,6 +46,8 @@ pub struct TokenCopyModification {
     pub remove_keywords: BTreeSet<KeywordAbility>,
     /// Non-static keyword tags stripped by the copy exception (e.g., Soulbond).
     pub remove_keyword_tags: BTreeSet<crate::program::KeywordTag>,
+    /// Specific triggered ability IDs stripped by the copy exception (e.g., Reflect).
+    pub remove_triggered: BTreeSet<crate::program::TriggeredAbilityId>,
     /// Copiable starting loyalty override (e.g., Jace, Mirror Mage).
     pub override_starting_loyalty: Option<RulesInteger>,
     /// Optional dynamic P/T transform relative to the copied object's P/T (e.g., Saw in Half).
@@ -357,6 +359,8 @@ pub enum ObjectStateMarkerOp {
     SetPrepared,
     /// Mark each selected battlefield permanent harnessed (CR 701.64).
     Harness,
+    /// Mark each selected battlefield permanent motivated (`Lazier Goblin`).
+    Motivate,
     /// Mark each selected permanent saddled until cleanup (CR 702.171).
     BecomeSaddled,
     /// Clear the prepared state on each selected permanent.
@@ -611,6 +615,7 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::Harness
+                | ObjectStateMarkerOp::Motivate
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded
@@ -776,6 +781,7 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::Harness
+                | ObjectStateMarkerOp::Motivate
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded

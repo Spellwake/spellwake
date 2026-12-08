@@ -989,9 +989,26 @@ impl EffectWindow {
                     .characteristics
                     .combat_phases_this_turn
                     .saturating_add(1);
+                next.characteristics.current_combat_aggressive_only =
+                    std::mem::take(&mut next.characteristics.aggressive_only_next_combat);
             }
             if position.step == Step::EndCombat {
                 next.characteristics.finish_current_combat();
+                next.characteristics.current_combat_aggressive_only = false;
+                if next.characteristics.combat_phases_this_turn == 1 {
+                    let current = next.evaluated_characteristics()?;
+                    let has_aggressive = current.objects.values().any(|p| {
+                        p.zone == ObjectZone::Battlefield
+                            && p.controller == Some(active)
+                            && p.is_creature()
+                            && p.has_keyword(KeywordAbility::Aggressive)
+                    });
+                    if has_aggressive {
+                        next.additional_combats_no_main =
+                            next.additional_combats_no_main.saturating_add(1);
+                        next.characteristics.aggressive_only_next_combat = true;
+                    }
+                }
             }
             if position.step == Step::PrecombatMain {
                 let current = next.evaluated_characteristics()?;
@@ -999,6 +1016,24 @@ impl EffectWindow {
                     if permanent.zone == ObjectZone::Battlefield
                         && permanent.controller == Some(active)
                         && permanent.final_saga_chapter().is_some()
+                        && !permanent.has_keyword(KeywordAbility::BedtimeStory)
+                    {
+                        let count = next
+                            .characteristics
+                            .lore
+                            .entry(id)
+                            .or_insert_with(|| 0.into());
+                        *count = count.plus(&1.into());
+                    }
+                }
+            }
+            if position.step == Step::End {
+                let current = next.evaluated_characteristics()?;
+                for (&id, permanent) in &current.objects {
+                    if permanent.zone == ObjectZone::Battlefield
+                        && permanent.controller == Some(active)
+                        && permanent.final_saga_chapter().is_some()
+                        && permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
                         let count = next
                             .characteristics

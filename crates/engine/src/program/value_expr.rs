@@ -289,6 +289,8 @@ pub enum SourceStateExpr {
     Prepared,
     /// `1` if the source permanent is currently harnessed (CR 701.64), else `0`.
     Harnessed,
+    /// `1` if the source permanent's Motivate cost has been paid, else `0`.
+    Motivated,
     /// `1` if entry option index `u8` was chosen as the ability source entered, else `0`.
     EntryOptionChosen(u8),
     /// `1` if the ability source is goaded, else `0`.

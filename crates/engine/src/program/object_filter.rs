@@ -37,6 +37,8 @@ impl CardTypeMask {
     pub const CONSPIRACY: Self = Self(1 << 14);
     pub const DUNGEON: Self = Self(1 << 15);
     pub const HELPER_CARD: Self = Self(1 << 16);
+    pub const BOSS: Self = Self(1 << 17);
+    pub const EVENT: Self = Self(1 << 18);
     /// Every permanent card type (artifact, battle, creature, enchantment, land, planeswalker).
     pub const PERMANENT: Self = Self(
         Self::BATTLE.0
@@ -68,6 +70,8 @@ impl CardTypeMask {
             CardType::Conspiracy => Self::CONSPIRACY,
             CardType::Dungeon => Self::DUNGEON,
             CardType::HelperCard => Self::HELPER_CARD,
+            CardType::Boss => Self::BOSS,
+            CardType::Event => Self::EVENT,
         }
     }
 
@@ -863,6 +867,10 @@ pub enum ControllerFilter {
     /// Controlled by a player on the acting/resolving player's team (CR 102.3 / CR 805.2).
     /// In non-team games, equivalent to `You`.
     YourTeam,
+    /// Controlled (or owned) by the PvE Challenge Deck / Boss team (`challenge_deck_seat`).
+    ChallengeDeck,
+    /// Controlled (or owned) by a player on the PvE Hero team (any seat != `challenge_deck_seat`).
+    ChallengeHeroes,
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -2795,6 +2803,18 @@ impl ObjectClause {
     }
 
     #[must_use]
+    pub const fn of_challenge_deck(mut self) -> Self {
+        self.controller = ControllerFilter::ChallengeDeck;
+        self
+    }
+
+    #[must_use]
+    pub const fn of_challenge_heroes(mut self) -> Self {
+        self.controller = ControllerFilter::ChallengeHeroes;
+        self
+    }
+
+    #[must_use]
     pub const fn opposing(mut self) -> Self {
         self.controller = ControllerFilter::Opponent;
         self
@@ -3993,6 +4013,16 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn of_challenge_deck(self) -> Self {
+        map_const_clauses!(self, of_challenge_deck)
+    }
+
+    #[must_use]
+    pub const fn of_challenge_heroes(self) -> Self {
+        map_const_clauses!(self, of_challenge_heroes)
+    }
+
+    #[must_use]
     pub const fn opposing(self) -> Self {
         map_const_clauses!(self, opposing)
     }
@@ -4512,11 +4542,15 @@ impl ObjectFilter {
                 ControllerFilter::RelatedPlayer
                     | ControllerFilter::OpponentOf(None)
                     | ControllerFilter::OtherOpponent
+                    | ControllerFilter::ChallengeDeck
+                    | ControllerFilter::ChallengeHeroes
             ) || matches!(
                 c.owner,
                 ControllerFilter::RelatedPlayer
                     | ControllerFilter::OpponentOf(None)
                     | ControllerFilter::OtherOpponent
+                    | ControllerFilter::ChallengeDeck
+                    | ControllerFilter::ChallengeHeroes
             ) || c
                 .flags
                 .contains(ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL)
@@ -5354,7 +5388,10 @@ impl ObjectFilter {
                 ControllerFilter::OpponentOf(Some(seat)) => {
                     object.object.controller().is_some_and(|cand| cand != seat)
                 }
-                ControllerFilter::OpponentOf(None) | ControllerFilter::OtherOpponent => false,
+                ControllerFilter::OpponentOf(None)
+                | ControllerFilter::OtherOpponent
+                | ControllerFilter::ChallengeDeck
+                | ControllerFilter::ChallengeHeroes => false,
             };
             if !controller_ok {
                 return false;
@@ -5386,7 +5423,10 @@ impl ObjectFilter {
                 ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
                 ControllerFilter::OpponentOf(Some(seat)) => object.object.owner() != seat,
-                ControllerFilter::OpponentOf(None) | ControllerFilter::OtherOpponent => false,
+                ControllerFilter::OpponentOf(None)
+                | ControllerFilter::OtherOpponent
+                | ControllerFilter::ChallengeDeck
+                | ControllerFilter::ChallengeHeroes => false,
             };
             if !owner_ok {
                 return false;

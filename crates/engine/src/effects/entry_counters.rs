@@ -2416,6 +2416,7 @@ impl EffectWindow {
         let multiplier = controlled_counter_multiplier(&previous.evaluated, controller);
         if let Some(current) = self.current_characteristics(object)?
             && let Some(last) = current.final_saga_chapter()
+            && !current.has_keyword(KeywordAbility::BedtimeStory)
         {
             let own_read_ahead = matches!(
                 current.abilities.entry_tap,

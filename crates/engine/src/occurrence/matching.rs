@@ -802,6 +802,14 @@ pub(super) fn matches_evaluated_permanent(
             }
             crate::program::ControllerFilter::OpponentOf(None)
             | crate::program::ControllerFilter::OtherOpponent => false,
+            crate::program::ControllerFilter::ChallengeDeck => {
+                after.characteristics.challenge_deck_seat.is_some()
+                    && candidate.controller == after.characteristics.challenge_deck_seat
+            }
+            crate::program::ControllerFilter::ChallengeHeroes => after
+                .characteristics
+                .challenge_deck_seat
+                .is_some_and(|cd| candidate.controller.is_some_and(|c| c != cd)),
         };
         if !controller_ok {
             return false;
@@ -835,6 +843,13 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate.owner != seat,
             crate::program::ControllerFilter::OpponentOf(None)
             | crate::program::ControllerFilter::OtherOpponent => false,
+            crate::program::ControllerFilter::ChallengeDeck => {
+                after.characteristics.challenge_deck_seat == Some(candidate.owner)
+            }
+            crate::program::ControllerFilter::ChallengeHeroes => after
+                .characteristics
+                .challenge_deck_seat
+                .is_some_and(|cd| candidate.owner != cd),
         };
         if !owner_ok {
             return false;
@@ -1901,7 +1916,9 @@ pub(super) fn match_trigger_event(
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
                 | DamageTriggerRecipient::Controller
-                | DamageTriggerRecipient::EnchantedPlayer => false,
+                | DamageTriggerRecipient::EnchantedPlayer
+                | DamageTriggerRecipient::ChallengeDeck
+                | DamageTriggerRecipient::ChallengeHeroes => false,
             };
             if rec_ok
                 && let DamageRecipient::Creature(id)
@@ -4894,6 +4911,41 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                DamageTriggerRecipient::ChallengeDeck => {
+                    if let DamageRecipient::Player(player) = damage.target
+                        && after.characteristics.challenge_deck_seat == Some(player)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(player),
+                            related: TriggerRelated::SubtypeCombatDamage {
+                                creature: dealer,
+                                player,
+                                attempt: damage.attempt,
+                                amount: damage.amount.clone(),
+                            },
+                        });
+                    }
+                }
+                DamageTriggerRecipient::ChallengeHeroes => {
+                    if let DamageRecipient::Player(player) = damage.target
+                        && after
+                            .characteristics
+                            .challenge_deck_seat
+                            .is_some_and(|cd| cd != player)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(player),
+                            related: TriggerRelated::SubtypeCombatDamage {
+                                creature: dealer,
+                                player,
+                                attempt: damage.attempt,
+                                amount: damage.amount.clone(),
+                            },
+                        });
+                    }
+                }
                 DamageTriggerRecipient::Creature => {
                     if let DamageRecipient::Creature(creature) = damage.target
                         && let Some(player) =
@@ -5463,6 +5515,19 @@ pub(super) fn match_trigger_event(
                     damage.target,
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
+                ),
+                DamageTriggerRecipient::ChallengeDeck => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p)
+                        if after.characteristics.challenge_deck_seat == Some(p)
+                ),
+                DamageTriggerRecipient::ChallengeHeroes => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p)
+                        if after
+                            .characteristics
+                            .challenge_deck_seat
+                            .is_some_and(|cd| cd != p)
                 ),
                 DamageTriggerRecipient::Creature => {
                     matches!(damage.target, DamageRecipient::Creature(_))
@@ -7709,6 +7774,19 @@ pub(super) fn match_trigger_event(
                     damage.target,
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
+                ),
+                DamageTriggerRecipient::ChallengeDeck => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p)
+                        if after.characteristics.challenge_deck_seat == Some(p)
+                ),
+                DamageTriggerRecipient::ChallengeHeroes => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p)
+                        if after
+                            .characteristics
+                            .challenge_deck_seat
+                            .is_some_and(|cd| cd != p)
                 ),
                 DamageTriggerRecipient::Creature => {
                     matches!(damage.target, DamageRecipient::Creature(_))

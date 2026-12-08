@@ -117,6 +117,8 @@ pub enum PromptDomain {
     },
     /// Choose a card name (optionally nonland only).
     CardName { nonland_only: bool },
+    /// Choose an artist name (e.g. Fascist Art Director).
+    Artist,
     /// Partition all objects from `query` into `pile_count` disjoint piles (e.g. Fact or Fiction,
     /// Raging River, Space Beleren).
     Partition {
@@ -346,6 +348,7 @@ impl PromptDomain {
             | Self::CardType { .. }
             | Self::Subtype { .. }
             | Self::CardName { .. }
+            | Self::Artist
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
@@ -448,6 +451,7 @@ impl PromptDomain {
             Self::Color { .. }
             | Self::CardType { .. }
             | Self::CardName { .. }
+            | Self::Artist
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::YesNo { .. }
@@ -923,6 +927,7 @@ pub enum ResolvedPromptDomain {
     CardName {
         nonland_only: bool,
     },
+    Artist,
     Partition {
         candidates: Vec<ObjectId>,
         pile_count: u8,
@@ -971,6 +976,7 @@ pub enum PromptChoiceReply {
     BasicLandType(LandType),
     PlaneswalkerType(PlaneswalkerSubtype),
     CardName(String),
+    Artist(String),
     Partition(Vec<Vec<ObjectId>>),
     Distribution(std::collections::BTreeMap<ObjectId, u16>),
     Text(String),
@@ -1109,6 +1115,12 @@ pub fn validate_prompt_reply(
         }
         (ResolvedPromptDomain::CardName { .. }, PromptChoiceReply::CardName(name)) => {
             if name.trim().is_empty() {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            Ok(())
+        }
+        (ResolvedPromptDomain::Artist, PromptChoiceReply::Artist(artist)) => {
+            if artist.trim().is_empty() {
                 return Err(EffectError::SelectionOutsideDomain);
             }
             Ok(())
