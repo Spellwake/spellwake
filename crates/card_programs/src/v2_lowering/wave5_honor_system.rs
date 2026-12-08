@@ -1610,6 +1610,15 @@ pub(crate) fn lower_wave5_effect(
             kind,
         } => {
             ctx.require_tabletop_honor_system()?;
+            if matches!(opponent, v2::PlayerRef::ItsController) && !acc.target_set {
+                acc.register_target(
+                    BodyTarget::Object {
+                        zone: spellwake_engine::program::TargetZone::Battlefield,
+                        filter: EngineObjectFilter::creature(),
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+            }
             let ps = atoms::lower_player_ref(*challenger, acc, ctx)?;
             let opp = atoms::lower_player_ref(*opponent, acc, ctx)?;
             let slot = ctx.alloc_binding()?;
@@ -1785,9 +1794,31 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
-        v2::Effect::LaudObjectToOutsidePeople { player, .. } => {
+        v2::Effect::LaudObjectToOutsidePeople { player, filter } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let ef = filter::lower_object_filter(filter, ctx)?;
+            let obj_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(QueryZone::Battlefield, ef),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: obj_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.last_moved_binding = Some(obj_slot);
             emit_honor_number(ps, 0, 99, acc, ctx)?;
             Ok(())
         }
@@ -2166,18 +2197,43 @@ pub(crate) fn lower_wave5_effect(
         v2::Effect::GuessTruthValue { guesser } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*guesser, acc, ctx)?;
-            emit_honor_yes_no(
+            let slot = emit_honor_yes_no(
                 ps,
                 "Did you guess the statement's truth value correctly?",
                 acc,
                 ctx,
             )?;
+            ctx.last_guess_binding = Some(slot);
             Ok(())
         }
 
         v2::Effect::SayFlavorTextFromHand { player } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let card_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(
+                        QueryZone::Hand(Box::new(ps.clone())),
+                        EngineObjectFilter::any(),
+                    ),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: true,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: card_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            ctx.last_moved_binding = Some(card_slot);
             emit_honor_yes_no(ps, "Say the flavor text on a card in your hand", acc, ctx)?;
             Ok(())
         }
@@ -2197,12 +2253,13 @@ pub(crate) fn lower_wave5_effect(
         v2::Effect::GuessCardAttribute { guesser, attribute } => {
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*guesser, acc, ctx)?;
-            emit_honor_yes_no(
+            let slot = emit_honor_yes_no(
                 ps,
                 format!("Did the opponent guess the card's {attribute:?} correctly?"),
                 acc,
                 ctx,
             )?;
+            ctx.last_guess_binding = Some(slot);
             Ok(())
         }
 
@@ -2260,11 +2317,35 @@ pub(crate) fn lower_wave5_effect(
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
             emit_honor_text(
-                ps,
+                ps.clone(),
                 format!("Choose a {kind:?} you own from outside the game"),
                 acc,
                 ctx,
             )?;
+            let obj_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(
+                        QueryZone::OutsideTheGame(Box::new(ps)),
+                        EngineObjectFilter::any(),
+                    ),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: obj_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            ctx.last_moved_binding = Some(obj_slot);
             Ok(())
         }
 
@@ -2320,11 +2401,35 @@ pub(crate) fn lower_wave5_effect(
             ctx.require_tabletop_honor_system()?;
             let ps = atoms::lower_player_ref(*player, acc, ctx)?;
             emit_honor_text(
-                ps,
+                ps.clone(),
                 "Open a sealed Magic booster pack and record the selected card(s)",
                 acc,
                 ctx,
             )?;
+            let pack_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(
+                        QueryZone::OutsideTheGame(Box::new(ps)),
+                        EngineObjectFilter::any(),
+                    ),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(15)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: pack_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            ctx.last_moved_binding = Some(pack_slot);
             Ok(())
         }
 
@@ -2656,14 +2761,23 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
+        v2::Effect::WriteObjectCreatureTypeOnBuddyList => {
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::WriteTriggerSubjectTypeOnBuddyList,
+            ))));
+            Ok(())
+        }
+
         v2::Effect::ChooseMagicSet => {
             ctx.require_tabletop_honor_system()?;
-            emit_honor_text(
+            let slot = emit_honor_text(
                 PlayerSelector::Resolving(ResolvingPlayer::Controller),
                 "Choose a Magic set",
                 acc,
                 ctx,
             )?;
+            ctx.bindings.last_chosen_text = Some(slot);
             Ok(())
         }
 

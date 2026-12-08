@@ -6935,11 +6935,11 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::ThoseTokens => Err(LoweringError::Unsupported(
             "v2:stage4c:subject:those-tokens",
         )),
+        v2::AnaphoraRef::EachCreatureInThatBand => Ok(ObjectQuery::TriggerSubject),
         v2::AnaphoraRef::ThisAbility
         | v2::AnaphoraRef::SecondPermanent
         | v2::AnaphoraRef::MovedCounter
         | v2::AnaphoraRef::EnchantedLibrary
-        | v2::AnaphoraRef::EachCreatureInThatBand
         | v2::AnaphoraRef::OneOfEnchantedObjects
         | v2::AnaphoraRef::OtherEnchantedObject => {
             Err(LoweringError::Unsupported("v2:wave6:subject:this-ability"))
@@ -7397,6 +7397,31 @@ fn lower_group_filter_to_query(
                 filter: Box::new(ef),
             });
         }
+    }
+
+    if filter
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::InSectorOfChoice))
+    {
+        let sector_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(
+            spellwake_engine::toolbox::PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: spellwake_engine::toolbox::PromptDomain::labeled_option(vec![
+                    "Alpha".to_owned(),
+                    "Beta".to_owned(),
+                    "Gamma".to_owned(),
+                ]),
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                bind_to: sector_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            },
+        )));
+        ctx.bindings.last_chosen_sector = Some(sector_slot);
     }
 
     let obj_filter = lower_object_filter_resolving_attached_target(filter, acc, ctx)?;

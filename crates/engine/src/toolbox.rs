@@ -24,7 +24,8 @@ pub mod zone_op;
 
 pub use choice::{
     ChoiceCategory, ChoiceRecord, PromptChoiceFrame, PromptChoiceReply, PromptChoiceSpec,
-    PromptDomain, ResolvedPromptDomain, SubtypeChoiceKind, validate_prompt_reply,
+    PromptDomain, ResolvedPromptDomain, SubtypeChoiceKind, validate_prompt_domain_reply,
+    validate_prompt_reply,
 };
 pub use continuous::{ApplyContinuousSpec, ContinuousPayload};
 pub use env::{BindingId, ExecEnv, ExecValue, ObjectSnapshot};

@@ -4621,6 +4621,10 @@ fn matches_world_clause_with_loop(
                 .last_physical_flip_touched
                 .get(&ctx.source)
                 .is_some_and(|touched| touched.contains(&id)),
+            other => {
+                ctx.state
+                    .matches_extended_draft_filter(other, p, Some(ctx.source), None, None)
+            }
         };
         if !matched {
             return false;
@@ -7751,6 +7755,24 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 i64::from(total).into()
             }
             PlayerStatExpr::DieRollResultNotStoredOnSource => 0.into(),
+            PlayerStatExpr::NotedLetterNotAlreadyNoted(_) => 0.into(),
+            PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => ctx
+                .trigger_subject
+                .and_then(|tid| ctx.objects.get(&tid))
+                .map_or(0.into(), |obj| {
+                    let on_list = obj.current_creature_subtypes.iter().any(|&ct| {
+                        ctx.state
+                            .ext
+                            .buddy_list
+                            .get(&ctx.controller)
+                            .is_some_and(|set| set.contains(&ct))
+                    });
+                    i64::from(on_list).into()
+                }),
+            PlayerStatExpr::ObjectVisibleToOpponents => {
+                i64::from(!ctx.state.ext.tabletop_hidden_objects.contains(&ctx.source)).into()
+            }
+            PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _) => 0.into(),
             PlayerStatExpr::ObjectPrintingPredicate { subject, predicate } => {
                 let obj_id = match subject {
                     ValueObjectRef::AbilitySource | ValueObjectRef::TriggerSource => {
@@ -8777,6 +8799,10 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             | PlayerStatExpr::TabletopPlayerCount { .. }
             | PlayerStatExpr::FoldsOnNamedPermanent(_)
             | PlayerStatExpr::DieRollResultNotStoredOnSource
+            | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+            | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+            | PlayerStatExpr::ObjectVisibleToOpponents
+            | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
             | PlayerStatExpr::ObjectPrintingPredicate { .. }
             | PlayerStatExpr::CountWatermarkAmongControlled { .. }
             | PlayerStatExpr::ControlDistinctCreatureTypesFromList { .. }
@@ -11421,6 +11447,7 @@ pub(crate) fn matches_selector_extra_filter(
                     .last_physical_flip_touched
                     .get(&source)
                     .is_some_and(|touched| touched.contains(&id)),
+                other => st.matches_extended_draft_filter(other, p, Some(source), None, None),
             });
             if !matched {
                 return false;

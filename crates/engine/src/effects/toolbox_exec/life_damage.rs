@@ -3124,6 +3124,53 @@ impl EffectWindow {
                 }
                 return self.execute_add_mana(ctx, entry, index, recipient, yield_kind);
             }
+            PlayerMutation::WriteTriggerSubjectTypeOnBuddyList => {
+                let subj_id = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|c| c.subject_object_id());
+                if let Some(oid) = subj_id {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let types: Vec<_> = evaluated
+                        .objects
+                        .get(&oid)
+                        .map(|o| o.current_creature_subtypes.iter().copied().collect())
+                        .unwrap_or_default();
+                    for &seat in &seats {
+                        if let Some(&ct) = types
+                            .iter()
+                            .find(|&&ct| !self.is_on_buddy_list(seat, ct))
+                            .or_else(|| types.first())
+                        {
+                            self.add_buddy_list_type(seat, ct);
+                        }
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::RecordNotedLetterFromSlot(slot) => {
+                let src = match entry.kind() {
+                    StackKind::CardSpell(id) => Some(*id),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
+                };
+                let letter = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.option_index(*slot))
+                    .and_then(|idx| {
+                        crate::toolbox::choice::ALL_LETTER_LABELS
+                            .get(usize::from(idx))
+                            .and_then(|l| l.as_bytes().first().copied())
+                    });
+                if let (Some(src_id), Some(ch)) = (src, letter) {
+                    self.record_noted_letter(src_id, ch);
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::EmptyManaPool => {
                 const MANA_TAGS: [(crate::mana::ManaType, &str); 6] = [
                     (crate::mana::ManaType::White, "mana_lost_W"),

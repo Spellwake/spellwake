@@ -256,6 +256,7 @@ impl EntryTap {
 pub enum LandType {
     Cave,
     Desert,
+    Dimension,
     Forest,
     Gate,
     Island,
@@ -274,9 +275,10 @@ pub enum LandType {
 }
 impl LandType {
     /// Exhaustive deterministic domain, independent of any card catalogue.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Cave,
         Self::Desert,
+        Self::Dimension,
         Self::Forest,
         Self::Gate,
         Self::Island,
@@ -306,6 +308,7 @@ impl LandType {
         match self {
             Self::Cave => "Cave",
             Self::Desert => "Desert",
+            Self::Dimension => "Dimension",
             Self::Forest => "Forest",
             Self::Gate => "Gate",
             Self::Island => "Island",
@@ -350,6 +353,7 @@ impl LandType {
             Self::Forest => Some(BasicLandType::Forest),
             Self::Cave
             | Self::Desert
+            | Self::Dimension
             | Self::Gate
             | Self::Lair
             | Self::Locus

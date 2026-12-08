@@ -944,6 +944,10 @@ pub enum PlayerMutation {
     AddMana(EffectManaYield),
     /// Empty all unspent mana from the selected player's mana pool (Worldpurge, Power Sink, Mana Short).
     EmptyManaPool,
+    /// Write one of the triggering creature's creature types onto each selected player's buddy list (`Champion of the Hareish`).
+    WriteTriggerSubjectTypeOnBuddyList,
+    /// Record the letter bound in `slot` onto the resolving source's noted-letters set (`Abstract Iguanart`).
+    RecordNotedLetterFromSlot(crate::toolbox::BindingId),
     /// Record each selected player's last chosen named option for the resolving source object
     /// (case-insensitive, e.g. Two Streams Facility's `"green anchor"` / `"red waterfall"`).
     SetNamedChoice { label: String },
@@ -1220,6 +1224,8 @@ impl PlayerMutation {
             }
             Self::ExchangeControlAndZones { other, .. } => other.uses_target(),
             Self::EmptyManaPool
+            | Self::WriteTriggerSubjectTypeOnBuddyList
+            | Self::RecordNotedLetterFromSlot(_)
             | Self::SetNamedChoice { .. }
             | Self::SwapNamedChoice { .. }
             | Self::PlaneswalkRevealUntil { .. }

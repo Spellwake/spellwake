@@ -831,6 +831,14 @@ pub enum PlayerStatExpr {
     FoldsOnNamedPermanent(String),
     /// `1` if the triggering/last die roll result is NOT already stored on the ability source (`Goblin Girder Gang`), else `0`.
     DieRollResultNotStoredOnSource,
+    /// `1` if the chosen letter (in `slot`) has not yet been noted on the resolving source, else `0` (`Abstract Iguanart`).
+    NotedLetterNotAlreadyNoted(Option<crate::toolbox::BindingId>),
+    /// `1` if any creature type of the triggering object is on the controller's buddy list, else `0` (`Champion of the Hareish`).
+    TriggerSubjectCreatureTypeOnBuddyList,
+    /// `1` if the resolving source object is currently visible (not hidden) to opponents, else `0` (`Entirely Normal Armchair`).
+    ObjectVisibleToOpponents,
+    /// `1` if `player`'s name starts with the same letter as the bound exiled object, else `0` (`Stet, Draconic Proofreader`).
+    PlayerNameStartsWithSameLetterAsBound(ResolvingPlayer, Option<crate::toolbox::BindingId>),
     /// `1` if `subject` satisfies the printed metadata `predicate`, else `0`.
     ObjectPrintingPredicate {
         subject: ValueObjectRef,
@@ -2232,6 +2240,10 @@ impl ValueExpr {
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+                | PlayerStatExpr::ObjectVisibleToOpponents
+                | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
                 | PlayerStatExpr::CountWatermarkAmongControlled { .. } => true,
                 PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
                 PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => matches!(
@@ -2680,6 +2692,10 @@ impl ValueExpr {
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+                | PlayerStatExpr::ObjectVisibleToOpponents
+                | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
                 | PlayerStatExpr::CountWatermarkAmongControlled { .. } => true,
                 PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
                 PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => matches!(
@@ -3193,6 +3209,10 @@ impl ValueExpr {
                     | PlayerStatExpr::DarkOutdoors
                     | PlayerStatExpr::FoldsOnNamedPermanent(_)
                     | PlayerStatExpr::DieRollResultNotStoredOnSource
+                    | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                    | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+                    | PlayerStatExpr::ObjectVisibleToOpponents
+                    | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
                     | PlayerStatExpr::CountWatermarkAmongControlled { .. }
                     | PlayerStatExpr::BoundObjectsOverlap(_, _) => false,
                     PlayerStatExpr::ObjectPrintingPredicate { subject, .. } => {
@@ -3552,6 +3572,10 @@ impl ValueExpr {
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+                | PlayerStatExpr::ObjectVisibleToOpponents
+                | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
                 | PlayerStatExpr::CountWatermarkAmongControlled { .. }
                 | PlayerStatExpr::BoundObjectsOverlap(_, _)
                 | PlayerStatExpr::ObjectPrintingPredicate { .. } => Ok(None),
@@ -4537,6 +4561,10 @@ impl ValueExpr {
                 | PlayerStatExpr::DarkOutdoors
                 | PlayerStatExpr::FoldsOnNamedPermanent(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
+                | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
+                | PlayerStatExpr::ObjectVisibleToOpponents
+                | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
                 | PlayerStatExpr::CountWatermarkAmongControlled { .. }
                 | PlayerStatExpr::BoundObjectsOverlap(_, _)
                 | PlayerStatExpr::ObjectPrintingPredicate { .. } => Ok(()),

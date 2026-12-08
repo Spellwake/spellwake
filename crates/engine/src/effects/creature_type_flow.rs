@@ -5107,6 +5107,112 @@ impl EffectWindow {
                     });
                     Ok(i64::from(not_stored).into())
                 }
+                PlayerStatExpr::NotedLetterNotAlreadyNoted(slot) => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let letter = slot
+                        .and_then(|s| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.env.option_index(s))
+                        })
+                        .and_then(|idx| {
+                            crate::toolbox::choice::ALL_LETTER_LABELS
+                                .get(usize::from(idx))
+                                .and_then(|l| l.as_bytes().first().copied())
+                        });
+                    let not_yet = letter.is_some_and(|ch| {
+                        !self
+                            .characteristics
+                            .ext
+                            .noted_letters
+                            .get(&src)
+                            .is_some_and(|set| set.contains(&ch.to_ascii_uppercase()))
+                    });
+                    Ok(i64::from(not_yet).into())
+                }
+                PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => {
+                    let subj_id = self
+                        .window
+                        .resolving()
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|c| c.subject_object_id());
+                    let on_list = if let Some(oid) = subj_id {
+                        let evaluated = self.evaluated_characteristics()?;
+                        evaluated.objects.get(&oid).is_some_and(|obj| {
+                            obj.current_creature_subtypes
+                                .iter()
+                                .any(|&ct| self.is_on_buddy_list(controller, ct))
+                        })
+                    } else {
+                        false
+                    };
+                    Ok(i64::from(on_list).into())
+                }
+                PlayerStatExpr::ObjectVisibleToOpponents => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let visible = !self
+                        .characteristics
+                        .ext
+                        .tabletop_hidden_objects
+                        .contains(&src);
+                    Ok(i64::from(visible).into())
+                }
+                PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(player, slot) => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        Some(controller)
+                    } else {
+                        self.resolving_player_at(*player, cursor).ok()
+                    };
+                    let player_first = seat
+                        .and_then(|s| self.characteristics.ext.player_names.get(&s))
+                        .and_then(|n| n.trim().chars().next())
+                        .map(|c| c.to_ascii_uppercase());
+                    let bound_obj = slot
+                        .and_then(|s| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.env.objects(s).first().copied())
+                        })
+                        .or_else(|| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.results.last_moved_objects.first().copied())
+                        });
+                    let obj_first = if let Some(oid) = bound_obj {
+                        let evaluated = self.evaluated_characteristics()?;
+                        evaluated
+                            .objects
+                            .get(&oid)
+                            .and_then(|o| o.current_names.iter().next())
+                            .and_then(|n| n.as_str().trim().chars().next())
+                            .map(|c| c.to_ascii_uppercase())
+                    } else {
+                        None
+                    };
+                    let matches =
+                        player_first.is_some() && obj_first.is_some() && player_first == obj_first;
+                    Ok(i64::from(matches).into())
+                }
                 PlayerStatExpr::ObjectPrintingPredicate { subject, predicate } => {
                     let src = self
                         .window

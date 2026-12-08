@@ -747,6 +747,12 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     )),
                 ..
             } => true,
+            v2::Effect::IntroduceCard { subject, .. } => matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
+                )
+            ),
             v2::Effect::ZoneOp { subject, count, .. } => {
                 let subj_reads = match subject {
                     v2::SubjectRef::Anaphora(
@@ -2871,7 +2877,7 @@ fn lower_face_v2_inner(
     ctx.allow_tabletop_honor_system = !card.required_by_base_formats;
     ctx.card_preceding_subtype_list = compiled.statics.iter().find_map(|st| {
         if let v2::StaticAbility::ContinuousModifyPT {
-            subject: v2::SubjectRef::Group(filter),
+            subject: v2::SubjectRef::Group(filter) | v2::SubjectRef::Each(filter),
             ..
         } = st
             && filter.subtypes.len() >= 2
@@ -2939,6 +2945,30 @@ fn lower_face_v2_inner(
         &mut ctx,
     );
     populate_entry_choice_labels(&compiled.replacements, &mut ctx);
+    for st in &compiled.statics {
+        if let v2::StaticAbility::EntersSecretChoiceMatch {
+            options,
+            fallback_mode,
+        } = st
+        {
+            for opt in options {
+                if !ctx
+                    .entry_choice_labels
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(opt))
+                {
+                    ctx.entry_choice_labels.push(opt.clone());
+                }
+            }
+            if !ctx
+                .entry_choice_labels
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(fallback_mode))
+            {
+                ctx.entry_choice_labels.push(fallback_mode.clone());
+            }
+        }
+    }
 
     // Wire Siege defeated trigger (exile defeated Siege, then cast transformed).
     if program.has_type(CardType::Battle)

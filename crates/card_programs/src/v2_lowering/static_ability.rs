@@ -2414,7 +2414,7 @@ pub(crate) fn lower_static_into_program(
                 }
                 return Ok(());
             }
-            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            let selector = lower_subject_to_permanent_selector_with_zone(subject, true, ctx)?;
             let rule = build_others_enter_with_counters_rule(selector, ek, count, false, ctx)?;
             let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
             push_static_ability(
@@ -6860,12 +6860,52 @@ pub(crate) fn lower_static_into_program(
             None,
         ),
         v2::StaticAbility::Gotcha {
+            event,
             phrase,
             then_effects,
             ..
         } => {
             ctx.require_tabletop_honor_system()?;
-            let body = crate::v2_lowering::effect::lower_effect_body(then_effects, ctx)?;
+            let body = if let v2::GotchaEvent::SaysWordInCardName(filter) = event {
+                let mut acc = BodyAcc::new();
+                let q = crate::v2_lowering::atoms::lower_subject_to_query(
+                    &v2::SubjectRef::Group(filter.clone()),
+                    &mut acc,
+                    ctx,
+                )?;
+                let card_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec {
+                        chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                            query: q,
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: spellwake_engine::toolbox::ChoiceCategory::TabletopHonorSystem,
+                        bind_to: card_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    },
+                )));
+                let prev_moved = ctx.last_moved_binding;
+                ctx.last_moved_binding = Some(card_slot);
+                let res = crate::v2_lowering::effect::lower_effects_into(then_effects, &mut acc, ctx);
+                ctx.last_moved_binding = prev_moved;
+                res?;
+                acc.into_body()?
+            } else {
+                crate::v2_lowering::effect::lower_effect_body(then_effects, ctx)?
+            };
             let zone = if matches!(program.kind, ProgramKind::Permanent(_))
                 && program.has_type(CardType::Enchantment)
             {
@@ -10849,6 +10889,16 @@ fn lower_non_battlefield_keyword_grants(
                 if matches!(zone_scope, SelectorZoneScope::Graveyard(_)) =>
             {
                 granted_keywords.insert(KeywordAbility::JumpStart);
+            }
+            (v2::KeywordKind::Haste, None)
+                if matches!(zone_scope, SelectorZoneScope::Graveyard(_)) =>
+            {
+                granted_keywords.insert(KeywordAbility::Haste);
+            }
+            (v2::KeywordKind::Undeathtouch, None)
+                if matches!(zone_scope, SelectorZoneScope::Graveyard(_)) =>
+            {
+                return Err(LoweringError::Unsupported("v2:keyword:unsupported"));
             }
             (v2::KeywordKind::Flash, None) => {
                 granted_keywords.insert(KeywordAbility::Flash);
@@ -21729,7 +21779,7 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::CanAttackAndBlockAsThoughOnBattlefield => {
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let sel = lower_subject_to_permanent_selector_with_zone(subject, true, ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Modifier {
@@ -21740,7 +21790,7 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::CanBlockOrBeBlockedOnlyBy(filter) => {
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let sel = lower_subject_to_permanent_selector_with_zone(subject, true, ctx)?;
             let ef = lower_object_filter(filter, ctx)?;
             push_static_ability(
                 program,
@@ -21755,7 +21805,7 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::AlsoOnBattlefieldUnderOwnersControl => {
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let sel = lower_subject_to_permanent_selector_with_zone(subject, true, ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Modifier {

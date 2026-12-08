@@ -307,6 +307,12 @@ pub(crate) struct BindingEnv {
     pub last_chosen_direction: Option<BindingId>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Letter))` binding in the current body.
     pub last_chosen_letter: Option<BindingId>,
+    /// Most recent `PromptChoice(PromptDomain::Text { .. })` binding in the current body.
+    pub last_chosen_text: Option<BindingId>,
+    /// Most recent `PromptChoice(PromptDomain::Artist | ArtistExcluding(_))` binding in the current body.
+    pub last_chosen_artist: Option<BindingId>,
+    /// Most recent Space Sculptor sector choice binding (`0=Alpha, 1=Beta, 2=Gamma`) in the current body.
+    pub last_chosen_sector: Option<BindingId>,
     /// Binding holding a `Bool` (`true` iff the card played via `PlaysChosenCardIfAble` was cast as a spell).
     pub last_played_as_spell_binding: Option<BindingId>,
     /// True while lowering a delayed event trigger (`Effect::DelayedTrigger`).
@@ -655,6 +661,7 @@ impl<'a> LowerCtx<'a> {
         inner.has_only_single_ability = self.has_only_single_ability;
         inner.self_antecedent = self_antecedent;
         inner.in_granted_ability = true;
+        inner.allow_tabletop_honor_system = self.allow_tabletop_honor_system;
         let res = f(&mut inner);
         self.next_mana_id = inner.next_mana_id;
         self.next_activated_id = inner.next_activated_id;
@@ -760,6 +767,7 @@ impl<'a> LowerCtx<'a> {
             "mountain" => Some(LandType::Mountain),
             "forest" => Some(LandType::Forest),
             "desert" => Some(LandType::Desert),
+            "dimension" => Some(LandType::Dimension),
             "gate" => Some(LandType::Gate),
             "lair" => Some(LandType::Lair),
             "locus" => Some(LandType::Locus),

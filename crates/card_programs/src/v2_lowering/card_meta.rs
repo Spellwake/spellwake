@@ -878,6 +878,7 @@ fn parse_land_subtype(label: &str) -> Option<LandType> {
         "Forest" => Some(LandType::Forest),
         "Cave" => Some(LandType::Cave),
         "Desert" => Some(LandType::Desert),
+        "Dimension" => Some(LandType::Dimension),
         "Gate" => Some(LandType::Gate),
         "Lair" => Some(LandType::Lair),
         "Locus" => Some(LandType::Locus),

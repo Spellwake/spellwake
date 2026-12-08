@@ -3158,6 +3158,27 @@ pub(crate) fn lower_resolution_condition(
                 && filter.owner.is_none()
                 && filter.zones.is_empty()
                 && filter.combat.is_none()
+                && filter.flags.is_empty()
+                && let [v2::FilterPredicate::NameBeginsWithSameLetterAsExiled] =
+                    filter.predicates.as_slice()
+            {
+                ctx.require_tabletop_honor_system()?;
+                let rp = lower_world_resolving_player(*player_ref, ctx)?;
+                return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(
+                        rp,
+                        ctx.last_moved_binding,
+                    ),
+                )));
+            }
+            if let v2::SubjectRef::Player(player_ref) = subject.as_ref()
+                && filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.zones.is_empty()
+                && filter.combat.is_none()
                 && (filter.flags.is_empty() || filter.flags == v2::FilterFlags::AT_RANDOM)
                 && let [v2::FilterPredicate::NotAttackedBySelfLastCombat] =
                     filter.predicates.as_slice()
@@ -6105,14 +6126,20 @@ pub(crate) fn lower_resolution_condition(
         v2::ConditionExpr::DieRollResultNotStoredOnSource => Ok(rc_ge_one(
             EngineValueExpr::PlayerStat(PlayerStatExpr::DieRollResultNotStoredOnSource),
         )),
+        v2::ConditionExpr::ObjectCreatureTypeOnBuddyList => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList),
+        )),
+        v2::ConditionExpr::NotedLetterNotAlreadyNoted => {
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::NotedLetterNotAlreadyNoted(ctx.bindings.last_chosen_letter),
+            )))
+        }
         v2::ConditionExpr::PlayerLastChoseNamedOption { .. }
         | v2::ConditionExpr::ZoneCardCount { .. }
         | v2::ConditionExpr::StartingDeckNoExpansionSymbolColors
         | v2::ConditionExpr::RevealedTotalManaValue { .. }
         | v2::ConditionExpr::SharesManaValueWithUncrossedDigit
-        | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. }
-        | v2::ConditionExpr::ObjectCreatureTypeOnBuddyList
-        | v2::ConditionExpr::NotedLetterNotAlreadyNoted => Err(LoweringError::Unsupported(
+        | v2::ConditionExpr::AllChosenDigitsCrossedOut { .. } => Err(LoweringError::Unsupported(
             "v2:cond:wave3-player-choice-condition",
         )),
         v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
@@ -6344,6 +6371,45 @@ pub(crate) fn lower_resolution_condition(
                 stat: ObjectStatKind::ArtCracksCovered,
             }))
         }
+        v2::ConditionExpr::PlayerSees { player, subject } => {
+            ctx.require_tabletop_honor_system()?;
+            if !matches!(subject.as_ref(), v2::SubjectRef::SelfObject) {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            }
+            let _ = lower_world_resolving_player(*player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ObjectVisibleToOpponents,
+            )))
+        }
+        v2::ConditionExpr::SubjectHasNoBodyPart { subject, part } => {
+            if !matches!(
+                subject.as_ref(),
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            }
+            let label = match part {
+                v2::BodyPartKind::Arm => "arm",
+                v2::BodyPartKind::Leg => "leg",
+                v2::BodyPartKind::Hand => "hand",
+                v2::BodyPartKind::Finger => "finger",
+            };
+            let key = spellwake_engine::effects::CustomCounterKey::from_label(label).ok_or(
+                LoweringError::Unsupported("v2:cond:wave3-player-choice-condition"),
+            )?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::CounterCount {
+                    subject: CounterSubjectRef::AbilitySource,
+                    kind: Some(spellwake_engine::effects::CounterKind::Custom(key)),
+                },
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(0),
+            })
+        }
         v2::ConditionExpr::FlipTurnedOver { .. }
         | v2::ConditionExpr::CaughtWithOneHand { .. }
         | v2::ConditionExpr::PlayerTouchingCards { .. }
@@ -6357,9 +6423,7 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::SangSongWhileSearchingAndShuffling { .. }
         | v2::ConditionExpr::OpponentGuessedWrong
         | v2::ConditionExpr::GuessedCorrectly { .. }
-        | v2::ConditionExpr::SpelledWordCorrectly { .. }
-        | v2::ConditionExpr::PlayerSees { .. }
-        | v2::ConditionExpr::SubjectHasNoBodyPart { .. } => Err(LoweringError::Unsupported(
+        | v2::ConditionExpr::SpelledWordCorrectly { .. } => Err(LoweringError::Unsupported(
             "v2:cond:wave3-player-choice-condition",
         )),
     }

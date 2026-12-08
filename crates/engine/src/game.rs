@@ -1488,6 +1488,54 @@ impl GameState {
     pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
         self.execution.designate_commanders(designated);
     }
+    /// Record creatures hosted at `realm` (`Immersturm Battlefield`).
+    pub fn set_hosted_by_realm(
+        &mut self,
+        realm: crate::object_identity::ObjectId,
+        creatures: BTreeSet<crate::object_identity::ObjectId>,
+    ) {
+        self.execution.set_hosted_by_realm(realm, creatures);
+    }
+    /// Record left-to-right creature positioning order for `seat` (`Defender of the Queue`).
+    pub fn set_creature_position_order(
+        &mut self,
+        seat: SeatId,
+        order: Vec<crate::object_identity::ObjectId>,
+    ) {
+        self.execution.set_creature_position_order(seat, order);
+    }
+    /// Record an entry-chosen artist for a source permanent (`Drawn Together`).
+    pub fn set_entry_chosen_artist(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        artist: impl Into<String>,
+    ) {
+        self.execution.set_entry_chosen_artist(source, artist);
+    }
+    /// Record entry-chosen text/word/character/set/keyword for a source object.
+    pub fn set_entry_chosen_text(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        text: impl Into<String>,
+    ) {
+        self.execution.set_entry_chosen_text(source, text);
+    }
+    /// Record a noted letter on `source` (`Abstract Iguanart`); returns `true` if newly noted.
+    pub fn record_noted_letter(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        letter: u8,
+    ) -> bool {
+        self.execution.record_noted_letter(source, letter)
+    }
+    /// Add a creature type to `seat`'s buddy list (`Champion of the Hareish`).
+    pub fn add_buddy_list_type(
+        &mut self,
+        seat: SeatId,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) -> bool {
+        self.execution.add_buddy_list_type(seat, creature_type)
+    }
     /// Privileged native observation, not a seat-safe projection or mutable handle.
     pub fn execution(&self) -> &EffectWindow {
         &self.execution

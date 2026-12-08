@@ -3749,6 +3749,128 @@ impl EffectWindow {
             .entry_chosen_art_tags
             .insert(source, tag.into());
     }
+    /// Record entry-chosen text/word/character/set/keyword for a source object.
+    pub fn set_entry_chosen_text(&mut self, source: ObjectId, text: impl Into<String>) {
+        self.characteristics
+            .ext
+            .entry_chosen_text
+            .insert(source, text.into());
+    }
+    /// Record permanents physically touched by a rolled die (`Ol' Buzzbark`, Tabletop Honor System).
+    pub fn set_tabletop_physical_die_touched(&mut self, objects: BTreeSet<ObjectId>) {
+        self.characteristics.ext.tabletop_physical_die_touched = objects;
+    }
+    /// Record permanents physically touching `source` (`Cramped Bunker`, Tabletop Honor System).
+    pub fn set_tabletop_source_touched(&mut self, source: ObjectId, objects: BTreeSet<ObjectId>) {
+        self.characteristics
+            .ext
+            .tabletop_source_touched
+            .insert(source, objects);
+    }
+    /// Record permanents physically touched by `source` as it entered (`Slaying Mantis`, Tabletop Honor System).
+    pub fn set_tabletop_source_touched_as_entered(
+        &mut self,
+        source: ObjectId,
+        objects: BTreeSet<ObjectId>,
+    ) {
+        self.characteristics
+            .ext
+            .tabletop_source_touched_as_entered
+            .insert(source, objects);
+    }
+    /// Record creatures hosted at `realm` (`Immersturm Battlefield`).
+    pub fn set_hosted_by_realm(&mut self, realm: ObjectId, creatures: BTreeSet<ObjectId>) {
+        self.characteristics
+            .ext
+            .hosted_by_realm
+            .insert(realm, creatures);
+    }
+    /// Record left-to-right creature positioning order for `seat` (`Defender of the Queue`).
+    pub fn set_creature_position_order(&mut self, seat: SeatId, order: Vec<ObjectId>) {
+        self.characteristics
+            .ext
+            .creature_position_order
+            .insert(seat, order);
+    }
+    /// Record unmarked card types on a checklist permanent (`Bucket List`).
+    pub fn set_checklist_unmarked_types(
+        &mut self,
+        source: ObjectId,
+        types: crate::program::CardTypeMask,
+    ) {
+        self.characteristics
+            .ext
+            .checklist_unmarked_types
+            .insert(source, types);
+    }
+    /// Record a deck-construction choice filter for `source` (`Convention Maro`).
+    pub fn set_deck_choice_slot_filter(
+        &mut self,
+        source: ObjectId,
+        slot: u8,
+        filter: crate::program::ObjectFilter,
+    ) {
+        self.characteristics
+            .ext
+            .deck_choice_slot_filters
+            .insert((source, slot), filter);
+    }
+    /// Record a noted letter on `source` (`Abstract Iguanart`); returns `true` if newly noted.
+    pub fn record_noted_letter(&mut self, source: ObjectId, letter: u8) -> bool {
+        self.characteristics
+            .ext
+            .noted_letters
+            .entry(source)
+            .or_default()
+            .insert(letter.to_ascii_uppercase())
+    }
+    /// Add a creature type to `seat`'s buddy list (`Champion of the Hareish`).
+    pub fn add_buddy_list_type(
+        &mut self,
+        seat: SeatId,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) -> bool {
+        self.characteristics
+            .ext
+            .buddy_list
+            .entry(seat)
+            .or_default()
+            .insert(creature_type)
+    }
+    /// Whether `creature_type` is on `seat`'s buddy list (`Champion of the Hareish`).
+    #[must_use]
+    pub fn is_on_buddy_list(
+        &self,
+        seat: SeatId,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) -> bool {
+        self.characteristics
+            .ext
+            .buddy_list
+            .get(&seat)
+            .is_some_and(|set| set.contains(&creature_type))
+    }
+    /// Set a player's display name (`Stet, Draconic Proofreader`).
+    pub fn set_player_name(&mut self, seat: SeatId, name: impl Into<String>) {
+        self.characteristics
+            .ext
+            .player_names
+            .insert(seat, name.into());
+    }
+    /// Mark an object as hidden from opponents (`Entirely Normal Armchair`, Tabletop Honor System).
+    pub fn set_tabletop_hidden(&mut self, object: ObjectId, hidden: bool) {
+        if hidden {
+            self.characteristics
+                .ext
+                .tabletop_hidden_objects
+                .insert(object);
+        } else {
+            self.characteristics
+                .ext
+                .tabletop_hidden_objects
+                .remove(&object);
+        }
+    }
     /// Mark `object` as a combined/augmented permanent (`Grusilda, Monster Masher`).
     pub fn set_combined_permanent(&mut self, object: ObjectId, combined: bool) {
         if combined {
@@ -17614,6 +17736,49 @@ impl EffectWindow {
                         .get(&src)
                         .is_some_and(|touched| touched.contains(&id))
                 }),
+                DraftOrAgendaFilter::MatchesDeckChoiceSlot(slot) => ability_source
+                    .and_then(|src| {
+                        self.characteristics
+                            .ext
+                            .deck_choice_slot_filters
+                            .get(&(src, slot))
+                            .copied()
+                    })
+                    .is_some_and(|chosen_filter| {
+                        self.matches_object_filter_with_source(
+                            chosen_filter,
+                            p,
+                            controller,
+                            source,
+                            excluded_subtypes,
+                            evaluated,
+                        )
+                    }),
+                DraftOrAgendaFilter::InChosenSector(slot) => {
+                    let chosen_sector = slot.and_then(|s| {
+                        self.resolution_cursor().and_then(|c| {
+                            c.env
+                                .int(s)
+                                .and_then(RulesInteger::to_usize)
+                                .and_then(|n| i64::try_from(n).ok())
+                                .or_else(|| c.env.option_index(s).map(i64::from))
+                        })
+                    });
+                    self.characteristics.matches_extended_draft_filter(
+                        DraftOrAgendaFilter::InChosenSector(slot),
+                        p,
+                        ability_source,
+                        chosen_sector,
+                        Some(&self.object_tags),
+                    )
+                }
+                other => self.characteristics.matches_extended_draft_filter(
+                    other,
+                    p,
+                    ability_source,
+                    None,
+                    Some(&self.object_tags),
+                ),
             };
             if !matched {
                 return false;
@@ -18054,6 +18219,38 @@ impl EffectWindow {
                                 .is_some_and(|a| a.trim().eq_ignore_ascii_case(artist.trim()))
                         })
                     }
+                    crate::program::PrintingFilter::HasChosenWordInText {
+                        slot: Some(slot),
+                        scope,
+                    } => {
+                        let chosen = self.resolution_cursor().and_then(|c| c.env.text(slot));
+                        chosen.is_some_and(|word| {
+                            crate::characteristics::CharacteristicState::text_matches_chosen_word(
+                                word,
+                                scope,
+                                Some(p),
+                                None,
+                                p.printing_metadata.as_deref(),
+                                p.extended_printing_metadata.as_deref(),
+                            )
+                        })
+                    }
+                    crate::program::PrintingFilter::HasChosenSetExpansionSymbol(Some(slot)) => {
+                        let chosen = self.resolution_cursor().and_then(|c| c.env.text(slot));
+                        chosen.is_some_and(|set_choice| {
+                            let cand_set = p
+                                .printing_metadata
+                                .as_deref()
+                                .and_then(|m| m.set_code.as_deref())
+                                .or_else(|| {
+                                    p.extended_printing_metadata
+                                        .as_deref()
+                                        .and_then(|e| e.set_code.as_deref())
+                                });
+                            cand_set
+                                .is_some_and(|s| s.trim().eq_ignore_ascii_case(set_choice.trim()))
+                        })
+                    }
                     crate::program::PrintingFilter::SharesArtistInGroup => {
                         let cand_artist = p
                             .printing_metadata
@@ -18175,11 +18372,12 @@ impl EffectWindow {
             }
         }
         if let Some(tf) = clause.tabletop
-            && !self.characteristics.matches_tabletop_filter(
+            && !self.characteristics.matches_tabletop_filter_with_source(
                 tf,
                 Some(id),
                 p.controller.or(Some(p.owner)),
                 &p.current_colors,
+                ability_source,
             )
         {
             return false;
