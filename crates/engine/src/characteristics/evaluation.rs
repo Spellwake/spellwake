@@ -1072,6 +1072,10 @@ pub(crate) fn evaluate(
         // Runs inside Layer 4 (before Layer 6 ability removal and before Layers 5-7 / Ring-bearer).
         if bucket == CharacteristicBucket::Type {
             for obj in objects.values_mut() {
+                if obj.has_keyword(KeywordAbility::Rangeling) {
+                    obj.current_land_subtypes
+                        .extend(crate::land::LandType::ALL.iter().copied());
+                }
                 if obj.zone == ObjectZone::Battlefield
                     && world
                         .cards
@@ -1225,6 +1229,45 @@ pub(crate) fn evaluate(
                 });
             }
             remaining.remove(&selection.chosen);
+        }
+        if bucket == CharacteristicBucket::Abilities {
+            // Thoughtweft: each creature you control with thoughtweft has all printed keyword
+            // abilities of other creatures you control with thoughtweft.
+            let mut by_controller: BTreeMap<SeatId, Vec<(ObjectId, BTreeSet<KeywordAbility>)>> =
+                BTreeMap::new();
+            for obj in objects.values() {
+                if obj.zone == ObjectZone::Battlefield
+                    && obj.is_creature()
+                    && obj.has_keyword(KeywordAbility::Thoughtweft)
+                    && let Some(ctrl) = obj.controller
+                {
+                    let printed: BTreeSet<KeywordAbility> = obj
+                        .printed_text
+                        .printed_keywords
+                        .iter()
+                        .copied()
+                        .filter(|kw| *kw != KeywordAbility::Thoughtweft)
+                        .collect();
+                    by_controller
+                        .entry(ctrl)
+                        .or_default()
+                        .push((obj.object, printed));
+                }
+            }
+            for members in by_controller.values() {
+                if members.len() < 2 {
+                    continue;
+                }
+                for (target_id, _) in members {
+                    if let Some(target_obj) = objects.get_mut(target_id) {
+                        for (other_id, other_kws) in members {
+                            if other_id != target_id {
+                                target_obj.keywords.extend(other_kws.iter().copied());
+                            }
+                        }
+                    }
+                }
+            }
         }
         if bucket == CharacteristicBucket::Text {
             let mut text_box_replaced: BTreeMap<ObjectId, CharacteristicTimestamp> =
@@ -2535,6 +2578,12 @@ pub(super) fn select_affected(
                 ControllerSelector::ChosenPlayer => {
                     state.and_then(|s| s.entry_player_choices.get(&source).copied()) == Some(seat)
                 }
+                ControllerSelector::ChallengeDeck => {
+                    state.and_then(|s| s.challenge_deck_seat) == Some(seat)
+                }
+                ControllerSelector::ChallengeHeroes => state
+                    .and_then(|s| s.challenge_deck_seat)
+                    .is_some_and(|cd| cd != seat),
             }
         };
     let candidates: Vec<ObjectId> = match selector.zone_scope {
@@ -3138,6 +3187,18 @@ pub(super) fn select_affected(
                             state.and_then(|s| s.entry_player_choices.get(&source).copied())
                                 == Some(ctrl)
                         }),
+                        ControllerSelector::ChallengeDeck => {
+                            object.controller.is_some_and(|ctrl| {
+                                state.and_then(|s| s.challenge_deck_seat) == Some(ctrl)
+                            })
+                        }
+                        ControllerSelector::ChallengeHeroes => {
+                            object.controller.is_some_and(|ctrl| {
+                                state
+                                    .and_then(|s| s.challenge_deck_seat)
+                                    .is_some_and(|cd| cd != ctrl)
+                            })
+                        }
                     }
                 }
                 && selector.owner.is_none_or(|owner| match owner {

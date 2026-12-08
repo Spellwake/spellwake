@@ -1647,6 +1647,9 @@ pub enum CastCopyKeyword {
     OfferCopyToOtherPlayers,
     CopyThisPermanentSpell,
     Storm,
+    /// Playtest (`Friarball`): copy this spell for each different mana value among other spells
+    /// and lands you've played this turn.
+    Coststorm,
     Gravestorm,
     Replicate(usize),
     /// CR 702.153a: copy this spell when its casualty additional cost was paid.
@@ -7629,6 +7632,7 @@ impl ExecutableBody {
                                             *ability,
                                             crate::attachment::AttachAbility::Equip
                                                 | crate::attachment::AttachAbility::Reconfigure
+                                                | crate::attachment::AttachAbility::Shackle
                                         ) && matches!(
                                             &self.target,
                                             BodyTarget::Object {
@@ -8650,6 +8654,8 @@ impl ExecutableBody {
                                                             | ControllerSelector::SelfAtMaxSpeed
                                                             | ControllerSelector::EnchantedPlayer
                                                             | ControllerSelector::ChosenPlayer
+                                                            | ControllerSelector::ChallengeDeck
+                                                            | ControllerSelector::ChallengeHeroes
                                                     )
                                                     && !matches!(
                                                         selector.name,
@@ -9033,6 +9039,7 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::CardType { .. }
                         | crate::toolbox::PromptDomain::Subtype { .. }
                         | crate::toolbox::PromptDomain::CardName { .. }
+                        | crate::toolbox::PromptDomain::Artist
                         | crate::toolbox::PromptDomain::Letter { .. }
                         | crate::toolbox::PromptDomain::PrintedCounterKind => {}
                     }
@@ -10990,6 +10997,8 @@ impl ExecutableBody {
                             | crate::characteristics::ControllerSelector::SourcePair
                             | crate::characteristics::ControllerSelector::EnchantedPlayer
                             | crate::characteristics::ControllerSelector::ChosenPlayer
+                            | crate::characteristics::ControllerSelector::ChallengeDeck
+                            | crate::characteristics::ControllerSelector::ChallengeHeroes
                     )
                 };
                 let zone_scope_uses_source =
@@ -11476,8 +11485,12 @@ pub enum CardType {
     Conspiracy,
     /// Dungeon card type (CR 309; not a permanent type).
     Dungeon,
-    /// Non-permanent helper/marker card (e.g. `Card`, `Boss`, blank `Token` copy/back faces).
+    /// Non-permanent helper/marker card (e.g. `Card`, blank `Token` copy/back faces).
     HelperCard,
+    /// Co-op PvE Boss card type (`ttmc` Boss cards; supplemental, non-permanent).
+    Boss,
+    /// Co-op PvE Event card type (`ttmc` Event cards; supplemental spell-like card).
+    Event,
 }
 impl CardType {
     /// Whether this admitted type is itself a permanent type (CR 110.4).
@@ -11505,6 +11518,8 @@ impl CardType {
                 | Self::Conspiracy
                 | Self::Dungeon
                 | Self::HelperCard
+                | Self::Boss
+                | Self::Event
         )
     }
     /// Creature and Kindred share one source-qualified subtype family.
@@ -11672,6 +11687,9 @@ pub enum CombatTriggerKeyword {
     Frenzy(RulesInteger),
     Poisonous(RulesInteger),
     Rampage(RulesInteger),
+    /// Unhinged (`Our Market Research Shows...`): whenever this creature becomes blocked by a
+    /// creature, it gets +N/+N until end of turn for each visible figure in the blocker's art beyond the first.
+    ArtRampage(RulesInteger),
     Flanking,
 }
 
@@ -11684,7 +11702,8 @@ impl CombatTriggerKeyword {
             | Self::Poisonous(amount)
             | Self::Bushido(amount)
             | Self::Frenzy(amount)
-            | Self::Rampage(amount) => amount >= &0.into(),
+            | Self::Rampage(amount)
+            | Self::ArtRampage(amount) => amount >= &0.into(),
             _ => true,
         }
     }
@@ -11725,6 +11744,12 @@ impl CombatTriggerKeyword {
                 ObjectFilter::self_object(),
                 BlockTriggerKind::BecomesBlocked {
                     capture_defender: false,
+                },
+            ),
+            Self::ArtRampage(_) => TriggerSpec::blocks_or_blocked(
+                ObjectFilter::self_object(),
+                BlockTriggerKind::BlockedByEach {
+                    without_flanking_only: false,
                 },
             ),
             Self::Flanking => TriggerSpec::blocks_or_blocked(
@@ -12661,6 +12686,10 @@ pub struct Program {
     pub cast_while_searching_library: bool,
     /// CR 113.6a deck-construction permission: a deck can have any number of cards with this name.
     pub any_number_in_deck: bool,
+    /// Playtest (`Can't Quite Recall`): this card cannot be included in a starting deck.
+    pub forbidden_in_starting_deck: bool,
+    /// Playtest (`Vazal, the Compleat` / Megalegendary): maximum copies allowed in a deck (e.g. `Some(1)`).
+    pub max_copies_in_deck: Option<u8>,
     /// Optional self-flash permission (world condition or additional mana cost to cast at instant timing).
     pub conditional_flash: Option<SelfFlashPermission>,
     /// Number of {X} symbols in the printed mana cost, each sharing the announced value.
@@ -12848,6 +12877,44 @@ pub struct Program {
     /// CR 702.150 Compleated: enters with two fewer loyalty counters per Phyrexian mana paid with life.
     pub compleated: bool,
     pub draft_metadata: Option<Box<DraftPhaseMetadata>>,
+    /// Optional printed/physical card metadata (artist, watermark, border color, collector number,
+    /// art figure count) used by silver-border/Un-set protection and art-based mechanics.
+    pub printing_metadata: Option<Box<PrintingMetadata>>,
+}
+/// Printed border color of a physical card printing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BorderColor {
+    Black,
+    White,
+    Silver,
+    Gold,
+    Borderless,
+}
+/// Printed/physical metadata for a card printing (artist, watermark, border, collector number, art).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrintingMetadata {
+    pub artist: Option<String>,
+    pub watermark: Option<String>,
+    pub border_color: Option<BorderColor>,
+    pub collector_number: Option<String>,
+    pub art_figure_count: Option<u8>,
+}
+impl PrintingMetadata {
+    /// Parses the leading/embedded numeric portion of `collector_number`, if any (e.g. `"42a"` -> `42`).
+    #[must_use]
+    pub fn collector_number_value(&self) -> Option<u32> {
+        let raw = self.collector_number.as_deref()?;
+        let digits: String = raw
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if digits.is_empty() {
+            None
+        } else {
+            digits.parse::<u32>().ok()
+        }
+    }
 }
 /// Draft-phase metadata for Conspiracy / draft-matters cards (no effect during constructed games).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13042,6 +13109,8 @@ impl Program {
             cannot_be_copied: false,
             cast_while_searching_library: false,
             any_number_in_deck: false,
+            forbidden_in_starting_deck: false,
+            max_copies_in_deck: None,
             conditional_flash: None,
             card_types,
             creature_subtypes,
@@ -13140,7 +13209,61 @@ impl Program {
             attraction_lights: 0,
             compleated: false,
             draft_metadata: None,
+            printing_metadata: None,
         }
+    }
+    /// Returns `true` if any executable body on this program instructs a player to roll a die
+    /// (`RandomEventOp::RollDie`), used by protection from die rolls (e.g. Proper Laboratory Attire).
+    #[must_use]
+    pub fn contains_die_roll(&self) -> bool {
+        fn body_rolls_die(body: &ExecutableBody) -> bool {
+            instructions_roll_die(&body.instructions)
+        }
+        fn instructions_roll_die(instrs: &[Instruction]) -> bool {
+            instrs.iter().any(|instr| match instr {
+                Instruction::MutatePlayer(spec) => matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RollDie { .. }
+                    )
+                ),
+                Instruction::PromptChoice(spec) => spec.option_branches.iter().any(body_rolls_die),
+                Instruction::RepeatLoop(spec) => body_rolls_die(&spec.body),
+                Instruction::ForEach { body, .. }
+                | Instruction::ForEachPlayerQuery { body, .. } => body_rolls_die(body),
+                _ => false,
+            })
+        }
+        match &self.kind {
+            ProgramKind::Spell(spell) => {
+                if body_rolls_die(&spell.body) {
+                    return true;
+                }
+                if let Some(modes) = &spell.modes
+                    && (modes.additional.iter().any(body_rolls_die)
+                        || modes.prefix.as_deref().is_some_and(body_rolls_die)
+                        || modes.suffix.as_deref().is_some_and(body_rolls_die))
+                {
+                    return true;
+                }
+            }
+            ProgramKind::Permanent(perm) => {
+                if perm
+                    .as_enters_body
+                    .as_ref()
+                    .is_some_and(|spec| body_rolls_die(&spec.body))
+                {
+                    return true;
+                }
+            }
+        }
+        if self.activated.iter().any(|ab| body_rolls_die(&ab.body)) {
+            return true;
+        }
+        if self.triggered.iter().any(|tr| body_rolls_die(&tr.body)) {
+            return true;
+        }
+        false
     }
     /// Add a fixed-price dash, warp or blitz alternative. For blitz the separate
     /// death ability is available while the permanent has its paid blitz ability.
@@ -13534,16 +13657,19 @@ impl Program {
             })
     }
 
-    /// Maximum copies allowed in a constructed deck if overridden by a `DeckMaxCopies` static ability (CR 113.6a).
+    /// Maximum copies allowed in a constructed deck if overridden by `max_copies_in_deck`
+    /// (e.g. Megalegendary) or a `DeckMaxCopies` static ability (CR 113.6a).
     #[must_use]
     pub fn max_copies_in_deck(&self) -> Option<u8> {
-        self.continuous
-            .iter()
-            .chain(&self.additional_battlefield_abilities)
-            .find_map(|ab| match ab {
-                StaticContinuousAbility::DeckMaxCopies { max, .. } => Some(*max),
-                _ => None,
-            })
+        self.max_copies_in_deck.or_else(|| {
+            self.continuous
+                .iter()
+                .chain(&self.additional_battlefield_abilities)
+                .find_map(|ab| match ab {
+                    StaticContinuousAbility::DeckMaxCopies { max, .. } => Some(*max),
+                    _ => None,
+                })
+        })
     }
 
     pub fn has_type(&self, kind: CardType) -> bool {
@@ -13843,6 +13969,7 @@ impl Program {
                 }
                 CastCopyKeyword::Replicate(_)
                 | CastCopyKeyword::Storm
+                | CastCopyKeyword::Coststorm
                 | CastCopyKeyword::Casualty => self.has_type(CardType::Land),
                 _ => !matches!(self.kind, ProgramKind::Spell(_)),
             }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. })))
@@ -15013,6 +15140,7 @@ impl Program {
                                             | crate::toolbox::ObjectStateMarkerOp::SolveCase
                                             | crate::toolbox::ObjectStateMarkerOp::SetPrepared
                                             | crate::toolbox::ObjectStateMarkerOp::Harness
+                                            | crate::toolbox::ObjectStateMarkerOp::Motivate
                                     )
                                     | crate::toolbox::ObjectMutation::Combat(
                                         crate::toolbox::ObjectCombatOp::Enlist

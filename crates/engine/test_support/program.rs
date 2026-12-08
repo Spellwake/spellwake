@@ -2190,6 +2190,7 @@ pub fn combat_keyword(keyword: &CombatTriggerKeyword) -> Value {
         CombatTriggerKeyword::Poisonous(amount) => json!({"tag":"Poisonous","amount":amount}),
         CombatTriggerKeyword::Frenzy(amount) => json!({"tag":"Frenzy","amount":amount}),
         CombatTriggerKeyword::Rampage(amount) => json!({"tag":"Rampage","amount":amount}),
+        CombatTriggerKeyword::ArtRampage(amount) => json!({"tag":"ArtRampage","amount":amount}),
     }
 }
 fn ability_change(
@@ -8404,6 +8405,10 @@ pub fn decode_for_owner(
         planar_subtypes: BTreeSet::new(),
         cast_while_searching_library: false,
         any_number_in_deck: false,
+        forbidden_in_starting_deck: false,
+        max_copies_in_deck: None,
+        has_offspring: false,
+        printing_metadata: None,
         conditional_flash: None,
         zone_replacement_extras: BTreeMap::new(),
         cast_timing: None,
@@ -9285,6 +9290,8 @@ fn selector(value: &PermanentSelector) -> Value {
             ControllerSelector::OwnerIsOpponent => "OwnerIsOpponent",
             ControllerSelector::EntryChosenPermanent => "EntryChosenPermanent",
             ControllerSelector::ChosenPlayer => "ChosenPlayer",
+            ControllerSelector::ChallengeDeck => "ChallengeDeck",
+            ControllerSelector::ChallengeHeroes => "ChallengeHeroes",
         },
         "exclude_source":value.exclude_source,
     });
@@ -11756,6 +11763,9 @@ pub fn body(value: &ExecutableBody) -> Value {
                             json!({"op":"Frenzy","amount":amount})
                         }
                         CombatTriggerKeyword::Flanking => json!({"op":"Flanking"}),
+                        CombatTriggerKeyword::ArtRampage(amount) => {
+                            json!({"op":"ArtRampage","amount":amount})
+                        }
                     },
                     ObjectMutation::Ninjutsu => json!({"op":"Ninjutsu"}),
                     ObjectMutation::Unearth => json!({"op":"Unearth"}),
@@ -12049,6 +12059,9 @@ pub fn body(value: &ExecutableBody) -> Value {
                             }
                             spellwake_engine::program::CastCopyKeyword::Storm => {
                                 json!({"op":"CopyOnCast","keyword":"Storm"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::Coststorm => {
+                                json!({"op":"CopyOnCast","keyword":"Coststorm"})
                             }
                             spellwake_engine::program::CastCopyKeyword::Gravestorm => {
                                 json!({"op":"CopyOnCast","keyword":"Gravestorm"})
@@ -14244,6 +14257,7 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
                     x_count,
                 } => json!({"VariableX":cost(mana),"kind":format!("{kind:?}"),"x_count":x_count}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
+                FaceUpAbility::Negamorph(p) => json!({"Negamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
                 FaceUpAbility::Reduced { kind, mana, .. } => {
                     json!({"Reduced":cost(mana),"kind":format!("{kind:?}")})

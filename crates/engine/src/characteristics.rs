@@ -288,6 +288,17 @@ pub(crate) struct CharacteristicState {
     pub(crate) put_into_gy_from_library_this_turn: BTreeSet<ObjectId>,
     /// Card names chosen via `PromptDomain::CardName` linked to a source permanent.
     pub(crate) named_cards: BTreeMap<ObjectId, String>,
+    /// Artist names chosen until end of turn (e.g. Fascist Art Director), keyed by permanent ObjectId.
+    pub(crate) eot_chosen_artists: BTreeMap<ObjectId, BTreeSet<String>>,
+    /// Players currently wearing glasses (Unstable: `Blurry`).
+    pub wearing_glasses_seats: BTreeSet<SeatId>,
+    /// Snapshot of players wearing glasses when a spell with `Blurry` was cast, keyed by ObjectId.
+    pub(crate) blurry_cast_glasses_seats: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    /// Set when the next additional combat phase is created by `KeywordAbility::Aggressive`.
+    pub(crate) aggressive_only_next_combat: bool,
+    /// True during an additional combat phase created by `KeywordAbility::Aggressive` (only
+    /// creatures with `Aggressive` may attack).
+    pub(crate) current_combat_aggressive_only: bool,
     /// CR 702.106a: Secretly chosen card names for face-down Conspiracies with Hidden Agenda.
     /// Promoted into `named_cards` when the conspiracy is turned face up (CR 702.106b).
     pub(crate) hidden_agenda_names: BTreeMap<ObjectId, String>,
@@ -692,6 +703,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) prepared: BTreeSet<ObjectId>,
     /// Battlefield permanents currently in the harnessed state (CR 701.64).
     pub(crate) harnessed: BTreeSet<ObjectId>,
+    /// Battlefield permanents whose Motivate cost has been paid (`Lazier Goblin`).
+    pub(crate) motivated: BTreeSet<ObjectId>,
     pub(crate) end_step_casts: BTreeMap<ObjectId, crate::program::EndStepCast>,
     /// Cast provenance and mana-spent summary carried from spell resolution onto the battlefield permanent (CR 400.7a).
     pub(crate) cast_summaries: BTreeMap<ObjectId, crate::mana::CastManaSummary>,
@@ -828,6 +841,11 @@ impl Default for CharacteristicState {
             put_into_gy_this_turn: BTreeSet::new(),
             put_into_gy_from_library_this_turn: BTreeSet::new(),
             named_cards: BTreeMap::new(),
+            eot_chosen_artists: BTreeMap::new(),
+            wearing_glasses_seats: BTreeSet::new(),
+            blurry_cast_glasses_seats: BTreeMap::new(),
+            aggressive_only_next_combat: false,
+            current_combat_aggressive_only: false,
             hidden_agenda_names: BTreeMap::new(),
             nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames::nameless(),
             activated_sources_this_turn: BTreeMap::new(),
@@ -1041,6 +1059,7 @@ impl Default for CharacteristicState {
             solved_cases: BTreeSet::new(),
             prepared: BTreeSet::new(),
             harnessed: BTreeSet::new(),
+            motivated: BTreeSet::new(),
             end_step_casts: BTreeMap::new(),
             cast_summaries: BTreeMap::new(),
             spell_chosen_mode_counts: BTreeMap::new(),
@@ -2898,6 +2917,7 @@ impl CharacteristicState {
             .retain(|object, _| live.contains(object));
         self.monstrous.retain(|object| live.contains(object));
         self.harnessed.retain(|object| live.contains(object));
+        self.motivated.retain(|object| live.contains(object));
         self.monstrous_x.retain(|object, _| live.contains(object));
         self.exerted_objects_this_turn
             .retain(|object| live.contains(object));

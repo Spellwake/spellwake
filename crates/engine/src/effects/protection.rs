@@ -27,6 +27,8 @@ pub(in crate::effects) struct ProtectionSource {
     pub is_permanent: bool,
     pub has_any_counter: bool,
     pub names: Option<spellwake_contracts::names::ObjectNames>,
+    pub printing_metadata: Option<crate::program::PrintingMetadata>,
+    pub lets_player_roll_die: bool,
 }
 impl ProtectionSource {
     pub(super) fn with_controller(mut self, controller: SeatId) -> Self {
@@ -73,6 +75,8 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
             is_permanent: source.zone == ObjectZone::Battlefield,
             has_any_counter: source.has_any_counter,
             names: Some(source.current_names.clone()),
+            printing_metadata: None,
+            lets_player_roll_die: false,
         }
     }
 }
@@ -119,6 +123,8 @@ impl From<&Program> for ProtectionSource {
             is_permanent: source.permanent().is_some(),
             is_spell: !source.has_type(CardType::Land),
             names: Some(source.names.clone()),
+            printing_metadata: source.printing_metadata.as_deref().cloned(),
+            lets_player_roll_die: source.contains_die_roll(),
             ..Default::default()
         }
     }
@@ -466,6 +472,81 @@ impl EffectWindow {
                 })
             });
             if !shares {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_WORD_COUNT_IN_NAME) != 0 {
+            let target_words = usize::from(clause.word_count_in_name);
+            let matches_words = source.names.as_ref().is_some_and(|names| {
+                names
+                    .iter()
+                    .any(|n| n.as_str().split_whitespace().count() == target_words)
+            });
+            if !matches_words {
+                return false;
+            }
+        }
+        let source_program = source.object_id.and_then(|sid| {
+            window.and_then(|w| {
+                w.window
+                    .cards()
+                    .get(sid)
+                    .and_then(|obj| obj.base_program(&w.programs))
+            })
+        });
+        let source_meta = source
+            .printing_metadata
+            .as_ref()
+            .or_else(|| source_program.and_then(|p| p.printing_metadata.as_deref()));
+        if (clause.flags & PC::FLAG_BLACK_BORDERS) != 0
+            && !source_meta
+                .is_some_and(|m| m.border_color == Some(crate::program::BorderColor::Black))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_WATERMARKS) != 0
+            && !source_meta
+                .and_then(|m| m.watermark.as_deref())
+                .is_some_and(|w| !w.trim().is_empty())
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_EVEN_COLLECTOR_NUMBER) != 0
+            && !source_meta
+                .and_then(crate::program::PrintingMetadata::collector_number_value)
+                .is_some_and(|n| n % 2 == 0)
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_ODD_COLLECTOR_NUMBER) != 0
+            && !source_meta
+                .and_then(crate::program::PrintingMetadata::collector_number_value)
+                .is_some_and(|n| n % 2 == 1)
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_DIE_ROLLS) != 0 {
+            let rolls_die = source.lets_player_roll_die
+                || source_program.is_some_and(crate::program::Program::contains_die_roll);
+            if !rolls_die {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_ARTIST) != 0 {
+            let source_artist = source_meta
+                .and_then(|m| m.artist.as_deref())
+                .map(|a| a.trim().to_ascii_lowercase());
+            let matched = source_artist.is_some_and(|art| {
+                window.is_some_and(|w| {
+                    defender_object.is_some_and(|def| {
+                        w.characteristics
+                            .eot_chosen_artists
+                            .get(&def.object)
+                            .is_some_and(|set| set.contains(&art))
+                    })
+                })
+            });
+            if !matched {
                 return false;
             }
         }

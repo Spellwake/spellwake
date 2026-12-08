@@ -3713,6 +3713,16 @@ impl EffectWindow {
                                 .insert(change.after.object.id(), zone_filter);
                         }
                         if change.before.object.zone() == ObjectZone::Stack
+                            && let Some(snap) = self
+                                .characteristics
+                                .blurry_cast_glasses_seats
+                                .remove(&change.before.object.id())
+                        {
+                            self.characteristics
+                                .blurry_cast_glasses_seats
+                                .insert(change.after.object.id(), snap);
+                        }
+                        if change.before.object.zone() == ObjectZone::Stack
                             && let Some((caster, from_hand)) = change.before.cast_origin
                         {
                             if change.after.object.controller() == Some(caster) {
@@ -5234,6 +5244,28 @@ impl EffectWindow {
                     RulesOccurrence::CastCompleted(cast) => {
                         history.casters.insert(cast.controller());
                         history.spells = history.spells.plus(&1.into());
+                        history
+                            .played_mana_values
+                            .entry(cast.controller())
+                            .or_default()
+                            .insert(cast.mana_value().clone());
+                        if cast.spell().keywords.contains(&KeywordAbility::Blurry) {
+                            let snap = self.characteristics.wearing_glasses_seats.clone();
+                            self.characteristics
+                                .blurry_cast_glasses_seats
+                                .insert(cast.spell().object.id(), snap);
+                        }
+                    }
+                    RulesOccurrence::ZoneChange(change)
+                        if change.reason == crate::occurrence::ZoneReason::LandPlay =>
+                    {
+                        if let Some(ctrl) = change.after.object.controller() {
+                            history
+                                .played_mana_values
+                                .entry(ctrl)
+                                .or_default()
+                                .insert(0.into());
+                        }
                     }
                     RulesOccurrence::ZoneChange(change)
                         if change.before.object.zone() == ObjectZone::Battlefield

@@ -5092,8 +5092,416 @@ pub(crate) fn apply_face_keyword(
                 )));
             Ok(())
         }
+        v2::KeywordKind::ArtRampage => {
+            let n = extract_positive_u8(&spec.param, "v2:kw:art-rampage-param")?;
+            program.triggered.push(TriggeredAbility::combat_keyword(
+                ctx.alloc_triggered_id(),
+                CombatTriggerKeyword::ArtRampage(i64::from(n).into()),
+            ));
+            Ok(())
+        }
         v2::KeywordKind::Daunt if spec.param.is_none() => {
             program.printed_keywords.insert(KeywordAbility::Daunt);
+            Ok(())
+        }
+        v2::KeywordKind::Nimble if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Nimble);
+            Ok(())
+        }
+        v2::KeywordKind::AlphaStrike if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::AlphaStrike);
+            Ok(())
+        }
+        v2::KeywordKind::ArtMenace if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::ArtMenace);
+            Ok(())
+        }
+        v2::KeywordKind::Tantrum if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Tantrum);
+            Ok(())
+        }
+        v2::KeywordKind::Proliferatelink if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::Proliferatelink);
+            Ok(())
+        }
+        v2::KeywordKind::Rangeling if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Rangeling);
+            Ok(())
+        }
+        v2::KeywordKind::Deworded if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Deworded);
+            Ok(())
+        }
+        v2::KeywordKind::Thoughtweft if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Thoughtweft);
+            Ok(())
+        }
+        v2::KeywordKind::Blurry if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Blurry);
+            Ok(())
+        }
+        v2::KeywordKind::BedtimeStory if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::BedtimeStory);
+            Ok(())
+        }
+        v2::KeywordKind::Aggressive if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Aggressive);
+            Ok(())
+        }
+        v2::KeywordKind::Forbidden if spec.param.is_none() => {
+            program.forbidden_in_starting_deck = true;
+            Ok(())
+        }
+        v2::KeywordKind::Megalegendary if spec.param.is_none() => {
+            program.max_copies_in_deck = Some(1);
+            Ok(())
+        }
+        v2::KeywordKind::Negamorph => {
+            let manas = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:negamorph-cost")?;
+            for mana in manas {
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::Negamorph(mana));
+            }
+            Ok(())
+        }
+        v2::KeywordKind::Coststorm if spec.param.is_none() && is_spell => {
+            program.triggered.push(TriggeredAbility::spell_copies(
+                ctx.alloc_triggered_id(),
+                CastCopyKeyword::Coststorm,
+            ));
+            Ok(())
+        }
+        v2::KeywordKind::Shackle => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:shackle-param"));
+            };
+            let (mana_cost, source_cost, hybrids, extra_costs) =
+                lower_activation_cost_parts(costs, false, ctx)?;
+            let mut opp_creature = spellwake_engine::program::ObjectClause::creature();
+            opp_creature.controller = ControllerFilter::NotYou;
+            let target = BodyTarget::filtered_permanent(ObjectFilter::Clause(opp_creature));
+            let id = ctx.alloc_activated_id();
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost,
+                body: ExecutableBody::new(
+                    target,
+                    vec![Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::attach_ability(AttachAbility::Shackle),
+                    ))],
+                ),
+            });
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, ActivationRestriction::Sorcery);
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            Ok(())
+        }
+        v2::KeywordKind::Motivate => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:motivate-param"));
+            };
+            let (mana_cost, source_cost, hybrids, extra_costs) =
+                lower_activation_cost_parts(costs, false, ctx)?;
+            let id = ctx.alloc_activated_id();
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Source,
+                        ObjectMutation::StateMarker(
+                            spellwake_engine::toolbox::ObjectStateMarkerOp::Motivate,
+                        ),
+                    )))],
+                ),
+            });
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, ActivationRestriction::Sorcery);
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            let static_id = ctx.alloc_static_id();
+            program
+                .additional_battlefield_abilities
+                .push(StaticContinuousAbility::Battlefield {
+                    id: static_id,
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::CannotAttackOrBlock,
+                    )]),
+                });
+            program.static_conditions.insert(
+                static_id,
+                EngineConditionExpr::Not(Box::new(EngineConditionExpr::source_is_motivated())),
+            );
+            Ok(())
+        }
+        v2::KeywordKind::Annihinfect if spec.param.is_none() => {
+            let count = EngineValueExpr::CounterCount {
+                subject: spellwake_engine::program::CounterSubjectRef::PlayerCounter(
+                    ResolvingPlayer::DefendingPlayer,
+                    EngineCounterKind::Poison,
+                ),
+                kind: Some(EngineCounterKind::Poison),
+            };
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::new(TriggerEvent::Attacks {
+                    subject: ObjectFilter::self_object(),
+                    mode: AttackTriggerMode::Individual {
+                        capture_defender: true,
+                    },
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::sacrifice(
+                        AffectedPlayers::One(ResolvingPlayer::DefendingPlayer),
+                        count,
+                        PermanentTypeFilter {
+                            any_types: BTreeSet::new(),
+                            required_types: BTreeSet::new(),
+                            forbidden_types: BTreeSet::new(),
+                            object_filter: None,
+                        },
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::GrazingType if spec.param.is_none() => {
+            let plant_id = ctx
+                .vocab
+                .resolve_label_normalized_apostrophe("Plant")
+                .ok_or(LoweringError::Unsupported("v2:kw:grazing-plant-subtype"))?;
+            let mut forest_clause = spellwake_engine::program::ObjectClause::any();
+            forest_clause.controller = ControllerFilter::You;
+            forest_clause.subtypes = spellwake_engine::program::SubtypeFilter::Land(
+                spellwake_engine::land::LandType::Forest,
+            );
+            let mut plant_clause = spellwake_engine::program::ObjectClause::any();
+            plant_clause.controller = ControllerFilter::You;
+            plant_clause.subtypes = spellwake_engine::program::SubtypeFilter::Has(plant_id);
+            let filter = ObjectFilter::any_of(&[forest_clause, plant_clause])
+                .ok_or(LoweringError::Unsupported("v2:kw:grazing-filter"))?;
+            let milk = EngineCounterKind::from_oracle_label("milk")
+                .ok_or(LoweringError::Unsupported("v2:kw:grazing-counter"))?;
+            program
+                .entry_counter_abilities
+                .push(EntryCounterAbility::DynamicCounter {
+                    kind: milk,
+                    amount: EngineValueExpr::Scale {
+                        expr: Box::new(EngineValueExpr::count_battlefield(filter)),
+                        factor: 5.into(),
+                    },
+                });
+            Ok(())
+        }
+        v2::KeywordKind::Planet if spec.param.is_none() => {
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::self_enters(),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Library(Box::new(PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ))),
+                            filter: Box::new(ObjectFilter::any()),
+                            slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(
+                                EngineValueExpr::literal(5),
+                            )),
+                        },
+                        ZoneSelection::All,
+                        ZoneDest::Exile {
+                            face_down: false,
+                            viewer: None,
+                            link_to_source: true,
+                            link_group: None,
+                            delayed_return: None,
+                        },
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::LandCasualty => {
+            let min_power = extract_positive_u8(&spec.param, "v2:kw:land-casualty-param")?;
+            let mut sac_clause = spellwake_engine::program::ObjectClause::creature();
+            sac_clause.controller = ControllerFilter::You;
+            sac_clause.power =
+                spellwake_engine::program::PowerFilter::AtLeast(i16::from(min_power));
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::self_enters(),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        Instruction::OptionalSequence {
+                            chooser: ResolvingPlayer::Controller,
+                            instructions: 3,
+                        },
+                        Instruction::ZoneOp(Box::new(ZoneOpSpec::sacrifice(
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            EngineValueExpr::literal(1),
+                            PermanentTypeFilter {
+                                any_types: BTreeSet::new(),
+                                required_types: BTreeSet::from([CardType::Creature]),
+                                forbidden_types: BTreeSet::new(),
+                                object_filter: Some(ObjectFilter::Clause(sac_clause)),
+                            },
+                        ))),
+                        Instruction::BranchCondition {
+                            condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                                ResolutionCondition {
+                                    left: EngineValueExpr::EventValue(
+                                        EventValueKind::LastActionSucceeded,
+                                    ),
+                                    comparison: Comparison::Less,
+                                    right: EngineValueExpr::literal(1),
+                                },
+                            ))),
+                            destination: 4,
+                        },
+                        Instruction::MutateObject(Box::new(MutateObjectSpec::create_token_copy(
+                            ObjectQuery::Source,
+                            Box::new(TokenCopySpec {
+                                count: EngineValueExpr::literal(1),
+                                recipients: TokenRecipients::Controller,
+                                enters_tapped: false,
+                                enters_attacking: false,
+                                haste: false,
+                                sacrifice_at_end_step: false,
+                                exile_at_end_step: false,
+                                nonlegendary: false,
+                                extra_types: BTreeSet::new(),
+                                extra_subtypes: BTreeSet::new(),
+                                extra_keywords: BTreeSet::new(),
+                                override_pt: None,
+                                extra_colors: BTreeSet::new(),
+                                override_colors: None,
+                                strip_mana_cost: false,
+                                defender_scope: AttackingDefenderScope::AnyLegal,
+                                extra_activated: Vec::new(),
+                                extra_triggered: Vec::new(),
+                                extra_static: Vec::new(),
+                                extra_mana: Vec::new(),
+                                extra_counters: Vec::new(),
+                                keep_name: false,
+                                replace_subtypes: false,
+                                replace_types: false,
+                                extra_supertypes: BTreeSet::new(),
+                                override_name: None,
+                                attach_to: None,
+                                mod_ext: TokenCopyModification::default(),
+                            }),
+                        ))),
+                    ],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::Reflect => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:reflect-param"));
+            };
+            let mana = extract_fixed_mana_from_costs(costs, "v2:kw:reflect-cost")?;
+            let reflect_id = ctx.alloc_triggered_id();
+            let mut mod_ext = TokenCopyModification::default();
+            mod_ext.remove_triggered.insert(reflect_id);
+            let per_opp_body = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::PromptChoice(Box::new(
+                        PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::LoopPlayer,
+                            mana,
+                            EngineValueExpr::literal(0),
+                            1,
+                            2,
+                        ),
+                    )),
+                    Instruction::MutateObject(Box::new(MutateObjectSpec::create_token_copy(
+                        ObjectQuery::Source,
+                        Box::new(TokenCopySpec {
+                            count: EngineValueExpr::literal(1),
+                            recipients: TokenRecipients::Player(ResolvingPlayer::LoopPlayer),
+                            enters_tapped: false,
+                            enters_attacking: false,
+                            haste: false,
+                            sacrifice_at_end_step: false,
+                            exile_at_end_step: false,
+                            nonlegendary: false,
+                            extra_types: BTreeSet::new(),
+                            extra_subtypes: BTreeSet::new(),
+                            extra_keywords: BTreeSet::new(),
+                            override_pt: None,
+                            extra_colors: BTreeSet::new(),
+                            override_colors: None,
+                            strip_mana_cost: false,
+                            defender_scope: AttackingDefenderScope::AnyLegal,
+                            extra_activated: Vec::new(),
+                            extra_triggered: Vec::new(),
+                            extra_static: Vec::new(),
+                            extra_mana: Vec::new(),
+                            extra_counters: Vec::new(),
+                            keep_name: false,
+                            replace_subtypes: false,
+                            replace_types: false,
+                            extra_supertypes: BTreeSet::new(),
+                            override_name: None,
+                            attach_to: None,
+                            mod_ext,
+                        }),
+                    ))),
+                ],
+            );
+            let opp_slot = ctx.alloc_binding()?;
+            program.triggered.push(TriggeredAbility {
+                id: reflect_id,
+                condition: TriggerSpec::self_enters(),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ForEachPlayerQuery {
+                        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+                        bind_player: opp_slot,
+                        body: Box::new(per_opp_body),
+                    }],
+                ),
+            });
             Ok(())
         }
         v2::KeywordKind::Hope if spec.param.is_none() => {
@@ -5935,6 +6343,50 @@ pub(crate) fn lower_protection_param(
                 }),
             )])
         }
+        v2::KeywordParam::WordCountInName(n) => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                word_count_in_name: *n,
+                flags: ProtectionClause::FLAG_WORD_COUNT_IN_NAME,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::BlackBorders => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_BLACK_BORDERS,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::Watermarks => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_WATERMARKS,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::CollectorNumberParity { even } => {
+            let flag = if *even {
+                ProtectionClause::FLAG_EVEN_COLLECTOR_NUMBER
+            } else {
+                ProtectionClause::FLAG_ODD_COLLECTOR_NUMBER
+            };
+            Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Clause(ProtectionClause {
+                    flags: flag,
+                    ..ProtectionClause::default()
+                }),
+            )])
+        }
+        v2::KeywordParam::DieRolls => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_DIE_ROLLS,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::ArtistOfYourChoice => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_ARTIST,
+                ..ProtectionClause::default()
+            }),
+        )]),
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-protection")),
     }
 }
@@ -6695,6 +7147,7 @@ fn lower_protection_clause(
         subtype: None,
         mana_value_min: mv_min,
         mana_value_max,
+        word_count_in_name: 0,
         flags,
     };
 

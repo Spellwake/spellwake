@@ -1259,6 +1259,14 @@ fn apply_subtypes_to_clause(
             clause.required_types = clause.required_types.union(EngineCardTypeMask::PLANE);
             continue;
         }
+        if raw.eq_ignore_ascii_case("boss") {
+            clause.required_types = clause.required_types.union(EngineCardTypeMask::BOSS);
+            continue;
+        }
+        if raw.eq_ignore_ascii_case("event") {
+            clause.required_types = clause.required_types.union(EngineCardTypeMask::EVENT);
+            continue;
+        }
         let expanded = resolve_subtype_or_batch(raw, type_hint, ctx)?;
         if expanded.len() > 1 {
             if filter.subtypes.len() == 1 || filter.subtypes_match_any {
@@ -3774,6 +3782,10 @@ fn apply_predicates_to_clause(
                         }
                         v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
                         v2::PlayerRef::EnchantedPlayer => ControllerFilter::EnchantedPlayer,
+                        v2::PlayerRef::ChallengeDeck(
+                            v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+                        ) => ControllerFilter::ChallengeHeroes,
+                        v2::PlayerRef::ChallengeDeck(_) => ControllerFilter::ChallengeDeck,
                         v2::PlayerRef::PlayerToYourLeft => ControllerFilter::PlayerToLeft,
                         v2::PlayerRef::PlayerToYourRight => ControllerFilter::PlayerToRight,
                         v2::PlayerRef::PlayerToTheirLeft if ctx.in_loop_player => {
@@ -11414,6 +11426,10 @@ pub(crate) fn lower_filter_to_permanent_selector(
                         | v2::PlayerRef::AnyOtherPlayer
                         | v2::PlayerRef::EachOtherPlayer => ControllerSelector::Opponents,
                         v2::PlayerRef::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
+                        v2::PlayerRef::ChallengeDeck(
+                            v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,
+                        ) => ControllerSelector::ChallengeHeroes,
+                        v2::PlayerRef::ChallengeDeck(_) => ControllerSelector::ChallengeDeck,
                         _ => {
                             return Err(LoweringError::Unsupported("v2:selector:controller"));
                         }

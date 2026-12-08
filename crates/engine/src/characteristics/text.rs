@@ -918,6 +918,7 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::PromptDomain::Color { .. }
                     | crate::toolbox::PromptDomain::CardType { .. }
                     | crate::toolbox::PromptDomain::CardName { .. }
+                    | crate::toolbox::PromptDomain::Artist
                     | crate::toolbox::PromptDomain::Letter { .. }
                     | crate::toolbox::PromptDomain::PrintedCounterKind => {}
                 }

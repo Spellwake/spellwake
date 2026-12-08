@@ -250,6 +250,25 @@ impl EffectWindow {
                 let bonus = amount.times(&RulesInteger::from_usize(count.saturating_sub(1)));
                 (BTreeSet::from([source]), bonus.clone(), bonus)
             }
+            CombatTriggerKeyword::ArtRampage(amount) => {
+                let [cause] = trigger.causes.members() else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                let crate::occurrence::TriggerRelated::Combatant(blocker) = cause.related else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                let figures = self
+                    .window
+                    .cards()
+                    .get(blocker)
+                    .and_then(|obj| obj.base_program(&self.programs))
+                    .and_then(|prog| prog.printing_metadata.as_deref())
+                    .and_then(|meta| meta.art_figure_count)
+                    .unwrap_or(0);
+                let extra = usize::from(figures.saturating_sub(1));
+                let bonus = amount.times(&RulesInteger::from_usize(extra));
+                (BTreeSet::from([source]), bonus.clone(), bonus)
+            }
             CombatTriggerKeyword::Flanking => {
                 let [cause] = trigger.causes.members() else {
                     return Err(EffectError::InconsistentProgram);
@@ -385,6 +404,8 @@ impl EffectWindow {
                     && evaluated.get(card.id()).is_some_and(|current| {
                         current.is_creature()
                             && !current.has_type(CardType::Battle)
+                            && (!self.characteristics.current_combat_aggressive_only
+                                || current.has_keyword(KeywordAbility::Aggressive))
                             && (!current.has_keyword(KeywordAbility::Defender)
                                 || current.blocking_restrictions.contains(
                                     &crate::characteristics::BlockingRestriction::CanAttackAsThoughNoDefender,

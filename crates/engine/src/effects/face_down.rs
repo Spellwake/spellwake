@@ -503,17 +503,25 @@ impl EffectWindow {
         next.debit_restricted_mana(actor, &restricted_spend)?;
         next.debit_mana(actor, &spend);
         let mega = matches!(rule, Some(FaceUpAbility::Megamorph(_)));
-        let counters = PowerToughnessCounters {
-            plus_one: 1.into(),
-            minus_one: 0.into(),
+        let nega = matches!(rule, Some(FaceUpAbility::Negamorph(_)));
+        let counters = if nega {
+            PowerToughnessCounters {
+                plus_one: 0.into(),
+                minus_one: 1.into(),
+            }
+        } else {
+            PowerToughnessCounters {
+                plus_one: 1.into(),
+                minus_one: 0.into(),
+            }
         };
-        let counters = if mega {
+        let counters = if mega || nega {
             let current = next.evaluated_characteristics()?;
             next.adjusted_pt_counters(&current, object, counters, None)?
         } else {
             counters
         };
-        if mega && counters.valid_placement() {
+        if (mega || nega) && counters.valid_placement() {
             next.characteristics.place_counters(object, &counters)?;
         }
         // CR 614.1c/e, 708.8: apply "As this creature is turned face up, put N <kind> counters on it"

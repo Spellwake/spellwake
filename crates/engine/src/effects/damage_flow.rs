@@ -35,6 +35,7 @@ pub(super) enum DamagePending {
     Zone(ZoneReplacementFrame),
     GraveyardOrder(PileChoiceFrame),
     Optional(Box<OptionalEffectFrame>),
+    Proliferate(ProliferateChoice),
 }
 
 impl DamagePending {
@@ -44,6 +45,7 @@ impl DamagePending {
             Self::Zone(frame) => EffectDecision::ZoneReplacement(frame),
             Self::GraveyardOrder(frame) => EffectDecision::RevealedPiles(frame),
             Self::Optional(frame) => EffectDecision::OptionalEffect(*frame),
+            Self::Proliferate(frame) => EffectDecision::Proliferate(frame),
         }
     }
 }
@@ -86,6 +88,10 @@ pub(super) enum DamageFollowup {
         controller: SeatId,
         count: usize,
         program: Box<Program>,
+    },
+    Proliferate {
+        controller: SeatId,
+        count: usize,
     },
 }
 
@@ -155,6 +161,7 @@ impl EffectWindow {
             results_committed: false,
             followup_zone: None,
             pending_optional_redirect: None,
+            pending_proliferate: None,
         }));
         journal.append(append);
         Ok(())
@@ -1233,6 +1240,7 @@ impl EffectWindow {
             results_committed: false,
             followup_zone: None,
             pending_optional_redirect: None,
+            pending_proliferate: None,
         }));
         journal.append(append);
         Ok(())
@@ -2014,6 +2022,7 @@ impl EffectWindow {
         let mut deathtouch = BTreeSet::new();
         let mut gains = BTreeMap::new();
         let mut squirrellink_tokens = BTreeMap::<SeatId, RulesInteger>::new();
+        let mut proliferatelink_counts = BTreeMap::<SeatId, RulesInteger>::new();
         let mut minus_counters = BTreeMap::<ObjectId, RulesInteger>::new();
         let mut poison = BTreeMap::<SeatId, Vec<crate::occurrence::PoisonContribution>>::new();
         let mut converted = BTreeSet::new();
@@ -2067,6 +2076,15 @@ impl EffectWindow {
                 && keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Squirrellink))
             {
                 let entry = squirrellink_tokens
+                    .entry(source_controller)
+                    .or_insert_with(|| 0.into());
+                *entry = entry.plus(&fact.amount);
+            }
+            if controller_active
+                && fact.amount.is_positive()
+                && keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Proliferatelink))
+            {
+                let entry = proliferatelink_counts
                     .entry(source_controller)
                     .or_insert_with(|| 0.into());
                 *entry = entry.plus(&fact.amount);
@@ -2824,6 +2842,13 @@ impl EffectWindow {
                 }
             }
         }
+        for (controller, amount) in proliferatelink_counts {
+            let count = amount.to_usize().unwrap_or(0);
+            if count > 0 {
+                work.followups
+                    .push_back(DamageFollowup::Proliferate { controller, count });
+            }
+        }
         if any_dealt && let DamageParent::Resolution(cursor) = &mut work.parent {
             cursor.results.dealt_damage_this_resolution = true;
             cursor.results.damage_dealt_this_resolution = cursor
@@ -2939,6 +2964,28 @@ impl EffectWindow {
                 break;
             };
             let (player, amount, mill) = match followup {
+                DamageFollowup::Proliferate { controller, count } => {
+                    if count > 0 && self.window.participants().contains(&controller) {
+                        let domain = self.build_proliferate_domain();
+                        if !domain.is_empty() {
+                            let choice =
+                                self.damage_followup_proliferate_choice(controller, domain);
+                            if let Some(PendingWork::Damage(work)) = &mut self.pending_work {
+                                if count > 1 {
+                                    work.followups.push_front(DamageFollowup::Proliferate {
+                                        controller,
+                                        count: count - 1,
+                                    });
+                                }
+                                work.pending_proliferate = Some(choice.clone());
+                            }
+                            return Ok(DamageProgressStep::Pending(DamagePending::Proliferate(
+                                choice,
+                            )));
+                        }
+                    }
+                    continue;
+                }
                 DamageFollowup::CreateTokens {
                     controller,
                     count,

@@ -1105,6 +1105,46 @@ impl EffectWindow {
                 return Ok(false);
             }
         }
+        if attacker.has_keyword(Nimble) {
+            let blocker_pt = blocker
+                .power_toughness
+                .as_ref()
+                .ok_or(CombatError::InvalidContext)?;
+            if blocker_pt.derived.power >= 3.into() {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(ArtMenace) {
+            let figures = self
+                .window
+                .cards()
+                .get(blocker.object)
+                .and_then(|obj| obj.base_program(&self.programs))
+                .and_then(|prog| prog.printing_metadata.as_deref())
+                .and_then(|meta| meta.art_figure_count)
+                .unwrap_or(0);
+            if figures < 2 {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(Blurry) {
+            let allowed = blocker.controller.is_some_and(|def_seat| {
+                self.characteristics
+                    .blurry_cast_glasses_seats
+                    .get(&attacker.object)
+                    .map_or_else(
+                        || {
+                            self.characteristics
+                                .wearing_glasses_seats
+                                .contains(&def_seat)
+                        },
+                        |snap| snap.contains(&def_seat),
+                    )
+            });
+            if !allowed {
+                return Ok(false);
+            }
+        }
         Ok(true)
     }
 }

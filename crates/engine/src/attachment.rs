@@ -89,6 +89,8 @@ impl EnchantRestriction {
                     ControllerFilter::RelatedPlayer
                     | ControllerFilter::OpponentOf(None)
                     | ControllerFilter::OtherOpponent
+                    | ControllerFilter::ChallengeDeck
+                    | ControllerFilter::ChallengeHeroes
                     | ControllerFilter::TargetPlayer
                     | ControllerFilter::TargetOpponent
                     | ControllerFilter::ActivePlayer
@@ -145,6 +147,8 @@ impl EnchantRestriction {
                             | ControllerFilter::RelatedPlayer
                             | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::OtherOpponent
+                            | ControllerFilter::ChallengeDeck
+                            | ControllerFilter::ChallengeHeroes
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
@@ -171,6 +175,8 @@ impl EnchantRestriction {
                             ControllerFilter::RelatedPlayer
                             | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::OtherOpponent
+                            | ControllerFilter::ChallengeDeck
+                            | ControllerFilter::ChallengeHeroes
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
@@ -211,24 +217,27 @@ pub enum AttachmentKind {
 pub enum AttachAbility {
     Reconfigure,
     Equip,
+    /// Playtest (`Avacyn's Collar, the Symbol of Her Church`): sorcery-speed attach to a creature
+    /// you don't control.
+    Shackle,
     Fortify,
 }
 impl AttachAbility {
     pub(crate) fn kind(self) -> AttachmentKind {
         match self {
-            Self::Equip | Self::Reconfigure => AttachmentKind::Equipment,
+            Self::Equip | Self::Reconfigure | Self::Shackle => AttachmentKind::Equipment,
             Self::Fortify => AttachmentKind::Fortification,
         }
     }
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Equip | Self::Reconfigure => BodyTarget::SINGLE_CREATURE,
+            Self::Equip | Self::Reconfigure | Self::Shackle => BodyTarget::SINGLE_CREATURE,
             Self::Fortify => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn host_type(self) -> CardType {
         match self {
-            Self::Equip | Self::Reconfigure => CardType::Creature,
+            Self::Equip | Self::Reconfigure | Self::Shackle => CardType::Creature,
             Self::Fortify => CardType::Land,
         }
     }

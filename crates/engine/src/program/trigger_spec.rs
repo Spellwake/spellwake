@@ -223,6 +223,10 @@ pub enum DamageTriggerRecipient {
     Opponent,
     Controller,
     EnchantedPlayer,
+    /// The PvE Challenge Deck / Boss team (`challenge_deck_seat`).
+    ChallengeDeck,
+    /// Any player on the PvE Hero team (any seat != `challenge_deck_seat`).
+    ChallengeHeroes,
     PlayerOrPlaneswalker,
     OpponentOrPlaneswalker,
     ControllerOrPlaneswalker,

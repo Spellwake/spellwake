@@ -56,6 +56,9 @@ impl TurnFaceUpBeforeEvents {
 pub enum FaceUpAbility {
     Morph(ManaCost),
     Megamorph(ManaCost),
+    /// Playtest (`Flavor Disaster`): morph variant that puts a -1/-1 counter on the permanent when
+    /// turned face up via its negamorph cost.
+    Negamorph(ManaCost),
     Disguise(ManaCost),
     /// CR 702.37 Morph with optional mana and composable non-mana costs.
     MorphWithExtra {
@@ -79,9 +82,10 @@ impl FaceUpAbility {
     /// Public face-down characteristics granted by this ability.
     pub fn kind(&self) -> FaceDownKind {
         match self {
-            Self::Morph(_) | Self::Megamorph(_) | Self::MorphWithExtra { .. } => {
-                FaceDownKind::Morph
-            }
+            Self::Morph(_)
+            | Self::Megamorph(_)
+            | Self::Negamorph(_)
+            | Self::MorphWithExtra { .. } => FaceDownKind::Morph,
             Self::Disguise(_) => FaceDownKind::Disguise,
             Self::VariableX { kind, .. } | Self::Reduced { kind, .. } => *kind,
         }
@@ -91,6 +95,7 @@ impl FaceUpAbility {
         match self {
             Self::Morph(cost)
             | Self::Megamorph(cost)
+            | Self::Negamorph(cost)
             | Self::Disguise(cost)
             | Self::MorphWithExtra { mana: cost, .. }
             | Self::VariableX { mana: cost, .. }
@@ -104,6 +109,7 @@ impl FaceUpAbility {
             Self::MorphWithExtra { extra_costs, .. } => extra_costs,
             Self::Morph(_)
             | Self::Megamorph(_)
+            | Self::Negamorph(_)
             | Self::Disguise(_)
             | Self::VariableX { .. }
             | Self::Reduced { .. } => &[],
@@ -116,6 +122,7 @@ impl FaceUpAbility {
             Self::Reduced { reduction, .. } => Some(reduction),
             Self::Morph(_)
             | Self::Megamorph(_)
+            | Self::Negamorph(_)
             | Self::Disguise(_)
             | Self::MorphWithExtra { .. }
             | Self::VariableX { .. } => None,

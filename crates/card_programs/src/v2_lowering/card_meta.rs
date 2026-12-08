@@ -77,7 +77,8 @@ pub(crate) fn build_base_program(
 
     let types = parse_type_line(type_line, vocab)?;
     let is_spell = (types.card_types.contains(&CardType::Instant)
-        || types.card_types.contains(&CardType::Sorcery))
+        || types.card_types.contains(&CardType::Sorcery)
+        || types.card_types.contains(&CardType::Event))
         && !types.card_types.iter().any(|t| t.is_permanent());
     let is_land = types.card_types.contains(&CardType::Land);
     let is_creature = types.card_types.contains(&CardType::Creature);
@@ -469,8 +470,14 @@ pub(crate) fn parse_type_line(
             "Dungeon" => {
                 parsed.card_types.insert(CardType::Dungeon);
             }
-            "Card" | "Boss" | "Event" => {
+            "Card" => {
                 parsed.card_types.insert(CardType::HelperCard);
+            }
+            "Boss" => {
+                parsed.card_types.insert(CardType::Boss);
+            }
+            "Event" => {
+                parsed.card_types.insert(CardType::Event);
             }
             _ => {
                 return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));

@@ -60,6 +60,7 @@ fn all_real_cast_copy_spells_resolve_original_and_copy() {
             | CastCopyKeyword::CopyObservedSpell
             | CastCopyKeyword::OfferCopyToOtherPlayers => continue,
             CastCopyKeyword::Storm => "Storm",
+            CastCopyKeyword::Coststorm => "Coststorm",
             CastCopyKeyword::Gravestorm => "Gravestorm",
             CastCopyKeyword::Replicate(_) => "Replicate ",
             CastCopyKeyword::Casualty => "Casualty ",

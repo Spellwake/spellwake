@@ -1646,6 +1646,8 @@ pub struct CastTurnHistory {
     pub grave_permanents: RulesInteger,
     pub casters: BTreeSet<SeatId>,
     pub lost_life: BTreeSet<SeatId>,
+    /// Distinct mana values among spells cast and lands played by each player this turn (Coststorm).
+    pub played_mana_values: BTreeMap<SeatId, BTreeSet<RulesInteger>>,
 }
 impl Default for CastTurnHistory {
     fn default() -> Self {
@@ -1657,6 +1659,7 @@ impl Default for CastTurnHistory {
             grave_permanents: 0.into(),
             casters: BTreeSet::new(),
             lost_life: BTreeSet::new(),
+            played_mana_values: BTreeMap::new(),
         }
     }
 }
@@ -2534,6 +2537,7 @@ struct DamageWork {
     results_committed: bool,
     followup_zone: Option<Box<damage_flow::DamageZoneFollowup>>,
     pending_optional_redirect: Option<damage_flow::PendingOptionalRedirect>,
+    pending_proliferate: Option<ProliferateChoice>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DamageParent {
@@ -6202,6 +6206,9 @@ impl EffectWindow {
             .ability_resolutions_by_source_this_turn
             .clear();
         next.characteristics.players_dealt_damage_this_turn.clear();
+        next.characteristics.eot_chosen_artists.clear();
+        next.characteristics.aggressive_only_next_combat = false;
+        next.characteristics.current_combat_aggressive_only = false;
         next.characteristics
             .players_dealt_combat_damage_this_turn
             .clear();
@@ -8974,6 +8981,13 @@ impl EffectWindow {
                         self.characteristics.entry_player_choices.get(&src).copied()
                     }) == Some(seat)
                 }
+                ControllerSelector::ChallengeDeck => {
+                    self.characteristics.challenge_deck_seat == Some(seat)
+                }
+                ControllerSelector::ChallengeHeroes => self
+                    .characteristics
+                    .challenge_deck_seat
+                    .is_some_and(|cd| cd != seat),
             }
         };
         let zone_ok = match selector.zone_scope {
@@ -9043,6 +9057,13 @@ impl EffectWindow {
                     .and_then(|src| self.characteristics.entry_player_choices.get(&src).copied())
                     == Some(entering_controller)
             }
+            ControllerSelector::ChallengeDeck => {
+                self.characteristics.challenge_deck_seat == Some(entering_controller)
+            }
+            ControllerSelector::ChallengeHeroes => self
+                .characteristics
+                .challenge_deck_seat
+                .is_some_and(|cd| cd != entering_controller),
         };
         if !ctrl_ok {
             return false;
@@ -12479,6 +12500,14 @@ impl EffectWindow {
                         .is_ok_and(|opponents| p.controller.is_some_and(|c| opponents.contains(&c)))
                 })
             }
+            ControllerFilter::ChallengeDeck => {
+                self.characteristics.challenge_deck_seat.is_some()
+                    && p.controller == self.characteristics.challenge_deck_seat
+            }
+            ControllerFilter::ChallengeHeroes => self
+                .characteristics
+                .challenge_deck_seat
+                .is_some_and(|cd| p.controller.is_some_and(|c| c != cd)),
             ControllerFilter::OtherOpponent => {
                 let excluded =
                     self.excluded_opponent_for_other_opponent(controller, source, evaluated);
@@ -12576,6 +12605,13 @@ impl EffectWindow {
                         .is_ok_and(|opponents| opponents.contains(&p.owner))
                 })
             }
+            ControllerFilter::ChallengeDeck => {
+                self.characteristics.challenge_deck_seat == Some(p.owner)
+            }
+            ControllerFilter::ChallengeHeroes => self
+                .characteristics
+                .challenge_deck_seat
+                .is_some_and(|cd| p.owner != cd),
             ControllerFilter::OtherOpponent => {
                 let excluded =
                     self.excluded_opponent_for_other_opponent(controller, source, evaluated);
@@ -18063,6 +18099,13 @@ impl EffectWindow {
                                 })
                             }
                             ControllerFilter::OtherOpponent => false,
+                            ControllerFilter::ChallengeDeck => {
+                                self.characteristics.challenge_deck_seat == Some(owner)
+                            }
+                            ControllerFilter::ChallengeHeroes => self
+                                .characteristics
+                                .challenge_deck_seat
+                                .is_some_and(|cd| cd != owner),
                         }
                     };
                     let owner_matches = filter.any_clause(|c| clause_owner_ok(c.owner));
@@ -18733,6 +18776,8 @@ impl EffectWindow {
                                 | crate::program::ControllerFilter::RelatedPlayer
                                 | crate::program::ControllerFilter::OpponentOf(None)
                                 | crate::program::ControllerFilter::OtherOpponent
+                                | crate::program::ControllerFilter::ChallengeDeck
+                                | crate::program::ControllerFilter::ChallengeHeroes
                                 | crate::program::ControllerFilter::TargetPlayer
                                 | crate::program::ControllerFilter::TargetOpponent
                                 | crate::program::ControllerFilter::DefendingPlayer

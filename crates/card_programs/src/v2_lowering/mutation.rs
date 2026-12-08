@@ -456,6 +456,22 @@ pub(crate) fn lower_object_mutation(
                 }
                 return Ok(());
             }
+            if kws.iter().any(|kw| {
+                kw.kind == v2::KeywordKind::Protection
+                    && matches!(kw.param, Some(v2::KeywordParam::ArtistOfYourChoice))
+            }) {
+                let bind_to = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Artist,
+                    category: ChoiceCategory::Generic,
+                    bind_to,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+            }
             if kws.len() == 1
                 && kws[0].kind == v2::KeywordKind::Protection
                 && matches!(kws[0].param, Some(v2::KeywordParam::ChosenColor))
