@@ -7,12 +7,14 @@ use super::compact::AiActionPlan;
 use crate::{
     native_game::NativeScope,
     player_wire::{
-        PlayerAction, PlayerBasis, PlayerCommand, PlayerHandle, PlayerObjectIdentity,
-        PlayerSnapshot, PlayerTarget,
+        AttackerAssignment, BlockerAssignment, CombatAllocation, DecisionKind, ManaColor,
+        ManaSpend, PlayerAction, PlayerBasis, PlayerCastMode, PlayerChoice, PlayerCommand,
+        PlayerDomain, PlayerHandle, PlayerImpulseMode, PlayerObjectIdentity, PlayerPayment,
+        PlayerPromptDomain, PlayerPromptReply, PlayerSearchMode, PlayerSnapshot, PlayerTarget,
+        PreventionAllocation, RulesCount, RulesInteger, TargetAllocation,
     },
 };
-use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub use crate::native_game::legal_surface::{
@@ -302,73 +304,791 @@ pub fn diagnose_rejection(
 }
 
 /// Build a safe, minimal deterministic fallback command when all retries exhaust so a live
-/// match can never soft-lock.
+/// match can never soft-lock. Handles every `PlayerDomain` and `PlayerPromptDomain` variant
+/// exhaustively, returning a contract-validated `PlayerCommand`.
 pub fn fallback_command(snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
-    if snapshot.decisions.is_empty() {
+    let Some(decision) = snapshot.decisions.first() else {
         return Some(PlayerCommand {
             request_id: Uuid::new_v4(),
             basis: snapshot.basis.clone(),
             action: PlayerAction::Pass {},
         });
-    }
-    let raw = serde_json::to_value(&snapshot.decisions[0]).ok()?;
-    let decision = raw
-        .get("decision")
-        .or_else(|| raw.get("handle"))
-        .and_then(Value::as_str)?;
-    let domain = raw.get("domain")?;
-    let domain_kind = domain.get("kind").and_then(Value::as_str).unwrap_or("");
-    let response = match domain_kind {
-        "options" | "option" => {
-            let opt = domain
-                .get("options")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .and_then(|o| o.get("handle"))
-                .and_then(Value::as_str)?;
-            json!({ "kind": "option", "option": opt })
-        }
-        "attackers" => json!({ "kind": "attackers", "assignments": [] }),
-        "blockers" => json!({ "kind": "blockers", "assignments": [] }),
-        "objects" => {
-            let min = domain
-                .get("minimum")
-                .and_then(Value::as_str)
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(0);
-            let objs: Vec<Value> = domain
-                .get("candidates")
-                .or_else(|| domain.get("objects"))
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .take(min)
-                        .filter_map(|v| {
-                            v.as_str()
-                                .or_else(|| v.get("handle").and_then(Value::as_str))
-                        })
-                        .map(|s| Value::String(s.to_owned()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            json!({ "kind": "objects", "objects": objs })
-        }
-        "payment" | "optional-payment" => json!({ "kind": "decline" }),
-        _ => return None,
     };
-    let action_val = json!({
-        "kind": "choose",
-        "decision": decision,
-        "response": response,
-    });
-    let action: PlayerAction = serde_json::from_value(action_val).ok()?;
+    let response = fallback_choice_for_domain(&decision.domain, decision.kind)?;
     let cmd = PlayerCommand {
         request_id: Uuid::new_v4(),
         basis: snapshot.basis.clone(),
-        action,
+        action: PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response,
+        },
     };
     cmd.validate().ok()?;
     Some(cmd)
+}
+
+#[allow(clippy::too_many_lines)]
+fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Option<PlayerChoice> {
+    match domain {
+        PlayerDomain::SplitCast { .. }
+        | PlayerDomain::AdventureCast { .. }
+        | PlayerDomain::MadnessCast { .. }
+        | PlayerDomain::ImpulseCast { .. }
+        | PlayerDomain::CascadeCast { .. }
+        | PlayerDomain::ReboundCast { .. }
+        | PlayerDomain::SuspendedCast { .. }
+        | PlayerDomain::AttackCost { .. } => Some(PlayerChoice::Decline {}),
+
+        PlayerDomain::CounterRemoval { .. } => Some(PlayerChoice::CounterRemoval {
+            counters: Vec::new(),
+        }),
+
+        PlayerDomain::TriggerModes {
+            minimum,
+            distinct_targets,
+            modes,
+            ..
+        } => {
+            let needed = usize::from(*minimum);
+            let mut chosen = Vec::with_capacity(needed);
+            let mut used_targets: BTreeSet<PlayerTarget> = BTreeSet::new();
+            if select_trigger_modes(
+                modes,
+                0,
+                needed,
+                *distinct_targets,
+                &mut used_targets,
+                &mut chosen,
+            ) {
+                Some(PlayerChoice::TriggerModes { modes: chosen })
+            } else {
+                None
+            }
+        }
+
+        PlayerDomain::LibrarySearch {
+            mode,
+            required,
+            eligible,
+            ..
+        } => match mode {
+            PlayerSearchMode::HandGraveyard => Some(PlayerChoice::SearchHandGraveyard {
+                hand: eligible.first().map(|o| o.handle.clone()),
+                graveyard: eligible.get(1).map(|o| o.handle.clone()),
+            }),
+            PlayerSearchMode::BattlefieldOrHand => Some(PlayerChoice::SearchToDestination {
+                object: if *required {
+                    Some(eligible.first()?.handle.clone())
+                } else {
+                    None
+                },
+                battlefield: false,
+            }),
+            PlayerSearchMode::Single
+            | PlayerSearchMode::LookTop
+            | PlayerSearchMode::Explore
+            | PlayerSearchMode::DividePile
+            | PlayerSearchMode::BattlefieldThenHand
+            | PlayerSearchMode::BattlefieldTimestampOrder
+            | PlayerSearchMode::HandBatch
+            | PlayerSearchMode::ExileBatch => {
+                let objects = if *required {
+                    vec![eligible.first()?.handle.clone()]
+                } else {
+                    Vec::new()
+                };
+                Some(PlayerChoice::Objects { objects })
+            }
+        },
+
+        PlayerDomain::LibraryTop { inspected } => {
+            let top: Vec<PlayerHandle> = inspected.iter().map(|o| o.handle.clone()).collect();
+            match kind {
+                DecisionKind::Surveil => Some(PlayerChoice::Surveil {
+                    top,
+                    graveyard: Vec::new(),
+                }),
+                _ => Some(PlayerChoice::Scry {
+                    top,
+                    bottom: Vec::new(),
+                }),
+            }
+        }
+
+        PlayerDomain::Options { options, .. } => Some(PlayerChoice::Option {
+            option: options.first()?.handle.clone(),
+        }),
+
+        PlayerDomain::Objects {
+            objects, minimum, ..
+        } => {
+            let min = rules_count_to_usize(minimum);
+            if objects.len() < min {
+                return None;
+            }
+            Some(PlayerChoice::Objects {
+                objects: objects.iter().take(min).cloned().collect(),
+            })
+        }
+
+        PlayerDomain::Ordering { objects, .. } => Some(PlayerChoice::Ordering {
+            ordered: objects.clone(),
+        }),
+
+        PlayerDomain::Number { minimum, .. } => Some(PlayerChoice::Number {
+            value: minimum.clone(),
+        }),
+
+        PlayerDomain::TargetList {
+            targets,
+            minimum,
+            secondary_targets,
+            target_slots,
+            ..
+        } => {
+            if let Some(slots) = target_slots {
+                let mut slot_targets = Vec::with_capacity(slots.len());
+                for slot in slots {
+                    let min = usize::from(slot.minimum);
+                    if slot.targets.len() < min {
+                        return None;
+                    }
+                    slot_targets.push(slot.targets.iter().take(min).cloned().collect());
+                }
+                return Some(PlayerChoice::TargetList {
+                    targets: Vec::new(),
+                    slot_targets,
+                    target_division: Vec::new(),
+                });
+            }
+            let min = rules_count_to_usize(minimum);
+            if min == 0 {
+                return Some(PlayerChoice::TargetList {
+                    targets: Vec::new(),
+                    slot_targets: Vec::new(),
+                    target_division: Vec::new(),
+                });
+            }
+            if !secondary_targets.is_empty() {
+                return Some(PlayerChoice::TargetList {
+                    targets: vec![targets.first()?.clone()],
+                    slot_targets: Vec::new(),
+                    target_division: Vec::new(),
+                });
+            }
+            if targets.len() < min {
+                return None;
+            }
+            Some(PlayerChoice::TargetList {
+                targets: targets.iter().take(min).cloned().collect(),
+                slot_targets: Vec::new(),
+                target_division: Vec::new(),
+            })
+        }
+
+        PlayerDomain::Targets { targets } => Some(PlayerChoice::Target {
+            target: targets.first()?.clone(),
+        }),
+
+        PlayerDomain::Legend { conflicts } => {
+            let first = conflicts.first()?;
+            Some(PlayerChoice::Legend {
+                conflict: first.conflict.clone(),
+                keep: first.objects.first()?.clone(),
+            })
+        }
+
+        PlayerDomain::Payment {
+            minimum_spend,
+            maximum_spend,
+            total,
+            allow_decline,
+            up_to,
+        } => {
+            if *allow_decline {
+                return Some(PlayerChoice::Decline {});
+            }
+            let mut alloc: BTreeMap<ManaColor, RulesInteger> = BTreeMap::new();
+            let mut current_sum: RulesInteger = 0.into();
+            for entry in minimum_spend {
+                let amt = entry.amount.as_rules_integer().clone();
+                if amt.is_positive() {
+                    current_sum = current_sum.plus(&amt);
+                    alloc.insert(entry.color, amt);
+                }
+            }
+            if !*up_to && current_sum < *total.as_rules_integer() {
+                let mut remaining = total.as_rules_integer().minus(&current_sum);
+                for max_entry in maximum_spend {
+                    if !remaining.is_positive() {
+                        break;
+                    }
+                    let cur = alloc
+                        .get(&max_entry.color)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let cap = max_entry.amount.as_rules_integer().minus(&cur);
+                    if cap.is_positive() {
+                        let take = if cap <= remaining {
+                            cap
+                        } else {
+                            remaining.clone()
+                        };
+                        alloc.insert(max_entry.color, cur.plus(&take));
+                        remaining = remaining.minus(&take);
+                    }
+                }
+                if remaining.is_positive() {
+                    return None;
+                }
+            }
+            let mut spend = Vec::with_capacity(alloc.len());
+            for (color, amt) in alloc {
+                if amt.is_positive() {
+                    spend.push(ManaSpend {
+                        color,
+                        amount: rules_count_from_int(amt)?,
+                    });
+                }
+            }
+            Some(PlayerChoice::Pay {
+                payment: PlayerPayment {
+                    from_lots: BTreeMap::new(),
+                    graveyard_permission: None,
+                    use_granted_flashback: false,
+                    exile_cast_type: None,
+                    alternative_cost_source: None,
+                    spend,
+                    restricted_mana: Vec::new(),
+                },
+            })
+        }
+
+        PlayerDomain::Distribution {
+            targets, required, ..
+        } => {
+            if !required.as_rules_integer().is_positive() {
+                return Some(PlayerChoice::Distribution {
+                    allocations: Vec::new(),
+                });
+            }
+            Some(PlayerChoice::Distribution {
+                allocations: vec![TargetAllocation {
+                    target: targets.first()?.clone(),
+                    amount: required.clone(),
+                }],
+            })
+        }
+
+        PlayerDomain::Attackers {
+            choices,
+            required,
+            single_attacker,
+            capped_defenders,
+            ..
+        } => {
+            if required.is_empty() {
+                return Some(PlayerChoice::Attackers {
+                    assignments: Vec::new(),
+                });
+            }
+            let mut to_assign: Vec<&PlayerHandle> = if *single_attacker {
+                vec![&required[0]]
+            } else {
+                required.iter().collect()
+            };
+            // Assign attackers with fewest legal defenders first so constrained attackers
+            // (e.g. only able to attack a capped defender) are not starved by flexible ones.
+            to_assign.sort_by_key(|req| {
+                choices
+                    .iter()
+                    .find(|c| &c.attacker == *req)
+                    .map_or(usize::MAX, |c| c.defenders.len())
+            });
+            let mut used_capped: BTreeSet<Uuid> = BTreeSet::new();
+            let mut assignments = Vec::with_capacity(to_assign.len());
+            for req in to_assign {
+                let dom = choices.iter().find(|c| &c.attacker == req)?;
+                // Prefer uncapped defenders first; only consume an unused capped defender if
+                // no uncapped defender is legal for this attacker.
+                let defender = dom
+                    .defenders
+                    .iter()
+                    .find(|d| match d {
+                        PlayerTarget::Seat { seat_id } => !capped_defenders.contains(seat_id),
+                        _ => true,
+                    })
+                    .or_else(|| {
+                        dom.defenders.iter().find(|d| match d {
+                            PlayerTarget::Seat { seat_id } => !used_capped.contains(seat_id),
+                            _ => false,
+                        })
+                    })
+                    .or_else(|| dom.defenders.first())?
+                    .clone();
+                if let PlayerTarget::Seat { seat_id } = defender
+                    && capped_defenders.contains(&seat_id)
+                {
+                    used_capped.insert(seat_id);
+                }
+                assignments.push(AttackerAssignment {
+                    band: None,
+                    attacker: req.clone(),
+                    defender,
+                });
+            }
+            Some(PlayerChoice::Attackers { assignments })
+        }
+
+        PlayerDomain::Blockers {
+            choices,
+            required,
+            minimum_if_blocked,
+            single_blocker,
+            ..
+        } => {
+            if required.is_empty() {
+                return Some(PlayerChoice::Blockers {
+                    assignments: Vec::new(),
+                });
+            }
+            let mut assignments: Vec<BlockerAssignment> = Vec::with_capacity(required.len());
+            let mut assigned_blockers: BTreeSet<PlayerHandle> = BTreeSet::new();
+            for req in required {
+                let dom = choices.iter().find(|c| &c.blocker == req)?;
+                let need = rules_count_to_usize(&dom.minimum).max(1);
+                if dom.attackers.len() < need {
+                    return None;
+                }
+                // Prefer attackers without `minimum_if_blocked` (e.g. Menace) so we minimize
+                // forced multi-block recruitments.
+                let mut ordered_attackers: Vec<&PlayerHandle> = dom.attackers.iter().collect();
+                ordered_attackers
+                    .sort_by_key(|a| minimum_if_blocked.iter().any(|group| &group.attacker == *a));
+                let chosen: Vec<PlayerHandle> =
+                    ordered_attackers.into_iter().take(need).cloned().collect();
+                assigned_blockers.insert(req.clone());
+                assignments.push(BlockerAssignment {
+                    blocker: req.clone(),
+                    attackers: chosen,
+                });
+            }
+            // Fixed-point loop to satisfy every `minimum_if_blocked` constraint triggered by
+            // required or recruited blockers (including already-assigned blockers with spare
+            // blocking capacity and cascading recruits with `dom.minimum > 1`).
+            let max_iters = choices.len().saturating_mul(2).saturating_add(1);
+            for _ in 0..max_iters {
+                let mut changed = false;
+                for group in minimum_if_blocked {
+                    let mut count = assignments
+                        .iter()
+                        .filter(|row| row.attackers.contains(&group.attacker))
+                        .count();
+                    let group_min = rules_count_to_usize(&group.minimum);
+                    if count == 0 || count >= group_min {
+                        continue;
+                    }
+                    // First try adding `group.attacker` to already-assigned blockers that have
+                    // spare capacity (`row.attackers.len() < dom.maximum`).
+                    for row in &mut assignments {
+                        if count >= group_min {
+                            break;
+                        }
+                        if row.attackers.contains(&group.attacker) {
+                            continue;
+                        }
+                        if let Some(dom) = choices.iter().find(|c| c.blocker == row.blocker)
+                            && dom.attackers.contains(&group.attacker)
+                            && row.attackers.len() < rules_count_to_usize(&dom.maximum)
+                        {
+                            row.attackers.push(group.attacker.clone());
+                            count += 1;
+                            changed = true;
+                        }
+                    }
+                    // Next recruit unassigned blockers if permitted (`!single_blocker`).
+                    if !*single_blocker {
+                        for dom in choices {
+                            if count >= group_min {
+                                break;
+                            }
+                            if assigned_blockers.contains(&dom.blocker)
+                                || !dom.attackers.contains(&group.attacker)
+                                || rules_count_to_usize(&dom.maximum) == 0
+                            {
+                                continue;
+                            }
+                            let need = rules_count_to_usize(&dom.minimum).max(1);
+                            let mut chosen = vec![group.attacker.clone()];
+                            let mut extras: Vec<&PlayerHandle> = dom
+                                .attackers
+                                .iter()
+                                .filter(|a| *a != &group.attacker)
+                                .collect();
+                            extras.sort_by_key(|a| {
+                                minimum_if_blocked.iter().any(|g| &g.attacker == *a)
+                            });
+                            for extra in extras {
+                                if chosen.len() >= need {
+                                    break;
+                                }
+                                chosen.push(extra.clone());
+                            }
+                            assigned_blockers.insert(dom.blocker.clone());
+                            assignments.push(BlockerAssignment {
+                                blocker: dom.blocker.clone(),
+                                attackers: chosen,
+                            });
+                            count += 1;
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            Some(PlayerChoice::Blockers { assignments })
+        }
+
+        PlayerDomain::CombatDamage { sources } => {
+            let mut assignments = Vec::new();
+            for src in sources {
+                if !src.total.as_rules_integer().is_positive() {
+                    continue;
+                }
+                if src.trample_lethal.is_empty() {
+                    assignments.push(CombatAllocation {
+                        source: src.source.clone(),
+                        target: src.targets.first()?.clone(),
+                        amount: src.total.clone(),
+                    });
+                    continue;
+                }
+                let mut remaining = src.total.as_rules_integer().clone();
+                for min in &src.trample_lethal {
+                    if !remaining.is_positive() {
+                        break;
+                    }
+                    let take = if min.amount.as_rules_integer() <= &remaining {
+                        min.amount.as_rules_integer().clone()
+                    } else {
+                        remaining.clone()
+                    };
+                    if take.is_positive() {
+                        assignments.push(CombatAllocation {
+                            source: src.source.clone(),
+                            target: PlayerTarget::Object {
+                                handle: min.blocker.clone(),
+                            },
+                            amount: rules_count_from_int(take.clone())?,
+                        });
+                        remaining = remaining.minus(&take);
+                    }
+                }
+                if remaining.is_positive() {
+                    let excess_target = src
+                        .targets
+                        .iter()
+                        .find(|t| matches!(t, PlayerTarget::Seat { .. }))
+                        .or_else(|| src.targets.first())?
+                        .clone();
+                    assignments.push(CombatAllocation {
+                        source: src.source.clone(),
+                        target: excess_target,
+                        amount: rules_count_from_int(remaining)?,
+                    });
+                }
+            }
+            Some(PlayerChoice::CombatDamage { assignments })
+        }
+
+        PlayerDomain::Prevention { attempts, required } => {
+            let mut remaining = required.as_rules_integer().clone();
+            let mut allocations = Vec::new();
+            for att in attempts {
+                if !remaining.is_positive() {
+                    break;
+                }
+                let take = if att.maximum.as_rules_integer() <= &remaining {
+                    att.maximum.as_rules_integer().clone()
+                } else {
+                    remaining.clone()
+                };
+                if take.is_positive() {
+                    allocations.push(PreventionAllocation {
+                        attempt: att.attempt.clone(),
+                        amount: rules_count_from_int(take.clone())?,
+                    });
+                    remaining = remaining.minus(&take);
+                }
+            }
+            if remaining.is_positive() {
+                return None;
+            }
+            Some(PlayerChoice::Prevention { allocations })
+        }
+
+        PlayerDomain::PromptChoice { prompt, .. } => {
+            let reply = fallback_prompt_reply(prompt)?;
+            Some(PlayerChoice::PromptChoice { reply })
+        }
+    }
+}
+
+fn fallback_prompt_reply(prompt: &PlayerPromptDomain) -> Option<PlayerPromptReply> {
+    match prompt {
+        PlayerPromptDomain::Objects {
+            candidates,
+            minimum,
+            ..
+        } => {
+            let min = rules_count_to_usize(minimum);
+            if candidates.len() < min {
+                return None;
+            }
+            Some(PlayerPromptReply::Objects {
+                objects: candidates.iter().take(min).cloned().collect(),
+            })
+        }
+        PlayerPromptDomain::Players { seats, minimum, .. } => {
+            let min = usize::from(*minimum);
+            if seats.len() < min {
+                return None;
+            }
+            Some(PlayerPromptReply::Players {
+                seats: seats.iter().take(min).copied().collect(),
+            })
+        }
+        PlayerPromptDomain::Options {
+            options,
+            minimum,
+            allow_repeat,
+            ..
+        } => {
+            let min = usize::from(*minimum);
+            if min == 0 {
+                return Some(PlayerPromptReply::Options {
+                    options: Vec::new(),
+                });
+            }
+            if options.len() >= min {
+                Some(PlayerPromptReply::Options {
+                    options: options.iter().take(min).map(|o| o.handle.clone()).collect(),
+                })
+            } else if *allow_repeat && let Some(first) = options.first() {
+                Some(PlayerPromptReply::Options {
+                    options: vec![first.handle.clone(); min],
+                })
+            } else {
+                None
+            }
+        }
+        PlayerPromptDomain::Number { minimum, .. } => Some(PlayerPromptReply::Number {
+            value: minimum.clone(),
+        }),
+        PlayerPromptDomain::CardName { .. } => Some(PlayerPromptReply::CardName {
+            name: "Lightning Bolt".to_owned(),
+        }),
+        PlayerPromptDomain::Partition {
+            candidates,
+            pile_count,
+            ..
+        } => {
+            let count = usize::from(*pile_count);
+            if count < 2 {
+                return None;
+            }
+            let mut piles: Vec<Vec<PlayerHandle>> = vec![Vec::new(); count];
+            for (idx, handle) in candidates.iter().enumerate() {
+                piles[idx % count].push(handle.clone());
+            }
+            Some(PlayerPromptReply::Partition { piles })
+        }
+        PlayerPromptDomain::Distribute { candidates, total } => {
+            if *total == 0 {
+                return Some(PlayerPromptReply::Distribution {
+                    allocations: Vec::new(),
+                });
+            }
+            Some(PlayerPromptReply::Distribution {
+                allocations: vec![(candidates.first()?.clone(), *total)],
+            })
+        }
+        PlayerPromptDomain::Text { .. } => Some(PlayerPromptReply::Text {
+            value: "Pass".to_owned(),
+        }),
+        PlayerPromptDomain::Artist => Some(PlayerPromptReply::Text {
+            value: "Rebecca Guay".to_owned(),
+        }),
+        PlayerPromptDomain::ArtistExcluding { excluded } => {
+            let choice = if excluded.trim().eq_ignore_ascii_case("Rebecca Guay") {
+                "John Avon"
+            } else {
+                "Rebecca Guay"
+            };
+            Some(PlayerPromptReply::Text {
+                value: choice.to_owned(),
+            })
+        }
+    }
+}
+
+fn select_trigger_modes(
+    modes: &[PlayerImpulseMode],
+    start: usize,
+    needed: usize,
+    distinct_targets: bool,
+    used_targets: &mut BTreeSet<PlayerTarget>,
+    chosen: &mut Vec<PlayerCastMode>,
+) -> bool {
+    if chosen.len() == needed {
+        return true;
+    }
+    if start >= modes.len() || modes.len() - start < needed - chosen.len() {
+        return false;
+    }
+    for idx in start..modes.len() {
+        let mode = &modes[idx];
+        let available: Vec<&PlayerTarget> = mode
+            .targets
+            .iter()
+            .filter(|t| !distinct_targets || !used_targets.contains(*t))
+            .collect();
+        if let Some([m_min, _m_max]) = mode.multiple {
+            if available.len() < m_min {
+                continue;
+            }
+            let mut subset = Vec::with_capacity(m_min);
+            if select_multiple_mode_targets(
+                &available,
+                0,
+                m_min,
+                &mut subset,
+                mode.index,
+                modes,
+                idx + 1,
+                needed,
+                distinct_targets,
+                used_targets,
+                chosen,
+            ) {
+                return true;
+            }
+        } else if mode.target_required {
+            for target_ref in available {
+                let picked = target_ref.clone();
+                used_targets.insert(picked.clone());
+                chosen.push(PlayerCastMode {
+                    mode: mode.index,
+                    target: Some(picked.clone()),
+                    targets: Vec::new(),
+                });
+                if select_trigger_modes(
+                    modes,
+                    idx + 1,
+                    needed,
+                    distinct_targets,
+                    used_targets,
+                    chosen,
+                ) {
+                    return true;
+                }
+                chosen.pop();
+                used_targets.remove(&picked);
+            }
+        } else {
+            chosen.push(PlayerCastMode {
+                mode: mode.index,
+                target: None,
+                targets: Vec::new(),
+            });
+            if select_trigger_modes(
+                modes,
+                idx + 1,
+                needed,
+                distinct_targets,
+                used_targets,
+                chosen,
+            ) {
+                return true;
+            }
+            chosen.pop();
+        }
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_multiple_mode_targets(
+    available: &[&PlayerTarget],
+    start: usize,
+    m_min: usize,
+    subset: &mut Vec<PlayerTarget>,
+    mode_index: u8,
+    modes: &[PlayerImpulseMode],
+    next_mode_idx: usize,
+    needed: usize,
+    distinct_targets: bool,
+    used_targets: &mut BTreeSet<PlayerTarget>,
+    chosen: &mut Vec<PlayerCastMode>,
+) -> bool {
+    if subset.len() == m_min {
+        for t in subset.iter() {
+            used_targets.insert(t.clone());
+        }
+        chosen.push(PlayerCastMode {
+            mode: mode_index,
+            target: None,
+            targets: subset.clone(),
+        });
+        if select_trigger_modes(
+            modes,
+            next_mode_idx,
+            needed,
+            distinct_targets,
+            used_targets,
+            chosen,
+        ) {
+            return true;
+        }
+        chosen.pop();
+        for t in subset.iter() {
+            used_targets.remove(t);
+        }
+        return false;
+    }
+    if start >= available.len() || available.len() - start < m_min - subset.len() {
+        return false;
+    }
+    for i in start..available.len() {
+        subset.push(available[i].clone());
+        if select_multiple_mode_targets(
+            available,
+            i + 1,
+            m_min,
+            subset,
+            mode_index,
+            modes,
+            next_mode_idx,
+            needed,
+            distinct_targets,
+            used_targets,
+            chosen,
+        ) {
+            return true;
+        }
+        subset.pop();
+    }
+    false
+}
+
+fn rules_count_to_usize(val: &RulesCount) -> usize {
+    String::from(val.clone()).parse::<usize>().unwrap_or(0)
+}
+
+fn rules_count_from_int(val: RulesInteger) -> Option<RulesCount> {
+    RulesCount::try_from(String::from(val)).ok()
 }
 
 fn object_mana_cost(identity: &PlayerObjectIdentity) -> ParsedManaCost {
@@ -400,5 +1120,690 @@ mod tests {
         assert_eq!(g.generic, 0);
         assert_eq!(g.colored.get(&ManaColor::Green), Some(&1));
         assert_eq!(g.total(), 1);
+    }
+
+    #[test]
+    fn has_non_pass_play_respects_sound_flag() {
+        let mut aff = PriorityAffordances::default();
+        assert!(!aff.has_non_pass_play());
+        aff.has_any_legal_non_pass = true;
+        assert!(aff.has_non_pass_play());
+    }
+
+    #[test]
+    fn fallback_command_satisfies_every_player_domain_and_prompt_subdomain() {
+        use crate::player_wire::{
+            AttackerDomain, BlockMinimum, BlockerDomain, CombatDamageDomain, DecisionVisibility,
+            LegendDomain, NativeRevision, PlayerCounterKind, PlayerCounterQuantity, PlayerDecision,
+            PlayerOption, PlayerPromptCategory, PlayerSeatView, PreventionDomain, TrampleMinimum,
+        };
+
+        let h = |id: u128| {
+            PlayerHandle::try_from(format!("n1.{}", Uuid::from_u128(id))).expect("valid handle")
+        };
+        let rc = |n: &str| RulesCount::try_from(n.to_owned()).expect("valid count");
+        let ri = |n: &str| RulesInteger::try_from(n.to_owned()).expect("valid int");
+
+        let viewer = Uuid::from_u128(1001);
+        let opp = Uuid::from_u128(1002);
+        let roster = [viewer, opp];
+        let basis = PlayerBasis {
+            game_id: Uuid::from_u128(1003),
+            context_id: Uuid::from_u128(1004),
+            epoch: NativeRevision::from(0_u64),
+            revision: NativeRevision::from(1_u64),
+        };
+        let opt1 = PlayerOption {
+            handle: h(1101),
+            label: "Card A".into(),
+        };
+        let opt2 = PlayerOption {
+            handle: h(1102),
+            label: "Card B".into(),
+        };
+        let t_opp = PlayerTarget::Seat { seat_id: opp };
+        let t_obj1 = PlayerTarget::Object { handle: h(1103) };
+        let t_obj2 = PlayerTarget::Object { handle: h(1104) };
+
+        let cases: Vec<(&str, DecisionKind, PlayerDomain)> = vec![
+            (
+                "split-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::SplitCast {
+                    left: None,
+                    right: Box::new(PlayerDomain::CascadeCast {
+                        allows_x: false,
+                        spell: h(1101),
+                        target_required: false,
+                        targets: vec![],
+                    }),
+                },
+            ),
+            (
+                "adventure-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::AdventureCast {
+                    normal: None,
+                    adventure: Box::new(PlayerDomain::ReboundCast {
+                        allows_x: false,
+                        spell: h(1101),
+                        target_required: false,
+                        targets: vec![],
+                    }),
+                },
+            ),
+            (
+                "counter-removal",
+                DecisionKind::CounterRemoval,
+                PlayerDomain::CounterRemoval {
+                    permanent: h(1103),
+                    maximum: 2,
+                    available: vec![PlayerCounterQuantity {
+                        kind: PlayerCounterKind::PlusOne,
+                        count: 2,
+                    }],
+                },
+            ),
+            (
+                "trigger-modes-distinct",
+                DecisionKind::Modes,
+                PlayerDomain::TriggerModes {
+                    minimum: 2,
+                    maximum: 2,
+                    distinct_targets: true,
+                    allow_repeat: false,
+                    modes: vec![
+                        PlayerImpulseMode {
+                            multiple: None,
+                            index: 0,
+                            target_required: true,
+                            targets: vec![t_obj1.clone(), t_obj2.clone()],
+                        },
+                        PlayerImpulseMode {
+                            multiple: None,
+                            index: 1,
+                            target_required: true,
+                            targets: vec![t_obj1.clone()],
+                        },
+                    ],
+                },
+            ),
+            (
+                "madness-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::MadnessCast {
+                    allows_x: false,
+                    spell: h(1101),
+                    generic: rc("1"),
+                    required: vec![],
+                    target_required: false,
+                    targets: vec![],
+                },
+            ),
+            (
+                "impulse-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::ImpulseCast {
+                    spell: h(1101),
+                    hybrid_symbols: vec![],
+                    allows_x: false,
+                    allows_alternative: false,
+                    alternative_targetless: false,
+                    alternative_price: None,
+                    modes: None,
+                    permanent_targets: None,
+                    fixed_targets: None,
+                    target_slots: None,
+                    generic: rc("0"),
+                    required: vec![],
+                    target_required: false,
+                    targets: vec![],
+                },
+            ),
+            (
+                "cascade-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::CascadeCast {
+                    allows_x: false,
+                    spell: h(1101),
+                    target_required: false,
+                    targets: vec![],
+                },
+            ),
+            (
+                "rebound-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::ReboundCast {
+                    allows_x: false,
+                    spell: h(1101),
+                    target_required: false,
+                    targets: vec![],
+                },
+            ),
+            (
+                "suspended-cast",
+                DecisionKind::OptionalEffect,
+                PlayerDomain::SuspendedCast {
+                    allows_x: false,
+                    spell: h(1101),
+                    target_required: false,
+                    targets: vec![],
+                },
+            ),
+            (
+                "library-search-single-required",
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::Single,
+                    maximum: None,
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: true,
+                    inspected: vec!["Card A".into()],
+                    eligible: vec![opt1.clone()],
+                },
+            ),
+            (
+                "library-search-hand-graveyard",
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::HandGraveyard,
+                    maximum: None,
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: true,
+                    inspected: vec!["Card A".into(), "Card B".into()],
+                    eligible: vec![opt1.clone(), opt2.clone()],
+                },
+            ),
+            (
+                "library-search-battlefield-or-hand-required",
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::BattlefieldOrHand,
+                    maximum: None,
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: true,
+                    inspected: vec!["Card A".into()],
+                    eligible: vec![opt1.clone()],
+                },
+            ),
+            (
+                "library-top-scry",
+                DecisionKind::Scry,
+                PlayerDomain::LibraryTop {
+                    inspected: vec![opt1.clone(), opt2.clone()],
+                },
+            ),
+            (
+                "library-top-surveil",
+                DecisionKind::Surveil,
+                PlayerDomain::LibraryTop {
+                    inspected: vec![opt1.clone(), opt2.clone()],
+                },
+            ),
+            (
+                "options",
+                DecisionKind::Mulligan,
+                PlayerDomain::Options {
+                    options: vec![opt1.clone(), opt2.clone()],
+                    query: None,
+                },
+            ),
+            (
+                "objects",
+                DecisionKind::Discard,
+                PlayerDomain::Objects {
+                    prior_votes: vec![],
+                    prior_choices: vec![],
+                    objects: vec![h(1101), h(1102)],
+                    minimum: rc("1"),
+                    maximum: rc("2"),
+                },
+            ),
+            (
+                "ordering",
+                DecisionKind::OrderTriggers,
+                PlayerDomain::Ordering {
+                    objects: vec![h(1101), h(1102)],
+                    labels: vec![opt1.clone(), opt2.clone()],
+                },
+            ),
+            (
+                "number",
+                DecisionKind::Number,
+                PlayerDomain::Number {
+                    minimum: ri("2"),
+                    maximum: ri("5"),
+                    mana_split: None,
+                },
+            ),
+            (
+                "target-list-flat",
+                DecisionKind::Proliferate,
+                PlayerDomain::TargetList {
+                    targets: vec![t_opp.clone(), t_obj1.clone()],
+                    minimum: rc("1"),
+                    maximum: rc("2"),
+                    secondary_targets: vec![],
+                    target_slots: None,
+                },
+            ),
+            (
+                "target-list-slots",
+                DecisionKind::TriggerTarget,
+                PlayerDomain::TargetList {
+                    targets: vec![],
+                    minimum: rc("0"),
+                    maximum: rc("0"),
+                    secondary_targets: vec![],
+                    target_slots: Some(vec![crate::player_wire::PlayerTargetSlotDomain {
+                        slot_index: 0,
+                        minimum: 1,
+                        maximum: 1,
+                        targets: vec![t_obj1.clone()],
+                        per_player_seat_id: None,
+                        division_total: None,
+                    }]),
+                },
+            ),
+            (
+                "targets",
+                DecisionKind::TriggerTarget,
+                PlayerDomain::Targets {
+                    targets: vec![t_opp.clone()],
+                },
+            ),
+            (
+                "legend",
+                DecisionKind::KeepLegend,
+                PlayerDomain::Legend {
+                    conflicts: vec![LegendDomain {
+                        conflict: h(1109),
+                        objects: vec![h(1103), h(1104)],
+                    }],
+                },
+            ),
+            (
+                "payment-optional",
+                DecisionKind::ResolutionPayment,
+                PlayerDomain::Payment {
+                    minimum_spend: vec![],
+                    maximum_spend: vec![ManaSpend {
+                        color: ManaColor::Red,
+                        amount: rc("2"),
+                    }],
+                    total: rc("2"),
+                    allow_decline: true,
+                    up_to: false,
+                },
+            ),
+            (
+                "payment-mandatory",
+                DecisionKind::ResolutionPayment,
+                PlayerDomain::Payment {
+                    minimum_spend: vec![ManaSpend {
+                        color: ManaColor::Red,
+                        amount: rc("1"),
+                    }],
+                    maximum_spend: vec![
+                        ManaSpend {
+                            color: ManaColor::Red,
+                            amount: rc("2"),
+                        },
+                        ManaSpend {
+                            color: ManaColor::Green,
+                            amount: rc("2"),
+                        },
+                    ],
+                    total: rc("3"),
+                    allow_decline: false,
+                    up_to: false,
+                },
+            ),
+            (
+                "distribution",
+                DecisionKind::Distribution,
+                PlayerDomain::Distribution {
+                    targets: vec![t_opp.clone(), t_obj1.clone()],
+                    required: rc("3"),
+                    minimum_per_target: rc("1"),
+                },
+            ),
+            (
+                "attack-cost",
+                DecisionKind::DeclareAttackers,
+                PlayerDomain::AttackCost {
+                    generic: rc("2"),
+                    white_phyrexian: rc("0"),
+                    activations: vec![],
+                },
+            ),
+            (
+                "attackers-required",
+                DecisionKind::DeclareAttackers,
+                PlayerDomain::Attackers {
+                    capped_defenders: vec![],
+                    prices: vec![],
+                    single_attacker: false,
+                    choices: vec![AttackerDomain {
+                        band_qualities: vec![],
+                        bands_with_other: vec![],
+                        banding: false,
+                        attacker: h(1103),
+                        defenders: vec![t_opp.clone()],
+                    }],
+                    required: vec![h(1103)],
+                },
+            ),
+            (
+                "blockers-required-with-menace",
+                DecisionKind::DeclareBlockers,
+                PlayerDomain::Blockers {
+                    defending_seat_id: Some(viewer),
+                    single_blocker: false,
+                    choices: vec![
+                        BlockerDomain {
+                            blocker: h(1103),
+                            attackers: vec![h(1105)],
+                            minimum: rc("1"),
+                            maximum: rc("1"),
+                        },
+                        BlockerDomain {
+                            blocker: h(1104),
+                            attackers: vec![h(1105)],
+                            minimum: rc("0"),
+                            maximum: rc("1"),
+                        },
+                    ],
+                    required: vec![h(1103)],
+                    minimum_if_blocked: vec![BlockMinimum {
+                        attacker: h(1105),
+                        minimum: rc("2"),
+                    }],
+                },
+            ),
+            (
+                "combat-damage-trample",
+                DecisionKind::AssignCombatDamage,
+                PlayerDomain::CombatDamage {
+                    sources: vec![CombatDamageDomain {
+                        source: h(1103),
+                        targets: vec![t_obj2.clone(), t_opp.clone()],
+                        total: rc("5"),
+                        trample_lethal: vec![TrampleMinimum {
+                            blocker: h(1104),
+                            amount: rc("2"),
+                        }],
+                    }],
+                },
+            ),
+            (
+                "prevention",
+                DecisionKind::AllocatePrevention,
+                PlayerDomain::Prevention {
+                    attempts: vec![
+                        PreventionDomain {
+                            attempt: h(1106),
+                            maximum: rc("2"),
+                            label: "Dmg 1".into(),
+                        },
+                        PreventionDomain {
+                            attempt: h(1107),
+                            maximum: rc("3"),
+                            label: "Dmg 2".into(),
+                        },
+                    ],
+                    required: rc("4"),
+                },
+            ),
+            // All 10 PlayerPromptDomain sub-domains:
+            (
+                "prompt-objects",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Objects {
+                        candidates: vec![h(1101), h(1102)],
+                        minimum: rc("1"),
+                        maximum: rc("2"),
+                        hidden: false,
+                    },
+                },
+            ),
+            (
+                "prompt-players",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Players {
+                        seats: vec![viewer, opp],
+                        minimum: 1,
+                        maximum: 1,
+                    },
+                },
+            ),
+            (
+                "prompt-options",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Modal,
+                    prompt: PlayerPromptDomain::Options {
+                        options: vec![opt1.clone()],
+                        minimum: 2,
+                        maximum: 2,
+                        allow_repeat: true,
+                    },
+                },
+            ),
+            (
+                "prompt-number",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Number {
+                        minimum: ri("1"),
+                        maximum: ri("10"),
+                    },
+                },
+            ),
+            (
+                "prompt-card-name",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::CardName { nonland_only: true },
+                },
+            ),
+            (
+                "prompt-partition",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::PileSplit,
+                    prompt: PlayerPromptDomain::Partition {
+                        candidates: vec![h(1101), h(1102), h(1103)],
+                        pile_count: 2,
+                        min_per_pile: 1,
+                    },
+                },
+            ),
+            (
+                "prompt-distribute",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Distribute {
+                        candidates: vec![h(1101), h(1102)],
+                        total: 3,
+                    },
+                },
+            ),
+            (
+                "prompt-text",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::TabletopHonorSystem,
+                    prompt: PlayerPromptDomain::Text {
+                        prompt: "Choose a word".into(),
+                    },
+                },
+            ),
+            (
+                "prompt-artist",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Artist,
+                },
+            ),
+            (
+                "trigger-modes-multiple-backtrack",
+                DecisionKind::Modes,
+                PlayerDomain::TriggerModes {
+                    minimum: 2,
+                    maximum: 2,
+                    distinct_targets: true,
+                    allow_repeat: false,
+                    modes: vec![
+                        PlayerImpulseMode {
+                            multiple: Some([1, 2]),
+                            index: 0,
+                            target_required: true,
+                            targets: vec![t_obj1.clone(), t_obj2.clone()],
+                        },
+                        PlayerImpulseMode {
+                            multiple: None,
+                            index: 1,
+                            target_required: true,
+                            targets: vec![t_obj1.clone()],
+                        },
+                    ],
+                },
+            ),
+            (
+                "attackers-capped-defenders-ordering",
+                DecisionKind::DeclareAttackers,
+                PlayerDomain::Attackers {
+                    capped_defenders: vec![opp],
+                    prices: vec![],
+                    single_attacker: false,
+                    choices: vec![
+                        AttackerDomain {
+                            band_qualities: vec![],
+                            bands_with_other: vec![],
+                            banding: false,
+                            attacker: h(1103),
+                            defenders: vec![t_opp.clone(), t_obj1.clone()],
+                        },
+                        AttackerDomain {
+                            band_qualities: vec![],
+                            bands_with_other: vec![],
+                            banding: false,
+                            attacker: h(1104),
+                            defenders: vec![t_opp.clone()],
+                        },
+                    ],
+                    required: vec![h(1103), h(1104)],
+                },
+            ),
+            (
+                "blockers-menace-spare-capacity",
+                DecisionKind::DeclareBlockers,
+                PlayerDomain::Blockers {
+                    defending_seat_id: Some(viewer),
+                    single_blocker: false,
+                    choices: vec![
+                        BlockerDomain {
+                            blocker: h(1103),
+                            attackers: vec![h(1105)],
+                            minimum: rc("1"),
+                            maximum: rc("1"),
+                        },
+                        BlockerDomain {
+                            blocker: h(1104),
+                            attackers: vec![h(1106), h(1105)],
+                            minimum: rc("1"),
+                            maximum: rc("2"),
+                        },
+                    ],
+                    required: vec![h(1103), h(1104)],
+                    minimum_if_blocked: vec![BlockMinimum {
+                        attacker: h(1105),
+                        minimum: rc("2"),
+                    }],
+                },
+            ),
+            (
+                "prompt-artist-excluding-default",
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::ArtistExcluding {
+                        excluded: "Rebecca Guay".into(),
+                    },
+                },
+            ),
+        ];
+
+        let seat_view = |seat_id: Uuid| PlayerSeatView {
+            phased_out: vec![],
+            emblems: vec![],
+            monarch: false,
+            city_blessing: false,
+            speed: 0,
+            search_reveal: None,
+            search_reveals: vec![],
+            face_down_reveals: vec![],
+            cascade_reveals: vec![],
+            seat_id,
+            life: ri("20"),
+            poison: rc("0"),
+            counters: vec![],
+            mana_pool: vec![],
+            restricted_mana: vec![],
+            mana_lots: vec![],
+            hand_count: rc("0"),
+            library_count: rc("40"),
+            eliminated: false,
+        };
+
+        for (label, kind, domain) in cases {
+            let decision = PlayerDecision {
+                decision: h(1199),
+                subject_label: None,
+                basis: basis.clone(),
+                responding_seat_ids: vec![viewer],
+                visibility: DecisionVisibility::RespondingSeat,
+                kind,
+                domain,
+                deadline_at: None,
+            };
+            let snap = PlayerSnapshot {
+                basis: basis.clone(),
+                through_event_sequence: 1_u64.into(),
+                viewer_seat_id: viewer,
+                turn: None,
+                players: vec![seat_view(viewer), seat_view(opp)],
+                zones: vec![],
+                visible_objects: vec![],
+                stack: vec![],
+                decisions: vec![decision.clone()],
+                cast_offers: None,
+            };
+            let cmd = fallback_command(&snap)
+                .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));
+            decision
+                .validate_response(&cmd, viewer, &roster, &[])
+                .unwrap_or_else(|err| {
+                    panic!("fallback_command failed validate_response for {label}: {err}")
+                });
+        }
     }
 }
