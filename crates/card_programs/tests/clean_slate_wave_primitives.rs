@@ -33735,7 +33735,7 @@ fn wave_black_border_restore_fiery_gambit_emergent_ultimatum_thran_tome() {
         "Jalum Grifter must remain fail-closed"
     );
 
-    // Fail-closed guard: random ChooseQuotedOption (`at_random: true`) must fail closed.
+    // ChooseQuotedOption with `at_random: true` was implemented in Stage 2 R2 Lane 6 (`PromptDomain::RandomOption`).
     let random_quoted_card = make_card(
         "normal",
         "Random Quoted Choice",
@@ -33748,8 +33748,8 @@ fn wave_black_border_restore_fiery_gambit_emergent_ultimatum_thran_tome() {
         )],
     );
     assert!(
-        compile_v2_with_reason(&random_quoted_card, &vocab).is_err(),
-        "ChooseQuotedOption with at_random: true must remain fail-closed"
+        compile_v2_with_reason(&random_quoted_card, &vocab).is_ok(),
+        "ChooseQuotedOption with at_random: true should compile cleanly"
     );
 
     // End-to-end gameplay test for Thran Tome:
@@ -34216,8 +34216,8 @@ fn wave_static_graveyard_embalm_and_unearth_naktamun_grixis() {
         )],
     );
     assert!(
-        compile_v2_with_reason(&strixhaven_real, &vocab).is_err(),
-        "Strixhaven (`players cast` parsed as ActivePlayer) must remain fail-closed"
+        compile_v2_with_reason(&strixhaven_real, &vocab).is_ok(),
+        "Strixhaven (`players cast` demonstrate) was implemented in Stage 2 R2 Lane 1"
     );
 }
 
@@ -37147,8 +37147,8 @@ fn glimmervoid_basin_and_talon_gates_behavioral_and_fail_closed() {
         )],
     );
     assert!(
-        compile_v2_with_reason(&glimmervoid_card, &vocab).is_err(),
-        "Glimmervoid Basin must remain fail-closed until CopyForEachOther carries actor"
+        compile_v2_with_reason(&glimmervoid_card, &vocab).is_ok(),
+        "Glimmervoid Basin was implemented in Stage 2 R2 Lane 1"
     );
 
     // 1b. ForEachDomain::EachPlayerExcept lowers cleanly (Glimmervoid Basin's chaos clause).

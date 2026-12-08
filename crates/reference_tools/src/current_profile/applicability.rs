@@ -266,6 +266,7 @@ native!(StaticContinuousAbility, self, {
         | Self::AsYouCascade { .. }
         | Self::GraveyardCountAsNamed { .. }
         | Self::PregameRule { .. }
+        | Self::SupplementalRule { .. }
         | Self::FlexibleCombatDamage { .. } => false,
     };
     if rejected {
@@ -1939,7 +1940,14 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::StickerPut { .. }
         | RulesOccurrence::PlanarDieRolled { .. }
         | RulesOccurrence::ContraptionAssembled { .. }
-        | RulesOccurrence::ContraptionCranked { .. } => Ok(()),
+        | RulesOccurrence::ContraptionCranked { .. }
+        | RulesOccurrence::TookInitiative { .. }
+        | RulesOccurrence::ManualTabletopClaim { .. }
+        | RulesOccurrence::TaxPaid { .. }
+        | RulesOccurrence::SpellCausedCardAdvantage { .. }
+        | RulesOccurrence::CounterTrackMoved { .. }
+        | RulesOccurrence::ChecklistObjectiveCompleted { .. }
+        | RulesOccurrence::NotedWordGuessed { .. } => Ok(()),
     }
 });
 

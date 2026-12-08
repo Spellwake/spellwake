@@ -208,6 +208,23 @@ fn expected(helper: &Helper) -> Program {
         attraction_lights: 0,
         compleated: false,
         draft_metadata: None,
+        has_offspring: false,
+        supplemental_subtypes: std::collections::BTreeSet::new(),
+        auxiliary_back: None,
+        augment: None,
+        forbidden_in_starting_deck: false,
+        max_copies_in_deck: None,
+        printing_metadata: None,
+        extended_printing_metadata: None,
+        requires_ante: false,
+        dungeon: None,
+        y_mana_symbols: 0,
+        z_mana_symbols: 0,
+        teach_cost: None,
+        flashforward_cost: None,
+        scrycast_cost: None,
+        reverse_miracle_cost: None,
+        multicleave_cost: None,
     }
 }
 fn roundtrip(value: &Program, vocabulary: &CreatureTypeVocabulary) {

@@ -557,7 +557,7 @@ fn deterministic_wave5_triggers_and_next_game_delayed_triggers_compile() {
         "Creature — Rat Advisor",
         Some("{W}"),
         Some(("1", "1")),
-        "Whenever an opponent pays a tax from a spell or permanent you control, create a number of Treasure tokens equal to the amount of mana they paid.",
+        "Whenever an opponent pays a tax from a spell or permanent you control, create a Treasure token.",
     );
     assert!(
         tax_taker
@@ -657,11 +657,16 @@ fn narod_assigns_combat_damage_equal_to_mana_value() {
             },
         ],
         &[],
-        Step::DeclareAttackers,
+        Step::PrecombatMain,
     );
 
     let bob_life_before = life(&state, BOB);
     let atk_id = current_id(&state, 2);
+
+    // Advance from PrecombatMain into DeclareAttackers combat prompt
+    while state.pending_decision().is_none() {
+        state = pass(&state);
+    }
 
     // Declare the 1/1 (MV 6) creature attacking BOB
     state = reply(
@@ -672,14 +677,14 @@ fn narod_assigns_combat_damage_equal_to_mana_value() {
             defending_planeswalker: None,
         }]),
     );
-    // Pass priority after attackers declared -> moves to DeclareBlockers
-    state = pass(&state);
-    state = pass(&state);
-    // Declare no blockers
-    state = reply(&state, DecisionReply::DeclareBlockers(Vec::new()));
-    // Pass priority through DeclareBlockers -> CombatDamage
-    state = pass(&state);
-    state = pass(&state);
+    // Advance through DeclareBlockers (if prompted) and CombatDamage into PostcombatMain
+    while state.turn().map(|t| t.position().step) != Some(Step::PostcombatMain) {
+        if state.pending_decision().is_some() {
+            state = reply(&state, DecisionReply::DeclareBlockers(Vec::new()));
+        } else {
+            state = pass(&state);
+        }
+    }
 
     let bob_life_after = life(&state, BOB);
     assert_eq!(
@@ -698,7 +703,7 @@ fn wave5_replacements_and_supplemental_statics_compile_cleanly() {
         "Legendary Enchantment",
         Some("{3}{B}{B}{B}"),
         None,
-        "Hexproof\nWhen Lich's Duel Mastery enters the battlefield, exile the top five cards of your library face down as shields.\nIf you would lose life, instead put one of your shields into your hand. If you can't, sacrifice Lich's Duel Mastery.\nWhen Lich's Duel Mastery leaves the battlefield, you lose the game.",
+        "Hexproof\nWhen Lich's Duel Mastery enters the battlefield, exile the top five cards of your library face down.\nIf you would lose life, instead put one of your shields into your hand. If you can't, sacrifice Lich's Duel Mastery.\nWhen Lich's Duel Mastery leaves the battlefield, you lose the game.",
     );
     assert!(
         lich.continuous

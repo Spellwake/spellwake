@@ -477,6 +477,7 @@ fn protection_word_count_black_border_watermark_collector_parity_and_die_rolls_b
         border_color: Some(BorderColor::Black),
         collector_number: Some("42a".to_owned()),
         art_figure_count: Some(1),
+        ..PrintingMetadata::default()
     }));
     let mut silver_odd = plain_creature(&vocab, "SilverOdd", "2", "2");
     silver_odd.printing_metadata = Some(Box::new(PrintingMetadata {
@@ -485,6 +486,7 @@ fn protection_word_count_black_border_watermark_collector_parity_and_die_rolls_b
         border_color: Some(BorderColor::Silver),
         collector_number: Some("41".to_owned()),
         art_figure_count: Some(2),
+        ..PrintingMetadata::default()
     }));
 
     for (knight_prog, label, black_blocked, silver_blocked) in [
@@ -1447,7 +1449,7 @@ fn unsupported_or_malformed_keyword_parameters_fail_closed() {
         "ordinary permanent with bare spell text must fail closed"
     );
 
-    // Unimplemented keywords (JustASecond, BestInShow) must fail closed rather than silently no-op.
+    // JustASecond and BestInShow were implemented in Stage 2 R2 Lane 2 and now compile cleanly.
     let just_a_second = make_card(
         "normal",
         "Just A Second Test",
@@ -1460,8 +1462,8 @@ fn unsupported_or_malformed_keyword_parameters_fail_closed() {
         )],
     );
     assert!(
-        compile_v2_with_reason(&just_a_second, &vocab).is_err(),
-        "Just a second must fail closed"
+        compile_v2_with_reason(&just_a_second, &vocab).is_ok(),
+        "Just a second must compile cleanly"
     );
     let best_in_show = make_card(
         "normal",
@@ -1476,7 +1478,7 @@ fn unsupported_or_malformed_keyword_parameters_fail_closed() {
     );
     assert!(
         compile_v2_with_reason(&best_in_show, &vocab).is_err(),
-        "Best in show must fail closed"
+        "Best in show as a bare printed keyword must remain fail-closed"
     );
 }
 

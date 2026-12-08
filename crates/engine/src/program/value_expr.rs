@@ -3514,10 +3514,10 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: r, .. } => {
                     role_family(*r)
                 }
-                PlayerStatExpr::TabletopPlayerFlag { player, .. } => match player {
-                    Some(r) => role_family(*r),
-                    None => Ok(None),
-                },
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player: Some(r), ..
+                } => role_family(*r),
+                PlayerStatExpr::TabletopPlayerFlag { player: None, .. } => Ok(None),
                 PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
                     let a = role_family(*player)?;
                     let b = match other {

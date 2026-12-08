@@ -22,25 +22,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use spellwake_card_programs::v2_lowering::compile_v2_with_reason;
+use spellwake_card_programs::v2_lowering::{LoweringError, compile_v2_with_reason};
 use spellwake_content::{CatalogFace, InventoryCard};
-use spellwake_contracts::{
-    RulesInteger,
-    creature_types::CreatureTypeVocabulary,
-    names::{EnglishCardName, NameRules, ObjectNames},
-};
+use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary, names::NameRules};
 use spellwake_engine::{
-    characteristics::{CalendarSeason, KeywordAbility, VisibleRoomItem},
+    characteristics::{CalendarSeason, KeywordAbility},
     combat::CombatRules,
     effects::{DecisionReply, SeedCard},
-    game::{GameCommand, GameContext, GameId, GameInput, GameState, NativeCandidate},
+    game::{GameCommand, GameContext, GameId, GameInput, GameState},
     land::{EntryChoice, EntryTap, EntryTextChoiceKind},
     mana::{CastingPayment, FloatingMana, ManaPayment, ManaSpend, ManaType},
-    object_identity::{CardId, GameObject, ObjectDestination, ObjectId, ObjectZone},
+    object_identity::{CardId, GameObject, ObjectDestination, ObjectZone},
     priority::{PriorityPhase, SeatId},
-    program::{CardRarity, PrintingMetadata, Program},
+    program::{CardRarity, PrintingMetadata, Program, ProgramKind},
     setup::GameSeed,
-    shuffle::EntropyTape,
     stack_window::WindowPhase,
     targets::TargetRef,
     turn::{Step, TurnStart},
@@ -71,6 +66,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Elf",
         "Elemental",
         "Employee",
+        "Expansion-Symbol",
         "Fish",
         "Gamer",
         "Giant",
@@ -182,72 +178,120 @@ fn start_game(
         for i in 0..8 {
             cards.push(SeedCard {
                 card: CardId(base + i),
-                destination: ObjectDestination::LibraryTop(seat),
+                destination: ObjectDestination::LibraryBottom,
                 owner: seat,
-                program: Program::vanilla_land(
-                    ObjectNames::single(EnglishCardName::new("Plains").unwrap()),
-                    spellwake_engine::land::LandType::Plains,
-                ),
+                program: Program::artifact(None, vec![]),
             });
         }
     }
-    let mut floating = BTreeMap::new();
-    for &(seat, mt, amt) in mana {
-        let pool = floating.entry(seat).or_insert_with(FloatingMana::default);
-        pool.add(mt, RulesInteger::from(amt));
-    }
-    let seed = GameSeed {
-        id: GameId(904),
-        participants: vec![ALICE, BOB],
-        starting_player: ALICE,
-        starting_life: RulesInteger::from(20),
-        cards,
-        floating_mana: floating,
-        combat_rules: CombatRules::standard(),
-        creature_vocabulary: vocab,
-        name_rules: NameRules::default(),
-    };
-    let mut state = GameState::start_at(
-        seed,
+    let battlefield_order = cards
+        .iter()
+        .filter(|c| matches!(c.destination, ObjectDestination::Battlefield { .. }))
+        .map(|c| c.card)
+        .collect();
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "stage2-r2-lane4-test".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "stage2-r2-lane4-v1".into(),
+        "stage2-r2-lane4-test".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    GameState::initialize_scheduled(
+        GameId(904),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB],
+            ALICE,
+            cards,
+            battlefield_order,
+            mana.iter()
+                .map(|&(player, mana_type, amount)| FloatingMana {
+                    player,
+                    mana_type,
+                    amount: amount.into(),
+                })
+                .collect(),
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocab,
+            names,
+        ),
         TurnStart {
-            active: ALICE,
+            number: 1,
             step: Step::PrecombatMain,
-            phase: PriorityPhase::Open,
-            window: WindowPhase::Open,
         },
     )
-    .expect("start game");
-    state.set_entropy_tape(EntropyTape::from_bytes(vec![1, 2, 3, 4, 5, 6, 7, 8]));
-    state
-}
-
-fn pass(game: &GameState) -> GameState {
-    let actor = game.active_priority_player().expect("priority player");
-    game.apply(GameInput {
-        context: GameContext::from_state(game),
-        actor,
-        command: GameCommand::PassPriority,
-    })
-    .expect("pass")
+    .expect("start game")
     .into_state()
 }
 
-fn pay_mana(spec: &[(ManaType, i64)]) -> ManaPayment {
-    let mut spends = Vec::new();
-    for &(mt, amt) in spec {
-        spends.push(ManaSpend {
-            kind: mt,
-            amount: RulesInteger::from(amt),
-        });
-    }
-    ManaPayment { spends }
+fn advance(game: &GameState, actor: SeatId, command: GameCommand) -> GameState {
+    game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor,
+        command: command.clone(),
+    })
+    .unwrap_or_else(|e| panic!("command {command:?} failed: {e:?}"))
+    .into_state()
+}
+
+fn pass(game: &GameState) -> GameState {
+    let WindowPhase::Priority(PriorityPhase::Ready { holder }) = game.execution().window().phase()
+    else {
+        panic!(
+            "expected priority, got {:?}, pending={:?}",
+            game.execution().window().phase(),
+            game.pending_decision()
+        );
+    };
+    advance(game, holder, GameCommand::Pass)
+}
+
+fn reply(game: &GameState, choice: DecisionReply) -> GameState {
+    let pending = game.pending_decision().expect("expected pending decision");
+    advance(
+        game,
+        pending.chooser(),
+        GameCommand::Reply {
+            decision: pending.id(),
+            choice,
+        },
+    )
+}
+
+fn pay_mana(spec: &[(ManaType, i64)]) -> Option<ManaPayment> {
+    Some(ManaPayment {
+        from_lots: Default::default(),
+        spend: spec
+            .iter()
+            .map(|&(mana_type, amount)| ManaSpend {
+                mana_type,
+                amount: amount.into(),
+            })
+            .collect(),
+    })
 }
 
 fn find_obj(game: &GameState, card_id: u64) -> &GameObject {
-    game.objects()
-        .iter()
-        .find(|o| o.card_id() == Some(CardId(card_id)))
-        .unwrap_or_else(|| panic!("missing object for card {card_id}"))
+    let id = game
+        .execution()
+        .window()
+        .cards()
+        .current_identity(CardId(card_id))
+        .unwrap_or_else(|| panic!("missing object for card {card_id}"));
+    game.execution()
+        .window()
+        .cards()
+        .get(id)
+        .unwrap_or_else(|| panic!("missing object {id:?} for card {card_id}"))
+}
+
+fn life(game: &GameState, seat: SeatId) -> RulesInteger {
+    game.execution().life_total(seat).expect("life").clone()
 }
 
 #[test]
@@ -333,8 +377,8 @@ fn honor_system_conditions_and_values_fail_closed_for_base_format_cards() {
             "{name} MUST fail closed when required_by_base_formats=true"
         ));
         assert_eq!(
-            base_err.blocker_reason(),
-            "v2:honor-system:black-border-forbidden",
+            base_err,
+            LoweringError::Unsupported("v2:honor-system:black-border-forbidden"),
             "{name} must fail with v2:honor-system:black-border-forbidden"
         );
 
@@ -400,8 +444,12 @@ fn choose_word_entry_choice_records_and_validates_text() {
         None,
         "As this enchantment enters, choose a word.\nWhenever a player says the chosen word, this enchantment deals 2 damage to that player.",
     );
+    let entry_tap = match &censorship.kind {
+        ProgramKind::Permanent(p) => p.entry_tap,
+        _ => None,
+    };
     assert_eq!(
-        censorship.permanent().and_then(|p| p.entry_tap),
+        entry_tap,
         Some(EntryTap::ChooseText(EntryTextChoiceKind::Word))
     );
 
@@ -409,7 +457,7 @@ fn choose_word_entry_choice_records_and_validates_text() {
         vocab,
         vec![SeedCard {
             card: CardId(1),
-            destination: ObjectDestination::Hand(ALICE),
+            destination: ObjectDestination::Hand,
             owner: ALICE,
             program: censorship,
         }],
@@ -417,49 +465,40 @@ fn choose_word_entry_choice_records_and_validates_text() {
     );
 
     let spell_id = find_obj(&game, 1).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: spell_id,
-                target: None,
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::White, 1)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast censorship")
-        .into_state();
+        },
+    );
     // Both players pass -> resolution pauses for EntryChoice::Text.
     let game = pass(&pass(&game));
-    assert!(
-        game.pending_decision().is_some(),
-        "Censorship entry must pause for word choice"
-    );
+    let pending = game
+        .pending_decision()
+        .expect("Censorship entry must pause for word choice");
 
     // Blank text must be rejected.
-    let blank_res = game.apply(GameInput {
-        context: GameContext::from_state(&game),
-        actor: ALICE,
-        command: GameCommand::ReplyDecision {
-            reply: DecisionReply::EntryChoice(EntryChoice::Text("   ".to_owned())),
+    let blank_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: pending.chooser(),
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::EntryChoice(EntryChoice::Text("   ".to_owned())),
         },
     });
     assert!(blank_res.is_err(), "blank chosen word must be rejected");
 
     // Valid word succeeds and persists on the entering permanent.
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::ReplyDecision {
-                reply: DecisionReply::EntryChoice(EntryChoice::Text("counter".to_owned())),
-            },
-        })
-        .expect("accept chosen word")
-        .into_state();
+    let game = reply(
+        &game,
+        DecisionReply::EntryChoice(EntryChoice::Text("counter".to_owned())),
+    );
 
     let perm = find_obj(&game, 1);
     assert_eq!(perm.zone(), ObjectZone::Battlefield);
@@ -507,25 +546,25 @@ fn tabletop_honor_system_static_conditions_evaluate_live() {
         vec![
             SeedCard {
                 card: CardId(1),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
                 program: standing_army,
             },
             SeedCard {
                 card: CardId(2),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
                 program: vampire,
             },
             SeedCard {
                 card: CardId(3),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
                 program: handful,
             },
             SeedCard {
                 card: CardId(4),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
                 program: measure,
             },
@@ -539,7 +578,7 @@ fn tabletop_honor_system_static_conditions_evaluate_live() {
     let meas_id = find_obj(&game, 4).id();
 
     // Baseline: none of the tabletop flags are set.
-    let eval = game.evaluated_characteristics().expect("eval");
+    let eval = game.execution().evaluated_characteristics().expect("eval");
     assert!(!eval.objects[&army_id].has_keyword(KeywordAbility::Vigilance));
     assert_eq!(
         eval.objects[&vamp_id]
@@ -592,7 +631,7 @@ fn tabletop_honor_system_static_conditions_evaluate_live() {
         .insert(ALICE, 1700);
     game.tabletop_state_mut().player_height_mm.insert(BOB, 1850);
 
-    let eval = game.evaluated_characteristics().expect("eval2");
+    let eval = game.execution().evaluated_characteristics().expect("eval2");
     assert!(eval.objects[&army_id].has_keyword(KeywordAbility::Vigilance));
     assert_eq!(
         eval.objects[&vamp_id]
@@ -642,7 +681,7 @@ fn tabletop_honor_system_static_conditions_evaluate_live() {
     game.tabletop_state_mut()
         .player_height_mm
         .insert(ALICE, 1950);
-    let eval = game.evaluated_characteristics().expect("eval3");
+    let eval = game.execution().evaluated_characteristics().expect("eval3");
     assert!(eval.objects[&hand_id].has_keyword(KeywordAbility::Lifelink));
     assert_eq!(
         eval.objects[&meas_id]
@@ -685,11 +724,11 @@ fn well_done_and_capital_offense_use_real_printing_metadata() {
         "target creature gets -x/-x until end of turn, where x is the number of times a capital letter appears in its rules text. (ignore reminder text and flavor text.)",
     );
 
-    let mut rare_bear = Program::vanilla_creature(
-        ObjectNames::single(EnglishCardName::new("Rare Bear").unwrap()),
-        vec![vocab.resolve_label("Bear").unwrap()],
+    let mut rare_bear = Program::creature(
+        None,
         RulesInteger::from(6),
         RulesInteger::from(6),
+        BTreeSet::from([vocab.resolve_label("Bear").unwrap()]),
     );
     rare_bear.printing_metadata = Some(Box::new(PrintingMetadata {
         rarity: Some(CardRarity::Rare),
@@ -698,11 +737,11 @@ fn well_done_and_capital_offense_use_real_printing_metadata() {
         ..PrintingMetadata::default()
     }));
 
-    let mut common_bear = Program::vanilla_creature(
-        ObjectNames::single(EnglishCardName::new("Common Bear").unwrap()),
-        vec![vocab.resolve_label("Bear").unwrap()],
+    let mut common_bear = Program::creature(
+        None,
         RulesInteger::from(6),
         RulesInteger::from(6),
+        BTreeSet::from([vocab.resolve_label("Bear").unwrap()]),
     );
     common_bear.printing_metadata = Some(Box::new(PrintingMetadata {
         rarity: Some(CardRarity::Common),
@@ -714,31 +753,31 @@ fn well_done_and_capital_offense_use_real_printing_metadata() {
         vec![
             SeedCard {
                 card: CardId(1),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: well_done.clone(),
             },
             SeedCard {
                 card: CardId(2),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: well_done,
             },
             SeedCard {
                 card: CardId(3),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: capital_offense,
             },
             SeedCard {
                 card: CardId(10),
-                destination: ObjectDestination::Battlefield(BOB),
+                destination: ObjectDestination::Battlefield { controller: BOB },
                 owner: BOB,
                 program: rare_bear,
             },
             SeedCard {
                 card: CardId(11),
-                destination: ObjectDestination::Battlefield(BOB),
+                destination: ObjectDestination::Battlefield { controller: BOB },
                 owner: BOB,
                 program: common_bear,
             },
@@ -749,62 +788,53 @@ fn well_done_and_capital_offense_use_real_printing_metadata() {
     // 1. Cast Well Done targeting Common Bear -> Bob takes 0 damage.
     let wd1 = find_obj(&game, 1).id();
     let common_id = find_obj(&game, 11).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: wd1,
-                target: Some(TargetRef::Object(common_id)),
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Red, 3)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wd1,
+            target: Some(TargetRef::Object(common_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast well done on common")
-        .into_state();
+        },
+    );
     let game = pass(&pass(&game));
-    assert_eq!(game.life(BOB), Some(&RulesInteger::from(20)));
+    assert_eq!(life(&game, BOB), RulesInteger::from(20));
 
     // 2. Cast Well Done targeting Rare Bear -> Bob takes 3 damage!
     let wd2 = find_obj(&game, 2).id();
     let rare_id = find_obj(&game, 10).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: wd2,
-                target: Some(TargetRef::Object(rare_id)),
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Red, 3)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wd2,
+            target: Some(TargetRef::Object(rare_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast well done on rare")
-        .into_state();
+        },
+    );
     let game = pass(&pass(&game));
-    assert_eq!(game.life(BOB), Some(&RulesInteger::from(17)));
+    assert_eq!(life(&game, BOB), RulesInteger::from(17));
 
     // 3. Cast capital offense targeting Rare Bear (6/6 with 5 damage marked, 3 capitals -> 3/3 -> dies!).
     let cap = find_obj(&game, 3).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: cap,
-                target: Some(TargetRef::Object(rare_id)),
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Black, 4)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: cap,
+            target: Some(TargetRef::Object(rare_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast capital offense")
-        .into_state();
+        },
+    );
     let game = pass(&pass(&game));
     assert_eq!(
         find_obj(&game, 10).zone(),
@@ -838,13 +868,13 @@ fn spirit_of_the_season_and_grannys_payback_execute_faithfully() {
         vec![
             SeedCard {
                 card: CardId(1),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: spirit,
             },
             SeedCard {
                 card: CardId(2),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: payback,
             },
@@ -857,44 +887,38 @@ fn spirit_of_the_season_and_grannys_payback_execute_faithfully() {
 
     // Cast Spirit of the Season in Winter -> gains 5 life (20 -> 25).
     let spirit_id = find_obj(&game, 1).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: spirit_id,
-                target: None,
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Green, 3)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spirit_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast spirit")
-        .into_state();
+        },
+    );
     // Resolve creature + ETB trigger.
     let game = pass(&pass(&pass(&pass(&game))));
-    assert_eq!(game.life(ALICE), Some(&RulesInteger::from(25)));
+    assert_eq!(life(&game, ALICE), RulesInteger::from(25));
 
     // Cast Granny's Payback -> gains 42 life (25 -> 67).
     let payback_id = find_obj(&game, 2).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: payback_id,
-                target: None,
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Green, 8)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: payback_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 8)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast payback")
-        .into_state();
+        },
+    );
     let game = pass(&pass(&game));
-    assert_eq!(game.life(ALICE), Some(&RulesInteger::from(67)));
+    assert_eq!(life(&game, ALICE), RulesInteger::from(67));
 }
 
 #[test]
@@ -909,12 +933,13 @@ fn symbol_status_and_printing_metadata_helpers_compute_exact_counts() {
         "Create a 1/1 colorless Expansion-Symbol creature token for each different expansion symbol among permanents you control.",
     );
 
-    let make_bear_with_set = |name: &str, set: &str| {
-        let mut p = Program::vanilla_creature(
-            ObjectNames::single(EnglishCardName::new(name).unwrap()),
-            vec![vocab.resolve_label("Bear").unwrap()],
+    let bear = vocab.resolve_label("Bear").unwrap();
+    let make_bear_with_set = |set: &str| {
+        let mut p = Program::creature(
+            None,
             RulesInteger::from(2),
             RulesInteger::from(2),
+            BTreeSet::from([bear]),
         );
         p.printing_metadata = Some(Box::new(PrintingMetadata {
             set_code: Some(set.to_owned()),
@@ -928,53 +953,59 @@ fn symbol_status_and_printing_metadata_helpers_compute_exact_counts() {
         vec![
             SeedCard {
                 card: CardId(1),
-                destination: ObjectDestination::Hand(ALICE),
+                destination: ObjectDestination::Hand,
                 owner: ALICE,
                 program: symbol_status,
             },
             SeedCard {
                 card: CardId(10),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
-                program: make_bear_with_set("Alpha Bear", "lea"),
+                program: make_bear_with_set("lea"),
             },
             SeedCard {
                 card: CardId(11),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
-                program: make_bear_with_set("Alpha Bear 2", "LEA"),
+                program: make_bear_with_set("LEA"),
             },
             SeedCard {
                 card: CardId(12),
-                destination: ObjectDestination::Battlefield(ALICE),
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 owner: ALICE,
-                program: make_bear_with_set("Unhinged Bear", "unh"),
+                program: make_bear_with_set("unh"),
             },
         ],
         &[(ALICE, ManaType::Green, 4)],
     );
 
     let spell_id = find_obj(&game, 1).id();
-    let game = game
-        .apply(GameInput {
-            context: GameContext::from_state(&game),
-            actor: ALICE,
-            command: GameCommand::CastSpell {
-                spell: spell_id,
-                target: None,
-                payment: CastingPayment {
-                    mana: pay_mana(&[(ManaType::Green, 4)]),
-                    ..CastingPayment::default()
-                },
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..CastingPayment::default()
             },
-        })
-        .expect("cast symbol status")
-        .into_state();
+        },
+    );
     let game = pass(&pass(&game));
+    let game = reply(
+        &game,
+        DecisionReply::TimestampOrder(vec![
+            spellwake_engine::token::TokenBatchMember::new(0),
+            spellwake_engine::token::TokenBatchMember::new(1),
+        ]),
+    );
 
     // 2 distinct expansion symbols ("lea" and "unh") -> 2 Expansion-Symbol tokens created!
     let token_count = game
-        .objects()
+        .execution()
+        .window()
+        .cards()
         .iter()
         .filter(|o| o.zone() == ObjectZone::Battlefield && o.card_id().is_none())
         .count();

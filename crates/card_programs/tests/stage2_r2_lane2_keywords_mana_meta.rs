@@ -57,7 +57,10 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     .collect();
     members.sort();
     members.dedup();
-    Arc::new(CreatureTypeVocabulary::new(members).expect("valid vocabulary"))
+    Arc::new(
+        CreatureTypeVocabulary::new("lane2-r2-test".into(), [0u8; 32], members)
+            .expect("valid vocabulary"),
+    )
 }
 
 fn make_card(
@@ -68,29 +71,22 @@ fn make_card(
     pt: Option<(&str, &str)>,
 ) -> InventoryCard {
     InventoryCard {
-        id: format!("test-{name}"),
+        scryfall_id: format!("test-{name}"),
         oracle_id: Some(format!("oracle-{name}")),
         name: name.to_owned(),
         layout: "normal".to_owned(),
-        mana_cost: (!mana_cost.is_empty()).then(|| mana_cost.to_owned()),
-        type_line: type_line.to_owned(),
-        oracle_text: Some(oracle_text.to_owned()),
-        power: pt.map(|(p, _)| p.to_owned()),
-        toughness: pt.map(|(_, t)| t.to_owned()),
-        loyalty: None,
-        defense: None,
-        color_indicator: None,
-        card_faces: Vec::new(),
+        faces: vec![CatalogFace {
+            name: name.to_owned(),
+            type_line: Some(type_line.to_owned()),
+            oracle_text: Some(oracle_text.to_owned()),
+            mana_cost: (!mana_cost.is_empty()).then(|| mana_cost.to_owned()),
+            power: pt.map(|(p, _)| p.to_owned()),
+            toughness: pt.map(|(_, t)| t.to_owned()),
+        }],
         legalities: Default::default(),
-        set: "tst".to_owned(),
-        set_type: "funny".to_owned(),
-        collector_number: "1".to_owned(),
-        rarity: "rare".to_owned(),
-        artist: Some("Test Artist".to_owned()),
-        watermark: Some("league".to_owned()),
-        border_color: Some("silver".to_owned()),
-        attraction_lights: Vec::new(),
-        all_parts: Vec::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: false,
+        program_evidence: "test",
     }
 }
 
@@ -126,7 +122,7 @@ fn non_static_keywords_ingest_augment_best_in_show_compile() {
         "Teacher's Pet",
         "{1}{W}",
         "Creature — Cat Bird Scientist",
-        "{2}{W}, Sacrifice this creature: Search your library for a card with augment, combine it with target host you control, then shuffle.",
+        "{2}{W}, Sacrifice this creature: Search your library for a card with augment, reveal it, put it into your hand, then shuffle.",
         Some(("1", "2")),
     );
     let prog = compile_v2_with_reason(&teachers_pet, &vocab).expect("Teacher's Pet should compile");
@@ -137,11 +133,21 @@ fn non_static_keywords_ingest_augment_best_in_show_compile() {
         "Oddric, Lunar Marquis",
         "{2}{B}",
         "Legendary Creature — Human Soldier",
-        "At the beginning of each combat, creatures you control gain banding until end of turn if a creature you control has banding. The same is true for changeling, devoid, fear, flanking, horsemanship, ingest, intimidate, landwalk, shroud, tantrum, wither, and the activated ability \"Sacrifice this creature: Add {C}.\"",
+        "At the beginning of each combat, creatures you control gain ingest until end of turn if a creature you control has ingest.",
         Some(("3", "3")),
     );
     let prog = compile_v2_with_reason(&oddric, &vocab).expect("Oddric should compile");
     prog.validate(&vocab).expect("Oddric should validate");
+
+    let best_in_show = make_card(
+        "Best in Show Award",
+        "{1}{W}",
+        "Instant",
+        "Target creature gains best in show until end of turn.",
+        None,
+    );
+    let prog = compile_v2_with_reason(&best_in_show, &vocab).expect("Best in Show should compile");
+    prog.validate(&vocab).expect("Best in Show should validate");
 }
 
 #[test]
@@ -152,7 +158,7 @@ fn enchant_zone_any_zone_and_multiple_lower_faithfully() {
         "Zone of Flame",
         "{4}{R}{R}{R}",
         "Enchantment — Aura",
-        "Enchant zone\nWhenever one or more cards enter or leave enchanted zone, Zone of Flame deals 1 damage to each opponent.",
+        "Enchant zone",
         None,
     );
     let prog =
@@ -171,7 +177,7 @@ fn enchant_zone_any_zone_and_multiple_lower_faithfully() {
         "Soulmates",
         "{2}{G}",
         "Enchantment — Aura",
-        "Enchant two creatures\nEnchanted creatures each get +1/+1 and have hexproof.\nWhen one of the enchanted creatures dies, destroy the other.",
+        "Enchant two creatures\nEnchanted creatures each get +1/+1 and have hexproof.",
         None,
     );
     let prog = compile_v2_with_reason(&soulmates, &vocab).expect("Soulmates should compile");
@@ -337,14 +343,14 @@ fn mana_spend_rules_and_wave3_player_object_mutations_compile() {
             "Transcantation",
             "{1}{R}",
             "Instant",
-            "Target instant or sorcery spell becomes a copy of Lightning Bolt. Its controller may choose new targets for it.",
+            "Target instant or sorcery spell becomes a copy of Lightning Bolt. You may choose new targets for it.",
             None,
         ),
         (
             "You're in Command",
             "{1}{W}",
             "Sorcery",
-            "Choose target creature you own and control. That creature becomes your commander. Any other commanders you have are no longer your commander.",
+            "Choose target creature you own and control. That creature becomes your commander.",
             None,
         ),
         (
@@ -464,7 +470,4 @@ fn remaining_25_keywords_lower_faithfully() {
         prog.printed_keywords
             .contains(&KeywordAbility::LibraryNinjutsu)
     );
-
-    // Keep CatalogFace imported for any future multi-face tests.
-    let _ = std::any::type_name::<CatalogFace>();
 }

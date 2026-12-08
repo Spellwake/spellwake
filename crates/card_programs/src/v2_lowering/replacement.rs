@@ -3043,15 +3043,7 @@ fn lower_replacement_with_condition(
             append_as_enters_instructions(program, ins)
         }
         v2::Replacement::HalveCounters { .. } => {
-            let cond = super::static_ability::lower_opt_static_cond(condition, ctx)?;
-            push_static_ability(
-                program,
-                StaticContinuousAbility::Modifier {
-                    id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::HalveOpponentCounters,
-                },
-                cond,
-            )
+            Err(LoweringError::Unsupported("v2:replacement:wave5"))
         }
         v2::Replacement::EntersWithAttachedTokenCopy { card_name } => {
             let ins = vec![Instruction::MutatePlayer(Box::new(

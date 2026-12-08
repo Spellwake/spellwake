@@ -2562,6 +2562,7 @@ impl RarityMask {
             super::CardRarity::Uncommon => Self::UNCOMMON,
             super::CardRarity::Rare => Self::RARE,
             super::CardRarity::MythicRare => Self::MYTHIC_RARE,
+            super::CardRarity::Special | super::CardRarity::Bonus => Self::EMPTY,
         }
     }
 

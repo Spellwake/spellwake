@@ -2533,6 +2533,9 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::OnlyBlockedByFlyingOrObjects(allowed) => {
             json!({"tag":"OnlyBlockedByFlyingOrObjects","allowed":allowed.iter().map(|id| format!("{id:?}")).collect::<Vec<_>>()})
         }
+        BlockingRestriction::AssignDamageByManaValue => {
+            json!({"tag":"AssignDamageByManaValue"})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }
@@ -8422,6 +8425,14 @@ pub fn decode_for_owner(
         forbidden_in_starting_deck: false,
         max_copies_in_deck: None,
         printing_metadata: None,
+        extended_printing_metadata: None,
+        y_mana_symbols: 0,
+        z_mana_symbols: 0,
+        teach_cost: None,
+        flashforward_cost: None,
+        scrycast_cost: None,
+        reverse_miracle_cost: None,
+        multicleave_cost: None,
         conditional_flash: None,
         zone_replacement_extras: BTreeMap::new(),
         cast_timing: None,
@@ -10621,6 +10632,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::MayChooseSelfWhileSearchingLibrary => {
                     json!({"tag":"MayChooseSelfWhileSearchingLibrary","id":id.0})
                 }
+                other => json!({"tag":"StaticModifierRule","id":id.0,"rule":format!("{other:?}")}),
             };
         }
         StaticContinuousAbility::CommandZoneActive { id, agenda } => {
@@ -10784,6 +10796,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::PregameRule { id, rule } => {
             return json!({"tag":"PregameRule","id":id.0,"rule":format!("{rule:?}")});
+        }
+        StaticContinuousAbility::SupplementalRule { id, rule } => {
+            return json!({"tag":"SupplementalRule","id":id.0,"rule":format!("{rule:?}")});
         }
     };
     let parts = parts.0.iter().map(|part| match part {
@@ -15202,7 +15217,8 @@ mod tests {
                 | ResolvingPlayer::SourceController
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
-                | ResolvingPlayer::ChallengeDeck => {
+                | ResolvingPlayer::ChallengeDeck
+                | ResolvingPlayer::PersonOutsideTheGame => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15250,7 +15266,8 @@ mod tests {
                 | ResolvingPlayer::SourceController
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
-                | ResolvingPlayer::ChallengeDeck => {
+                | ResolvingPlayer::ChallengeDeck
+                | ResolvingPlayer::PersonOutsideTheGame => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15560,7 +15577,8 @@ mod tests {
                         | ResolvingPlayer::SourceController
                         | ResolvingPlayer::BoundObjectOwner(_)
                         | ResolvingPlayer::BoundObjectController(_)
-                        | ResolvingPlayer::ChallengeDeck,
+                        | ResolvingPlayer::ChallengeDeck
+                        | ResolvingPlayer::PersonOutsideTheGame,
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

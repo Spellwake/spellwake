@@ -59,6 +59,7 @@ fn zone(value: ObjectZone) -> &'static str {
         ObjectZone::Exile => "Exile",
         ObjectZone::Command => "Command",
         ObjectZone::OutsideTheGame(_) => "OutsideTheGame",
+        ObjectZone::Ante => "Ante",
     }
 }
 #[derive(Serialize)]

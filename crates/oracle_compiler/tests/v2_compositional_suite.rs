@@ -8334,6 +8334,7 @@ fn v2_stage4c_final422_deep_ir_and_composability_suite() {
             Ability::TableRow { payload, .. } => match payload {
                 TableRowPayload::Effects(effs) => any_effect_in_slice(effs, pred),
                 TableRowPayload::Face(inner) => face_has_effect_dyn(inner, pred),
+                TableRowPayload::Filter(_) => false,
             },
             Ability::StickerRow {
                 payload: StickerPayload::Face(inner),
@@ -8345,7 +8346,10 @@ fn v2_stage4c_final422_deep_ir_and_composability_suite() {
                 payload: StickerPayload::BasePt(..),
                 ..
             }
-            | Ability::CaseSolveCondition(_) => false,
+            | Ability::CaseSolveCondition(_)
+            | Ability::DungeonRoom { .. }
+            | Ability::AugmentTriggerHeader(_)
+            | Ability::AugmentActivatedHeader(_) => false,
         })
     }
 

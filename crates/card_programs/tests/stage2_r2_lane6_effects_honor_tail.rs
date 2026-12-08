@@ -42,6 +42,7 @@ const BOB: SeatId = SeatId(1);
 fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members: Vec<String> = [
         "Artificer",
+        "Barbarian",
         "Bear",
         "Beast",
         "Bird",
@@ -52,6 +53,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Donkey",
         "Dragon",
         "Elf",
+        "Frog",
         "Goblin",
         "Human",
         "Noble",
@@ -165,6 +167,7 @@ fn start_game(
     )
     .expect("init game")
     .into_state()
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1; 64]))
 }
 
 fn advance(game: &GameState, actor: SeatId, command: GameCommand) -> GameState {

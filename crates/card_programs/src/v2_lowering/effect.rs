@@ -20339,7 +20339,11 @@ fn value_expr_mentions_anaphora(expr: &v2::ValueExpr) -> bool {
         | v2::ValueExpr::StatDifference(subject)
         | v2::ValueExpr::WordsInName(subject)
         | v2::ValueExpr::UniqueVowelsInName(subject)
-        | v2::ValueExpr::LetterCountInName(subject) => {
+        | v2::ValueExpr::LetterCountInName(subject)
+        | v2::ValueExpr::LinesOfFlavorText(subject)
+        | v2::ValueExpr::CapitalLettersInRulesText(subject)
+        | v2::ValueExpr::PunctuationMarksInTextBox(subject)
+        | v2::ValueExpr::NumberInTextBox(subject) => {
             matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
         }
         v2::ValueExpr::PlayerCounterCount { player, .. }

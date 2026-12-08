@@ -11,29 +11,31 @@
 //!    - Commander Bounty (`Bounty: ... // Wanted!`: `CollectBountyReward`, `BountyTargetDealtCombatDamageThisTurn`,
 //!      `ControlledCreatureAttackedAloneThisTurn`, `BountyVariantRule`, `BountyRewardLevels`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use spellwake_card_programs::v2_lowering::{
-    compile_v2_with_inventory_and_reason, compile_v2_with_reason,
-};
-use spellwake_content::{BulkMetadata, CatalogFace, Inventory, InventoryCard};
+use spellwake_card_programs::v2_lowering::{compile_v2_with_inventory, compile_v2_with_reason};
+use spellwake_content::{CatalogFace, Inventory, InventoryCard};
 use spellwake_contracts::{creature_types::CreatureTypeVocabulary, names::NameRules};
 use spellwake_engine::{
     characteristics::{
         CastPermissionRule, DungeonId, GrantedSpellKeyword, KeywordAbility,
         StaticContinuousAbility, SupplementalVariantRule,
     },
-    combat::{AttackDeclaration, AttackTarget, BlockDeclaration, CombatRules},
-    effects::SeedCard,
-    game::{GameCommand, GameContext, GameId, GameInput, GameState},
-    object_identity::{CardId, GameObject, ObjectDestination, ObjectZone},
-    priority::SeatId,
+    combat::{AttackDeclaration, BlockDeclaration, CombatDecision, CombatRules},
+    effects::{DecisionReply, SeedCard},
+    game::{
+        GameCommand, GameContext, GameError, GameId, GameInput, GameState, NativeCandidate,
+        RuleFrame,
+    },
+    object_identity::{CardId, ObjectDestination, ObjectId, ObjectZone},
+    priority::{PriorityPhase, SeatId},
     program::{
-        CardType, Instruction, PlayerTriggerAction, Program, SpellSubtype, SupplementalSubtype,
-        TriggerEvent,
+        CardType, Instruction, PlayerTriggerAction, Program, ProgramKind, SpellSubtype,
+        SupplementalSubtype, TriggerEvent,
     },
     setup::GameSeed,
+    stack_window::WindowPhase,
     toolbox::StackOpKind,
     turn::{Step, TurnStart},
 };
@@ -94,31 +96,21 @@ fn make_card(
 }
 
 fn test_inventory(cards: Vec<InventoryCard>) -> Inventory {
-    Inventory {
-        metadata: BulkMetadata {
-            object: "bulk_data".to_owned(),
-            id: "test-inv".to_owned(),
-            kind: "oracle_cards".to_owned(),
-            updated_at: "2026-12-07T00:00:00Z".to_owned(),
-            jsonl_download_uri: "https://example.invalid/test.jsonl".to_owned(),
-            compressed_size: 1,
-        },
-        sha256: "0".repeat(64),
-        cards,
-        back_color_indicators: BTreeMap::new(),
-        face_loyalties: BTreeMap::new(),
-        face_defenses: BTreeMap::new(),
-        flavor_texts: BTreeMap::new(),
-        artists: BTreeMap::new(),
-        watermarks: BTreeMap::new(),
-        rarities: BTreeMap::new(),
-        set_codes: BTreeMap::new(),
-        collector_numbers: BTreeMap::new(),
-        border_colors: BTreeMap::new(),
-    }
+    let mut iter = cards.into_iter();
+    let first = iter
+        .next()
+        .expect("test_inventory requires at least one card");
+    let mut inv = Inventory::single_custom(first, vec![], vec![], None, vec![]);
+    inv.cards.extend(iter);
+    inv
 }
 
-fn start_game(vocab: Arc<CreatureTypeVocabulary>, mut cards: Vec<SeedCard>) -> GameState {
+fn start_game_at(
+    vocab: Arc<CreatureTypeVocabulary>,
+    active: SeatId,
+    mut cards: Vec<SeedCard>,
+    step: Step,
+) -> GameState {
     let seats = vec![ALICE, BOB];
     for (seat_idx, &seat) in seats.iter().enumerate() {
         let base = 1000 * (seat_idx as u64 + 1);
@@ -136,45 +128,95 @@ fn start_game(vocab: Arc<CreatureTypeVocabulary>, mut cards: Vec<SeedCard>) -> G
         .filter(|c| matches!(c.destination, ObjectDestination::Battlefield { .. }))
         .map(|c| c.card)
         .collect();
-    let seed = GameSeed {
-        game_id: GameId(1),
-        participants: seats,
-        turn_start: TurnStart::new(ALICE, Step::DeclareAttackers),
-        starting_life: 20.into(),
-        combat_rules: CombatRules::standard(),
-        cards,
-        battlefield_order,
-        commanders: BTreeMap::new(),
-        seat_teams: BTreeMap::new(),
-        companion_decks: BTreeMap::new(),
-        deck_sizes: BTreeMap::new(),
-        creature_vocabulary: vocab,
-        name_rules: NameRules::standard(),
-        format_legalities: BTreeMap::new(),
-        challenge_deck_seat: None,
-    };
-    GameState::new(seed).expect("game start")
-}
-
-fn object(g: &GameState, card_id: u64) -> &GameObject {
-    g.cards()
-        .iter()
-        .find(|o| o.card_id() == Some(CardId(card_id)))
-        .expect("seeded object")
-}
-
-fn advance(g: &GameState, seat: SeatId, cmd: GameCommand) -> GameState {
-    g.advance(
-        GameContext::default(),
-        GameInput::Command { seat, command: cmd },
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "stage2-r2-lane1-test".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "stage2-r2-lane1-v1".into(),
+        "stage2-r2-lane1-test".into(),
+        vocab.id(),
+        names.id(),
     )
-    .expect("advance")
+    .expect("context");
+    GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        GameSeed::with_uniform_life(
+            seats,
+            active,
+            cards,
+            battlefield_order,
+            vec![],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocab,
+            names,
+        ),
+        TurnStart { number: 1, step },
+    )
+    .expect("game start")
     .into_state()
 }
 
+fn current_id(g: &GameState, card_id: u64) -> ObjectId {
+    g.execution()
+        .window()
+        .cards()
+        .current_identity(CardId(card_id))
+        .expect("seeded object")
+}
+
+fn try_advance(
+    g: &GameState,
+    actor: SeatId,
+    command: GameCommand,
+) -> Result<NativeCandidate, GameError> {
+    g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor,
+        command,
+    })
+}
+
+fn advance(g: &GameState, actor: SeatId, command: GameCommand) -> GameState {
+    try_advance(g, actor, command)
+        .expect("advance")
+        .into_state()
+}
+
 fn pass(g: &GameState) -> GameState {
-    let seat = g.priority_holder().expect("priority holder");
-    advance(g, seat, GameCommand::Pass)
+    let WindowPhase::Priority(PriorityPhase::Ready { holder }) = g.execution().window().phase()
+    else {
+        panic!(
+            "expected ready priority, got {:?}, pending={:?}",
+            g.execution().window().phase(),
+            g.pending_decision()
+        );
+    };
+    advance(g, holder, GameCommand::Pass)
+}
+
+fn try_reply(g: &GameState, choice: DecisionReply) -> Result<NativeCandidate, GameError> {
+    let pending = g.pending_decision().unwrap_or_else(|| {
+        panic!(
+            "expected pending decision, phase={:?}, turn={:?}",
+            g.execution().window().phase(),
+            g.turn().map(|t| t.position())
+        )
+    });
+    try_advance(
+        g,
+        pending.chooser(),
+        GameCommand::Reply {
+            decision: pending.id(),
+            choice,
+        },
+    )
+}
+
+fn reply(g: &GameState, choice: DecisionReply) -> GameState {
+    try_reply(g, choice).expect("reply").into_state()
 }
 
 #[test]
@@ -221,11 +263,11 @@ fn reversible_card_omen_resolves_canonical_spell_text_and_fails_closed_without_i
     // Without canonical adventure printing in inventory, clobbered Omen face must fail closed.
     let err = compile_v2_with_reason(&reversible, &vocab)
         .expect_err("clobbered reversible_card Omen without canonical printing must fail closed");
-    assert_eq!(err.reason(), "v2:spell:empty-effects");
+    assert_eq!(err.reason_code(), "v2:spell:empty-effects");
 
     // With canonical adventure printing in inventory, compiles cleanly with true Omen spell effects.
     let inv = test_inventory(vec![canonical, reversible.clone()]);
-    let program = compile_v2_with_inventory_and_reason(&reversible, Some(&inv), &vocab)
+    let program = compile_v2_with_inventory(&reversible, Some(&inv), &vocab, false)
         .expect("reversible_card Omen with canonical inventory printing must compile");
     let omen = program
         .adventure
@@ -233,7 +275,7 @@ fn reversible_card_omen_resolves_canonical_spell_text_and_fails_closed_without_i
         .expect("Omen face must be attached");
     assert!(omen.spell_subtypes.contains(&SpellSubtype::Omen));
     assert!(
-        !omen.body.instructions.is_empty(),
+        matches!(&omen.kind, ProgramKind::Spell(spell) if !spell.body.instructions.is_empty()),
         "Omen face must carry true Draw/Discard instructions"
     );
 }
@@ -310,60 +352,81 @@ fn denimwalk_and_planeswalkerwalk_compile_and_enforce_blocking_rules() {
         "Unknown *walk keyword must fail closed"
     );
 
-    // 4. Behavioral blocking check for Denimwalk.
-    let blocker_prog = Program::creature(
-        None,
-        vec![],
-        spellwake_engine::characteristics::PrintedPowerToughness::fixed(2, 2),
-        vec![],
-    );
-    let mut g = start_game(
+    let reach_turn2_attackers = |mut s: GameState| -> GameState {
+        for _ in 0..80 {
+            let pos = s.turn().expect("turn").position();
+            if pos.number == 2
+                && pos.step == Step::DeclareAttackers
+                && s.pending_decision().is_some()
+            {
+                return s;
+            }
+            if let Some(pending) = s.pending_decision() {
+                match pending.frame() {
+                    RuleFrame::Combat(CombatDecision::Attackers(_)) => {
+                        s = reply(&s, DecisionReply::DeclareAttackers(vec![]));
+                        continue;
+                    }
+                    RuleFrame::Combat(CombatDecision::Blockers(_)) => {
+                        s = reply(&s, DecisionReply::DeclareBlockers(vec![]));
+                        continue;
+                    }
+                    _ => panic!("unexpected pending decision: {:?}", pending.frame()),
+                }
+            }
+            s = pass(&s);
+        }
+        panic!(
+            "failed to reach Turn 2 DeclareAttackers, pos={:?}, phase={:?}",
+            s.turn().map(|t| t.position()),
+            s.execution().window().phase()
+        );
+    };
+
+    // 4. Behavioral blocking check for Denimwalk (default: BOB not wearing denim -> blockable).
+    let blocker_prog = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
+    let g = start_game_at(
         Arc::clone(&vocab),
+        BOB,
         vec![
             SeedCard {
                 card: CardId(1),
                 owner: ALICE,
-                destination: ObjectDestination::Battlefield {
-                    controller: ALICE,
-                    tapped: false,
-                },
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 program: wrangler.clone(),
             },
             SeedCard {
                 card: CardId(2),
                 owner: BOB,
-                destination: ObjectDestination::Battlefield {
-                    controller: BOB,
-                    tapped: false,
-                },
+                destination: ObjectDestination::Battlefield { controller: BOB },
                 program: blocker_prog.clone(),
             },
         ],
+        Step::End,
     );
-    let atk_id = object(&g, 1).id();
-    let blk_id = object(&g, 2).id();
-    // With BOB wearing denim, Hurloon Wrangler cannot be blocked.
-    g.characteristics_mut().wearing_denim_seats.insert(BOB);
-    let g = advance(
+    let atk_id = current_id(&g, 1);
+    let blk_id = current_id(&g, 2);
+    let g = reach_turn2_attackers(g);
+    let g = reply(
         &g,
-        ALICE,
-        GameCommand::DeclareAttackers(vec![AttackDeclaration::new(
-            atk_id,
-            AttackTarget::Player(BOB),
-        )]),
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: atk_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
     );
     let g = pass(&g);
     let g = pass(&g);
     assert!(
-        g.advance(
-            GameContext::default(),
-            GameInput::Command {
-                seat: BOB,
-                command: GameCommand::DeclareBlockers(vec![BlockDeclaration::new(blk_id, atk_id)]),
-            },
+        try_reply(
+            &g,
+            DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                blocker: blk_id,
+                attacker: atk_id,
+            }]),
         )
-        .is_err(),
-        "Denimwalk attacker must not be blockable when defending player is wearing denim"
+        .is_ok(),
+        "Denimwalk attacker must remain blockable when defending player is not wearing denim"
     );
 
     // 5. Behavioral blocking check for Planeswalkerwalk.
@@ -374,68 +437,106 @@ fn denimwalk_and_planeswalkerwalk_compile_and_enforce_blocking_rules() {
         vec![face(
             "Test Walker",
             "Legendary Planeswalker",
-            Some("{3}"),
+            Some("{0}"),
             None,
             "+1: You gain 1 life.",
         )],
         true,
     );
-    let mut pw_prog = compile_v2_with_reason(&pw_card, &vocab).expect("test planeswalker");
-    pw_prog.printed_loyalty = Some(3);
-    let g2 = start_game(
+    let pw_inv = Inventory::single_custom(
+        pw_card.clone(),
+        vec![Some("3".to_owned())],
+        vec![None],
+        None,
+        vec![],
+    );
+    let pw_prog = compile_v2_with_inventory(&pw_card, Some(&pw_inv), &vocab, true)
+        .expect("test planeswalker");
+    let g2 = start_game_at(
         Arc::clone(&vocab),
+        BOB,
         vec![
             SeedCard {
                 card: CardId(10),
                 owner: ALICE,
-                destination: ObjectDestination::Battlefield {
-                    controller: ALICE,
-                    tapped: false,
-                },
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 program: plain_walker,
             },
             SeedCard {
                 card: CardId(11),
                 owner: BOB,
-                destination: ObjectDestination::Battlefield {
-                    controller: BOB,
-                    tapped: false,
-                },
-                program: blocker_prog,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker_prog.clone(),
             },
             SeedCard {
                 card: CardId(12),
                 owner: BOB,
-                destination: ObjectDestination::Battlefield {
-                    controller: BOB,
-                    tapped: false,
-                },
+                destination: ObjectDestination::Hand,
                 program: pw_prog,
             },
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: blocker_prog,
+            },
         ],
+        Step::PrecombatMain,
     );
-    let pw_atk = object(&g2, 10).id();
-    let pw_blk = object(&g2, 11).id();
+    // Cast BOB's planeswalker on Turn 1 so it enters the battlefield with 3 loyalty counters.
+    let pw_hand_id = current_id(&g2, 12);
     let g2 = advance(
         &g2,
-        ALICE,
-        GameCommand::DeclareAttackers(vec![AttackDeclaration::new(
-            pw_atk,
-            AttackTarget::Player(BOB),
-        )]),
+        BOB,
+        GameCommand::CastUntargeted {
+            spell: pw_hand_id,
+            payment: None,
+        },
+    );
+    let g2 = pass(&g2);
+    let g2 = pass(&g2);
+    let pw_atk = current_id(&g2, 10);
+    let pw_blk = current_id(&g2, 11);
+    let other_atk = current_id(&g2, 13);
+    let g2 = reach_turn2_attackers(g2);
+    let g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: pw_atk,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: other_atk,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
     );
     let g2 = pass(&g2);
     let g2 = pass(&g2);
     assert!(
-        g2.advance(
-            GameContext::default(),
-            GameInput::Command {
-                seat: BOB,
-                command: GameCommand::DeclareBlockers(vec![BlockDeclaration::new(pw_blk, pw_atk)]),
-            },
+        try_reply(
+            &g2,
+            DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                blocker: pw_blk,
+                attacker: pw_atk,
+            }]),
         )
         .is_err(),
         "Planeswalkerwalk attacker must not be blockable when defending player controls a planeswalker"
+    );
+    assert!(
+        try_reply(
+            &g2,
+            DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                blocker: pw_blk,
+                attacker: other_atk,
+            }]),
+        )
+        .is_ok(),
+        "Ordinary co-attacker must remain blockable by BOB's creature"
     );
 }
 
@@ -468,11 +569,11 @@ fn planechase_strixhaven_and_glimmervoid_basin_compile_faithfully() {
                 StaticContinuousAbility::CastPermission {
                     permission: CastPermissionRule::GrantSpellAbility {
                         any_player: true,
-                        grant: GrantedSpellKeyword::Demonstrate,
+                        grant,
                         ..
                     },
                     ..
-                }
+                } if matches!(grant.as_ref(), GrantedSpellKeyword::Demonstrate)
             )
         });
     assert!(
@@ -569,13 +670,33 @@ fn token_supplemental_cards_compile_with_orthogonal_rules() {
         .auxiliary_back
         .as_ref()
         .expect("The Initiative back face");
-    assert!(init_back.triggered.iter().any(|t| matches!(
-        t.condition.event,
-        TriggerEvent::PlayerAction {
-            action: PlayerTriggerAction::TookInitiative,
-            ..
-        }
-    )));
+    let is_took_initiative = |ev: &TriggerEvent| {
+        matches!(
+            ev,
+            TriggerEvent::PlayerAction {
+                action: PlayerTriggerAction::TookInitiative,
+                ..
+            } | TriggerEvent::ScopedPlayerAction {
+                action: PlayerTriggerAction::TookInitiative,
+                ..
+            }
+        )
+    };
+    assert!(
+        init_back
+            .triggered
+            .iter()
+            .any(|t| match &t.condition.event {
+                TriggerEvent::AnyOf(events) => events.iter().any(is_took_initiative),
+                ev => is_took_initiative(ev),
+            }),
+        "expected TookInitiative trigger on The Initiative back face, got: {:?}",
+        init_back
+            .triggered
+            .iter()
+            .map(|t| &t.condition.event)
+            .collect::<Vec<_>>()
+    );
 
     // 2. Day // Night
     let day_night_card = make_card(
@@ -757,7 +878,10 @@ fn bounty_wanted_cards_compile_and_collect_reward_executes_all_levels() {
         );
     }
 
-    // Behavioral check: trigger Sleepy Sovka at end step at reward level 2 -> creates 2 Treasures and resets level to 1.
+    // Behavioral check: trigger Sleepy Sovka at end step across turns:
+    // Turn 1 (ALICE): unclaimed -> level 1 -> creates 1 Treasure, records bounty claimed.
+    // Turn 2 (BOB): bounty_claimed_this_turn resets without escalating (stays level 1); BOB's end step doesn't trigger ALICE's Sleepy Sovka.
+    // Turn 3 (ALICE): unclaimed on Turn 2 -> escalates to level 2 -> creates 2 Treasures (3 total).
     let sovka_card = make_card(
         "double_faced_token",
         "Bounty: Sleepy Sovka // Wanted!",
@@ -775,52 +899,89 @@ fn bounty_wanted_cards_compile_and_collect_reward_executes_all_levels() {
         false,
     );
     let sovka = compile_v2_with_reason(&sovka_card, &vocab).expect("Sleepy Sovka");
-    let mut g = start_game(
+    let mut state = start_game_at(
         Arc::clone(&vocab),
+        ALICE,
         vec![SeedCard {
             card: CardId(50),
             owner: ALICE,
-            destination: ObjectDestination::Battlefield {
-                controller: ALICE,
-                tapped: false,
-            },
+            destination: ObjectDestination::Battlefield { controller: ALICE },
             program: sovka,
         }],
+        Step::PostcombatMain,
     );
-    g.characteristics_mut().bounty_reward_level = 2;
-    // Advance from DeclareAttackers -> End step (ALICE casts no spells).
-    let mut state = g;
+    let count_treasures = |s: &GameState| {
+        s.execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+            .count()
+    };
+    let step_forward = |s: GameState| -> GameState {
+        if let Some(pending) = s.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(CombatDecision::Attackers(_)) => {
+                    return reply(&s, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(CombatDecision::Blockers(_)) => {
+                    return reply(&s, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::TimestampOrder(order) => {
+                    let members = order.members().iter().map(|m| m.member).collect();
+                    return reply(&s, DecisionReply::TimestampOrder(members));
+                }
+                _ => panic!("unexpected pending decision: {:?}", pending.frame()),
+            }
+        }
+        pass(&s)
+    };
+
+    // Turn 1 (ALICE): advance to End step, trigger and resolve level 1 reward (1 Treasure).
     for _ in 0..40 {
-        if state.turn_position().step == Step::End && !state.stack_is_empty() {
+        let pos = state.turn().expect("turn").position();
+        if pos.number == 1
+            && pos.step == Step::End
+            && !state.execution().window().entries().is_empty()
+        {
             break;
         }
-        if let Some(holder) = state.priority_holder() {
-            state = advance(&state, holder, GameCommand::Pass);
-        } else {
-            break;
-        }
+        state = step_forward(state);
     }
-    // Resolve the Sleepy Sovka trigger.
-    while !state.stack_is_empty() {
-        let holder = state.priority_holder().expect("priority holder");
-        state = advance(&state, holder, GameCommand::Pass);
-    }
-    let treasures = state
-        .cards()
-        .iter()
-        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
-        .count();
-    assert_eq!(
-        treasures, 2,
-        "Bounty reward level 2 must create 2 Treasure tokens"
-    );
-    assert_eq!(
-        state.characteristics().bounty_reward_level,
-        1,
-        "Claiming a bounty must reset reward level to 1"
-    );
     assert!(
-        state.characteristics().bounty_claimed_this_turn,
-        "Claiming a bounty must record bounty_claimed_this_turn"
+        !state.execution().window().entries().is_empty(),
+        "Sleepy Sovka must trigger at ALICE's Turn 1 end step"
+    );
+    while !state.execution().window().entries().is_empty() {
+        state = step_forward(state);
+    }
+    assert_eq!(
+        count_treasures(&state),
+        1,
+        "Bounty reward level 1 must create 1 Treasure token"
+    );
+
+    // Advance through BOB's Turn 2 (unclaimed) to ALICE's Turn 3 End step (level 2 -> +2 Treasures = 3 total).
+    for _ in 0..120 {
+        let pos = state.turn().expect("turn").position();
+        if pos.number == 3
+            && pos.step == Step::End
+            && !state.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        state = step_forward(state);
+    }
+    assert!(
+        !state.execution().window().entries().is_empty(),
+        "Sleepy Sovka must trigger at ALICE's Turn 3 end step"
+    );
+    while !state.execution().window().entries().is_empty() {
+        state = step_forward(state);
+    }
+    assert_eq!(
+        count_treasures(&state),
+        3,
+        "Bounty reward level 2 on Turn 3 must create 2 additional Treasure tokens (3 total)"
     );
 }

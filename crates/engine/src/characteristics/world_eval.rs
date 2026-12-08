@@ -334,6 +334,8 @@ pub(crate) fn eval_height_comparison(
     }
 }
 
+// Internal world-eval helper taking the borrowed game tables directly to avoid an extra wrapper struct.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_printing_predicate_on_object(
     subject_id: ObjectId,
     source_id: ObjectId,

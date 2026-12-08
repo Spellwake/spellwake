@@ -7371,6 +7371,12 @@ impl ExecutableBody {
                                 if band.min > band.max {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
+                                if band.body.target == BodyTarget::None
+                                    && band.body.instructions.is_empty()
+                                    && band.roll_again.is_some()
+                                {
+                                    continue;
+                                }
                                 if band
                                     .body
                                     .validate_in_with_facts(vocabulary, context, facts.clone())
@@ -13473,10 +13479,10 @@ impl PrintingMetadata {
                         .saturating_mul(10)
                         .saturating_add(i64::from(d));
                     cur = Some(next);
-                } else if let Some(n) = cur.take() {
-                    if n > best {
-                        best = n;
-                    }
+                } else if let Some(n) = cur.take()
+                    && n > best
+                {
+                    best = n;
                 }
             }
             if let Some(n) = cur

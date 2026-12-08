@@ -224,6 +224,7 @@ fn printing_filter_static_metadata_matches_orthogonally() {
         border_color: Some(BorderColor::Black),
         collector_number: Some("10".to_owned()),
         art_figure_count: Some(1),
+        ..PrintingMetadata::default()
     }));
     black_prog.extended_printing_metadata = Some(Box::new(ExtendedPrintingMetadata {
         is_acorn: true,
@@ -250,6 +251,7 @@ fn printing_filter_static_metadata_matches_orthogonally() {
         border_color: Some(BorderColor::White),
         collector_number: Some("99".to_owned()),
         art_figure_count: Some(1),
+        ..PrintingMetadata::default()
     }));
     plain_prog.extended_printing_metadata = Some(Box::new(ExtendedPrintingMetadata {
         rarity: Some(CardRarity::Common),

@@ -3380,24 +3380,54 @@ impl EffectWindow {
                             })
                             .map(|(&id, _)| id)
                             .collect();
+                        let mut created_effects = Vec::new();
                         for perm_id in perms_a {
-                            self.characteristics.add_effect(
+                            created_effects.push(self.characteristics.add_effect(
                                 entry.id(),
                                 perm_id,
                                 crate::characteristics::ResolvedParts(vec![
                                     crate::characteristics::ResolvedPart::Control(seat_b),
                                 ]),
                                 crate::characteristics::ResolvedDuration::NoStatedDuration,
-                            )?;
+                            )?);
                         }
                         for perm_id in perms_b {
-                            self.characteristics.add_effect(
+                            created_effects.push(self.characteristics.add_effect(
                                 entry.id(),
                                 perm_id,
                                 crate::characteristics::ResolvedParts(vec![
                                     crate::characteristics::ResolvedPart::Control(seat_a),
                                 ]),
                                 crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?);
+                        }
+                        if !created_effects.is_empty() {
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |old, new, _| {
+                                    let mut occurrences = Vec::with_capacity(created_effects.len());
+                                    for effect in created_effects {
+                                        let appearances =
+                                            super::super::characteristic_appearance_changes(
+                                                old,
+                                                new,
+                                                effect.affected.iter().copied(),
+                                            )?;
+                                        occurrences.push(
+                                            RulesOccurrence::ContinuousEffectCreated {
+                                                effect,
+                                                appearances,
+                                            },
+                                        );
+                                    }
+                                    Ok(occurrences)
+                                },
                             )?;
                         }
                     }

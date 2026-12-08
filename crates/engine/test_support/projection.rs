@@ -504,6 +504,9 @@ pub fn reply(value: &DecisionReply) -> Value {
             spellwake_engine::land::EntryChoice::OptionIndex(index) => {
                 json!({"tag":"EntryOptionIndex","index":index})
             }
+            spellwake_engine::land::EntryChoice::Text(text) => {
+                json!({"tag":"EntryText","value":text})
+            }
         },
         DecisionReply::TokenAuraChoice(host) => {
             json!({"tag":"TokenAuraChoice","target":target(*host)})
@@ -4647,6 +4650,45 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             contraption,
         } => {
             json!({"tag":"ContraptionCranked","player":player.0,"contraption":opaque(contraption)})
+        }
+        RulesOccurrence::TookInitiative { player } => {
+            json!({"tag":"TookInitiative","player":player.0})
+        }
+        RulesOccurrence::ManualTabletopClaim {
+            source,
+            claimant,
+            prompt,
+        } => {
+            json!({"tag":"ManualTabletopClaim","source":opaque(source),"claimant":claimant.0,"prompt":prompt})
+        }
+        RulesOccurrence::TaxPaid {
+            payer,
+            source,
+            mana_paid,
+        } => {
+            json!({"tag":"TaxPaid","payer":payer.0,"source":source.map(opaque),"mana_paid":mana_paid})
+        }
+        RulesOccurrence::SpellCausedCardAdvantage { controller, spell } => {
+            json!({"tag":"SpellCausedCardAdvantage","controller":controller.0,"spell":opaque(spell)})
+        }
+        RulesOccurrence::CounterTrackMoved {
+            source,
+            player,
+            counter_type,
+            from_position,
+            to_position,
+        } => {
+            json!({"tag":"CounterTrackMoved","source":opaque(source),"player":player.map(|p| p.0),"counter_type":counter_type,"from_position":from_position,"to_position":to_position})
+        }
+        RulesOccurrence::ChecklistObjectiveCompleted {
+            source,
+            player,
+            objective_index,
+        } => {
+            json!({"tag":"ChecklistObjectiveCompleted","source":opaque(source),"player":player.0,"objective_index":objective_index})
+        }
+        RulesOccurrence::NotedWordGuessed { source, player } => {
+            json!({"tag":"NotedWordGuessed","source":opaque(source),"player":player.0})
         }
     }
 }

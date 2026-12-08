@@ -1471,7 +1471,7 @@ pub(crate) fn lower_wave5_effect(
                 QueryZone::Library(Box::new(each_player)),
             ] {
                 acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
-                    source: ObjectQuery::zone(zone, named_flt.clone()),
+                    source: ObjectQuery::zone(zone, named_flt),
                     selection: ZoneSelection::All,
                     destination: EngineZoneDest::Exile {
                         face_down: false,
