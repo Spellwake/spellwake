@@ -34,6 +34,12 @@ pub(super) fn mana_source_traits_for_evaluated(
         traits.push(ManaSourceTrait::Snow);
     }
     if obj
+        .current_supertypes
+        .contains(&crate::program::Supertype::Legendary)
+    {
+        traits.push(ManaSourceTrait::Legendary);
+    }
+    if obj
         .current_artifact_subtypes
         .contains(&crate::program::ArtifactSubtype::Treasure)
     {
@@ -85,6 +91,12 @@ pub(super) struct ManaProvenance {
     pub(super) spell_entry_riot: BTreeMap<ObjectId, usize>,
     cast_spending: BTreeMap<StackEntryId, Vec<SpentManaLot>>,
     pub(super) source_traits: BTreeMap<(SeatId, ManaType), ManaSourceTraitCounts>,
+    /// Unhinged half-mana units (`{HW}`, `{HR}`) in each player's pool; every pair of 2 halves
+    /// of the same type combines into 1 full mana unit.
+    pub(super) half_mana: BTreeMap<(SeatId, ManaType), RulesInteger>,
+    /// Unhinged/Unfinity infinite colorless mana (`{∞}`) active in a player's mana pool until
+    /// unspent mana empties.
+    pub(super) infinite_colorless: BTreeSet<SeatId>,
 }
 
 pub(super) type SpentManaLot = (ManaSpendEffect, Box<SupportedAppearance>, RulesInteger);
@@ -101,6 +113,8 @@ impl ManaProvenance {
     }
     pub(crate) fn clear_player(&mut self, player: SeatId) {
         self.lots.retain(|_, lot| lot.metadata.player != player);
+        self.half_mana.retain(|(p, _), _| *p != player);
+        self.infinite_colorless.remove(&player);
     }
     pub(super) fn end_turn_effects(&mut self) {
         // These units become ordinary until the cleanup step ends.
@@ -200,6 +214,12 @@ impl EffectWindow {
         if converted.is_empty() {
             self.restricted_mana
                 .retain(|(player, kind, _), _| retained.contains(&(*player, *kind)));
+            self.floating_mana
+                .half_mana
+                .retain(|(player, kind), _| retained.contains(&(*player, *kind)));
+            self.floating_mana
+                .infinite_colorless
+                .retain(|player| retained.contains(&(*player, ManaType::Colourless)));
         } else {
             let old_restricted = std::mem::take(&mut self.restricted_mana);
             for ((player, kind, restriction), amount) in old_restricted {

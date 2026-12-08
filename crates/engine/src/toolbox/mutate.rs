@@ -392,6 +392,26 @@ pub enum ObjectStateMarkerOp {
         free: bool,
         max_ticket_cost: Option<Box<ValueExpr>>,
     },
+    /// Change a permanent's artist credit (Unhinged: Brushstroke Paintermage).
+    SetArtist {
+        artist_binding: Option<BindingId>,
+        fixed_artist: Option<String>,
+        until_end_of_turn: bool,
+    },
+    /// Selected spell or permanent becomes a copy of the named card (Playtest: Transcantation).
+    BecomeCopyOfNamedCard { card_name: String },
+    /// Selected permanent becomes `player`'s commander, replacing any previous commanders (Playtest: You're in Command).
+    BecomeCommander { player: Box<super::PlayerSelector> },
+    /// Selected creatures jump in a log together until end of turn (Unfinity: Log Flume).
+    JumpInALog,
+    /// Selected creature also attacks the same player or planeswalker as `reference` (Playtest: Interplanar Brushwagg).
+    AlsoAttackSameTargetAs { reference: Box<ObjectQuery> },
+    /// Host selected creature(s) at the resolving Realm source (Playtest: Immersturm Battlefield).
+    HostAtRealm,
+    /// Advance a Four-faced permanent to the next stage (1 -> 2 -> 3 -> 4 -> 1) (Playtest: Loopy Lobster).
+    AdvanceFourFacedStage,
+    /// Exchange this Equipment on the battlefield with an Equipment card in its controller's hand (Playtest: Arcanum Things).
+    EquipmentSwap,
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -519,7 +539,21 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::PutSticker {
                 max_ticket_cost: None,
                 ..
-            }) => false,
+            })
+            | Self::StateMarker(
+                ObjectStateMarkerOp::SetArtist { .. }
+                | ObjectStateMarkerOp::BecomeCopyOfNamedCard { .. }
+                | ObjectStateMarkerOp::JumpInALog
+                | ObjectStateMarkerOp::HostAtRealm
+                | ObjectStateMarkerOp::AdvanceFourFacedStage
+                | ObjectStateMarkerOp::EquipmentSwap,
+            ) => false,
+            Self::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
+                player.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs { reference }) => {
+                reference.uses_target()
+            }
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
                 ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
@@ -666,7 +700,21 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::PutSticker {
                 max_ticket_cost: None,
                 ..
-            }) => Ok(()),
+            })
+            | Self::StateMarker(
+                ObjectStateMarkerOp::SetArtist { .. }
+                | ObjectStateMarkerOp::BecomeCopyOfNamedCard { .. }
+                | ObjectStateMarkerOp::JumpInALog
+                | ObjectStateMarkerOp::HostAtRealm
+                | ObjectStateMarkerOp::AdvanceFourFacedStage
+                | ObjectStateMarkerOp::EquipmentSwap,
+            ) => Ok(()),
+            Self::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
+                player.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs { reference }) => {
+                reference.validate_vocabulary(vocabulary)
+            }
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }

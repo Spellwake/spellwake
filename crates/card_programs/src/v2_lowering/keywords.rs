@@ -997,17 +997,21 @@ pub(crate) fn lower_granted_keywords(
                     out.ability_change
                         .granted_combat_keywords
                         .push(CombatTriggerKeyword::Decayed);
+                } else if ka == KeywordAbility::Flanking {
+                    out.ability_change
+                        .granted_combat_keywords
+                        .push(CombatTriggerKeyword::Flanking);
+                } else if ka == KeywordAbility::Ingest {
+                    out.ability_change
+                        .granted_combat_keywords
+                        .push(CombatTriggerKeyword::Ingest);
                 }
             }
             continue;
         }
         match (kw.kind, &kw.param) {
             (v2::KeywordKind::Enchant, param) => {
-                let restriction = match param {
-                    None => EnchantRestriction::Player,
-                    Some(v2::KeywordParam::Filter(flt)) => lower_enchant_filter(flt, ctx)?,
-                    Some(_) => return Err(LoweringError::Unsupported("v2:kw:enchant-param")),
-                };
+                let restriction = lower_enchant_param(param, ctx)?;
                 out.ability_change.granted_attachment = Some(AttachmentKind::Aura(restriction));
             }
             (v2::KeywordKind::Protection, Some(param)) => {
@@ -2050,13 +2054,7 @@ pub(crate) fn apply_face_keyword(
 
         // Enchant <object or player>
         v2::KeywordKind::Enchant => {
-            let restriction = match &spec.param {
-                None => EnchantRestriction::Player,
-                Some(v2::KeywordParam::Filter(flt)) => lower_enchant_filter(flt, ctx)?,
-                Some(_) => {
-                    return Err(LoweringError::Unsupported("v2:kw:enchant-param"));
-                }
-            };
+            let restriction = lower_enchant_param(&spec.param, ctx)?;
             let ProgramKind::Permanent(def) = &mut program.kind else {
                 return Err(LoweringError::Unsupported("v2:kw:enchant-on-spell"));
             };
@@ -4495,7 +4493,7 @@ pub(crate) fn apply_face_keyword(
             program.cipher = true;
             Ok(())
         }
-        v2::KeywordKind::Splice if is_spell => {
+        v2::KeywordKind::Splice if is_spell || program.supports_splice_text() => {
             let Some(v2::KeywordParam::FilterAndCost(flt, costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:splice-param"));
             };
@@ -5552,6 +5550,259 @@ pub(crate) fn apply_face_keyword(
                 .insert(KeywordAbility::TrampleOverPlaneswalkers);
             Ok(())
         }
+        v2::KeywordKind::FirstestStrike if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::FirstestStrike);
+            Ok(())
+        }
+        v2::KeywordKind::JustASecond if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::JustASecond);
+            Ok(())
+        }
+        v2::KeywordKind::Tasty if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Tasty);
+            Ok(())
+        }
+        v2::KeywordKind::SuperHaste if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::SuperHaste);
+            Ok(())
+        }
+        v2::KeywordKind::Interplanar if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Interplanar);
+            Ok(())
+        }
+        v2::KeywordKind::Positioning if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Positioning);
+            Ok(())
+        }
+        v2::KeywordKind::BuddyList if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::BuddyList);
+            Ok(())
+        }
+        v2::KeywordKind::Bank if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Bank);
+            Ok(())
+        }
+        v2::KeywordKind::SpaceSculptor if spec.param.is_none() => {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::SpaceSculptor);
+            Ok(())
+        }
+        v2::KeywordKind::Upgrade if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Upgrade);
+            program.printed_keywords.insert(KeywordAbility::Haste);
+            Ok(())
+        }
+        v2::KeywordKind::Spark if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Spark);
+            Ok(())
+        }
+        v2::KeywordKind::Legacy if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::Legacy);
+            Ok(())
+        }
+        v2::KeywordKind::FourFaced if spec.param.is_none() => {
+            program.printed_keywords.insert(KeywordAbility::FourFaced);
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::becomes_tapped(ObjectFilter::self_object()),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Source,
+                        ObjectMutation::StateMarker(
+                            spellwake_engine::toolbox::ObjectStateMarkerOp::AdvanceFourFacedStage,
+                        ),
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::Spaceship => {
+            let n = extract_positive_u8(&spec.param, "v2:kw:spaceship-param")?;
+            program
+                .printed_keywords
+                .insert(KeywordAbility::Spaceship(n));
+            program.entry_counter_abilities.push(
+                spellwake_engine::program::EntryCounterAbility::FixedPlusOne(i64::from(n).into()),
+            );
+            Ok(())
+        }
+        v2::KeywordKind::LibraryNinjutsu if !is_spell => {
+            let Some(v2::KeywordParam::Cost(cost)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:library-ninjutsu"));
+            };
+            let (mana_cost, hybrids, extra_costs) =
+                extract_keyword_activation_cost(cost, ctx, "v2:kw:library-ninjutsu")?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            program
+                .printed_keywords
+                .insert(KeywordAbility::LibraryNinjutsu);
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost: SourceCost::Ninjutsu {
+                    from_command: false,
+                },
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::ninjutsu(),
+                    ))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::EquipmentSwap if !is_spell => {
+            let Some(v2::KeywordParam::Cost(cost)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:equipment-swap"));
+            };
+            let (mana_cost, hybrids, extra_costs) =
+                extract_keyword_activation_cost(cost, ctx, "v2:kw:equipment-swap")?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            program
+                .printed_keywords
+                .insert(KeywordAbility::EquipmentSwap);
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost: SourceCost::None,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Source,
+                        ObjectMutation::StateMarker(
+                            spellwake_engine::toolbox::ObjectStateMarkerOp::EquipmentSwap,
+                        ),
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::Host if !is_spell => {
+            let Some(v2::KeywordParam::Cost(cost)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:host"));
+            };
+            let (mana_cost, hybrids, extra_costs) =
+                extract_keyword_activation_cost(cost, ctx, "v2:kw:host")?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, ActivationRestriction::Sorcery);
+            program.printed_keywords.insert(KeywordAbility::Host);
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost: SourceCost::None,
+                body: ExecutableBody::new(
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Targets,
+                        ObjectMutation::StateMarker(
+                            spellwake_engine::toolbox::ObjectStateMarkerOp::HostAtRealm,
+                        ),
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::AssistKicker => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:assist-kicker-param"));
+            };
+            let add_cost = lower_kicker_cost(costs, ctx)?;
+            program.additional_cast_costs.push(add_cost);
+            program.assist = true;
+            Ok(())
+        }
+        v2::KeywordKind::Teach => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:teach-param"));
+            };
+            let cost = extract_fixed_mana_from_costs(costs, "v2:kw:teach-cost")?;
+            program.teach_cost = Some(cost);
+            program.printed_keywords.insert(KeywordAbility::Teach);
+            Ok(())
+        }
+        v2::KeywordKind::Flashforward => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:flashforward-param"));
+            };
+            let cost = extract_fixed_mana_from_costs(costs, "v2:kw:flashforward-cost")?;
+            program.flashforward_cost = Some(cost);
+            program
+                .printed_keywords
+                .insert(KeywordAbility::Flashforward);
+            Ok(())
+        }
+        v2::KeywordKind::Scrycast => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:scrycast-param"));
+            };
+            let cost = extract_fixed_mana_from_costs(costs, "v2:kw:scrycast-cost")?;
+            program.scrycast_cost = Some(cost);
+            program.printed_keywords.insert(KeywordAbility::Scrycast);
+            Ok(())
+        }
+        v2::KeywordKind::ReverseMiracle => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:reverse-miracle-param"));
+            };
+            let cost = extract_fixed_mana_from_costs(costs, "v2:kw:reverse-miracle-cost")?;
+            program.reverse_miracle_cost = Some(cost);
+            program
+                .printed_keywords
+                .insert(KeywordAbility::ReverseMiracle);
+            Ok(())
+        }
+        v2::KeywordKind::Spellmorph => {
+            let manas = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:spellmorph-cost")?;
+            for mana in manas {
+                program.face_up_abilities.push(FaceUpAbility::Morph(mana));
+            }
+            program.printed_keywords.insert(KeywordAbility::Spellmorph);
+            Ok(())
+        }
+        v2::KeywordKind::Multicleave => {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:multicleave-param"));
+            };
+            let cost = extract_fixed_mana_from_costs(costs, "v2:kw:multicleave-cost")?;
+            program.multicleave_cost = Some(cost);
+            program.printed_keywords.insert(KeywordAbility::Multicleave);
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-keyword")),
     }
 }
@@ -6222,6 +6473,47 @@ fn extract_min_card_types_among_bound(bounds: &[v2::StatBound]) -> Option<u8> {
             None
         }
     })
+}
+
+pub(crate) fn lower_enchant_param(
+    param: &Option<v2::KeywordParam>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EnchantRestriction> {
+    match param {
+        None => Ok(EnchantRestriction::Player),
+        Some(v2::KeywordParam::Filter(flt)) => lower_enchant_filter(flt, ctx),
+        Some(v2::KeywordParam::EnchantZone(zr)) => {
+            use spellwake_engine::attachment::EnchantZoneKind;
+            let zone = match zr.zone {
+                v2::ZoneKind::Battlefield => EnchantZoneKind::Battlefield,
+                v2::ZoneKind::Graveyard => EnchantZoneKind::Graveyard,
+                v2::ZoneKind::Hand => EnchantZoneKind::Hand,
+                v2::ZoneKind::Library => EnchantZoneKind::Library,
+                v2::ZoneKind::Exile => EnchantZoneKind::Exile,
+                v2::ZoneKind::Stack => EnchantZoneKind::Stack,
+                v2::ZoneKind::CommandZone => EnchantZoneKind::Command,
+                _ => return Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+            };
+            let owner = match zr.owner {
+                v2::ZoneOwner::You | v2::ZoneOwner::Default => ControllerFilter::You,
+                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ControllerFilter::Opponent,
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
+                    ControllerFilter::Any
+                }
+                _ => return Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+            };
+            Ok(EnchantRestriction::Zone { zone, owner })
+        }
+        Some(v2::KeywordParam::EnchantAnyZone) => Ok(EnchantRestriction::AnyZone),
+        Some(v2::KeywordParam::EnchantMultiple { count, filter }) if *count >= 2 => {
+            let obj = lower_object_filter(filter, ctx)?;
+            Ok(EnchantRestriction::Multiple {
+                count: *count,
+                filter: obj,
+            })
+        }
+        Some(_) => Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+    }
 }
 
 fn lower_enchant_filter(

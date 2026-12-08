@@ -397,6 +397,26 @@ pub(crate) fn lower_mana_spec(
                     amount: EngineValueExpr::literal(RulesInteger::from(1)),
                 });
             }
+            if cost.symbols.len() == 1 && matches!(cost.symbols[0], v2::ManaSymbol::Infinity) {
+                return Ok(EffectManaYield::InfiniteColorless);
+            }
+            if !cost.symbols.is_empty()
+                && cost
+                    .symbols
+                    .iter()
+                    .all(|s| matches!(s, v2::ManaSymbol::HalfRed | v2::ManaSymbol::HalfGeneric))
+            {
+                let mut halves: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                for sym in &cost.symbols {
+                    let mt = match sym {
+                        v2::ManaSymbol::HalfRed => ManaType::Red,
+                        v2::ManaSymbol::HalfGeneric => ManaType::Colourless,
+                        _ => unreachable!(),
+                    };
+                    add_mana_unit(&mut halves, mt, 1);
+                }
+                return Ok(EffectManaYield::HalfFixed(halves));
+            }
             Ok(EffectManaYield::Fixed(lower_mana_bundle(cost)?))
         }
         v2::ManaSpec::Choice(costs) => {
@@ -993,6 +1013,9 @@ pub(crate) fn lower_supertype_set(mask: ast::SupertypeMask) -> BTreeSet<Supertyp
     if (bits & ast::SupertypeMask::ELITE.0) != 0 {
         set.insert(Supertype::Elite);
     }
+    if (bits & ast::SupertypeMask::HOST.0) != 0 {
+        set.insert(Supertype::Host);
+    }
     set
 }
 
@@ -1019,6 +1042,10 @@ pub(crate) fn lower_supertype_mask(mask: ast::SupertypeMask) -> LowerResult<Engi
     if (rem & ast::SupertypeMask::ELITE.0) != 0 {
         out = out.union(EngineSupertypeMask::ELITE);
         rem &= !ast::SupertypeMask::ELITE.0;
+    }
+    if (rem & ast::SupertypeMask::HOST.0) != 0 {
+        out = out.union(EngineSupertypeMask::HOST);
+        rem &= !ast::SupertypeMask::HOST.0;
     }
     if rem != 0 {
         return Err(LoweringError::Unsupported("v2:supertype:unknown-bit"));
@@ -1372,6 +1399,8 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::Deathtouch => Ok(KeywordAbility::Deathtouch),
         v2::KeywordKind::Haste => Ok(KeywordAbility::Haste),
         v2::KeywordKind::Flanking => Ok(KeywordAbility::Flanking),
+        v2::KeywordKind::Ingest => Ok(KeywordAbility::Ingest),
+        v2::KeywordKind::BestInShow => Ok(KeywordAbility::BestInShow),
         v2::KeywordKind::Dethrone => Ok(KeywordAbility::Dethrone),
         v2::KeywordKind::Myriad => Ok(KeywordAbility::Myriad),
         v2::KeywordKind::Undaunted => Ok(KeywordAbility::Undaunted),

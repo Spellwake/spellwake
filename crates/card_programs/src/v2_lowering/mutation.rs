@@ -3576,12 +3576,80 @@ pub(crate) fn lower_object_mutation(
             })));
             Ok(())
         }
-        v2::ObjectMutation::SetArtist { .. }
-        | v2::ObjectMutation::BecomeCopyOfNamedCard { .. }
-        | v2::ObjectMutation::BecomeCommander(_)
-        | v2::ObjectMutation::AlsoAttackSameTargetAs(_)
-        | v2::ObjectMutation::JumpInALog
-        | v2::ObjectMutation::BecomeModalDoubleFacedCard
+        v2::ObjectMutation::SetArtist { artist } => {
+            let until_end_of_turn = matches!(duration, v2::Duration::UntilEndOfTurn);
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let (artist_binding, fixed_artist) = match artist {
+                v2::ArtistSpec::OfYourChoice => {
+                    let bind_to = ctx.alloc_binding()?;
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        domain: PromptDomain::Artist,
+                        category: ChoiceCategory::Generic,
+                        bind_to,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    (Some(bind_to), None)
+                }
+                v2::ArtistSpec::Chosen => (None, None),
+                v2::ArtistSpec::Named(name) => (None, Some(name.clone())),
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::SetArtist {
+                    artist_binding,
+                    fixed_artist,
+                    until_end_of_turn,
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeCopyOfNamedCard { card_name } => {
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCopyOfNamedCard {
+                    card_name: card_name.clone(),
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeCommander(player) => {
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCommander {
+                    player: Box::new(ps),
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::JumpInALog => {
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::JumpInALog),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::AlsoAttackSameTargetAs(reference) => {
+            let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let ref_query = lower_mutation_subject_query(reference, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                target_query,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs {
+                    reference: Box::new(ref_query),
+                }),
+            ))));
+            Ok(())
+        }
+        v2::ObjectMutation::BecomeModalDoubleFacedCard
         | v2::ObjectMutation::BecomeChosenCardName
         | v2::ObjectMutation::BecomeChosenCard
         | v2::ObjectMutation::BecomeColorsOfChoice
@@ -5369,18 +5437,14 @@ fn lower_player_mutation_inner(
         }
         v2::PlayerMutation::ChooseFilteredCardName { filter } => {
             require_instant_duration(duration, "v2:choose-filtered-card-name-duration")?;
-            let is_bare_any = **filter == v2::ObjectFilter::default();
-            let mut nonland_default = v2::ObjectFilter::default();
-            nonland_default.forbidden_types.0 |= ast::CardTypeMask::LAND.0;
-            let is_bare_nonland = **filter == nonland_default;
-            if !is_bare_any && !is_bare_nonland {
-                return Err(LoweringError::Unsupported("v2:player-mutation:wave3"));
-            }
+            let nonland_only = (filter.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0
+                || (!filter.all_types.is_empty()
+                    && (filter.all_types.0 & ast::CardTypeMask::LAND.0) == 0);
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: ps,
-                domain: PromptDomain::card_name(is_bare_nonland),
+                domain: PromptDomain::card_name(nonland_only),
                 category: ChoiceCategory::Generic,
                 bind_to,
                 bind_unchosen: None,
@@ -5408,12 +5472,47 @@ fn lower_player_mutation_inner(
             })));
             Ok(())
         }
+        v2::PlayerMutation::AddTapSymbols(count) => {
+            require_instant_duration(duration, "v2:add-tap-symbols-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::AddTapSymbols(*count),
+            ))));
+            Ok(())
+        }
+        v2::PlayerMutation::StealPhaseNextTurn { target_player } => {
+            require_instant_duration(duration, "v2:steal-phase-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let victim = atoms::lower_player_ref(*target_player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::StealPhaseNextTurn {
+                    target_player: Box::new(victim),
+                    phase_binding: None,
+                },
+            ))));
+            Ok(())
+        }
+        v2::PlayerMutation::ChooseRandomCardName { filter } => {
+            require_instant_duration(duration, "v2:choose-random-card-name-duration")?;
+            let nonland_only = (filter.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0
+                || (!filter.all_types.is_empty()
+                    && (filter.all_types.0 & ast::CardTypeMask::LAND.0) == 0);
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::ChooseRandomCardName {
+                    nonland_only,
+                    bind_to,
+                },
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::PlaneswalkTo { .. }
         | v2::PlayerMutation::TriggerChaosOn { .. }
-        | v2::PlayerMutation::ChooseRandomCardName { .. }
         | v2::PlayerMutation::ChooseAdditionalMode
-        | v2::PlayerMutation::AddTapSymbols(_)
-        | v2::PlayerMutation::StealPhaseNextTurn { .. }
         | v2::PlayerMutation::TurnedToStone => {
             Err(LoweringError::Unsupported("v2:player-mutation:wave3"))
         }
@@ -14162,7 +14261,7 @@ fn lower_enchant_spec(
             }
             Ok(EnchantRestriction::Matching(obj))
         }
-        Some(_) => Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+        other => crate::v2_lowering::keywords::lower_enchant_param(other, ctx),
     }
 }
 

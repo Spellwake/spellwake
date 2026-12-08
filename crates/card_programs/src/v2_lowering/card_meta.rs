@@ -97,30 +97,38 @@ pub(crate) fn build_base_program(
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-battle"));
     }
 
-    let (casting_cost, x_symbols, hybrid_symbols, snow_mana_count) = if is_land {
-        if face
-            .mana_cost
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
-        {
-            return Err(LoweringError::InvalidMetadata(
-                "v2:meta:land-with-mana-cost",
-            ));
-        }
-        (None, 0u8, Vec::new(), 0u8)
-    } else {
-        let raw_cost = face.mana_cost.as_deref().unwrap_or("").trim();
-        if raw_cost.is_empty() {
-            // CR 118.6: Non-land faces with no printed mana cost (e.g. Suspend spells, transform
-            // back faces, flip backs) are legal with `casting_cost: None` or
-            // `uncastable_mana_cost: true`.
-            let _ = opts.allow_empty_mana_cost;
-            (None, 0u8, Vec::new(), 0u8)
+    let (casting_cost, x_symbols, y_symbols, z_symbols, hybrid_symbols, extra_mana_costs) =
+        if is_land {
+            if face
+                .mana_cost
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            {
+                return Err(LoweringError::InvalidMetadata(
+                    "v2:meta:land-with-mana-cost",
+                ));
+            }
+            (None, 0u8, 0u8, 0u8, Vec::new(), Vec::new())
         } else {
-            let (cost, x, hybrids, snow) = parse_mana_cost_with_snow_str(raw_cost)?;
-            (Some(cost), x, hybrids, snow)
-        }
-    };
+            let raw_cost = face.mana_cost.as_deref().unwrap_or("").trim();
+            if raw_cost.is_empty() {
+                // CR 118.6: Non-land faces with no printed mana cost (e.g. Suspend spells, transform
+                // back faces, flip backs) are legal with `casting_cost: None` or
+                // `uncastable_mana_cost: true`.
+                let _ = opts.allow_empty_mana_cost;
+                (None, 0u8, 0u8, 0u8, Vec::new(), Vec::new())
+            } else {
+                let parsed = parse_printed_mana_cost_full(raw_cost)?;
+                (
+                    Some(parsed.cost),
+                    parsed.x_symbols,
+                    parsed.y_symbols,
+                    parsed.z_symbols,
+                    parsed.hybrids,
+                    parsed.extra_costs,
+                )
+            }
+        };
 
     let mut program = if is_spell {
         let (cost, uncastable_mana_cost) = match casting_cost {
@@ -215,13 +223,11 @@ pub(crate) fn build_base_program(
     );
     program.supertypes = types.supertypes;
     program.x_mana_symbols = x_symbols;
+    program.y_mana_symbols = y_symbols;
+    program.z_mana_symbols = z_symbols;
     program.hybrid_symbols = hybrid_symbols;
 
-    if let Some(snow_nz) = NonZeroU8::new(snow_mana_count) {
-        program
-            .extra_cast_costs
-            .push(ExtraActivationCost::PaySnowMana(snow_nz));
-    }
+    program.extra_cast_costs.extend(extra_mana_costs);
 
     if let Some(ind) = opts.color_indicator.as_deref() {
         let colors = parse_color_indicator(ind)?;
@@ -337,10 +343,16 @@ pub(crate) fn parse_mana_cost_str(raw: &str) -> LowerResult<(ManaCost, u8, Vec<H
     Ok((cost, x_count, hybrids))
 }
 
-/// Parse a printed mana cost string, extracting any `{S}` snow mana symbols separately.
-pub(crate) fn parse_mana_cost_with_snow_str(
-    raw: &str,
-) -> LowerResult<(ManaCost, u8, Vec<HybridSymbol>, u8)> {
+struct ParsedPrintedManaCost {
+    cost: ManaCost,
+    x_symbols: u8,
+    y_symbols: u8,
+    z_symbols: u8,
+    hybrids: Vec<HybridSymbol>,
+    extra_costs: Vec<ExtraActivationCost>,
+}
+
+fn parse_printed_mana_cost_full(raw: &str) -> LowerResult<ParsedPrintedManaCost> {
     let trimmed = raw.trim();
     let inner = trimmed
         .strip_prefix('{')
@@ -349,24 +361,82 @@ pub(crate) fn parse_mana_cost_with_snow_str(
 
     let mut stripped = String::with_capacity(trimmed.len());
     let mut snow_count: u8 = 0;
+    let mut legendary_count: u8 = 0;
+    let mut land_drop_count: u8 = 0;
+    let mut y_symbols: u8 = 0;
+    let mut z_symbols: u8 = 0;
+    let mut half_mana_counts: std::collections::BTreeMap<ManaType, u8> =
+        std::collections::BTreeMap::new();
+
     for sym in inner.split("}{") {
-        if sym.eq_ignore_ascii_case("S") {
+        let s = sym.trim();
+        if s.eq_ignore_ascii_case("S") {
             snow_count = snow_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("L") {
+            legendary_count = legendary_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("D") {
+            land_drop_count = land_drop_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("Y") {
+            y_symbols = y_symbols
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:mana-x-overflow"))?;
+        } else if s.eq_ignore_ascii_case("Z") {
+            z_symbols = z_symbols
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:mana-x-overflow"))?;
+        } else if let Some(half_mt) = match s {
+            "HW" | "hw" => Some(ManaType::White),
+            "HU" | "hu" => Some(ManaType::Blue),
+            "HB" | "hb" => Some(ManaType::Black),
+            "HR" | "hr" => Some(ManaType::Red),
+            "HG" | "hg" => Some(ManaType::Green),
+            _ => None,
+        } {
+            let entry = half_mana_counts.entry(half_mt).or_insert(0);
+            *entry = entry
                 .checked_add(1)
                 .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
         } else {
             stripped.push('{');
-            stripped.push_str(sym);
+            stripped.push_str(s);
             stripped.push('}');
         }
     }
 
-    if stripped.is_empty() {
-        Ok((ManaCost::free(), 0, Vec::new(), snow_count))
+    let (cost, x_symbols, hybrids) = if stripped.is_empty() {
+        (ManaCost::free(), 0, Vec::new())
     } else {
-        let (cost, x, hybrids) = parse_mana_cost_str(&stripped)?;
-        Ok((cost, x, hybrids, snow_count))
+        parse_mana_cost_str(&stripped)?
+    };
+    let mut extra_costs = Vec::new();
+    if let Some(nz) = NonZeroU8::new(snow_count) {
+        extra_costs.push(ExtraActivationCost::PaySnowMana(nz));
     }
+    if let Some(nz) = NonZeroU8::new(legendary_count) {
+        extra_costs.push(ExtraActivationCost::PayLegendaryMana(nz));
+    }
+    if let Some(nz) = NonZeroU8::new(land_drop_count) {
+        extra_costs.push(ExtraActivationCost::PayLandDrop(nz));
+    }
+    for (mana_type, cnt) in half_mana_counts {
+        if let Some(count) = NonZeroU8::new(cnt) {
+            extra_costs.push(ExtraActivationCost::PayHalfMana { mana_type, count });
+        }
+    }
+    Ok(ParsedPrintedManaCost {
+        cost,
+        x_symbols,
+        y_symbols,
+        z_symbols,
+        hybrids,
+        extra_costs,
+    })
 }
 
 /// Parse a Scryfall color indicator array (`["W", "U", ...]`) into engine [`Color`] values.

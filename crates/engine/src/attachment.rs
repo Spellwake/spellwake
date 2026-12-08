@@ -7,6 +7,18 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+/// Zone targeted by a zone-enchanting Aura (`Enchant your graveyard`, `Enchant your library`, etc.).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnchantZoneKind {
+    Battlefield,
+    Graveyard,
+    Hand,
+    Library,
+    Exile,
+    Stack,
+    Command,
+}
+
 /// The object or player described by a permanent's enchant ability (CR 702.5).
 // Preserves `Copy` semantics for inline `ObjectFilter` without heap allocation.
 #[allow(clippy::large_enum_variant)]
@@ -30,12 +42,26 @@ pub enum EnchantRestriction {
     /// CR 702.5a / 303.4: Enchant creature put onto the battlefield with this Aura
     /// (Animate Dead, Dance of the Dead, Necromancy).
     CreaturePutOntoBattlefieldBySource,
+    /// Enchant a specific player's zone (e.g. `Enchant your graveyard`, `Enchant your library`).
+    Zone {
+        zone: EnchantZoneKind,
+        owner: ControllerFilter,
+    },
+    /// Enchant any zone (e.g. `Enchant zone` on Zone of Flame).
+    AnyZone,
+    /// Enchant an exact count of battlefield objects matching `filter` (e.g. `Enchant two creatures`).
+    Multiple {
+        count: u8,
+        filter: ObjectFilter,
+    },
 }
 impl EnchantRestriction {
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Player => BodyTarget::SINGLE_PLAYER,
-            Self::Matching(filter) => BodyTarget::filtered_permanent(filter),
+            Self::Player | Self::Zone { .. } | Self::AnyZone => BodyTarget::SINGLE_PLAYER,
+            Self::Matching(filter) | Self::Multiple { filter, .. } => {
+                BodyTarget::filtered_permanent(filter)
+            }
             Self::GraveyardCard(filter) => {
                 let mut saw_any = false;
                 let mut all_own = true;
@@ -130,7 +156,7 @@ impl EnchantRestriction {
                 Self::Land => object.has_type(CardType::Land),
                 Self::Permanent => true,
                 Self::Player => false,
-                Self::Matching(filter) => {
+                Self::Matching(filter) | Self::Multiple { filter, .. } => {
                     let excluded = BTreeSet::new();
                     let matches_clause = |clause: ObjectClause| {
                         let controller_ok = match clause.controller {
@@ -200,7 +226,7 @@ impl EnchantRestriction {
                     };
                     filter.any_clause(|&clause| matches_clause(clause))
                 }
-                Self::GraveyardCard(_) => false,
+                Self::GraveyardCard(_) | Self::Zone { .. } | Self::AnyZone => false,
             }
     }
 }

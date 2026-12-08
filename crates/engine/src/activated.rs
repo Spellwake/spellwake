@@ -1216,6 +1216,15 @@ pub enum ExtraActivationCost {
     PayMana(ManaCost),
     /// Pay `n` snow mana (`{S}`) using mana produced by snow sources (CR 107.4h).
     PaySnowMana(std::num::NonZeroU8),
+    /// Playtest (`Keeper of the Crown`): pay `{L}` mana from legendary sources.
+    PayLegendaryMana(std::num::NonZeroU8),
+    /// Playtest (`Boulder Jockey`): pay `{D}` by giving up remaining land drop(s) this turn.
+    PayLandDrop(std::num::NonZeroU8),
+    /// Unhinged (`Little Girl`): pay half-mana symbol(s) (`{HW}`, `{HR}`, etc.).
+    PayHalfMana {
+        mana_type: crate::mana::ManaType,
+        count: std::num::NonZeroU8,
+    },
     /// Remove `count` (or X when `None`) counters of `kind` (or any when `None`) from among matching permanents.
     RemoveCountersAmong {
         kind: Option<crate::effects::CounterKind>,
@@ -1321,6 +1330,9 @@ impl ExtraActivationCost {
             | Self::PayLife(_)
             | Self::HavePlayerGainLife { .. }
             | Self::PaySnowMana(_)
+            | Self::PayLegendaryMana(_)
+            | Self::PayLandDrop(_)
+            | Self::PayHalfMana { .. }
             | Self::ExileTopLibrary { .. }
             | Self::Mill(_)
             | Self::Forage
@@ -1450,6 +1462,9 @@ impl ExtraActivationCost {
             }
             | Self::PayMana(_)
             | Self::PaySnowMana(_)
+            | Self::PayLegendaryMana(_)
+            | Self::PayLandDrop(_)
+            | Self::PayHalfMana { .. }
             | Self::ExileTopLibrary { .. }
             | Self::Mill(_)
             | Self::SourceCounter { .. }

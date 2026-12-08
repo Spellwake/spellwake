@@ -1246,6 +1246,14 @@ pub enum ManaRestriction {
     SpellWithMinManaValueOrX(u8),
     CreatureSpellWithMinManaValueOrX(u8),
     CreatureOrEnchantmentSpell,
+    /// Spend this mana only to cast your Nth spell in a turn (e.g. Second City).
+    NthSpellInTurn(u32),
+    /// Spend this mana only to pay Un-costs (e.g. Underdome).
+    UnCosts,
+    /// Spend this mana only to cast spells with watermarks (e.g. Watermarket).
+    SpellWithWatermark,
+    /// Spend this mana only to cast a spell that shares a watermark with the mana's source (e.g. Secret Base).
+    SpellSharingWatermarkWithSource,
     /// Generalized predicate-based spending restriction.
     Predicate(ManaSpendPredicate),
 }

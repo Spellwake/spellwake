@@ -3209,6 +3209,10 @@ pub enum EffectManaYield {
     },
     /// Add a fixed mana bundle.
     Fixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
+    /// Add half-mana units (`{HR}`, `{HW}`, etc.); every 2 halves of the same type combine into 1 full mana.
+    HalfFixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
+    /// Add infinite colorless mana (`{∞}`, e.g. Mox Lotus / Urza's Fun House) until unspent mana empties.
+    InfiniteColorless,
     /// Add mana equal to the printed mana cost of the first object matched by `ObjectQuery` (CR 106.10).
     ObjectManaCost(Box<crate::toolbox::ObjectQuery>),
     /// Add mana equal to the triggering combat damage; only those units survive step changes this turn.
@@ -7297,7 +7301,8 @@ impl ExecutableBody {
                                     )?;
                                     None
                                 }
-                                EffectManaYield::Fixed(produced) => {
+                                EffectManaYield::Fixed(produced)
+                                | EffectManaYield::HalfFixed(produced) => {
                                     if produced.is_empty()
                                         || produced.values().any(|a| !a.is_positive())
                                     {
@@ -7305,6 +7310,7 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
+                                EffectManaYield::InfiniteColorless => None,
                             }
                         }
                         crate::toolbox::PlayerMutation::OfferSourceCounters {
@@ -13035,6 +13041,19 @@ pub struct Program {
     pub conditional_flash: Option<SelfFlashPermission>,
     /// Number of {X} symbols in the printed mana cost, each sharing the announced value.
     pub x_mana_symbols: u8,
+    /// Unhinged multi-variable mana cost symbols `{Y}` and `{Z}` (e.g. Ultimate Nightmare).
+    pub y_mana_symbols: u8,
+    pub z_mana_symbols: u8,
+    /// Playtest (`Pyromancy 101`): Teach cost.
+    pub teach_cost: Option<ManaCost>,
+    /// Playtest (`Boltfire`): Flashforward cost (cast from exile, then put on bottom of library).
+    pub flashforward_cost: Option<ManaCost>,
+    /// Playtest (`Biting Remark`): Scrycast cost (reveal and cast while scrying).
+    pub scrycast_cost: Option<ManaCost>,
+    /// Playtest (`Sunimret`): Reverse miracle cost (cast from bottom of library when beginning to search).
+    pub reverse_miracle_cost: Option<ManaCost>,
+    /// Playtest (`Cleaver Blow`): Multicleave additional cost.
+    pub multicleave_cost: Option<ManaCost>,
     /// Hybrid and Phyrexian symbols in printed order. Their first colors are in the base price.
     pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     pub attack_requirement: Option<AttackRequirement>,
@@ -13337,7 +13356,7 @@ impl Program {
     /// Whether this spell's complete copied effect can be honestly executed by splice.
     pub fn supports_splice_text(&self) -> bool {
         let ProgramKind::Spell(spell) = &self.kind else {
-            return false;
+            return !self.printed_keywords.is_empty();
         };
         if spell.modes.is_some()
             || spell.body.instructions.is_empty()
@@ -13491,6 +13510,13 @@ impl Program {
             extra_cast_costs: Vec::new(),
             printed_toxic: None,
             x_mana_symbols: 0,
+            y_mana_symbols: 0,
+            z_mana_symbols: 0,
+            teach_cost: None,
+            flashforward_cost: None,
+            scrycast_cost: None,
+            reverse_miracle_cost: None,
+            multicleave_cost: None,
             hybrid_symbols: Vec::new(),
             attack_requirement: None,
             additional_attack_requirements: Vec::new(),

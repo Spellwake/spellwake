@@ -1788,6 +1788,133 @@ impl EffectWindow {
                 };
                 self.debit_mana_at_cut(&receipt, false, turn, append)?;
             }
+            ExtraActivationCost::PayLegendaryMana(count) => {
+                let mut needed = RulesInteger::from(i64::from(count.get()));
+                let mut spend = Vec::new();
+                for mana_type in ManaType::ALL {
+                    if !needed.is_positive() {
+                        break;
+                    }
+                    let reserved = reserved_unrestricted
+                        .get(&mana_type)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let available_unrestricted = self
+                        .unrestricted_mana(actor, mana_type)
+                        .minus(&reserved)
+                        .max(0.into());
+                    let leg_in_pool = self
+                        .floating_mana
+                        .source_traits
+                        .get(&(actor, mana_type))
+                        .map_or_else(
+                            || 0.into(),
+                            |traits| {
+                                traits
+                                    .counts
+                                    .get(&crate::program::ManaSourceTrait::Legendary)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into())
+                            },
+                        );
+                    let available_leg = leg_in_pool.min(available_unrestricted);
+                    if available_leg.is_positive() {
+                        let take = needed.clone().min(available_leg);
+                        spend.push(ManaSpend {
+                            mana_type,
+                            amount: take.clone(),
+                        });
+                        needed = needed.minus(&take);
+                    }
+                }
+                if needed.is_positive() {
+                    return Err(EffectError::InsufficientMana);
+                }
+                let receipt = ManaPaymentRecord {
+                    from_lots: Default::default(),
+                    source: entry,
+                    payer: actor,
+                    cost: ManaCost::generic(RulesInteger::from(i64::from(count.get()))),
+                    spend,
+                    restricted_mana: Vec::new(),
+                };
+                self.debit_mana_at_cut(&receipt, false, turn, append)?;
+            }
+            ExtraActivationCost::PayLandDrop(count) => {
+                let needed = u16::from(count.get());
+                let allowance = self.land_play_allowance(actor)?;
+                let played = self
+                    .characteristics
+                    .lands_played_this_turn
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                let played_after = played.saturating_add(needed);
+                if RulesInteger::from(i64::from(played_after)) > allowance {
+                    return Err(EffectError::InsufficientMana);
+                }
+                self.characteristics
+                    .lands_played_this_turn
+                    .insert(actor, played_after);
+            }
+            ExtraActivationCost::PayHalfMana { mana_type, count } => {
+                let mut needed_halves = RulesInteger::from(i64::from(count.get()));
+                let existing_halves = self
+                    .floating_mana
+                    .half_mana
+                    .get(&(actor, *mana_type))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                let from_halves = needed_halves.clone().min(existing_halves.clone());
+                if from_halves.is_positive() {
+                    let rem = existing_halves.minus(&from_halves);
+                    if rem.is_positive() {
+                        self.floating_mana
+                            .half_mana
+                            .insert((actor, *mana_type), rem);
+                    } else {
+                        self.floating_mana.half_mana.remove(&(actor, *mana_type));
+                    }
+                    needed_halves = needed_halves.minus(&from_halves);
+                }
+                if needed_halves.is_positive() {
+                    let reserved = reserved_unrestricted
+                        .get(mana_type)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let available = self
+                        .unrestricted_mana(actor, *mana_type)
+                        .minus(&reserved)
+                        .max(0.into());
+                    let halves_usize = needed_halves.to_usize().unwrap_or(1).max(1);
+                    let whole_needed =
+                        RulesInteger::from(i64::try_from(halves_usize.div_ceil(2)).unwrap_or(1));
+                    if available < whole_needed {
+                        return Err(EffectError::InsufficientMana);
+                    }
+                    let receipt = ManaPaymentRecord {
+                        from_lots: Default::default(),
+                        source: entry,
+                        payer: actor,
+                        cost: ManaCost::generic(whole_needed.clone()),
+                        spend: vec![ManaSpend {
+                            mana_type: *mana_type,
+                            amount: whole_needed.clone(),
+                        }],
+                        restricted_mana: Vec::new(),
+                    };
+                    self.debit_mana_at_cut(&receipt, false, turn, append)?;
+                    let change = whole_needed.times(&2.into()).minus(&needed_halves);
+                    if change.is_positive() {
+                        let slot = self
+                            .floating_mana
+                            .half_mana
+                            .entry((actor, *mana_type))
+                            .or_insert_with(|| 0.into());
+                        *slot = slot.plus(&change);
+                    }
+                }
+            }
             ExtraActivationCost::RemoveCountersAmong {
                 kind,
                 count,

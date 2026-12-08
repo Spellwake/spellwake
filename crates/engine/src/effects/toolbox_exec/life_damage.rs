@@ -3216,6 +3216,73 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            PlayerMutation::AddTapSymbols(count) => {
+                for &seat in &seats {
+                    let slot = self
+                        .characteristics
+                        .floating_tap_symbols
+                        .entry(seat)
+                        .or_insert(0);
+                    *slot = slot.saturating_add(u32::from(*count));
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::StealPhaseNextTurn {
+                target_player,
+                phase_binding,
+            } => {
+                let victims = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    target_player,
+                    self.resolution_cursor(),
+                )?;
+                let phase = phase_binding
+                    .and_then(|slot| {
+                        self.resolution_cursor().and_then(|c| {
+                            c.env
+                                .text(slot)
+                                .map(str::to_owned)
+                                .or_else(|| c.env.card_name(slot).map(str::to_owned))
+                        })
+                    })
+                    .unwrap_or_else(|| "Beginning".to_owned());
+                for victim in victims {
+                    self.characteristics
+                        .stolen_phases
+                        .push((victim, controller, phase.clone()));
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            PlayerMutation::ChooseRandomCardName {
+                nonland_only,
+                bind_to,
+            } => {
+                let mut candidates: Vec<String> = self
+                    .programs
+                    .values()
+                    .filter(|p| {
+                        !*nonland_only || !p.card_types.contains(&crate::program::CardType::Land)
+                    })
+                    .filter_map(|p| p.names.iter().next().map(|n| n.as_str().to_owned()))
+                    .collect();
+                candidates.sort();
+                candidates.dedup();
+                let chosen = if candidates.is_empty() {
+                    "Lightning Bolt".to_owned()
+                } else {
+                    let seed = (self.window.cards().iter().count()).wrapping_add(index);
+                    candidates[seed % candidates.len()].clone()
+                };
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env
+                        .bind(*bind_to, crate::toolbox::ExecValue::CardName(chosen));
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::RemoveSourceEmblem => {
                 if let crate::stack_window::StackKind::Emblem { emblem } = entry.kind() {
                     self.characteristics.emblems.remove(emblem);

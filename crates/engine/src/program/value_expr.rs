@@ -245,6 +245,7 @@ pub enum SourceZoneKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ManaSourceTrait {
     Snow,
+    Legendary,
     Treasure,
     Creature,
     Artifact,

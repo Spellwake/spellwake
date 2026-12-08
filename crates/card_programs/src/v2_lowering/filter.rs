@@ -9077,6 +9077,9 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         v2::KeywordKind::Myriad => Some(KeywordTag::Myriad),
         v2::KeywordKind::Melee => Some(KeywordTag::Melee),
         v2::KeywordKind::Flanking => Some(KeywordTag::Flanking),
+        v2::KeywordKind::Ingest => Some(KeywordTag::Ingest),
+        v2::KeywordKind::Augment => Some(KeywordTag::Augment),
+        v2::KeywordKind::BestInShow => Some(KeywordTag::BestInShow),
         v2::KeywordKind::Annihilator => Some(KeywordTag::Annihilator),
         v2::KeywordKind::Toxic => Some(KeywordTag::Toxic),
         v2::KeywordKind::Poisonous => Some(KeywordTag::Poisonous),
@@ -9239,7 +9242,6 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         | v2::KeywordKind::Scavenge
         | v2::KeywordKind::Cipher
         | v2::KeywordKind::HiddenAgenda
-        | v2::KeywordKind::Ingest
         | v2::KeywordKind::Meld
         | v2::KeywordKind::Ravenous
         | v2::KeywordKind::Splice
@@ -9271,10 +9273,8 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         | v2::KeywordKind::BandsWithOther
         | v2::KeywordKind::DoubleAgenda
         | v2::KeywordKind::BeamMeUp
-        | v2::KeywordKind::BestInShow
         | v2::KeywordKind::JustASecond
         | v2::KeywordKind::Squirrellink
-        | v2::KeywordKind::Augment
         | v2::KeywordKind::Undeathtouch
         | v2::KeywordKind::Daunt
         | v2::KeywordKind::LandCasualty

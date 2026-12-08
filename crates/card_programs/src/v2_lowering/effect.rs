@@ -17520,15 +17520,30 @@ fn lower_prompt_choice(
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
                 v2::CharacteristicKind::PrintedCounterKind => PromptDomain::PrintedCounterKind,
-                v2::CharacteristicKind::Artist
-                | v2::CharacteristicKind::Watermark
-                | v2::CharacteristicKind::Rarity
-                | v2::CharacteristicKind::Border
-                | v2::CharacteristicKind::KeywordOrAbilityWord
-                | v2::CharacteristicKind::TurnPhase => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice:un-set-characteristic",
-                    ));
+                v2::CharacteristicKind::Artist => PromptDomain::Artist,
+                v2::CharacteristicKind::TurnPhase => PromptDomain::labeled_option(vec![
+                    "Beginning".to_string(),
+                    "First Main".to_string(),
+                    "Combat".to_string(),
+                    "Postcombat Main".to_string(),
+                    "Ending".to_string(),
+                ]),
+                v2::CharacteristicKind::Rarity => PromptDomain::labeled_option(vec![
+                    "Common".to_string(),
+                    "Uncommon".to_string(),
+                    "Rare".to_string(),
+                    "Mythic".to_string(),
+                ]),
+                v2::CharacteristicKind::Border => PromptDomain::labeled_option(vec![
+                    "Black".to_string(),
+                    "White".to_string(),
+                    "Silver".to_string(),
+                    "Gold".to_string(),
+                    "Borderless".to_string(),
+                ]),
+                v2::CharacteristicKind::Watermark => PromptDomain::text("Choose a watermark"),
+                v2::CharacteristicKind::KeywordOrAbilityWord => {
+                    PromptDomain::text("Choose a keyword or ability word")
                 }
             };
             let is_number_choice = matches!(
