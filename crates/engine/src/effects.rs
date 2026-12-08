@@ -3626,6 +3626,75 @@ impl EffectWindow {
     pub fn name_rules(&self) -> &spellwake_contracts::names::NameRules {
         &self.name_rules
     }
+    /// Configure Tabletop Honor System worn clothing colors for `seat` (`Prismatic Wardrobe`).
+    pub fn set_tabletop_clothing_colors(
+        &mut self,
+        seat: SeatId,
+        colors: crate::program::ColorMask,
+    ) {
+        self.characteristics
+            .tabletop_player_clothing_colors
+            .insert(seat, colors);
+    }
+    /// Configure Tabletop Honor System worn clothing item count for `(seat, category)` (`Ladies' Knight`).
+    pub fn set_tabletop_attire_count(
+        &mut self,
+        seat: SeatId,
+        category: impl Into<String>,
+        count: u8,
+    ) {
+        self.characteristics
+            .tabletop_player_attire_counts
+            .insert((seat, category.into()), count);
+    }
+    /// Configure Tabletop Honor System thrown-card touched objects (`Knife and Death`).
+    pub fn set_tabletop_thrown_card_touched(&mut self, objects: BTreeSet<ObjectId>) {
+        self.characteristics.tabletop_thrown_card_touched = objects;
+    }
+    /// Configure Tabletop Honor System dropped-card covered objects (`Landfill`).
+    pub fn set_tabletop_dropped_card_covered(&mut self, objects: BTreeSet<ObjectId>) {
+        self.characteristics.tabletop_dropped_card_covered = objects;
+    }
+    /// Configure Tabletop Honor System external chooser seat (`PersonOutsideTheGame`).
+    pub fn set_tabletop_external_chooser_seat(&mut self, seat: Option<SeatId>) {
+        self.characteristics.tabletop_external_chooser_seat = seat;
+    }
+    /// Configure Tabletop Honor System visible/audible Un-game seats (`UnGamePlayer`).
+    pub fn set_tabletop_un_game_seats(&mut self, seats: BTreeSet<SeatId>) {
+        self.characteristics.tabletop_un_game_seats = seats;
+    }
+    /// Record an entry-chosen artist for a source permanent (`Graphic Violence`, `Mana Flair`).
+    pub fn set_entry_chosen_artist(&mut self, source: ObjectId, artist: impl Into<String>) {
+        self.characteristics
+            .entry_chosen_artists
+            .insert(source, artist.into());
+    }
+    /// Record an entry-chosen art tag for a source permanent (`Ignacio of Myra's Marvels`).
+    pub fn set_entry_chosen_art_tag(&mut self, source: ObjectId, tag: impl Into<String>) {
+        self.characteristics
+            .entry_chosen_art_tags
+            .insert(source, tag.into());
+    }
+    /// Mark `object` as a combined/augmented permanent (`Grusilda, Monster Masher`).
+    pub fn set_combined_permanent(&mut self, object: ObjectId, combined: bool) {
+        if combined {
+            self.characteristics.combined_permanents.insert(object);
+        } else {
+            self.characteristics.combined_permanents.remove(&object);
+        }
+    }
+    /// Record that `source` put `object` onto the battlefield this turn (`Ordinary Pony`).
+    pub fn record_put_onto_battlefield_by_source_this_turn(
+        &mut self,
+        source: ObjectId,
+        object: ObjectId,
+    ) {
+        self.characteristics
+            .put_onto_battlefield_by_source_this_turn
+            .entry(source)
+            .or_default()
+            .insert(object);
+    }
     /// Whether `object` is currently goaded by `player` (CR 701.38).
     #[must_use]
     pub fn is_goaded_by(&self, object: ObjectId, player: SeatId) -> bool {
@@ -15874,6 +15943,84 @@ impl EffectWindow {
                 {
                     return false;
                 }
+            } else if let crate::program::NameRuleFilter::StartsWithEitherChosenLetter(s1, s2) =
+                name_rule
+            {
+                let decode_slot = |slot: Option<crate::toolbox::BindingId>| {
+                    slot.and_then(|s| self.resolution_cursor().and_then(|c| c.env.int(s)))
+                        .and_then(RulesInteger::to_usize)
+                        .and_then(crate::program::decode_chosen_letter)
+                };
+                let c1 = decode_slot(s1);
+                let c2 = decode_slot(s2);
+                let ok = c1.is_some_and(|ch| name_rule.matches_with_letter(&p.current_names, ch))
+                    || c2.is_some_and(|ch| name_rule.matches_with_letter(&p.current_names, ch));
+                if !ok {
+                    return false;
+                }
+            } else if let crate::program::NameRuleFilter::StartsWithLetterInChosenRange(slot) =
+                name_rule
+            {
+                let range_idx = slot
+                    .and_then(|s| self.resolution_cursor().and_then(|c| c.env.int(s)))
+                    .and_then(RulesInteger::to_usize)
+                    .or_else(|| {
+                        ability_source.and_then(|src| {
+                            self.characteristics
+                                .entry_option_choices
+                                .get(&src)
+                                .map(|&v| usize::from(v))
+                        })
+                    });
+                if !range_idx
+                    .is_some_and(|idx| name_rule.matches_with_letter_range(&p.current_names, idx))
+                {
+                    return false;
+                }
+            } else if let crate::program::NameRuleFilter::StartsWithSameLetterAsBound(slot) =
+                name_rule
+            {
+                let ref_letter = slot
+                    .and_then(|s| self.resolution_cursor().map(|c| c.env.objects(s).to_vec()))
+                    .or_else(|| {
+                        self.resolution_cursor()
+                            .map(|c| c.results.last_moved_objects.clone())
+                    })
+                    .and_then(|ids| {
+                        ids.into_iter().find_map(|ref_id| {
+                            evaluated
+                                .get(ref_id)
+                                .and_then(|o| {
+                                    crate::program::first_letter_of_names(&o.current_names)
+                                })
+                                .or_else(|| {
+                                    self.copiable_program(ref_id).and_then(|prog| {
+                                        crate::program::first_letter_of_names(&prog.names)
+                                    })
+                                })
+                        })
+                    });
+                if !ref_letter.is_some_and(|ch| {
+                    crate::program::first_letter_of_names(&p.current_names) == Some(ch)
+                }) {
+                    return false;
+                }
+            } else if let crate::program::NameRuleFilter::LetterCountCompareSource(op) = name_rule {
+                let ok = ability_source
+                    .and_then(|src| evaluated.get(src))
+                    .is_some_and(|src| {
+                        op.evaluate(
+                            &RulesInteger::from_usize(crate::program::count_letters_in_names(
+                                &p.current_names,
+                            )),
+                            &RulesInteger::from_usize(crate::program::count_letters_in_names(
+                                &src.current_names,
+                            )),
+                        )
+                    });
+                if !ok {
+                    return false;
+                }
             } else {
                 let letter_val = name_rule
                     .letter_binding()
@@ -15892,6 +16039,20 @@ impl EffectWindow {
                     return false;
                 }
             }
+        }
+        if (clause.printing.is_some()
+            || clause.tabletop.is_some()
+            || !clause.extra_flags.is_empty())
+            && !self.matches_extended_clause_predicates(
+                clause,
+                p,
+                controller,
+                source,
+                excluded_subtypes,
+                evaluated,
+            )
+        {
+            return false;
         }
         if let Some(rel) = clause.bound_relation {
             let bound_ids: Vec<ObjectId> = self
@@ -17597,6 +17758,9 @@ impl EffectWindow {
         {
             static_clause.name_rule = None;
         }
+        static_clause.printing = None;
+        static_clause.tabletop = None;
+        static_clause.extra_flags = crate::program::ExtraObjectFlags::EMPTY;
         static_clause.matches_static_characteristics(p, excluded_subtypes, || {
             if p.zone == ObjectZone::Battlefield {
                 self.permanent_mana_value(id)
@@ -17604,6 +17768,199 @@ impl EffectWindow {
                 self.copiable_program(id).map(Program::mana_value)
             }
         })
+    }
+
+    #[inline(never)]
+    fn matches_extended_clause_predicates(
+        &self,
+        clause: crate::program::ObjectClause,
+        p: &ObjectCharacteristics,
+        controller: SeatId,
+        source: TargetSourceContext<'_>,
+        excluded_subtypes: &BTreeSet<CreatureTypeId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let ability_source = source.id;
+        let id = p.object;
+        if let Some(pf) = clause.printing {
+            let ok = if let Some(res) = self.characteristics.matches_printing_metadata_with_source(
+                pf,
+                p.printing_metadata.as_deref(),
+                p.extended_printing_metadata.as_deref(),
+                Some(id),
+                ability_source,
+            ) {
+                res
+            } else {
+                match pf {
+                    crate::program::PrintingFilter::FlavorTextLinesChosenNumber(Some(slot)) => {
+                        let chosen = self
+                            .resolution_cursor()
+                            .and_then(|c| c.env.int(slot))
+                            .and_then(RulesInteger::to_usize);
+                        chosen.is_some_and(|n| {
+                            p.extended_printing_metadata
+                                .as_deref()
+                                .is_some_and(|e| usize::from(e.flavor_text_lines) == n)
+                        })
+                    }
+                    crate::program::PrintingFilter::ArtistChosen(Some(slot)) => {
+                        let chosen = self.resolution_cursor().and_then(|c| c.env.text(slot));
+                        chosen.is_some_and(|artist| {
+                            p.printing_metadata
+                                .as_deref()
+                                .and_then(|m| m.artist.as_deref())
+                                .is_some_and(|a| a.trim().eq_ignore_ascii_case(artist.trim()))
+                        })
+                    }
+                    crate::program::PrintingFilter::SharesArtistInGroup => {
+                        let cand_artist = p
+                            .printing_metadata
+                            .as_deref()
+                            .and_then(|m| m.artist.as_deref())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        if let Some(artist) = cand_artist {
+                            let mut base_clause = clause;
+                            base_clause.printing = None;
+                            evaluated.objects.values().any(|other| {
+                                other.object != id
+                                    && other.zone == p.zone
+                                    && other
+                                        .printing_metadata
+                                        .as_deref()
+                                        .and_then(|m| m.artist.as_deref())
+                                        .is_some_and(|oa| oa.trim().eq_ignore_ascii_case(artist))
+                                    && self.matches_object_clause_with_source(
+                                        base_clause,
+                                        other,
+                                        controller,
+                                        source,
+                                        excluded_subtypes,
+                                        evaluated,
+                                    )
+                            })
+                        } else {
+                            false
+                        }
+                    }
+                    crate::program::PrintingFilter::MostLinesInTextBox => {
+                        let cand_lines =
+                            p.extended_printing_metadata.as_deref().map_or(0u16, |e| {
+                                u16::from(e.rules_text_lines) + u16::from(e.flavor_text_lines)
+                            });
+                        let mut base_clause = clause;
+                        base_clause.printing = None;
+                        let max_lines = evaluated
+                            .objects
+                            .values()
+                            .filter(|other| {
+                                other.zone == p.zone
+                                    && self.matches_object_clause_with_source(
+                                        base_clause,
+                                        other,
+                                        controller,
+                                        source,
+                                        excluded_subtypes,
+                                        evaluated,
+                                    )
+                            })
+                            .map(|other| {
+                                other
+                                    .extended_printing_metadata
+                                    .as_deref()
+                                    .map_or(0u16, |e| {
+                                        u16::from(e.rules_text_lines)
+                                            + u16::from(e.flavor_text_lines)
+                                    })
+                            })
+                            .max();
+                        max_lines == Some(cand_lines)
+                    }
+                    crate::program::PrintingFilter::LowestCollectorNumber => {
+                        let cand_cn = p
+                            .printing_metadata
+                            .as_deref()
+                            .and_then(crate::program::PrintingMetadata::collector_number_value);
+                        let mut base_clause = clause;
+                        base_clause.printing = None;
+                        let min_cn = evaluated
+                            .objects
+                            .values()
+                            .filter(|other| {
+                                other.zone == p.zone
+                                    && self.matches_object_clause_with_source(
+                                        base_clause,
+                                        other,
+                                        controller,
+                                        source,
+                                        excluded_subtypes,
+                                        evaluated,
+                                    )
+                            })
+                            .filter_map(|other| {
+                                other.printing_metadata.as_deref().and_then(
+                                    crate::program::PrintingMetadata::collector_number_value,
+                                )
+                            })
+                            .min();
+                        cand_cn.is_some() && cand_cn == min_cn
+                    }
+                    crate::program::PrintingFilter::DoesNotShareArtWithControlledPermanent => {
+                        let cand_art = p
+                            .extended_printing_metadata
+                            .as_deref()
+                            .and_then(|e| e.illustration_id.as_deref())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        !evaluated.objects.values().any(|other| {
+                            other.zone == ObjectZone::Battlefield
+                                && other.controller == Some(controller)
+                                && match cand_art {
+                                    Some(art) => other
+                                        .extended_printing_metadata
+                                        .as_deref()
+                                        .and_then(|e| e.illustration_id.as_deref())
+                                        .is_some_and(|oa| oa.trim().eq_ignore_ascii_case(art)),
+                                    None => other.current_names == p.current_names,
+                                }
+                        })
+                    }
+                    _ => false,
+                }
+            };
+            if !ok {
+                return false;
+            }
+        }
+        if let Some(tf) = clause.tabletop
+            && !self.characteristics.matches_tabletop_filter(
+                tf,
+                Some(id),
+                p.controller.or(Some(p.owner)),
+                &p.current_colors,
+            )
+        {
+            return false;
+        }
+        if clause.extra_flags.contains(
+            crate::program::ExtraObjectFlags::NOT_PUT_ONTO_BATTLEFIELD_WITH_SOURCE_THIS_TURN,
+        ) && ability_source.is_some_and(|src| {
+            self.characteristics
+                .put_onto_battlefield_by_source_this_turn
+                .get(&src)
+                .is_some_and(|set| set.contains(&id))
+        }) {
+            return false;
+        }
+        if clause
+            .extra_flags
+            .contains(crate::program::ExtraObjectFlags::IS_COMBINED)
+            && !p.is_combined
+        {
+            return false;
+        }
+        true
     }
 
     fn mana_output_can_produce_colorless(output: &crate::mana::ManaOutput) -> bool {

@@ -1919,6 +1919,8 @@ pub enum SharedObjectProperty {
     ExactColorSet,
     /// Candidate permanent is soulbond-paired with the reference permanent (CR 702.95).
     PairedWith,
+    /// Candidate shares a printed artist credit (case-insensitive) with the reference object (`Artful Looter`).
+    Artist,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
@@ -2475,6 +2477,377 @@ pub fn alphabet_letter_mask(names: &spellwake_contracts::names::ObjectNames) -> 
     mask
 }
 
+/// Count alphabetic letters in `names` (ignoring spaces and punctuation; Stone-Cold Basilisk).
+#[must_use]
+pub fn count_letters_in_names(names: &spellwake_contracts::names::ObjectNames) -> usize {
+    names
+        .iter()
+        .map(|n| n.as_str().chars().filter(|c| c.is_alphabetic()).count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// First lowercase ASCII letter of any name in `names`, if any.
+#[must_use]
+pub fn first_letter_of_names(names: &spellwake_contracts::names::ObjectNames) -> Option<u8> {
+    names.iter().find_map(|n| {
+        n.as_str()
+            .bytes()
+            .find(u8::is_ascii_alphabetic)
+            .map(|b| b.to_ascii_lowercase())
+    })
+}
+
+/// Compact 8-byte ASCII-case-insensitive 64-bit fingerprint of an arbitrary trimmed tag
+/// (watermark name, art tag, artist name, event name, format name, clothing category).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AsciiTagFingerprint(std::num::NonZeroU64);
+
+impl AsciiTagFingerprint {
+    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    #[must_use]
+    const fn hash_ascii_lower(raw: &[u8]) -> std::num::NonZeroU64 {
+        let mut h = Self::FNV_OFFSET_BASIS;
+        let mut i = 0;
+        while i < raw.len() {
+            let b = raw[i].to_ascii_lowercase();
+            h ^= b as u64;
+            h = h.wrapping_mul(Self::FNV_PRIME);
+            i += 1;
+        }
+        match std::num::NonZeroU64::new(h) {
+            Some(nz) => nz,
+            None => std::num::NonZeroU64::MIN,
+        }
+    }
+
+    /// Construct a fingerprint from a non-empty trimmed tag string.
+    #[must_use]
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        let trimmed = tag.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(Self(Self::hash_ascii_lower(trimmed.as_bytes())))
+    }
+
+    /// True if `candidate` (trimmed, ASCII case-insensitive) matches this fingerprint.
+    #[must_use]
+    pub fn matches(self, candidate: &str) -> bool {
+        let trimmed = candidate.trim();
+        !trimmed.is_empty() && Self::hash_ascii_lower(trimmed.as_bytes()) == self.0
+    }
+}
+
+/// 4-bit mask over [`super::CardRarity`] (`Common`, `Uncommon`, `Rare`, `MythicRare`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RarityMask(u8);
+
+impl RarityMask {
+    pub const EMPTY: Self = Self(0);
+    pub const COMMON: Self = Self(1 << 0);
+    pub const UNCOMMON: Self = Self(1 << 1);
+    pub const RARE: Self = Self(1 << 2);
+    pub const MYTHIC_RARE: Self = Self(1 << 3);
+
+    #[must_use]
+    pub const fn from_rarity(rarity: super::CardRarity) -> Self {
+        match rarity {
+            super::CardRarity::Common => Self::COMMON,
+            super::CardRarity::Uncommon => Self::UNCOMMON,
+            super::CardRarity::Rare => Self::RARE,
+            super::CardRarity::MythicRare => Self::MYTHIC_RARE,
+        }
+    }
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[must_use]
+    pub const fn contains(self, rarity: super::CardRarity) -> bool {
+        (self.0 & Self::from_rarity(rarity).0) != 0
+    }
+}
+
+/// Printed/art/text/format filter predicate evaluated on [`ObjectClause`] and [`PermanentSelector`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PrintingFilter {
+    /// Printed border color or acorn stamp (`silver-bordered`, `black-bordered`, `white-bordered`, `silver-bordered or acorn`).
+    Border(super::CardBorderFilter),
+    /// Printed border matches the border chosen for the source permanent.
+    ChosenBorder,
+    /// Card has any watermark.
+    HasAnyWatermark,
+    /// Card has a specific named watermark (ASCII case-insensitive).
+    HasNamedWatermark(AsciiTagFingerprint),
+    /// Card has the watermark chosen for the source permanent.
+    HasChosenWatermark,
+    /// Card has one of the specified printed rarities.
+    Rarity(RarityMask),
+    /// Card has the rarity chosen for the source permanent.
+    ChosenRarity,
+    /// Card is premium (foil).
+    Premium,
+    /// Card is wordy (4 or more lines of rules text).
+    IsWordy,
+    /// Card has (`true`) or lacks (`false`) reminder text.
+    HasReminderText(bool),
+    /// Card has (`true`) or lacks (`false`) flavor text.
+    HasFlavorText(bool),
+    /// Card has exact number of lines of flavor text.
+    FlavorTextLinesExact(u8),
+    /// Card's flavor text line count equals the chosen number (bound in `slot`, or source `entry_chosen_number` when `None`).
+    FlavorTextLinesChosenNumber(Option<crate::toolbox::BindingId>),
+    /// Card has a `½` fraction printed on it.
+    HasHalfFraction,
+    /// Card has a specific art feature/object tag (ASCII case-insensitive).
+    HasArtTag(AsciiTagFingerprint),
+    /// Card has the art object chosen for the source permanent (`Ignacio of Myra's Marvels`).
+    ChosenArtTag,
+    /// Card has (`negated: false`) or lacks (`negated: true`) a hat in its art or via hat sticker.
+    HasHat { negated: bool },
+    /// Card depicts at least `min_legs` legs in its art.
+    HasLegsAtLeast(u8),
+    /// Card depicts a creature facing left or right in its art.
+    FacingInArt(super::ArtFacingDirection),
+    /// Card has art by the named artist (ASCII case-insensitive).
+    ArtistNamed(AsciiTagFingerprint),
+    /// Card has art by the artist chosen for the source permanent or bound in `slot`.
+    ArtistChosen(Option<crate::toolbox::BindingId>),
+    /// Card shares an artist with at least one other matching object in the same group/zone.
+    SharesArtistInGroup,
+    /// Card does not share art (`illustration_id`, or `program_id` fallback) with any permanent controlled by the evaluating controller.
+    DoesNotShareArtWithControlledPermanent,
+    /// Card's collector number parity or numeric value matches the source's chosen entry option/number (`Ineffable Blessing`).
+    CollectorNumberMatchesChosenValue,
+    /// Card has the most lines of text in its text box among other matching objects (`Lexivore`).
+    MostLinesInTextBox,
+    /// Card has the lowest numeric collector number among matching objects (`First Come, First Served`).
+    LowestCollectorNumber,
+    /// Card's rules text mentions any of the specified card types or artifact subtypes (`Kindly Cognician`).
+    RulesTextRefersTo {
+        any_types: CardTypeMask,
+        artifact_subtype: Option<ArtifactSubtype>,
+    },
+    /// Card has been banned or restricted in a Constructed format (`Spike, Tournament Grinder`).
+    BannedOrRestrictedConstructed,
+    /// Card is in the winning deck(s) of the named event (`Metagamer`).
+    InWinningDeckOfEvent(AsciiTagFingerprint),
+    /// Card is currently legal in the named format (`Standard Procedure`).
+    CurrentlyLegalInFormat(AsciiTagFingerprint),
+}
+
+impl PrintingFilter {
+    /// True if this predicate requires runtime/source/group context beyond static program metadata.
+    #[must_use]
+    pub const fn needs_runtime_context(self) -> bool {
+        matches!(
+            self,
+            Self::ChosenBorder
+                | Self::HasChosenWatermark
+                | Self::ChosenRarity
+                | Self::FlavorTextLinesChosenNumber(_)
+                | Self::ChosenArtTag
+                | Self::ArtistChosen(_)
+                | Self::SharesArtistInGroup
+                | Self::DoesNotShareArtWithControlledPermanent
+                | Self::CollectorNumberMatchesChosenValue
+                | Self::MostLinesInTextBox
+                | Self::LowestCollectorNumber
+        )
+    }
+}
+
+/// Evaluate a static [`PrintingFilter`] predicate against optional printed & extended metadata.
+/// Returns `None` for predicates requiring runtime/source/group context.
+#[must_use]
+pub fn matches_static_printing_metadata(
+    filter: PrintingFilter,
+    pm: Option<&super::PrintingMetadata>,
+    ext: Option<&super::ExtendedPrintingMetadata>,
+) -> Option<bool> {
+    use super::{BorderColor, CardBorderFilter};
+    match filter {
+        PrintingFilter::Border(kind) => Some(match kind {
+            CardBorderFilter::Black => pm.and_then(|m| m.border_color) == Some(BorderColor::Black),
+            CardBorderFilter::White => pm.and_then(|m| m.border_color) == Some(BorderColor::White),
+            CardBorderFilter::Silver => {
+                pm.and_then(|m| m.border_color) == Some(BorderColor::Silver)
+            }
+            CardBorderFilter::SilverOrAcorn => {
+                pm.and_then(|m| m.border_color) == Some(BorderColor::Silver)
+                    || ext.is_some_and(|e| e.is_acorn)
+            }
+        }),
+        PrintingFilter::HasAnyWatermark => Some(
+            pm.and_then(|m| m.watermark.as_deref())
+                .is_some_and(|w| !w.trim().is_empty()),
+        ),
+        PrintingFilter::HasNamedWatermark(fp) => Some(
+            pm.and_then(|m| m.watermark.as_deref())
+                .is_some_and(|w| fp.matches(w)),
+        ),
+        PrintingFilter::Rarity(mask) => {
+            Some(ext.and_then(|e| e.rarity).is_some_and(|r| mask.contains(r)))
+        }
+        PrintingFilter::Premium => Some(ext.is_some_and(|e| e.is_foil)),
+        PrintingFilter::IsWordy => Some(ext.is_some_and(|e| e.rules_text_lines >= 4)),
+        PrintingFilter::HasReminderText(expected) => {
+            Some(ext.is_some_and(|e| e.has_reminder_text) == expected)
+        }
+        PrintingFilter::HasFlavorText(expected) => {
+            Some(ext.is_some_and(|e| e.has_flavor_text) == expected)
+        }
+        PrintingFilter::FlavorTextLinesExact(count) => {
+            Some(ext.is_some_and(|e| e.flavor_text_lines == count))
+        }
+        PrintingFilter::HasHalfFraction => Some(ext.is_some_and(|e| e.has_half_fraction)),
+        PrintingFilter::HasArtTag(fp) => {
+            Some(ext.is_some_and(|e| e.art_tags.iter().any(|t| fp.matches(t))))
+        }
+        PrintingFilter::HasHat { negated } => {
+            let has_hat = ext.is_some_and(|e| {
+                e.art_tags
+                    .iter()
+                    .any(|t| t.trim().eq_ignore_ascii_case("hat"))
+            });
+            Some(if negated { !has_hat } else { has_hat })
+        }
+        PrintingFilter::HasLegsAtLeast(min_legs) => Some(
+            ext.and_then(|e| e.art_leg_count)
+                .is_some_and(|n| n >= min_legs),
+        ),
+        PrintingFilter::FacingInArt(dir) => Some(ext.and_then(|e| e.art_facing) == Some(dir)),
+        PrintingFilter::ArtistNamed(fp) => Some(
+            pm.and_then(|m| m.artist.as_deref())
+                .is_some_and(|a| fp.matches(a)),
+        ),
+        PrintingFilter::RulesTextRefersTo {
+            any_types,
+            artifact_subtype,
+        } => {
+            let Some(text) = ext.and_then(|e| e.rules_text.as_deref()) else {
+                return Some(false);
+            };
+            let lower = text.to_ascii_lowercase();
+            let mut matched = false;
+            if any_types.contains(CardType::Artifact) && lower.contains("artifact") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Creature) && lower.contains("creature") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Enchantment) && lower.contains("enchantment") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Land) && lower.contains("land") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Instant) && lower.contains("instant") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Sorcery) && lower.contains("sorcery") {
+                matched = true;
+            }
+            if any_types.contains(CardType::Planeswalker) && lower.contains("planeswalker") {
+                matched = true;
+            }
+            if let Some(sub) = artifact_subtype {
+                let word = format!("{sub:?}").to_ascii_lowercase();
+                if lower.contains(&word) {
+                    matched = true;
+                }
+            }
+            Some(matched)
+        }
+        PrintingFilter::BannedOrRestrictedConstructed => {
+            Some(ext.is_some_and(|e| e.banned_or_restricted_constructed))
+        }
+        PrintingFilter::InWinningDeckOfEvent(fp) => {
+            Some(ext.is_some_and(|e| e.winning_event_tags.iter().any(|t| fp.matches(t))))
+        }
+        PrintingFilter::CurrentlyLegalInFormat(fp) => {
+            Some(ext.is_some_and(|e| e.legal_formats.iter().any(|t| fp.matches(t))))
+        }
+        PrintingFilter::ChosenBorder
+        | PrintingFilter::HasChosenWatermark
+        | PrintingFilter::ChosenRarity
+        | PrintingFilter::FlavorTextLinesChosenNumber(_)
+        | PrintingFilter::ChosenArtTag
+        | PrintingFilter::ArtistChosen(_)
+        | PrintingFilter::SharesArtistInGroup
+        | PrintingFilter::DoesNotShareArtWithControlledPermanent
+        | PrintingFilter::CollectorNumberMatchesChosenValue
+        | PrintingFilter::MostLinesInTextBox
+        | PrintingFilter::LowestCollectorNumber => None,
+    }
+}
+
+/// Strictly isolated Tabletop Honor System physical/attire/cross-game object filter predicate.
+/// Must only be emitted for non-base-format cards (`!card.required_by_base_formats`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TabletopObjectFilter {
+    /// Spell cast by a player wearing at least `min_items` items of `clothing_tag` (`Ladies' Knight`).
+    CastByPlayerWearing {
+        clothing_tag: AsciiTagFingerprint,
+        min_items: u8,
+    },
+    /// Permanent does not share a color with clothing worn by its controller (`Prismatic Wardrobe`).
+    DoesNotShareColorWithControllerClothing,
+    /// Permanent physically touched by a thrown card (`Knife and Death`).
+    TouchedByThrownCard,
+    /// Permanent completely covered by dropped cards (`Landfill`).
+    CompletelyCoveredByDroppedCards,
+    /// Permanent in any game visible from seat (`Ass Whuppin'`).
+    InAnyGameVisibleFromSeat,
+}
+
+/// Compact 8-bit overflow flags on [`ObjectClause`] (complementing the 256-bit [`ObjectFilterFlags`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExtraObjectFlags(u8);
+
+impl ExtraObjectFlags {
+    pub const EMPTY: Self = Self(0);
+    /// Permanent was NOT put onto the battlefield with the evaluating source's ability this turn (`Ordinary Pony`).
+    pub const NOT_PUT_ONTO_BATTLEFIELD_WITH_SOURCE_THIS_TURN: Self = Self(1 << 0);
+    /// Permanent is a combined/augmented creature (`Grusilda, Monster Masher`).
+    pub const IS_COMBINED: Self = Self(1 << 1);
+    /// Creature is on the opposite side of the source permanent's battlefield partition (`Problematic Volcano`).
+    pub const ON_OTHER_SIDE_OF_SOURCE: Self = Self(1 << 2);
+    /// Stack spell targets a single player (`Ricochet`).
+    pub const TARGETS_SINGLE_PLAYER: Self = Self(1 << 3);
+    /// Filter also matches emblems and gameplay trackers (`Naturalize 2`).
+    pub const OR_EMBLEM_OR_GAMEPLAY_TRACKER: Self = Self(1 << 4);
+    /// Stack object filter also matches Attraction visit abilities (`Goblin Blastronauts`).
+    pub const OR_ATTRACTION_VISIT: Self = Self(1 << 5);
+    /// Stack object caused the roller to roll the triggering die (`Goblin Blastronauts`).
+    pub const CAUSED_DIE_ROLL: Self = Self(1 << 6);
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+}
+
 /// Orthogonal card-name predicate evaluated on [`ObjectClause`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NameRuleFilter {
@@ -2486,6 +2859,17 @@ pub enum NameRuleFilter {
     Alliterative,
     /// Name starts with the chosen ASCII letter (`1..=26` -> `'A'..='Z'`).
     StartsWithChosenLetter(Option<crate::toolbox::BindingId>),
+    /// Name starts with either of two chosen ASCII letters (`Leading Performance`).
+    StartsWithEitherChosenLetter(
+        Option<crate::toolbox::BindingId>,
+        Option<crate::toolbox::BindingId>,
+    ),
+    /// Name starts with a letter in the chosen alphabetical range (`0` = A..=M, `1` = N..=Z; `Main Event Horizon`).
+    StartsWithLetterInChosenRange(Option<crate::toolbox::BindingId>),
+    /// Name starts with the same letter as the bound/last-moved card (`Stet, Draconic Proofreader`).
+    StartsWithSameLetterAsBound(Option<crate::toolbox::BindingId>),
+    /// Alphabetic letter count (ignoring spaces & punctuation) compares to the source object's name (`Stone-Cold Basilisk`).
+    LetterCountCompareSource(super::Comparison),
     /// Name contains the chosen ASCII letter (case-insensitive).
     ContainsChosenLetter(Option<crate::toolbox::BindingId>),
     /// First word of the name contains the chosen ASCII letter (case-insensitive).
@@ -2526,6 +2910,10 @@ impl NameRuleFilter {
             }
             Self::Alliterative => Some(names_are_alliterative(names)),
             Self::StartsWithChosenLetter(_)
+            | Self::StartsWithEitherChosenLetter(_, _)
+            | Self::StartsWithLetterInChosenRange(_)
+            | Self::StartsWithSameLetterAsBound(_)
+            | Self::LetterCountCompareSource(_)
             | Self::ContainsChosenLetter(_)
             | Self::ChosenLetterInFirstWord(_)
             | Self::SharesCompleteWordWithDiscardedCost
@@ -2583,8 +2971,25 @@ impl NameRuleFilter {
         )
     }
 
+    /// Evaluate a chosen alphabetical-range predicate (`range_idx == 0` -> `'a'..='m'`, `1` -> `'n'..='z'`).
+    #[must_use]
+    pub fn matches_with_letter_range(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        range_idx: usize,
+    ) -> bool {
+        let Some(first) = first_letter_of_names(names) else {
+            return false;
+        };
+        match range_idx {
+            0 => (b'a'..=b'm').contains(&first),
+            1 => (b'n'..=b'z').contains(&first),
+            _ => false,
+        }
+    }
+
     /// True if this predicate requires runtime resolution context (chosen letter, chosen number,
-    /// or cost-discarded names).
+    /// letter range, bound card letter, source letter count, or cost-discarded names).
     #[must_use]
     pub const fn needs_runtime_context(self) -> bool {
         self.needs_chosen_letter()
@@ -2592,6 +2997,10 @@ impl NameRuleFilter {
                 self,
                 Self::SharesCompleteWordWithDiscardedCost
                     | Self::WordCountEqualsChosenNumber { .. }
+                    | Self::StartsWithEitherChosenLetter(_, _)
+                    | Self::StartsWithLetterInChosenRange(_)
+                    | Self::StartsWithSameLetterAsBound(_)
+                    | Self::LetterCountCompareSource(_)
             )
     }
 
@@ -2605,6 +3014,10 @@ impl NameRuleFilter {
             Self::WordCount { .. }
             | Self::WordCountParity { .. }
             | Self::Alliterative
+            | Self::StartsWithEitherChosenLetter(_, _)
+            | Self::StartsWithLetterInChosenRange(_)
+            | Self::StartsWithSameLetterAsBound(_)
+            | Self::LetterCountCompareSource(_)
             | Self::SharesCompleteWordWithDiscardedCost
             | Self::WordCountEqualsChosenNumber { .. } => None,
         }
@@ -2732,6 +3145,12 @@ pub struct ObjectClause {
     pub name_rule: Option<NameRuleFilter>,
     /// Optional creature size bucket by total power + toughness (small <= 4, medium 5..=8, large >= 9).
     pub creature_size: Option<CreatureSizeFilter>,
+    /// Optional printed/art/text/format metadata predicate.
+    pub printing: Option<PrintingFilter>,
+    /// Optional strictly isolated Tabletop Honor System physical/attire/cross-game predicate.
+    pub tabletop: Option<TabletopObjectFilter>,
+    /// Overflow object filter flags (combined, volcano partition, single-player target, etc.).
+    pub extra_flags: ExtraObjectFlags,
 }
 
 impl ObjectClause {
@@ -2788,6 +3207,9 @@ impl ObjectClause {
             mana_cost_payable_by_spent_x: false,
             name_rule: None,
             creature_size: None,
+            printing: None,
+            tabletop: None,
+            extra_flags: ExtraObjectFlags::EMPTY,
         }
     }
 
@@ -3553,6 +3975,20 @@ impl ObjectClause {
             if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
                 return false;
             }
+        }
+        if let Some(pf) = self.printing
+            && !pf.needs_runtime_context()
+            && !matches_static_printing_metadata(
+                pf,
+                p.printing_metadata.as_deref(),
+                p.extended_printing_metadata.as_deref(),
+            )
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        if self.extra_flags.contains(ExtraObjectFlags::IS_COMBINED) && !p.is_combined {
+            return false;
         }
         if let Some(kind) = self.required_counter_kind
             && !p.present_counter_kinds.contains(&kind)
@@ -5331,6 +5767,9 @@ impl ObjectFilter {
                 || c.mana_cost_payable_by_spent_x
                 || c.name_rule.is_some()
                 || c.creature_size.is_some()
+                || c.printing.is_some()
+                || c.tabletop.is_some()
+                || !c.extra_flags.is_empty()
             {
                 return false;
             }

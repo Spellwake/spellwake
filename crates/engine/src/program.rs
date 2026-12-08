@@ -538,17 +538,19 @@ use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use expansion::OriginalExpansion;
 pub use object_filter::{
-    AttachedHostFilter, AttachmentDirection, BoundObjectRelation, CardTypeMask, ColorMask,
-    CombatFilter, ControllerFilter, CreatureSizeFilter, DraftOrAgendaFilter, DynamicBoundValue,
-    DynamicStatAnchor, DynamicStatBound, EffectSubject, ExactNameFingerprint, ExactNameKey,
-    ExactNameOrDraft, FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter,
-    NameRuleFilter, NameSubstringKey, ObjectClause, ObjectColorFilter, ObjectFilter,
-    ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter,
+    AsciiTagFingerprint, AttachedHostFilter, AttachmentDirection, BoundObjectRelation,
+    CardTypeMask, ColorMask, CombatFilter, ControllerFilter, CreatureSizeFilter,
+    DraftOrAgendaFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject,
+    ExactNameFingerprint, ExactNameKey, ExactNameOrDraft, ExtraObjectFlags, FilterStatKind,
+    GraveyardPositionFilter, KeywordTag, ManaValueFilter, NameRuleFilter, NameSubstringKey,
+    ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation,
+    ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, PrintingFilter, RarityMask,
     RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
     StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
-    ToughnessFilter, alphabet_letter_mask, count_ascii_letters_in_names,
-    count_letter_occurrences_in_names, count_unique_vowels_in_names, count_words_in_names,
-    decode_chosen_letter, first_word_contains_letter, names_are_alliterative, names_contain_letter,
+    TabletopObjectFilter, ToughnessFilter, alphabet_letter_mask, count_ascii_letters_in_names,
+    count_letter_occurrences_in_names, count_letters_in_names, count_unique_vowels_in_names,
+    count_words_in_names, decode_chosen_letter, first_letter_of_names, first_word_contains_letter,
+    matches_static_printing_metadata, names_are_alliterative, names_contain_letter,
     names_share_complete_word, names_start_with_letter,
 };
 pub use spell_filter::{
@@ -695,6 +697,8 @@ pub enum ResolvingPlayer {
     BoundObjectController(crate::toolbox::BindingId),
     /// The designated PvE Challenge Deck opponent seat (Face the Hydra, Battle the Horde, Defeat a God).
     ChallengeDeck,
+    /// Tabletop Honor System: a person outside the game consulted for a decision.
+    PersonOutsideTheGame,
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
@@ -991,6 +995,7 @@ impl ResolvingPlayer {
             | Self::ChosenPlayer
             | Self::LoopPlayer
             | Self::ChallengeDeck
+            | Self::PersonOutsideTheGame
             | Self::RandomOpponent
             | Self::BoundObjectOwner(_)
             | Self::BoundObjectController(_) => Ok(None),
@@ -4859,7 +4864,11 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::SubgameWinners
         | PlayerSelector::SubgameNonWinners
         | PlayerSelector::VotersFor(_)
-        | PlayerSelector::TeamMembers { .. } => Ok(None),
+        | PlayerSelector::TeamMembers { .. }
+        | PlayerSelector::TabletopUnGamePlayers => Ok(None),
+        PlayerSelector::TeamMembersOf { base, .. } => {
+            validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
+        }
         PlayerSelector::LastDamageSourceController { recipient, .. } => {
             validate_toolbox_player_selector(recipient, context, target, definitely_exiled_target)
         }
@@ -13207,6 +13216,10 @@ pub struct Program {
     /// Optional printed/physical card metadata (artist, watermark, border color, collector number,
     /// art figure count) used by silver-border/Un-set protection and art-based mechanics.
     pub printing_metadata: Option<Box<PrintingMetadata>>,
+    /// Extended printed/art/text/format metadata (rarity, foil, acorn stamp, flavor/rules text
+    /// lines, reminder text, art tags, facing direction, leg count, illustration id, rules text,
+    /// constructed ban/event/format tags) used by Un-set and playtest filter predicates.
+    pub extended_printing_metadata: Option<Box<ExtendedPrintingMetadata>>,
     /// CR 407: Remove this card from your deck before playing if you're not playing for ante.
     pub requires_ante: bool,
 }
@@ -13219,6 +13232,28 @@ pub enum BorderColor {
     Gold,
     Borderless,
 }
+/// Printed border / security-stamp filter category (`HasBorder`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CardBorderFilter {
+    Black,
+    White,
+    Silver,
+    SilverOrAcorn,
+}
+/// Printed rarity of a physical card printing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CardRarity {
+    Common,
+    Uncommon,
+    Rare,
+    MythicRare,
+}
+/// Horizontal facing direction depicted in a creature's art (`Sly Spy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ArtFacingDirection {
+    Left,
+    Right,
+}
 /// Printed/physical metadata for a card printing (artist, watermark, border, collector number, art).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrintingMetadata {
@@ -13227,6 +13262,27 @@ pub struct PrintingMetadata {
     pub border_color: Option<BorderColor>,
     pub collector_number: Option<String>,
     pub art_figure_count: Option<u8>,
+}
+/// Extended printed/art/text/format metadata for Un-set and playtest filter predicates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtendedPrintingMetadata {
+    pub is_acorn: bool,
+    pub rarity: Option<CardRarity>,
+    pub is_foil: bool,
+    pub has_flavor_text: bool,
+    pub flavor_text_lines: u8,
+    pub rules_text_lines: u8,
+    pub has_reminder_text: bool,
+    pub has_half_fraction: bool,
+    pub set_code: Option<String>,
+    pub illustration_id: Option<String>,
+    pub art_tags: BTreeSet<String>,
+    pub art_facing: Option<ArtFacingDirection>,
+    pub art_leg_count: Option<u8>,
+    pub rules_text: Option<String>,
+    pub banned_or_restricted_constructed: bool,
+    pub winning_event_tags: BTreeSet<String>,
+    pub legal_formats: BTreeSet<String>,
 }
 impl PrintingMetadata {
     /// Parses the leading/embedded numeric portion of `collector_number`, if any (e.g. `"42a"` -> `42`).
@@ -13542,8 +13598,26 @@ impl Program {
             compleated: false,
             draft_metadata: None,
             printing_metadata: None,
+            extended_printing_metadata: None,
             requires_ante: false,
         }
+    }
+    /// Evaluate a static [`PrintingFilter`] predicate against this program's printed/extended metadata.
+    /// Returns `None` for predicates requiring runtime/group/source context.
+    #[must_use]
+    pub fn matches_static_printing_filter(&self, filter: PrintingFilter) -> Option<bool> {
+        matches_static_printing_metadata(
+            filter,
+            self.printing_metadata.as_deref(),
+            self.extended_printing_metadata.as_deref(),
+        )
+    }
+    /// Total lines of text in the card's text box (`rules_text_lines + flavor_text_lines`).
+    #[must_use]
+    pub fn printing_text_box_lines(&self) -> u16 {
+        self.extended_printing_metadata.as_deref().map_or(0, |e| {
+            u16::from(e.rules_text_lines) + u16::from(e.flavor_text_lines)
+        })
     }
     /// Returns `true` if any executable body on this program instructs a player to roll a die
     /// (`RandomEventOp::RollDie`), used by protection from die rolls (e.g. Proper Laboratory Attire).

@@ -100,6 +100,15 @@ pub enum PlayerSelector {
     /// (empty in non-team games). When `include_self` is `true`, selects each player on
     /// the controller's team including the controller (just `[controller]` in non-team games).
     TeamMembers { include_self: bool },
+    /// Active players on the team of each player produced by `base` (CR 102.3 / CR 805.2).
+    /// When `include_self` is `false`, excludes the `base` player(s) themselves (`Get a Life`).
+    TeamMembersOf {
+        base: Box<PlayerSelector>,
+        include_self: bool,
+    },
+    /// Tabletop Honor System: seats participating in visible/audible Un-games
+    /// (explicitly registered `tabletop_un_game_seats`, or all active seats when unset).
+    TabletopUnGamePlayers,
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -163,7 +172,9 @@ impl PlayerSelector {
             | Self::SubgameWinners
             | Self::SubgameNonWinners
             | Self::VotersFor(_)
-            | Self::TeamMembers { .. } => false,
+            | Self::TeamMembers { .. }
+            | Self::TabletopUnGamePlayers => false,
+            Self::TeamMembersOf { base, .. } => base.uses_target(),
             Self::Union(sels) => sels.iter().any(Self::uses_target),
             Self::SeatingNeighbor { base, .. } => base.uses_target(),
             Self::LastDamageSourceController {
@@ -217,7 +228,9 @@ impl PlayerSelector {
             Self::AttackedByController
             | Self::SubgameWinners
             | Self::SubgameNonWinners
-            | Self::TeamMembers { .. } => Ok(()),
+            | Self::TeamMembers { .. }
+            | Self::TabletopUnGamePlayers => Ok(()),
+            Self::TeamMembersOf { base, .. } => base.validate_vocabulary(vocabulary),
             Self::Union(sels) => {
                 for sel in sels {
                     sel.validate_vocabulary(vocabulary)?;

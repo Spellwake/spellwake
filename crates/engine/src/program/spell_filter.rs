@@ -128,6 +128,9 @@ impl SpellTargetObjectFilter {
             && !c.mana_cost_payable_by_spent_x
             && c.name_rule.is_none()
             && c.creature_size.is_none()
+            && c.printing.is_none()
+            && c.tabletop.is_none()
+            && c.extra_flags.is_empty()
     }
 
     fn single_artifact_subtype(subtypes: &SubtypeFilter) -> Option<super::ArtifactSubtype> {
@@ -650,6 +653,17 @@ impl SpellFilter {
                 if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
                     return false;
                 }
+            }
+            if let Some(pf) = c.printing
+                && !pf.needs_runtime_context()
+                && !super::matches_static_printing_metadata(
+                    pf,
+                    spell.printing_metadata.as_deref(),
+                    spell.extended_printing_metadata.as_deref(),
+                )
+                .unwrap_or(false)
+            {
+                return false;
             }
             if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
                 return false;
