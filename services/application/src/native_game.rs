@@ -278,6 +278,9 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Shroud => Self::Custom("shroud".to_owned()),
             Native::Flash => Self::Custom("flash".to_owned()),
             Native::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
+            Native::BasePower(value) => Self::Custom(format!("base-power-{value}")),
+            Native::BaseToughness(value) => Self::Custom(format!("base-toughness-{value}")),
+            Native::Acorn => Self::Custom("acorn".to_owned()),
             Native::Custom(key) => Self::Custom(key.as_str().to_owned()),
             Native::Poison | Native::Experience | Native::Energy | Native::Rad => {
                 return Err(NativeBridgeError::WrongReferenceKind);

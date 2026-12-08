@@ -318,6 +318,8 @@ mod tests {
                 quantity: 2.into(),
             }],
             reveal_tree: None,
+            sealed_grants: Vec::new(),
+            reveal_mode: None,
         };
         outcome.validate().unwrap();
         outcome.reveal_tree = Some(SealedRevealTree {
@@ -331,12 +333,14 @@ mod tests {
                         finish_kind: SealedFinishKind::DoubleRainbow,
                         serial_number: Some("042 / 500".into()),
                         chapter: Some(2),
+                        reveal: None,
                     },
                     SealedRevealCard {
                         printing_id: card_id,
                         finish_kind: SealedFinishKind::Nonfoil,
                         serial_number: None,
                         chapter: Some(0),
+                        reveal: None,
                     },
                 ],
             }],

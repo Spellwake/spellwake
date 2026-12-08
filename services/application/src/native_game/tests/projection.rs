@@ -778,6 +778,10 @@ fn normalize_view(snapshot: &PlayerSnapshot, scope: &NativeScope<'_>) -> serde_j
                 ObjectZone::Exile => "exile".into(),
                 ObjectZone::Command => "command".into(),
                 ObjectZone::OutsideTheGame(seat) => format!("outside-the-game-{}", seat.0),
+                ObjectZone::Ante => "ante".into(),
+                ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                    "absolutely-removed-from-the-freaking-game-forever".into()
+                }
             },
             NativeReference::ManaAbility { source, ability } => format!(
                 "visible-mana-{}-{ability:?}",

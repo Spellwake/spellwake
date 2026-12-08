@@ -3306,6 +3306,7 @@ fn translate_protection_clause(
         subtype,
         mana_value_min: clause.mana_value_min.unwrap_or(0),
         mana_value_max: clause.mana_value_max.unwrap_or(0),
+        word_count_in_name: 0,
         flags,
     })
 }

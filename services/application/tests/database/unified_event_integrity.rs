@@ -93,8 +93,8 @@ async fn seed_format(
 async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session() -> TestResult {
     let c = connection().await?;
     let (host, host_sub) = account(&c).await?;
-    let (p2, p2_sub) = account(&c).await?;
-    let (spectator_host, spec_sub) = account(&c).await?;
+    let (_p2, p2_sub) = account(&c).await?;
+    let (_spectator_host, spec_sub) = account(&c).await?;
     let fmt = seed_format(&c).await?;
     let ffa_prof = seed_profile(&c, "solo", None, 2, 6, true, true).await?;
     let thg_prof = seed_profile(&c, "team_2", Some(2), 4, 4, true, false).await?;

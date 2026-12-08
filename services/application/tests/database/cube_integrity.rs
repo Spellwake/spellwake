@@ -106,13 +106,13 @@ async fn cube_crud_rls_commander_defaults_custom_isolation_and_retirement_minimi
         .await?
         .get(0);
     assert!(minimized >= 2);
-    let (min_name, min_desc): (String, Option<String>) = c
+    let row = c
         .query_one(
             "SELECT name, description FROM app.cube WHERE id=$1",
             &[&cube_id],
         )
-        .await?
-        .try_into()?;
+        .await?;
+    let (min_name, min_desc): (String, Option<String>) = (row.get(0), row.get(1));
     assert_eq!(min_name, "Retired Cube");
     assert!(min_desc.is_none());
     Ok(())

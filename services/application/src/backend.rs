@@ -1,6 +1,7 @@
 //! Private Supabase transport shared by trusted application workers.
 //! Configuration never implements Debug/Serialize or enters workflow payloads.
-pub(crate) use crate::http_transport::{BackendError, read_json_body};
+pub use crate::http_transport::BackendError;
+pub(crate) use crate::http_transport::read_json_body;
 use crate::http_transport::{
     HttpTransport, Origin, bounded_body, read_json_body_bounded, sensitive_key,
 };
@@ -14,7 +15,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 #[derive(Clone)]
-pub(crate) struct BackendConfig {
+pub struct BackendConfig {
     origin: Origin,
     key: HeaderValue,
 }
@@ -26,7 +27,7 @@ impl BackendConfig {
                 .map_err(|_| BackendError::Configuration)?,
         )
     }
-    pub(crate) fn new(base: &str, key: &str) -> Result<Self, BackendError> {
+    pub fn new(base: &str, key: &str) -> Result<Self, BackendError> {
         Ok(Self {
             origin: Origin::new(base)?,
             key: sensitive_key(key, "sb_secret_")?,
@@ -35,11 +36,11 @@ impl BackendConfig {
 }
 
 #[derive(Clone)]
-pub(crate) struct BackendClient {
+pub struct BackendClient {
     http: HttpTransport,
 }
 impl BackendClient {
-    pub(crate) fn new(
+    pub fn new(
         config: BackendConfig,
         user_agent: &'static str,
         timeout: Duration,
@@ -57,11 +58,7 @@ impl BackendClient {
     pub(crate) fn request(&self, method: Method, url: Url) -> Result<RequestBuilder, BackendError> {
         self.http.request(method, url)
     }
-    pub(crate) fn rpc<T: DeserializeOwned>(
-        &self,
-        name: &str,
-        payload: &Value,
-    ) -> Result<T, BackendError> {
+    pub fn rpc<T: DeserializeOwned>(&self, name: &str, payload: &Value) -> Result<T, BackendError> {
         read_json_body(self.rpc_response(name, payload)?)
     }
 

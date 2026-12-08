@@ -9,6 +9,8 @@ fn unknown_seat_and_turn_count_overflow_preserve_the_counter() {
     };
     let mut activity = NativeActivity {
         seats: vec![(seat, u64::MAX)],
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     assert!(activity.credit_turn(SeatId(8)).is_err());
     assert!(activity.credit_turn(SeatId(9)).is_err());
@@ -265,6 +267,8 @@ fn synthetic_calendar_controls_reject_gaps_and_accept_legal_step_repetitions_wit
                 0,
             ),
         ],
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     let first = first_position(1);
     let start = TurnTransition {
@@ -424,6 +428,8 @@ fn foreign_candidate_base_and_multiplayer_pending_loss_do_not_create_results_or_
             .iter()
             .map(|seat| (*seat, 0))
             .collect(),
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     let wrong = GameState::initialize(GameId(91), context(&vocabulary()), seed(vec![])).unwrap();
     assert!(activity.advance(wrong.state(), &candidate).is_err());

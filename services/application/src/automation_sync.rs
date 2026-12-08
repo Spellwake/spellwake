@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use spellwake_card_programs::catalog_support::{
     SUPPORT_COMPILER_REVISION, evaluate_single_card_support,
 };
-use spellwake_content::{CatalogFace, Inventory, InventoryCard};
+use spellwake_content::{CatalogFace, FORMATS, Inventory, InventoryCard, Legality};
 use spellwake_contracts::{
     catalogue_policy::{CardBucket, CataloguePolicy},
     creature_types::CreatureTypeVocabulary,
@@ -128,6 +128,17 @@ fn json_str_array(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn parse_scryfall_legality(value: Option<&str>) -> Legality {
+    match value {
+        Some("legal") => Legality::Legal,
+        Some("restricted") => Legality::Restricted,
+        Some("banned") => Legality::Banned,
+        Some("not_legal") => Legality::NotLegal,
+        Some(other) => Legality::Unknown(other.to_owned()),
+        None => Legality::Missing,
+    }
+}
+
 fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
     let scryfall_id = raw
         .get("id")
@@ -226,6 +237,23 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
         );
     }
 
+    let raw_legalities = raw.get("legalities").and_then(Value::as_object);
+    let legalities: BTreeMap<String, Legality> = FORMATS
+        .into_iter()
+        .map(|format| {
+            let status = raw_legalities
+                .and_then(|map| map.get(format))
+                .and_then(Value::as_str);
+            (format.to_owned(), parse_scryfall_legality(status))
+        })
+        .collect();
+    let eligible_formats: Vec<String> = legalities
+        .iter()
+        .filter(|(_, status)| status.is_eligible())
+        .map(|(format, _)| format.clone())
+        .collect();
+    let required_by_base_formats = !eligible_formats.is_empty();
+
     let color_identity = json_str_array(raw.get("color_identity"));
     let card = InventoryCard {
         scryfall_id,
@@ -233,9 +261,9 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
         name,
         layout,
         faces,
-        legalities: BTreeMap::new(),
-        eligible_formats: Vec::new(),
-        required_by_base_formats: false,
+        legalities,
+        eligible_formats,
+        required_by_base_formats,
         program_evidence: "dynamic-scryfall-sync",
     };
     Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
@@ -2056,6 +2084,200 @@ mod tests {
                 &keys_2027,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn build_single_card_inventory_populates_base_format_legalities_matching_content() {
+        let black_border_raw = json!({
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "oracle_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "name": "Standard Commander Staple",
+            "layout": "normal",
+            "type_line": "Instant",
+            "mana_cost": "{W}",
+            "oracle_text": "You gain 3 life.",
+            "color_identity": ["W"],
+            "legalities": {
+                "standard": "legal",
+                "commander": "legal",
+                "vintage": "restricted",
+                "modern": "banned",
+                "pioneer": "not_legal",
+                "legacy": "not_legal",
+                "future": "legal",
+                "pauper": "legal",
+                "alchemy": "legal"
+            }
+        });
+        let inv =
+            build_single_card_inventory(&black_border_raw, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        let card = &inv.cards[0];
+        assert!(card.required_by_base_formats);
+        assert_eq!(
+            card.eligible_formats,
+            vec![
+                "commander".to_owned(),
+                "standard".to_owned(),
+                "vintage".to_owned(),
+            ]
+        );
+        assert_eq!(card.legalities.len(), FORMATS.len());
+        assert_eq!(card.legalities.get("standard"), Some(&Legality::Legal));
+        assert_eq!(card.legalities.get("commander"), Some(&Legality::Legal));
+        assert_eq!(card.legalities.get("vintage"), Some(&Legality::Restricted));
+        assert_eq!(card.legalities.get("modern"), Some(&Legality::Banned));
+        assert_eq!(card.legalities.get("pioneer"), Some(&Legality::NotLegal));
+        assert_eq!(card.legalities.get("legacy"), Some(&Legality::NotLegal));
+        assert!(!card.legalities.contains_key("future"));
+        assert!(!card.legalities.contains_key("pauper"));
+        assert!(!card.legalities.contains_key("alchemy"));
+
+        let unset_raw = json!({
+            "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            "oracle_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+            "name": "Silver-Border Playtest Card",
+            "layout": "normal",
+            "type_line": "Sorcery",
+            "mana_cost": "{U}",
+            "oracle_text": "Draw a card.",
+            "color_identity": ["U"],
+            "legalities": {
+                "standard": "not_legal",
+                "commander": "not_legal",
+                "pioneer": "not_legal",
+                "modern": "not_legal",
+                "legacy": "not_legal",
+                "vintage": "not_legal",
+                "future": "legal",
+                "pauper": "legal"
+            }
+        });
+        let unset_inv =
+            build_single_card_inventory(&unset_raw, "dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+        let unset_card = &unset_inv.cards[0];
+        assert!(!unset_card.required_by_base_formats);
+        assert!(unset_card.eligible_formats.is_empty());
+
+        let missing_raw = json!({
+            "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "oracle_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+            "name": "No Legalities Field",
+            "layout": "normal",
+            "type_line": "Sorcery",
+            "mana_cost": "{R}",
+            "oracle_text": "Draw a card."
+        });
+        let missing_inv =
+            build_single_card_inventory(&missing_raw, "ffffffff-ffff-4fff-8fff-ffffffffffff");
+        let missing_card = &missing_inv.cards[0];
+        assert!(!missing_card.required_by_base_formats);
+        assert!(missing_card.eligible_formats.is_empty());
+        for format in FORMATS {
+            assert_eq!(
+                missing_card.legalities.get(format),
+                Some(&Legality::Missing)
+            );
+        }
+    }
+
+    #[test]
+    fn scryfall_sync_isolates_tabletop_honor_system_by_base_format_legality() {
+        let vocabulary = CreatureTypeVocabulary::new(
+            "test-ths-isolation-vocab".to_owned(),
+            [0x55; 32],
+            vec!["Bird".to_owned(), "Human".to_owned()],
+        )
+        .expect("vocab");
+        let oracle_vocab = OracleVocabulary::from_creature_members(vocabulary.members());
+
+        let black_border_ths = json!({
+            "id": "10101010-1010-4010-8010-101010101010",
+            "oracle_id": "20202020-2020-4020-8020-202020202020",
+            "name": "Black Border THS Probe",
+            "layout": "normal",
+            "type_line": "Sorcery",
+            "mana_cost": "{1}{U}",
+            "oracle_text": "Ask a person outside the game to high-five you.",
+            "color_identity": ["U"],
+            "legalities": {
+                "standard": "legal",
+                "commander": "legal",
+                "pioneer": "legal",
+                "modern": "legal",
+                "legacy": "legal",
+                "vintage": "legal"
+            }
+        });
+        let unset_ths = json!({
+            "id": "30303030-3030-4030-8030-303030303030",
+            "oracle_id": "40404040-4040-4040-8040-404040404040",
+            "name": "Un-Set THS Probe",
+            "layout": "normal",
+            "type_line": "Sorcery",
+            "mana_cost": "{1}{U}",
+            "oracle_text": "Ask a person outside the game to high-five you.",
+            "color_identity": ["U"],
+            "legalities": {
+                "standard": "not_legal",
+                "commander": "not_legal",
+                "pioneer": "not_legal",
+                "modern": "not_legal",
+                "legacy": "not_legal",
+                "vintage": "not_legal"
+            }
+        });
+
+        let (bb_required, bb_verdict, unset_required, unset_verdict) = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || {
+                let mut nonland_names = None;
+                let bb_inv = build_single_card_inventory(
+                    &black_border_ths,
+                    "20202020-2020-4020-8020-202020202020",
+                );
+                let bb_verdict = evaluate_single_card_support(
+                    &bb_inv.cards[0],
+                    &bb_inv,
+                    &vocabulary,
+                    &oracle_vocab,
+                    &mut nonland_names,
+                );
+                let unset_inv =
+                    build_single_card_inventory(&unset_ths, "40404040-4040-4040-8040-404040404040");
+                let unset_verdict = evaluate_single_card_support(
+                    &unset_inv.cards[0],
+                    &unset_inv,
+                    &vocabulary,
+                    &oracle_vocab,
+                    &mut nonland_names,
+                );
+                (
+                    bb_inv.cards[0].required_by_base_formats,
+                    bb_verdict,
+                    unset_inv.cards[0].required_by_base_formats,
+                    unset_verdict,
+                )
+            })
+            .expect("spawn compiler thread")
+            .join()
+            .expect("join compiler thread");
+
+        assert!(bb_required);
+        assert!(
+            bb_verdict.stage1_parsed,
+            "THS test card must parse in Stage 1 so Stage 2 specifically exercises THS gating"
+        );
+        assert!(
+            !bb_verdict.stage2_playable,
+            "black-border base-format card must compile with allow_tabletop_honor_system = false"
+        );
+        assert!(!unset_required);
+        assert!(unset_verdict.stage1_parsed);
+        assert!(
+            unset_verdict.stage2_playable,
+            "Un-set card with required_by_base_formats = false must allow THS lowering (blocker: {:?})",
+            unset_verdict.blocker_reason
         );
     }
 }

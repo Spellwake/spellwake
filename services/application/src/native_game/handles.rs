@@ -213,7 +213,9 @@ impl NativeScope<'_> {
                 ObjectZone::Battlefield
                 | ObjectZone::Stack
                 | ObjectZone::Exile
-                | ObjectZone::Command => true,
+                | ObjectZone::Command
+                | ObjectZone::Ante
+                | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => true,
             },
             NativeReference::Stack(id) => self
                 .source

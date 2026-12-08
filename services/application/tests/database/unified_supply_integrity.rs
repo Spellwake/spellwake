@@ -99,7 +99,7 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
 
     let set_code = format!(
         "U{}",
-        &Uuid::new_v4().simple().to_string()[..5].to_uppercase()
+        Uuid::new_v4().simple().to_string()[..5].to_uppercase()
     );
     let sku_key = format!("sku-play-{}", Uuid::new_v4().simple());
     let sp_id: Uuid = c
@@ -254,13 +254,13 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
         .await?
         .get(0);
     assert_eq!(consumed, 1);
-    let (rem, res): (i64, i64) = c
+    let row = c
         .query_one(
             "SELECT remaining_pack_units, reserved_pack_units FROM app.set_supply_pool WHERE id=$1",
             &[&pool_id],
         )
-        .await?
-        .try_into()?;
+        .await?;
+    let (rem, res): (i64, i64) = (row.get(0), row.get(1));
     assert_eq!(rem, 20);
     assert_eq!(res, 0);
 
