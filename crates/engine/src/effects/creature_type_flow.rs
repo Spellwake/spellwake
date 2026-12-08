@@ -5273,6 +5273,62 @@ impl EffectWindow {
                     });
                     Ok(i64::from(not_yet).into())
                 }
+                PlayerStatExpr::SharesManaValueWithUncrossedDigit => {
+                    let entry = self.window.resolving();
+                    let src = entry
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let mv = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|cause| match &cause.related {
+                            crate::occurrence::TriggerRelated::SpellCast(spell) => {
+                                spell.mana_value().to_usize()
+                            }
+                            _ => Some(0),
+                        });
+                    let matched =
+                        mv.is_some_and(|v| {
+                            v <= 9
+                                && self.characteristics.chosen_digits.get(&src).is_some_and(
+                                    |digits| {
+                                        digits
+                                            .iter()
+                                            .any(|&(d, crossed)| !crossed && usize::from(d) == v)
+                                    },
+                                )
+                        });
+                    Ok(i64::from(matched).into())
+                }
+                PlayerStatExpr::AllChosenDigitsCrossedOut { count } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let all_crossed =
+                        self.characteristics
+                            .chosen_digits
+                            .get(&src)
+                            .is_some_and(|digits| {
+                                digits.len() >= *count as usize
+                                    && !digits.is_empty()
+                                    && digits.iter().all(|&(_, crossed)| crossed)
+                            });
+                    Ok(i64::from(all_crossed).into())
+                }
                 PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => {
                     let subj_id = self
                         .window

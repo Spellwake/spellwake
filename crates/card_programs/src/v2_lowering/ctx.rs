@@ -378,6 +378,10 @@ pub(crate) struct BindingEnv {
     /// Values enumerated by preceding `RolledAnyOf` branches in the same body (`Spark Fiend`),
     /// so `RolledAnyOtherTotal` is deterministically `!(last_die_roll in enumerated)`.
     pub last_rolled_any_of_values: Vec<u32>,
+    /// Binding holding the letter count of a word spelled from controlled permanent initials (`Goblin Cruciverbalist`).
+    pub last_spelled_word_len_binding: Option<BindingId>,
+    /// Binding holding the combined modal double-faced card created by `PutBackToBackInSameSleeve` (`Blurry Visionary`).
+    pub combined_mdfc_slot: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so

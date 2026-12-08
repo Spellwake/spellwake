@@ -2802,7 +2802,11 @@ impl EffectWindow {
                                     each: unbracketed,
                                     ..
                                 }
-                                | crate::program::ConditionalCastCost::Cleave { unbracketed, .. },
+                                | crate::program::ConditionalCastCost::Cleave { unbracketed, .. }
+                                | crate::program::ConditionalCastCost::CleaveHybrid {
+                                    unbracketed,
+                                    ..
+                                },
                             ) if payment.use_alternative && !via_granted_escape => {
                                 unbracketed.as_ref().clone()
                             }
@@ -3646,6 +3650,7 @@ impl EffectWindow {
                     ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
                     ConditionalCastCost::Overload { .. }
                     | ConditionalCastCost::Cleave { .. }
+                    | ConditionalCastCost::CleaveHybrid { .. }
                     | ConditionalCastCost::Evoke(_)
                     | ConditionalCastCost::EvokeExtra { .. } => true,
                     ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
@@ -3788,6 +3793,11 @@ impl EffectWindow {
                 } else if let crate::program::ConditionalCastCost::Sneak {
                     mana,
                     hybrid_symbols,
+                }
+                | crate::program::ConditionalCastCost::CleaveHybrid {
+                    mana,
+                    hybrid_symbols,
+                    ..
                 } = alternative
                 {
                     evoke_hybrid_symbols.extend(hybrid_symbols.iter().copied());
@@ -3945,6 +3955,7 @@ impl EffectWindow {
                 crate::program::ConditionalCastCost::EndStepExtra { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Overload { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Cleave { x_symbols, .. }
+                | crate::program::ConditionalCastCost::CleaveHybrid { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Bestow { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Freerunning { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Surge { x_symbols, .. },

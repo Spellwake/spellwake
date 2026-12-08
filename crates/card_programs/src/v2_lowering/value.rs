@@ -2913,13 +2913,19 @@ pub(crate) fn lower_value_expr(
                 PlayerStatExpr::DeckChoiceSlotCount(ch.to_ascii_uppercase() as u8),
             ))
         }
+        v2::ValueExpr::LettersInSpelledWord => {
+            if let Some(slot) = ctx.bindings.last_spelled_word_len_binding {
+                Ok(EngineValueExpr::BoundInt(slot))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
+            }
+        }
         // Fail-closed: fractional quantities (`HalfUnits`, `Pi`) must only be lowered through
         // fractional-aware consumers (`extract_half_units_expr`, `DamageAmountSpec::PiUnits`, etc.),
         // never truncated to integers.
         v2::ValueExpr::FreshDieRoll { .. }
         | v2::ValueExpr::HalfUnits(_)
         | v2::ValueExpr::Pi
-        | v2::ValueExpr::LettersInSpelledWord
         | v2::ValueExpr::DeckChoiceSlotCount(_) => {
             Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
         }

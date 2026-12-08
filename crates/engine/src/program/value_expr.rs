@@ -848,6 +848,12 @@ pub enum PlayerStatExpr {
     DieRollResultNotStoredOnSource,
     /// `1` if the chosen letter (in `slot`) has not yet been noted on the resolving source, else `0` (`Abstract Iguanart`).
     NotedLetterNotAlreadyNoted(Option<crate::toolbox::BindingId>),
+    /// `1` if the triggering spell or land shares a mana value with any uncrossed chosen digit on the resolving source, else `0` (`Duelists' Convocation International`).
+    SharesManaValueWithUncrossedDigit,
+    /// `1` if all `count` chosen digits on the resolving source are crossed out, else `0` (`Duelists' Convocation International`).
+    AllChosenDigitsCrossedOut {
+        count: u32,
+    },
     /// `1` if any creature type of the triggering object is on the controller's buddy list, else `0` (`Champion of the Hareish`).
     TriggerSubjectCreatureTypeOnBuddyList,
     /// `1` if the resolving source object is currently visible (not hidden) to opponents, else `0` (`Entirely Normal Armchair`).
@@ -2285,6 +2291,8 @@ impl ValueExpr {
                 | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+                | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
                 | PlayerStatExpr::ObjectVisibleToOpponents
                 | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
@@ -2757,6 +2765,8 @@ impl ValueExpr {
                 | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+                | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
                 | PlayerStatExpr::ObjectVisibleToOpponents
                 | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
@@ -3280,6 +3290,8 @@ impl ValueExpr {
                     | PlayerStatExpr::DeckChoiceSlotCount(_)
                     | PlayerStatExpr::DieRollResultNotStoredOnSource
                     | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                    | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+                    | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
                     | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
                     | PlayerStatExpr::ObjectVisibleToOpponents
                     | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
@@ -3648,6 +3660,8 @@ impl ValueExpr {
                 | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+                | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
                 | PlayerStatExpr::ObjectVisibleToOpponents
                 | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)
@@ -4643,6 +4657,8 @@ impl ValueExpr {
                 | PlayerStatExpr::DeckChoiceSlotCount(_)
                 | PlayerStatExpr::DieRollResultNotStoredOnSource
                 | PlayerStatExpr::NotedLetterNotAlreadyNoted(_)
+                | PlayerStatExpr::SharesManaValueWithUncrossedDigit
+                | PlayerStatExpr::AllChosenDigitsCrossedOut { .. }
                 | PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList
                 | PlayerStatExpr::ObjectVisibleToOpponents
                 | PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(_, _)

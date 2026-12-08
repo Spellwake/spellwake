@@ -242,6 +242,13 @@ pub enum ConditionalCastCost {
         x_symbols: u8,
         unbracketed: Box<ExecutableBody>,
     },
+    /// Cleave / ignore-bracketed-text alternative cost with hybrid mana symbols (`Graveyard Dig`).
+    CleaveHybrid {
+        mana: ManaCost,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        x_symbols: u8,
+        unbracketed: Box<ExecutableBody>,
+    },
     /// Sacrifice a permanent of this type and reduce the generic cost by its mana value.
     Emerge { mana: ManaCost, from: CardType },
     /// A permanent cast this way is tracked for a delayed ability at the next end step.
@@ -307,6 +314,7 @@ impl ConditionalCastCost {
             | Self::Emerge { mana: price, .. }
             | Self::Overload { mana: price, .. }
             | Self::Cleave { mana: price, .. }
+            | Self::CleaveHybrid { mana: price, .. }
             | Self::Evoke(price)
             | Self::EvokeExtra { mana: price, .. }
             | Self::CastTransformed(price)
@@ -15301,7 +15309,8 @@ impl Program {
             ConditionalCastCost::Overload {
                 each: unbracketed, ..
             }
-            | ConditionalCastCost::Cleave { unbracketed, .. },
+            | ConditionalCastCost::Cleave { unbracketed, .. }
+            | ConditionalCastCost::CleaveHybrid { unbracketed, .. },
         ) = &self.conditional_cost
         {
             if matches!(

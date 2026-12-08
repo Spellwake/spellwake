@@ -294,6 +294,8 @@ pub enum CounterOp {
         total: ValueExpr,
         up_to: bool,
     },
+    /// Put a chip counter on the evaluated mana value `1..=9` of each selected B-I-N-G-O grid permanent.
+    MarkBingoManaValue { value: ValueExpr },
 }
 
 /// Combat and pairing mutations executed by [`ObjectMutation::Combat`].
@@ -446,6 +448,39 @@ pub enum ObjectStateMarkerOp {
     /// Atomically switch a selected hand card with the first permanent in `battlefield_object` (Unstable: Mary O'Kill).
     SwitchHandWithBattlefield {
         battlefield_object: Box<ObjectQuery>,
+    },
+    /// Choose `count` random decimal digits (0..=9) and record them uncrossed on each selected object (Playtest: Duelists' Convocation International).
+    ChooseRandomDigits { count: u32 },
+    /// Cross out one uncrossed chosen digit on each selected object matching the triggering spell/land's mana value.
+    CrossOutMatchingDigit,
+    /// Combine an augment card resolved by `augment` onto the selected host permanent (Unstable: Augment/Host).
+    CombineWithHost { augment: Box<ObjectQuery> },
+    /// Exchange selected hand card (source) with the object chosen by `chosen` (battlefield permanent or stack spell) (Playtest: Red Herring).
+    ExchangeFromHandWithPermanentOrSpell {
+        chosen: Box<ObjectQuery>,
+        bind_exchanged: BindingId,
+    },
+    /// Retarget any stack spell or ability targeting the previously exchanged object to the new self object (Playtest: Red Herring).
+    RetargetPriorExchangeTargetToSelf,
+    /// Permanently (or for `duration`) steal the text box, flavor text, and watermarks of `victim` onto each selected thief permanent (Unstable: Phoebe, Head of S.N.E.A.K.).
+    StealTextBox {
+        victim: Box<ObjectQuery>,
+        duration: crate::characteristics::ResolvedDuration,
+    },
+    /// Choose an active "until end of turn" continuous effect and prevent it from ending while each selected permanent remains tapped (Unfinity: Grand Marshal Macie).
+    SuspendTurnDurationEffectWhileTapped,
+    /// Combine two looked-at cards from `cards` into a single Modal Double-Faced Card with front chosen by `front_first_binding`, binding the resulting card into `bind_result` (Playtest: Blurry Visionary).
+    CombineIntoModalDoubleFacedCard {
+        cards: Box<ObjectQuery>,
+        front_first_binding: BindingId,
+        bind_result: BindingId,
+    },
+    /// Validate the word bound in `word_binding` against the multiset of first letters of permanents controlled by `controller` (and optionally game-wide uniqueness), binding its letter count into `bind_length` (Unfinity: Goblin Cruciverbalist).
+    ValidateSpelledWordFromInitials {
+        controller: Box<super::PlayerSelector>,
+        word_binding: BindingId,
+        unused_this_game: bool,
+        bind_length: BindingId,
     },
 }
 
@@ -600,7 +635,31 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,
             }) => battlefield_object.uses_target(),
-            Self::StateMarker(ObjectStateMarkerOp::StoreDieResult { .. }) => false,
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { augment }) => {
+                augment.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::StealTextBox { victim, .. }) => {
+                victim.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::CombineIntoModalDoubleFacedCard {
+                cards,
+                ..
+            }) => cards.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::ValidateSpelledWordFromInitials {
+                controller,
+                ..
+            }) => controller.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::ExchangeFromHandWithPermanentOrSpell {
+                chosen,
+                ..
+            }) => chosen.uses_target(),
+            Self::StateMarker(
+                ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::ChooseRandomDigits { .. }
+                | ObjectStateMarkerOp::CrossOutMatchingDigit
+                | ObjectStateMarkerOp::RetargetPriorExchangeTargetToSelf
+                | ObjectStateMarkerOp::SuspendTurnDurationEffectWhileTapped,
+            ) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
                 ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
@@ -611,7 +670,8 @@ impl ObjectMutation {
                 | CounterOp::AddBoundKind { amount, .. }
                 | CounterOp::Remove { amount, .. }
                 | CounterOp::RemoveExact { amount, .. }
-                | CounterOp::Distribute { total: amount, .. },
+                | CounterOp::Distribute { total: amount, .. }
+                | CounterOp::MarkBingoManaValue { value: amount },
             )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount.uses_target(),
@@ -781,7 +841,8 @@ impl ObjectMutation {
                 | CounterOp::AddBoundKind { amount, .. }
                 | CounterOp::Remove { amount, .. }
                 | CounterOp::RemoveExact { amount, .. }
-                | CounterOp::Distribute { total: amount, .. },
+                | CounterOp::Distribute { total: amount, .. }
+                | CounterOp::MarkBingoManaValue { value: amount },
             )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount
@@ -909,6 +970,30 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,
             }) => battlefield_object.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { augment }) => {
+                augment.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::StealTextBox { victim, .. }) => {
+                victim.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::CombineIntoModalDoubleFacedCard {
+                cards,
+                ..
+            }) => cards.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::ExchangeFromHandWithPermanentOrSpell {
+                chosen,
+                ..
+            }) => chosen.validate_vocabulary(vocabulary),
+            Self::StateMarker(ObjectStateMarkerOp::ValidateSpelledWordFromInitials {
+                controller,
+                ..
+            }) => controller.validate_vocabulary(vocabulary),
+            Self::StateMarker(
+                ObjectStateMarkerOp::ChooseRandomDigits { .. }
+                | ObjectStateMarkerOp::CrossOutMatchingDigit
+                | ObjectStateMarkerOp::RetargetPriorExchangeTargetToSelf
+                | ObjectStateMarkerOp::SuspendTurnDurationEffectWhileTapped,
+            ) => Ok(()),
             Self::Explore
             | Self::ResolveCounterKeyword(_)
             | Self::ResolveGrowth(_)

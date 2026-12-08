@@ -1514,6 +1514,27 @@ fn lower_trigger_events_inner(
             is_attachment,
             ctx,
         )?;
+        // Multi-event triggers like "Whenever you play a land or cast a spell" pair
+        // `PlayerAction(LandPlayed)` with `SpellCast { spell: None }`; in that context
+        // `SpellCast` watches any spell cast by the controller from the battlefield rather
+        // than self-casting this permanent from the stack.
+        if spec.events.len() > 1
+            && spec
+                .events
+                .iter()
+                .any(|e| matches!(e, v2::TriggerEvent::PlayerAction { .. }))
+        {
+            for s in &mut ev_specs {
+                if let EngineTriggerEvent::SpellCast {
+                    ref mut self_cast, ..
+                } = s.event
+                    && *self_cast
+                {
+                    *self_cast = false;
+                    s.zone = TriggerZone::Battlefield;
+                }
+            }
+        }
         grouping = merge_grouping(grouping, ev_grouping)?;
         lowered_specs.append(&mut ev_specs);
         idx += 1;

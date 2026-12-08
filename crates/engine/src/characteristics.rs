@@ -850,6 +850,14 @@ pub(crate) struct CharacteristicState {
     pub(crate) permanent_fold_counts: BTreeMap<ObjectId, u32>,
     /// Bitmask of mana values `1..=9` (bits `0..9`) with chip counters on a B-I-N-G-O grid permanent.
     pub(crate) bingo_marked_mana_values: BTreeMap<ObjectId, u16>,
+    /// Randomly chosen digits `(digit 0..=9, crossed_out)` tracked per permanent (Playtest: Duelists' Convocation International).
+    pub(crate) chosen_digits: BTreeMap<ObjectId, Vec<(u8, bool)>>,
+    /// Continuous `UntilEndOfTurn` effects suspended from expiring while a keeper permanent remains tapped (Unfinity: Grand Marshal Macie).
+    pub(crate) suspended_turn_effects: Vec<(ContinuousEffectId, ObjectId)>,
+    /// Words already spelled this game via permanent-initial spelling effects (Unfinity: Goblin Cruciverbalist).
+    pub(crate) spelled_words_this_game: BTreeSet<String>,
+    /// Most recent hand<->battlefield/stack exchange `(exchanged_object_id, new_self_id)` for retargeting (Playtest: Red Herring).
+    pub(crate) last_exchanged_object_pair: Option<(ObjectId, ObjectId)>,
     /// Opt-in Tabletop Honor System physical/environmental state (strictly isolated to non-base-format cards).
     pub tabletop: TabletopState,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
@@ -1286,6 +1294,10 @@ impl Default for CharacteristicState {
             tapped_nonland_this_turn: BTreeSet::new(),
             permanent_fold_counts: BTreeMap::new(),
             bingo_marked_mana_values: BTreeMap::new(),
+            chosen_digits: BTreeMap::new(),
+            suspended_turn_effects: Vec::new(),
+            spelled_words_this_game: BTreeSet::new(),
+            last_exchanged_object_pair: None,
             tabletop: TabletopState::default(),
             ransom_paid_sources: BTreeSet::new(),
             indestructible_counters: BTreeMap::new(),
@@ -2949,6 +2961,15 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
+        self.expire_at_cleanup_excluding(active, turn, &BTreeSet::new())
+    }
+
+    pub(crate) fn expire_at_cleanup_excluding(
+        &mut self,
+        active: crate::priority::SeatId,
+        turn: u64,
+        suspended: &BTreeSet<ContinuousEffectId>,
+    ) -> Vec<ContinuousEffectId> {
         self.player_color_protection.clear();
         for id in std::mem::take(&mut self.until_eot_entry_copies) {
             self.entry_copies.remove(&id);
@@ -2960,7 +2981,18 @@ impl CharacteristicState {
             .unwrap_or_default();
         self.attacked_during_controllers_last_turn
             .insert(active, active_attackers);
-        self.expire_effects_matching(|duration| duration.expires_at_cleanup(active, turn))
+        let mut expired = Vec::new();
+        self.resolved.retain(|&id, effect| {
+            if !suspended.contains(&id) && effect.duration.expires_at_cleanup(active, turn) {
+                expired.push(id);
+                false
+            } else {
+                true
+            }
+        });
+        self.temporary_statics
+            .retain(|_, temp| !temp.duration.expires_at_cleanup(active, turn));
+        expired
     }
 
     pub(crate) fn expire_at_end_of_combat(&mut self) -> Vec<ContinuousEffectId> {

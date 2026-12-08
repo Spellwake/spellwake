@@ -1069,7 +1069,10 @@ fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSele
                 }
             }
         }
-        WordTextChange::ReplaceTextBox(_) => return,
+        WordTextChange::ReplaceTextBox(_)
+        | WordTextChange::AddTextBox(_)
+        | WordTextChange::SwapPlusMinus
+        | WordTextChange::AdjustNumber { .. } => return,
     }
     for branch in &mut sel.any_of {
         rewrite_selector_word_change(change, branch);
@@ -1162,6 +1165,101 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             object.abilities.source = source;
             object.abilities.card = card;
             object.abilities.cast_abilities_removed = false;
+            return;
+        }
+        WordTextChange::AddTextBox(snapshot) => {
+            object.keywords.extend(snapshot.keywords.iter().copied());
+            if object.toxic_value.is_none() {
+                object.toxic_value = snapshot.toxic_value.clone();
+            }
+            object
+                .printed_text
+                .mana
+                .extend(snapshot.printed_text.mana.iter().cloned());
+            object
+                .printed_text
+                .activated
+                .extend(snapshot.printed_text.activated.iter().cloned());
+            object
+                .printed_text
+                .triggered
+                .extend(snapshot.printed_text.triggered.iter().cloned());
+            if let Some(c) = &snapshot.printed_text.continuous {
+                object
+                    .printed_text
+                    .additional_battlefield_abilities
+                    .push(c.clone());
+            }
+            object.printed_text.additional_battlefield_abilities.extend(
+                snapshot
+                    .printed_text
+                    .additional_battlefield_abilities
+                    .iter()
+                    .cloned(),
+            );
+            object
+                .abilities
+                .mana
+                .extend(snapshot.abilities.mana.iter().cloned());
+            object
+                .abilities
+                .activated
+                .extend(snapshot.abilities.activated.iter().cloned());
+            object
+                .abilities
+                .triggered
+                .extend(snapshot.abilities.triggered.iter().cloned());
+            if let Some(cid) = snapshot.abilities.continuous
+                && !object
+                    .abilities
+                    .additional_battlefield_abilities
+                    .contains(&cid)
+            {
+                object.abilities.additional_battlefield_abilities.push(cid);
+            }
+            for &aid in &snapshot.abilities.additional_battlefield_abilities {
+                if !object
+                    .abilities
+                    .additional_battlefield_abilities
+                    .contains(&aid)
+                {
+                    object.abilities.additional_battlefield_abilities.push(aid);
+                }
+            }
+            object.abilities.cast_abilities_removed = false;
+            return;
+        }
+        WordTextChange::SwapPlusMinus => {
+            for ability in &mut object.printed_text.activated {
+                swap_plus_minus_in_body(&mut ability.body);
+            }
+            for ability in &mut object.printed_text.triggered {
+                swap_plus_minus_in_body(&mut ability.body);
+            }
+            if let Some(continuous) = &mut object.printed_text.continuous {
+                swap_plus_minus_in_static(continuous);
+            }
+            for continuous in &mut object.printed_text.additional_battlefield_abilities {
+                swap_plus_minus_in_static(continuous);
+            }
+            return;
+        }
+        WordTextChange::AdjustNumber { delta } => {
+            let d = i64::from(*delta);
+            if d != 0 {
+                for ability in &mut object.printed_text.activated {
+                    adjust_number_in_body(&mut ability.body, d);
+                }
+                for ability in &mut object.printed_text.triggered {
+                    adjust_number_in_body(&mut ability.body, d);
+                }
+                if let Some(continuous) = &mut object.printed_text.continuous {
+                    adjust_number_in_static(continuous, d);
+                }
+                for continuous in &mut object.printed_text.additional_battlefield_abilities {
+                    adjust_number_in_static(continuous, d);
+                }
+            }
             return;
         }
     }
@@ -1281,7 +1379,8 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         crate::program::ConditionalCastCost::Overload {
             each: unbracketed, ..
         }
-        | crate::program::ConditionalCastCost::Cleave { unbracketed, .. },
+        | crate::program::ConditionalCastCost::Cleave { unbracketed, .. }
+        | crate::program::ConditionalCastCost::CleaveHybrid { unbracketed, .. },
     ) = &mut text.conditional_cost
     {
         body(change, unbracketed);
@@ -1551,6 +1650,180 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                 | DefiningPart::CommanderChosenColor(_)
                 | DefiningPart::Colors(_) => {}
             }
+        }
+    }
+}
+
+fn swap_counter_kind(kind: &mut crate::effects::CounterKind) {
+    *kind = match *kind {
+        crate::effects::CounterKind::PlusOne => crate::effects::CounterKind::MinusOne,
+        crate::effects::CounterKind::MinusOne => crate::effects::CounterKind::PlusOne,
+        other => other,
+    };
+}
+
+fn negate_rules_int(n: &spellwake_contracts::RulesInteger) -> spellwake_contracts::RulesInteger {
+    spellwake_contracts::RulesInteger::from(0).minus(n)
+}
+
+fn adjust_rules_int(
+    n: &spellwake_contracts::RulesInteger,
+    delta: i64,
+    allow_negative: bool,
+) -> spellwake_contracts::RulesInteger {
+    let next = n.plus(&spellwake_contracts::RulesInteger::from(delta));
+    let zero = spellwake_contracts::RulesInteger::from(0);
+    if !allow_negative && next < zero {
+        zero
+    } else {
+        next
+    }
+}
+
+fn negate_value_expr(expr: &mut crate::program::ValueExpr) {
+    if let crate::program::ValueExpr::Literal(n) = expr {
+        *n = negate_rules_int(n);
+    }
+}
+
+fn adjust_value_expr(expr: &mut crate::program::ValueExpr, delta: i64, allow_negative: bool) {
+    if let crate::program::ValueExpr::Literal(n) = expr {
+        *n = adjust_rules_int(n, delta, allow_negative);
+    }
+}
+
+fn swap_plus_minus_in_static(ability: &mut StaticContinuousAbility) {
+    if let StaticContinuousAbility::Battlefield { parts, .. } = ability {
+        for part in &mut parts.0 {
+            if let super::types::StaticPart::ModifyPT(pt) = part {
+                if let super::types::NumericExpression::Literal(p) = &mut pt.power {
+                    *p = negate_rules_int(p);
+                }
+                if let super::types::NumericExpression::Literal(t) = &mut pt.toughness {
+                    *t = negate_rules_int(t);
+                }
+            }
+        }
+    }
+}
+
+fn adjust_number_in_static(ability: &mut StaticContinuousAbility, delta: i64) {
+    if let StaticContinuousAbility::Battlefield { parts, .. } = ability {
+        for part in &mut parts.0 {
+            if let super::types::StaticPart::ModifyPT(pt) = part {
+                if let super::types::NumericExpression::Literal(p) = &mut pt.power {
+                    *p = adjust_rules_int(p, delta, true);
+                }
+                if let super::types::NumericExpression::Literal(t) = &mut pt.toughness {
+                    *t = adjust_rules_int(t, delta, true);
+                }
+            }
+        }
+    }
+}
+
+fn swap_plus_minus_in_body(body: &mut crate::program::ExecutableBody) {
+    for instr in &mut body.instructions {
+        match instr {
+            crate::program::Instruction::ApplyContinuous(spec) => match &mut spec.payload {
+                crate::toolbox::ContinuousPayload::ResolvedParts(parts) => {
+                    for part in &mut parts.0 {
+                        if let super::types::ResolvedPartSpec::ModifyPT(pt) = part {
+                            pt.power = negate_rules_int(&pt.power);
+                            pt.toughness = negate_rules_int(&pt.toughness);
+                        }
+                    }
+                }
+                crate::toolbox::ContinuousPayload::DynamicBoost {
+                    power, toughness, ..
+                } => {
+                    negate_value_expr(power);
+                    negate_value_expr(toughness);
+                }
+                _ => {}
+            },
+            crate::program::Instruction::MutateObject(spec) => {
+                if let crate::toolbox::ObjectMutation::Counters(op) = &mut spec.op {
+                    match op {
+                        crate::toolbox::CounterOp::Add { kind, .. }
+                        | crate::toolbox::CounterOp::Distribute { kind, .. } => {
+                            swap_counter_kind(kind);
+                        }
+                        crate::toolbox::CounterOp::Remove { kind: Some(k), .. }
+                        | crate::toolbox::CounterOp::RemoveExact { kind: Some(k), .. }
+                        | crate::toolbox::CounterOp::Clear { kind: Some(k) }
+                        | crate::toolbox::CounterOp::Double { kind: Some(k) }
+                        | crate::toolbox::CounterOp::Move { kind: Some(k), .. } => {
+                            swap_counter_kind(k);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            crate::program::Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    swap_plus_minus_in_body(branch);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn adjust_number_in_body(body: &mut crate::program::ExecutableBody, delta: i64) {
+    for instr in &mut body.instructions {
+        match instr {
+            crate::program::Instruction::ApplyContinuous(spec) => match &mut spec.payload {
+                crate::toolbox::ContinuousPayload::ResolvedParts(parts) => {
+                    for part in &mut parts.0 {
+                        if let super::types::ResolvedPartSpec::ModifyPT(pt) = part {
+                            pt.power = adjust_rules_int(&pt.power, delta, true);
+                            pt.toughness = adjust_rules_int(&pt.toughness, delta, true);
+                        }
+                    }
+                }
+                crate::toolbox::ContinuousPayload::DynamicBoost {
+                    power, toughness, ..
+                } => {
+                    adjust_value_expr(power, delta, true);
+                    adjust_value_expr(toughness, delta, true);
+                }
+                _ => {}
+            },
+            crate::program::Instruction::MutateObject(spec) => {
+                if let crate::toolbox::ObjectMutation::Counters(
+                    crate::toolbox::CounterOp::Add { amount, .. }
+                    | crate::toolbox::CounterOp::AddBoundKind { amount, .. }
+                    | crate::toolbox::CounterOp::Remove { amount, .. }
+                    | crate::toolbox::CounterOp::RemoveExact { amount, .. }
+                    | crate::toolbox::CounterOp::Distribute { total: amount, .. },
+                ) = &mut spec.op
+                {
+                    adjust_value_expr(amount, delta, false);
+                }
+            }
+            crate::program::Instruction::DealDamage(spec) => {
+                if let crate::program::DamageAmountSpec::Expr(expr) = &mut spec.amount {
+                    adjust_value_expr(expr, delta, false);
+                }
+            }
+            crate::program::Instruction::DrawCards(spec) => {
+                adjust_value_expr(&mut spec.amount, delta, false);
+            }
+            crate::program::Instruction::AdjustLife(spec) => match &mut spec.op {
+                crate::toolbox::LifeOp::Gain(expr)
+                | crate::toolbox::LifeOp::Lose(expr)
+                | crate::toolbox::LifeOp::Set(expr) => {
+                    adjust_value_expr(expr, delta, false);
+                }
+                _ => {}
+            },
+            crate::program::Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    adjust_number_in_body(branch, delta);
+                }
+            }
+            _ => {}
         }
     }
 }

@@ -602,6 +602,14 @@ pub enum WordTextChange {
         to: crate::land::BasicLandType,
     },
     ReplaceTextBox(Box<TextBoxSnapshot>),
+    /// Append another object's text box (printed abilities & keywords) without erasing existing abilities (Unstable: Phoebe, Head of S.N.E.A.K.).
+    AddTextBox(Box<TextBoxSnapshot>),
+    /// Swap all `+` and `-` signs in P/T modifiers, +/- counters, and loyalty costs (Unhinged: Magical Hacker).
+    SwapPlusMinus,
+    /// Add or subtract `delta` from numbers/number words in the object's text (Unstable: More or Less).
+    AdjustNumber {
+        delta: i8,
+    },
 }
 /// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -613,6 +621,13 @@ pub enum WordTextChangeSpec {
     BasicLandType {
         from: crate::toolbox::BindingId,
         to: crate::toolbox::BindingId,
+    },
+    /// Swap all `+` and `-` signs in the target spell or permanent's text.
+    SwapPlusMinus,
+    /// Add or subtract `magnitude` (sign chosen by `delta_binding`) from a number on the target spell or permanent.
+    AdjustNumber {
+        delta_binding: crate::toolbox::BindingId,
+        magnitude: i8,
     },
 }
 /// Layer 6 removal of the admitted printed ability families (CR 613.1f).
@@ -3261,6 +3276,27 @@ impl ResolvedPartsSpec {
                                     from: read_basic_land(from)?,
                                     to: read_basic_land(to)?,
                                 }
+                            }
+                            WordTextChangeSpec::SwapPlusMinus => WordTextChange::SwapPlusMinus,
+                            WordTextChangeSpec::AdjustNumber {
+                                delta_binding,
+                                magnitude,
+                            } => {
+                                let mag = magnitude.unsigned_abs().min(127) as i8;
+                                let delta = match env.get(delta_binding) {
+                                    Some(crate::toolbox::ExecValue::Int(n)) => {
+                                        let zero = spellwake_contracts::RulesInteger::from(0);
+                                        if *n < zero {
+                                            -(zero.minus(n).to_usize().unwrap_or(1).min(127) as i8)
+                                        } else {
+                                            n.to_usize().unwrap_or(1).min(127) as i8
+                                        }
+                                    }
+                                    Some(crate::toolbox::ExecValue::OptionIndex(0)) => mag,
+                                    Some(crate::toolbox::ExecValue::OptionIndex(1)) => -mag,
+                                    _ => mag,
+                                };
+                                WordTextChange::AdjustNumber { delta }
                             }
                         };
                         ResolvedPart::WordTextChange(change)
