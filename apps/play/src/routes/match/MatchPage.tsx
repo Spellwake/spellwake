@@ -1189,6 +1189,15 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     const mine =
       (obj.controllerSeatId ?? obj.ownerSeatId) === snapshot.viewerSeatId;
     if (!mine) return;
+    if (declaring || activeDecision) {
+      const manaAbilities = obj.abilities.filter(
+        (ab) => ab.kind === "mana" && !obj.tapped,
+      );
+      if (manaAbilities.length === 1) {
+        activateAbility(obj, manaAbilities[0]!);
+      }
+      return;
+    }
     const activatable = obj.abilities.filter(
       (ab) => isActivatableAbility(ab) && (ab.kind !== "mana" || !obj.tapped),
     );
@@ -1777,14 +1786,26 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                         key={`emblem:${idx}:${emblem.kind}`}
                         type="button"
                         className={s.zonePill}
-                        disabled={!activatable || !hasPriority || source.commandPending}
+                        disabled={
+                          !activatable ||
+                          !hasPriority ||
+                          source.commandPending ||
+                          Boolean(declaring) ||
+                          Boolean(activeDecision)
+                        }
                         title={
                           activatable
                             ? `Activate ${label}`
                             : label
                         }
                         onClick={() => {
-                          if (!activatable || !hasPriority || source.commandPending) {
+                          if (
+                            !activatable ||
+                            !hasPriority ||
+                            source.commandPending ||
+                            Boolean(declaring) ||
+                            Boolean(activeDecision)
+                          ) {
                             return;
                           }
                           setActionSheet({
