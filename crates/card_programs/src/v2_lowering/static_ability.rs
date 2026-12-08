@@ -6719,16 +6719,63 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::ChecklistObjective { name, .. } => push_static_ability(
-            program,
-            StaticContinuousAbility::Modifier {
-                id: ctx.alloc_static_id(),
-                rule: StaticModifierRule::ChecklistObjective {
-                    description: name.clone().into_boxed_str(),
+        v2::StaticAbility::ChecklistObjective { name, condition } => {
+            let objective_index = u8::try_from(
+                program
+                    .triggered
+                    .iter()
+                    .filter(|t| {
+                        t.body.instructions.iter().any(|ins| {
+                            matches!(
+                                ins,
+                                Instruction::MutateObject(spec)
+                                    if matches!(
+                                        spec.op,
+                                        ObjectMutation::StateMarker(
+                                            spellwake_engine::toolbox::ObjectStateMarkerOp::CompleteChecklistObjective { .. }
+                                        )
+                                    )
+                            )
+                        })
+                    })
+                    .count(),
+            )
+            .unwrap_or(u8::MAX);
+            let trig_spec = v2::TriggerSpec {
+                events: vec![condition.as_ref().clone()],
+                intervening_if: None,
+            };
+            let (specs, grouping, _intervening) =
+                super::trigger::lower_trigger_events(&trig_spec, ctx)?;
+            for spec in specs {
+                program.triggered.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: spec,
+                    grouping,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                            ObjectQuery::Source,
+                            ObjectMutation::StateMarker(
+                                spellwake_engine::toolbox::ObjectStateMarkerOp::CompleteChecklistObjective {
+                                    objective_index,
+                                },
+                            ),
+                        )))],
+                    ),
+                });
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ChecklistObjective {
+                        description: name.clone().into_boxed_str(),
+                    },
                 },
-            },
-            None,
-        ),
+                None,
+            )
+        }
         v2::StaticAbility::AsEntersChooseConsonantExcluding { .. } => {
             let slot = ctx.alloc_binding()?;
             let ins = vec![Instruction::PromptChoice(Box::new(
@@ -6795,8 +6842,8 @@ pub(crate) fn lower_static_into_program(
             max_letters,
         } => {
             let slot = ctx.alloc_binding()?;
-            let ins = vec![Instruction::PromptChoice(Box::new(
-                spellwake_engine::toolbox::PromptChoiceSpec {
+            let ins = vec![
+                Instruction::PromptChoice(Box::new(spellwake_engine::toolbox::PromptChoiceSpec {
                     chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
                         ResolvingPlayer::Controller,
                     ),
@@ -6809,8 +6856,16 @@ pub(crate) fn lower_static_into_program(
                     tag_partition: None,
                     auto_resolve_trivial: false,
                     option_branches: Vec::new(),
-                },
-            ))];
+                })),
+                Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Source,
+                    ObjectMutation::StateMarker(
+                        spellwake_engine::toolbox::ObjectStateMarkerOp::RecordNotedWord {
+                            text_binding: slot,
+                        },
+                    ),
+                ))),
+            ];
             super::replacement::append_as_enters_instructions(program, ins)
         }
         v2::StaticAbility::EntersSecretChoiceMatch { .. } => {

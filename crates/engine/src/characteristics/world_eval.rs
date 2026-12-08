@@ -776,7 +776,8 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
         | ConditionExpr::HasTag { .. }
         | ConditionExpr::EachCouldExchangeBlockers { .. }
         | ConditionExpr::SpellWouldDestroy { .. }
-        | ConditionExpr::AllShareCardType { .. } => false,
+        | ConditionExpr::AllShareCardType { .. }
+        | ConditionExpr::AnyObjectHasActivatedAbility { .. } => false,
     }
 }
 

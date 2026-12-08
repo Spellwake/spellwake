@@ -3926,6 +3926,80 @@ impl EffectWindow {
             self.characteristics.combined_permanents.remove(&object);
         }
     }
+    /// Inspect the side assignment (`false` = left, `true` = right) for `(source, creature)` (`Problematic Volcano`).
+    #[must_use]
+    pub fn volcano_side_for(&self, source: ObjectId, creature: ObjectId) -> Option<bool> {
+        self.characteristics
+            .volcano_side_by_source
+            .get(&(source, creature))
+            .copied()
+    }
+    /// Inspect the split sub-libraries for `seat` (`Split Screen`).
+    #[must_use]
+    pub fn split_libraries_for(&self, seat: SeatId) -> Option<&[Vec<ObjectId>]> {
+        self.characteristics
+            .ext
+            .split_libraries
+            .get(&seat)
+            .map(Vec::as_slice)
+    }
+    /// Inspect additional simultaneous zones occupied by `object` until end of turn (`Masterful Ninja`).
+    #[must_use]
+    pub fn simultaneous_zones_for(&self, object: ObjectId) -> &[crate::program::ZoneKind] {
+        self.characteristics
+            .ext
+            .simultaneous_zones
+            .get(&object)
+            .map_or(&[], Vec::as_slice)
+    }
+    /// Inspect the number of deleted leading letters for `object` until end of turn (`Stet, Draconic Proofreader`).
+    #[must_use]
+    pub fn deleted_first_letter_count(&self, object: ObjectId) -> u8 {
+        self.characteristics
+            .ext
+            .deleted_first_letter_counts
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+    /// Inspect the number of deleted leading letters for `seat` until end of turn (`Stet, Draconic Proofreader`).
+    #[must_use]
+    pub fn player_deleted_first_letter_count(&self, seat: SeatId) -> u8 {
+        self.characteristics
+            .ext
+            .player_deleted_first_letter_counts
+            .get(&seat)
+            .copied()
+            .unwrap_or(0)
+    }
+    /// Inspect the noted word and guessed letters for `object` (`Hangman`).
+    #[must_use]
+    pub fn noted_word_for(&self, object: ObjectId) -> Option<(&str, &BTreeSet<char>)> {
+        self.characteristics
+            .ext
+            .noted_words
+            .get(&object)
+            .map(|(w, g)| (w.as_str(), g))
+    }
+    /// Inspect active text-number adjustments for `object` (`Truss, Chief Engineer`).
+    #[must_use]
+    pub fn text_number_adjustments_for(&self, object: ObjectId) -> &[(String, i64, u32)] {
+        self.characteristics
+            .ext
+            .text_number_adjustments
+            .get(&object)
+            .map_or(&[], Vec::as_slice)
+    }
+    /// Inspect the most recent die roll result in the game (`Scooch`).
+    #[must_use]
+    pub fn last_die_roll_result(&self) -> Option<u16> {
+        self.characteristics.ext.last_die_roll_result
+    }
+    /// Whether `card` has been permanently removed from the match (`Jester's Sombrero`).
+    #[must_use]
+    pub fn is_removed_from_match(&self, card: CardId) -> bool {
+        self.characteristics.ext.removed_from_match.contains(&card)
+    }
     /// Record that `source` put `object` onto the battlefield this turn (`Ordinary Pony`).
     pub fn record_put_onto_battlefield_by_source_this_turn(
         &mut self,
@@ -6830,6 +6904,26 @@ impl EffectWindow {
         next.characteristics.object_damage_taken_this_turn.clear();
         if let Some(pairs) = &mut next.characteristics.creature_damage_pairs {
             pairs.clear();
+        }
+        // Return any battlefield permanents that were simultaneously in Hand until end of turn
+        // (`Masterful Ninja`) back to their owner's hand before clearing turn state.
+        let sim_return_to_hand: Vec<(ObjectId, ObjectDestination)> = next
+            .characteristics
+            .ext
+            .simultaneous_zones
+            .iter()
+            .filter(|(oid, zones)| {
+                zones.contains(&crate::program::ZoneKind::Hand)
+                    && next
+                        .window
+                        .cards()
+                        .get(**oid)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+            })
+            .map(|(oid, _)| (*oid, ObjectDestination::Hand))
+            .collect();
+        if !sim_return_to_hand.is_empty() {
+            let _ = next.move_zone_op_batch(&sim_return_to_hand);
         }
         next.characteristics.clear_extra_turn_history();
         next.window.reset_turn_stack_peak();
@@ -19690,6 +19784,15 @@ impl EffectWindow {
                                 .and_then(ObjectCharacteristics::damage_recipient)
                                 .is_some()
                     }
+                    TargetRef::Stack(_) => false,
+                },
+                AnyTargetKind::PermanentOrPlayer => match target {
+                    TargetRef::Player(player) => self.window.participants().contains(&player),
+                    TargetRef::Object(id) => self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield),
                     TargetRef::Stack(_) => false,
                 },
                 AnyTargetKind::CreatureOrPlayer => match target {

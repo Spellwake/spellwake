@@ -3463,8 +3463,7 @@ fn lower_effect_wave5_round3(
             Ok(())
         }
 
-        // All other complex wave5 variants stay strictly fail-closed until dedicated engine
-        // primitives exist (zero semantic proxies, zero write-only state tracks).
-        _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+        // Round 4 Lane 3 Batch C fallback.
+        _ => super::wave5_r4_c::lower_wave5_r4_c_effect(eff, acc, ctx),
     }
 }

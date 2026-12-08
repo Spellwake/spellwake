@@ -1519,7 +1519,7 @@ fn try_lower_stack_copy(
     };
     let is_stack_subject = match subject {
         v2::SubjectRef::TargetObject { filter, .. } => is_stack_only_filter(filter),
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => true,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::ThisAbility) => true,
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject | v2::AnaphoraRef::It)
             if ctx.has_spell_target
                 || (acc.target_set
@@ -1847,6 +1847,15 @@ fn try_lower_stack_copy(
                 StackCopyTarget::ResolvingSpell,
                 amount,
                 true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThisAbility) => {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            Ok(Some(StackOpSpec::copy_stack_for(
+                StackCopyTarget::ResolvingSpell,
+                amount,
+                false,
                 copy_controller,
             )))
         }
@@ -3198,7 +3207,102 @@ fn build_predefined_token_program(
         }
         v2::PredefinedToken::QuestingRole => build_role_token_program(kind),
         v2::PredefinedToken::LorthosTheTidemaker => {
-            Err(LoweringError::Unsupported("v2:wave6:token:deep-dish-pizza"))
+            let mut creature_subtypes = BTreeSet::new();
+            if let Some(id) = vocab.resolve_label("Octopus") {
+                creature_subtypes.insert(id);
+            }
+            let mut casting_cost = ManaCost::generic(RulesInteger::from(5));
+            casting_cost
+                .required
+                .insert(ManaType::Blue, RulesInteger::from(3));
+            let mut p = Program::new(
+                BTreeSet::from([CardType::Creature]),
+                creature_subtypes,
+                BTreeSet::new(),
+                ProgramKind::Permanent(PermanentDefinition {
+                    as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
+                    entry_tap: None,
+                    attachment: None,
+                    printed_pt: Some(PrintedPowerToughness::from(PowerToughness {
+                        power: RulesInteger::from(8),
+                        toughness: RulesInteger::from(8),
+                    })),
+                    casting_cost: Some(casting_cost),
+                }),
+            );
+            p.supertypes
+                .insert(spellwake_engine::program::Supertype::Legendary);
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Blue]));
+            // Whenever Lorthos, the Tidemaker attacks, you may pay {8}. If you do, tap up to eight
+            // target permanents. Those permanents don't untap during their controllers' next untap steps.
+            let targets_slot = spellwake_engine::toolbox::BindingId(0);
+            let attack_body = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::Controller,
+                            ManaCost::generic(RulesInteger::from(8)),
+                            EngineValueExpr::literal(0),
+                            1,
+                            4,
+                        ),
+                    )),
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec {
+                            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                                query: ObjectQuery::zone(
+                                    QueryZone::Battlefield,
+                                    EngineObjectFilter::any(),
+                                ),
+                                min: Box::new(EngineValueExpr::literal(0)),
+                                max: Box::new(EngineValueExpr::literal(8)),
+                                constraint: None,
+                                max_total_power: None,
+                                min_total_power: None,
+                                hidden: false,
+                                append_bindings: false,
+                            },
+                            category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                            bind_to: targets_slot,
+                            bind_unchosen: None,
+                            tag_partition: None,
+                            auto_resolve_trivial: false,
+                            option_branches: Vec::new(),
+                        },
+                    )),
+                    Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Bound(targets_slot),
+                        EngineObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(
+                            true,
+                        )),
+                    ))),
+                    Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Bound(targets_slot),
+                        EngineObjectMutation::TapState(
+                            spellwake_engine::toolbox::TapStateOp::SkipNextUntap,
+                        ),
+                    ))),
+                ],
+            );
+            p.triggered.push(TriggeredAbility {
+                id: TriggeredAbilityId(1),
+                condition: TriggerSpec::new(TriggerEvent::Attacks {
+                    subject: EngineObjectFilter::self_object(),
+                    mode: spellwake_engine::program::AttackTriggerMode::Individual {
+                        capture_defender: false,
+                    },
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: attack_body,
+            });
+            let name = EnglishCardName::new("Lorthos, the Tidemaker".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
         }
     }
 }

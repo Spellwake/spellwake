@@ -1119,6 +1119,21 @@ pub enum PlayerMutation {
         source_object: Box<crate::toolbox::ObjectQuery>,
         chapter: u8,
     },
+    /// Delete the first letter of each selected player's name until end of turn (`Stet, Draconic Proofreader`).
+    DeleteFirstLetterOfName,
+    /// Shuffle each selected player's library and deal it round-robin into `count` sub-libraries (`Split Screen`).
+    SplitLibrary { count: u8 },
+    /// Clear split sub-libraries for each selected player and shuffle their library (`Split Screen`).
+    MergeLibraries,
+    /// Add `delta` (+1 or -1) to the most recent die roll result in resolution state (`Scooch`).
+    AdjustLastDieRoll { delta: i8 },
+    /// Conjure a copy of the card named in `card_name_binding` into exile and grant each selected
+    /// player permission to cast it for `duration` (spending mana of any type when `any_type_mana`) (`Discord, Lord of Disharmony`).
+    GrantCastCopyOfNamedCard {
+        card_name_binding: crate::toolbox::BindingId,
+        duration: crate::characteristics::ResolvedDuration,
+        any_type_mana: bool,
+    },
 }
 
 /// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
@@ -1204,7 +1219,12 @@ impl PlayerMutation {
             | Self::ChooseRandomCardName { .. }
             | Self::RemoveSourceEmblem
             | Self::CommitSubgameOutcome { .. }
-            | Self::CommitPhysicalFlip { .. } => false,
+            | Self::CommitPhysicalFlip { .. }
+            | Self::DeleteFirstLetterOfName
+            | Self::SplitLibrary { .. }
+            | Self::MergeLibraries
+            | Self::AdjustLastDieRoll { .. }
+            | Self::GrantCastCopyOfNamedCard { .. } => false,
             Self::StealPhaseNextTurn { target_player, .. } => target_player.uses_target(),
             Self::SacrificeRandomUntilLand
             | Self::ExileOnePerPlayerUntilSourceLeaves

@@ -430,6 +430,47 @@ pub enum ObjectStateMarkerOp {
     SwitchHandWithBattlefield {
         battlefield_object: Box<ObjectQuery>,
     },
+    /// Record a secretly noted word from `text_binding` on each selected object (`Hangman`).
+    RecordNotedWord { text_binding: BindingId },
+    /// Evaluate a word/letter guess in `guess_binding` by `guesser` against each selected object's
+    /// noted word, binding `ExecValue::Bool(correct)` into `result_binding` and emitting
+    /// `RulesOccurrence::NotedWordGuessed` when the word or all its letters have been guessed.
+    EvaluateNotedWordGuess {
+        guess_binding: BindingId,
+        guesser: Box<super::PlayerSelector>,
+        result_binding: BindingId,
+    },
+    /// Assign each selected creature to the left (`side_binding` option 0) or right (`side_binding`
+    /// option 1) of the resolving source permanent (`Problematic Volcano`).
+    AssignBattlefieldSide { side_binding: BindingId },
+    /// Mark checklist objective `objective_index` completed on each selected permanent and emit
+    /// `RulesOccurrence::ChecklistObjectiveCompleted` if newly completed (`Map to Lorthos's Temple`).
+    CompleteChecklistObjective { objective_index: u8 },
+    /// Sync the checked-off objective count state track on each selected permanent from its
+    /// distinct completed objectives (`Map to Lorthos's Temple`).
+    CheckOffCompletedObjective,
+    /// Permanently remove each selected card from the match (moving to Exile and recording its
+    /// `CardId` in `removed_from_match` so outside-the-game queries exclude it) (`Jester's Sombrero`).
+    RemoveFromMatch,
+    /// Combine the augment card(s) resolved by `augment_query` with each selected host permanent,
+    /// marking the host combined and applying the augment's power/toughness, subtypes, keywords,
+    /// and abilities (`Teacher's Pet`).
+    CombineWithHost { augment_query: Box<ObjectQuery> },
+    /// Delete the first letter of each selected permanent's name until end of turn (`Stet, Draconic Proofreader`).
+    DeleteFirstLetterOfName,
+    /// Move each selected object to the battlefield and mark it as simultaneously occupying
+    /// `extra_zones` for `duration` (`Masterful Ninja`).
+    EnterSimultaneousZones {
+        extra_zones: Vec<crate::program::ZoneKind>,
+        duration: crate::characteristics::ResolvedDuration,
+    },
+    /// Record an active text-number adjustment on each selected object until end of turn (`Truss, Chief Engineer`).
+    RecordTextNumberAdjustment {
+        delta: Box<ValueExpr>,
+        subtract_binding: BindingId,
+        label_binding: BindingId,
+        min_value: u32,
+    },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -580,7 +621,25 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,
             }) => battlefield_object.uses_target(),
-            Self::StateMarker(ObjectStateMarkerOp::StoreDieResult { .. }) => false,
+            Self::StateMarker(ObjectStateMarkerOp::EvaluateNotedWordGuess { guesser, .. }) => {
+                guesser.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { augment_query }) => {
+                augment_query.uses_target()
+            }
+            Self::StateMarker(ObjectStateMarkerOp::RecordTextNumberAdjustment {
+                delta, ..
+            }) => delta.uses_target(),
+            Self::StateMarker(
+                ObjectStateMarkerOp::StoreDieResult { .. }
+                | ObjectStateMarkerOp::RecordNotedWord { .. }
+                | ObjectStateMarkerOp::AssignBattlefieldSide { .. }
+                | ObjectStateMarkerOp::CompleteChecklistObjective { .. }
+                | ObjectStateMarkerOp::CheckOffCompletedObjective
+                | ObjectStateMarkerOp::RemoveFromMatch
+                | ObjectStateMarkerOp::DeleteFirstLetterOfName
+                | ObjectStateMarkerOp::EnterSimultaneousZones { .. },
+            ) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(
                 ControlOp::Exchange { other } | ControlOp::ExchangeOwnership { other },
@@ -744,6 +803,24 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs { reference }) => {
                 reference.validate_vocabulary(vocabulary)
             }
+            Self::StateMarker(ObjectStateMarkerOp::EvaluateNotedWordGuess { guesser, .. }) => {
+                guesser.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::CombineWithHost { augment_query }) => {
+                augment_query.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::RecordTextNumberAdjustment {
+                delta, ..
+            }) => delta.validate_vocabulary(vocabulary),
+            Self::StateMarker(
+                ObjectStateMarkerOp::RecordNotedWord { .. }
+                | ObjectStateMarkerOp::AssignBattlefieldSide { .. }
+                | ObjectStateMarkerOp::CompleteChecklistObjective { .. }
+                | ObjectStateMarkerOp::CheckOffCompletedObjective
+                | ObjectStateMarkerOp::RemoveFromMatch
+                | ObjectStateMarkerOp::DeleteFirstLetterOfName
+                | ObjectStateMarkerOp::EnterSimultaneousZones { .. },
+            ) => Ok(()),
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }

@@ -9618,7 +9618,8 @@ fn is_supported_inline_condition_with(
         | Ce::PlayerCount { .. }
         | Ce::EachCouldExchangeBlockers { .. }
         | Ce::SpellWouldDestroy { .. }
-        | Ce::AllShareCardType { .. } => false,
+        | Ce::AllShareCardType { .. }
+        | Ce::AnyObjectHasActivatedAbility { .. } => false,
     }
 }
 

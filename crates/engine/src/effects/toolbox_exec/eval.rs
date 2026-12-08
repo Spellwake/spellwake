@@ -1460,6 +1460,9 @@ impl EffectWindow {
                     .iter()
                     .filter(|obj| {
                         matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if seats.contains(&owner))
+                            && obj.card_id().is_none_or(|cid| {
+                                !self.characteristics.ext.removed_from_match.contains(&cid)
+                            })
                     })
                     .map(GameObject::id)
                     .collect())
@@ -1477,7 +1480,17 @@ impl EffectWindow {
                 Ok(cards
                     .iter()
                     .filter(|obj| {
-                        matches!(obj.zone(), ObjectZone::Hand(_)) && seats.contains(&obj.owner())
+                        (matches!(obj.zone(), ObjectZone::Hand(_))
+                            || (obj.zone() == ObjectZone::Battlefield
+                                && self
+                                    .characteristics
+                                    .ext
+                                    .simultaneous_zones
+                                    .get(&obj.id())
+                                    .is_some_and(|zs| {
+                                        zs.contains(&crate::program::ZoneKind::Hand)
+                                    })))
+                            && seats.contains(&obj.owner())
                     })
                     .map(GameObject::id)
                     .collect())
@@ -1486,7 +1499,19 @@ impl EffectWindow {
                 let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
                 let mut out = Vec::new();
                 for seat in seats {
-                    out.extend(cards.library(seat).iter().copied());
+                    if let Some(piles) = self.characteristics.ext.split_libraries.get(&seat) {
+                        let live: BTreeSet<ObjectId> =
+                            cards.library(seat).iter().copied().collect();
+                        for pile in piles {
+                            for &oid in pile {
+                                if live.contains(&oid) {
+                                    out.push(oid);
+                                }
+                            }
+                        }
+                    } else {
+                        out.extend(cards.library(seat).iter().copied());
+                    }
                 }
                 Ok(out)
             }
@@ -2946,6 +2971,24 @@ impl EffectWindow {
                     });
                 }
                 Ok(shared.is_some_and(|s| !s.is_empty()))
+            }
+            ConditionExpr::AnyObjectHasActivatedAbility { query, ability } => {
+                let resolved = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let evaluated = self.evaluated_characteristics()?;
+                let matches_ability = |a: &crate::activated::ActivatedAbility| {
+                    a.mana_cost == ability.mana_cost
+                        && a.source_cost == ability.source_cost
+                        && a.body == ability.body
+                };
+                Ok(resolved.into_iter().any(|id| {
+                    evaluated.get(id).is_some_and(|obj| {
+                        obj.printed_text
+                            .activated
+                            .iter()
+                            .any(|a| obj.abilities.activated.contains(&a.id) && matches_ability(a))
+                            || obj.granted_activated.values().any(matches_ability)
+                    })
+                }))
             }
             ConditionExpr::RoomDoorUnlocked(_)
             | ConditionExpr::ClassLevel { .. }

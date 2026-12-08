@@ -3385,7 +3385,17 @@ impl EffectWindow {
             ObjectMutation::StateMarker(
                 op @ (ObjectStateMarkerOp::ExileHaunting { .. }
                 | ObjectStateMarkerOp::StoreDieResult { .. }
-                | ObjectStateMarkerOp::SwitchHandWithBattlefield { .. }),
+                | ObjectStateMarkerOp::SwitchHandWithBattlefield { .. }
+                | ObjectStateMarkerOp::RecordNotedWord { .. }
+                | ObjectStateMarkerOp::EvaluateNotedWordGuess { .. }
+                | ObjectStateMarkerOp::AssignBattlefieldSide { .. }
+                | ObjectStateMarkerOp::CompleteChecklistObjective { .. }
+                | ObjectStateMarkerOp::CheckOffCompletedObjective
+                | ObjectStateMarkerOp::RemoveFromMatch
+                | ObjectStateMarkerOp::CombineWithHost { .. }
+                | ObjectStateMarkerOp::DeleteFirstLetterOfName
+                | ObjectStateMarkerOp::EnterSimultaneousZones { .. }
+                | ObjectStateMarkerOp::RecordTextNumberAdjustment { .. }),
             ) => {
                 succeeded = self.execute_mutate_object_wave5_r3(
                     ctx,
@@ -3613,7 +3623,419 @@ impl EffectWindow {
                     succeeded = !mutated.is_empty();
                 }
             }
-            _ => unreachable!("dispatched only for wave5 round3 ObjectStateMarkerOp variants"),
+            ObjectStateMarkerOp::RecordNotedWord { text_binding } => {
+                let noted = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.text(*text_binding))
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !noted.is_empty() {
+                    for id in selected {
+                        self.characteristics
+                            .ext
+                            .noted_words
+                            .insert(id, (noted.clone(), BTreeSet::new()));
+                        mutated.push(id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
+            ObjectStateMarkerOp::EvaluateNotedWordGuess {
+                guess_binding,
+                guesser,
+                result_binding,
+            } => {
+                let guess = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.text(*guess_binding))
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let guesser_seat = self
+                    .eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        guesser,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(controller);
+                let mut any_correct = false;
+                let mut solved_ids = Vec::new();
+                for id in selected {
+                    if let Some((word, guessed_letters)) =
+                        self.characteristics.ext.noted_words.get_mut(&id)
+                    {
+                        let chars: Vec<char> = guess.chars().collect();
+                        let (correct, solved) = if chars.len() == 1 && chars[0].is_alphabetic() {
+                            let ch = chars[0];
+                            let is_new = guessed_letters.insert(ch);
+                            let in_word = is_new && word.chars().any(|w| w == ch);
+                            let all_guessed = word
+                                .chars()
+                                .filter(|w| w.is_alphabetic())
+                                .all(|w| guessed_letters.contains(&w));
+                            (in_word, in_word && all_guessed)
+                        } else if !guess.is_empty() {
+                            let matched = guess == *word;
+                            (matched, matched)
+                        } else {
+                            (false, false)
+                        };
+                        if correct {
+                            any_correct = true;
+                        }
+                        if solved {
+                            solved_ids.push(id);
+                        }
+                        mutated.push(id);
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env.bind(
+                        *result_binding,
+                        crate::toolbox::ExecValue::Bool(any_correct),
+                    );
+                }
+                if !solved_ids.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let occs: Vec<RulesOccurrence> = solved_ids
+                        .iter()
+                        .map(|&src| RulesOccurrence::NotedWordGuessed {
+                            source: src,
+                            player: guesser_seat,
+                        })
+                        .collect();
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| Ok(occs.clone()),
+                    )?;
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::AssignBattlefieldSide { side_binding } => {
+                let source_id = match entry.kind() {
+                    StackKind::ActivatedAbility { source, .. }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                if let Some(source_id) = source_id {
+                    let is_right = self
+                        .resolution_cursor()
+                        .and_then(|c| c.env.option_index(*side_binding))
+                        .is_some_and(|opt| opt == 1);
+                    for id in selected {
+                        self.characteristics
+                            .volcano_side_by_source
+                            .insert((source_id, id), is_right);
+                        mutated.push(id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
+            ObjectStateMarkerOp::CompleteChecklistObjective { objective_index } => {
+                let mut newly_completed = Vec::new();
+                for id in selected {
+                    let set = self
+                        .characteristics
+                        .ext
+                        .completed_checklist_objectives
+                        .entry(id)
+                        .or_default();
+                    if set.insert(*objective_index) {
+                        newly_completed.push(id);
+                    }
+                    mutated.push(id);
+                }
+                if !newly_completed.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let occs: Vec<RulesOccurrence> = newly_completed
+                        .iter()
+                        .map(|&src| RulesOccurrence::ChecklistObjectiveCompleted {
+                            source: src,
+                            player: controller,
+                            objective_index: *objective_index,
+                        })
+                        .collect();
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| Ok(occs.clone()),
+                    )?;
+                }
+                succeeded = !newly_completed.is_empty();
+            }
+            ObjectStateMarkerOp::CheckOffCompletedObjective => {
+                for id in selected {
+                    let count = self
+                        .characteristics
+                        .ext
+                        .completed_checklist_objectives
+                        .get(&id)
+                        .map_or(0, BTreeSet::len);
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Object(
+                            id,
+                            "v2:checklist_checked_count".to_owned(),
+                        ),
+                        crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(count)),
+                    );
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::RemoveFromMatch => {
+                let mut to_exile = Vec::new();
+                for id in selected {
+                    if let Some(obj) = self.window.cards().get(id) {
+                        if let Some(cid) = obj.card_id() {
+                            self.characteristics.ext.removed_from_match.insert(cid);
+                        }
+                        to_exile.push((id, ObjectDestination::Exile));
+                    }
+                }
+                if !to_exile.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&to_exile)?;
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        crate::occurrence::ZoneReason::ExiledByEffect,
+                        ctx.append,
+                    )?;
+                    for m in movements {
+                        mutated.push(m.after.id());
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
+            ObjectStateMarkerOp::CombineWithHost { augment_query } => {
+                let augment_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    augment_query,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&host_id) = selected.first()
+                    && !augment_ids.is_empty()
+                {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.characteristics.combined_permanents.insert(host_id);
+                    let mut parts = Vec::new();
+                    let mut extra_power = RulesInteger::from(0);
+                    let mut extra_toughness = RulesInteger::from(0);
+                    let mut extra_keywords = BTreeSet::new();
+                    let mut extra_subtypes = BTreeSet::new();
+                    let mut extra_activated = Vec::new();
+                    let mut extra_triggered = Vec::new();
+                    let mut to_exile = Vec::new();
+                    for &aug_id in &augment_ids {
+                        if let Some(aug_obj) = evaluated.get(aug_id) {
+                            if let Some(pt) = &aug_obj.power_toughness {
+                                extra_power = extra_power.plus(&pt.derived.power);
+                                extra_toughness = extra_toughness.plus(&pt.derived.toughness);
+                            }
+                            extra_keywords.extend(aug_obj.keywords.iter().copied());
+                            extra_subtypes
+                                .extend(aug_obj.current_creature_subtypes.iter().copied());
+                        }
+                        if let Some(prog) = self.copiable_program(aug_id) {
+                            if evaluated.get(aug_id).is_none() {
+                                if let Some(pt) =
+                                    prog.permanent().and_then(|p| p.printed_pt.as_ref())
+                                {
+                                    if let crate::characteristics::PrintedStat::Number(p) =
+                                        &pt.power
+                                    {
+                                        extra_power = extra_power.plus(p);
+                                    }
+                                    if let crate::characteristics::PrintedStat::Number(t) =
+                                        &pt.toughness
+                                    {
+                                        extra_toughness = extra_toughness.plus(t);
+                                    }
+                                }
+                                extra_keywords.extend(prog.printed_keywords.iter().copied());
+                                extra_subtypes.extend(prog.creature_subtypes.iter().copied());
+                            }
+                            for mut ab in prog.activated.clone() {
+                                ab.id = crate::activated::ActivatedAbilityId(0);
+                                extra_activated.push(ab);
+                            }
+                            extra_triggered.extend(prog.triggered.iter().cloned());
+                        }
+                        if self.window.cards().get(aug_id).is_some() {
+                            to_exile.push((aug_id, ObjectDestination::Exile));
+                        }
+                    }
+                    if !to_exile.is_empty()
+                        && let Ok(movements) = self.move_zone_op_batch(&to_exile)
+                    {
+                        for m in movements {
+                            self.characteristics
+                                .linked_exiles
+                                .entry(host_id)
+                                .or_default()
+                                .push(m.after.id());
+                        }
+                    }
+                    if extra_power != RulesInteger::from(0)
+                        || extra_toughness != RulesInteger::from(0)
+                    {
+                        parts.push(crate::characteristics::ResolvedPart::ModifyPT(
+                            crate::characteristics::PowerToughness {
+                                power: extra_power,
+                                toughness: extra_toughness,
+                            },
+                        ));
+                    }
+                    if !extra_keywords.is_empty() {
+                        parts.push(crate::characteristics::ResolvedPart::Abilities(
+                            crate::characteristics::AbilityChange::grant_keywords(extra_keywords),
+                        ));
+                    }
+                    if !extra_subtypes.is_empty() {
+                        parts.push(crate::characteristics::ResolvedPart::Type(
+                            crate::characteristics::TypeChange {
+                                land_subtypes: crate::characteristics::SubtypeOperation::Keep,
+                                supertypes: crate::characteristics::TypeOperation::Keep,
+                                types: crate::characteristics::TypeOperation::Keep,
+                                subtypes: crate::characteristics::SubtypeOperation::Add(
+                                    extra_subtypes,
+                                ),
+                            },
+                        ));
+                    }
+                    for ab in extra_activated {
+                        parts.push(crate::characteristics::ResolvedPart::GrantActivated(
+                            Box::new(ab),
+                        ));
+                    }
+                    for trig in extra_triggered {
+                        parts.push(crate::characteristics::ResolvedPart::GrantTrigger(
+                            Box::new(trig),
+                        ));
+                    }
+                    if !parts.is_empty() {
+                        let _ = self.characteristics.add_effect_for_objects(
+                            entry.id(),
+                            BTreeSet::from([host_id]),
+                            crate::characteristics::ResolvedParts(parts),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                        );
+                    }
+                    mutated.push(host_id);
+                    succeeded = true;
+                }
+            }
+            ObjectStateMarkerOp::DeleteFirstLetterOfName => {
+                for id in selected {
+                    let count = self
+                        .characteristics
+                        .ext
+                        .deleted_first_letter_counts
+                        .entry(id)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::EnterSimultaneousZones {
+                extra_zones,
+                duration: _,
+            } => {
+                let to_bf: Vec<(ObjectId, ObjectDestination)> = selected
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        self.window
+                            .cards()
+                            .get(*id)
+                            .is_some_and(|c| c.zone() != ObjectZone::Battlefield)
+                    })
+                    .map(|id| (id, ObjectDestination::Battlefield { controller }))
+                    .collect();
+                let mut active_ids = Vec::new();
+                if !to_bf.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&to_bf)?;
+                    for m in &movements {
+                        self.characteristics
+                            .register_battlefield_entry(m.after.id())?;
+                        active_ids.push(m.after.id());
+                    }
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        crate::occurrence::ZoneReason::HandToBattlefield,
+                        ctx.append,
+                    )?;
+                } else {
+                    active_ids.extend(selected.iter().copied());
+                }
+                for id in active_ids {
+                    let zone_list = self
+                        .characteristics
+                        .ext
+                        .simultaneous_zones
+                        .entry(id)
+                        .or_default();
+                    for &z in extra_zones {
+                        if !zone_list.contains(&z) {
+                            zone_list.push(z);
+                        }
+                    }
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            ObjectStateMarkerOp::RecordTextNumberAdjustment {
+                delta,
+                subtract_binding,
+                label_binding,
+                min_value,
+            } => {
+                let raw_delta = self.resolve_value_expr(controller, delta)?;
+                let abs_delta = i64::try_from(raw_delta.to_usize().unwrap_or(0)).unwrap_or(0);
+                let is_subtract = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.option_index(*subtract_binding))
+                    .is_some_and(|opt| opt == 1);
+                let signed = if is_subtract { -abs_delta } else { abs_delta };
+                let label = self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.text(*label_binding))
+                    .map(str::to_owned)
+                    .unwrap_or_default();
+                for id in selected {
+                    self.characteristics
+                        .ext
+                        .text_number_adjustments
+                        .entry(id)
+                        .or_default()
+                        .push((label.clone(), signed, *min_value));
+                    mutated.push(id);
+                }
+                succeeded = !mutated.is_empty();
+            }
+            _ => unreachable!("dispatched only for wave5 round3/4 ObjectStateMarkerOp variants"),
         }
         Ok(succeeded)
     }

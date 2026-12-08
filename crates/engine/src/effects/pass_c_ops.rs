@@ -2776,6 +2776,8 @@ impl EffectWindow {
                             self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
                         }
                         let total: i64 = rolls.iter().map(|&v| i64::from(v)).sum();
+                        self.characteristics.ext.last_die_roll_result =
+                            Some(u16::try_from(total.max(0)).unwrap_or(u16::MAX));
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.last_die_roll = Some(RulesInteger::from(total));
                             cur.results.reset_die_roll_state();
@@ -3929,6 +3931,9 @@ impl EffectWindow {
                                 matched_earlier_total,
                             ))),
                         );
+                        self.characteristics.ext.last_die_roll_result = final_result_int
+                            .to_usize()
+                            .and_then(|v| u16::try_from(v).ok());
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.reset_die_roll_state();
                             cur.results.last_die_rolls.clear();
@@ -4065,14 +4070,14 @@ impl EffectWindow {
                             });
                             self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
                         }
+                        let total_stored: i64 = rolls
+                            .iter()
+                            .fold(0i64, |acc, &v| acc.saturating_add(i64::from(v)));
+                        self.characteristics.ext.last_die_roll_result =
+                            Some(u16::try_from(total_stored.max(0)).unwrap_or(u16::MAX));
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.reset_die_roll_state();
-                            cur.results.last_die_roll = Some(
-                                rolls
-                                    .iter()
-                                    .fold(0i64, |acc, &v| acc.saturating_add(i64::from(v)))
-                                    .into(),
-                            );
+                            cur.results.last_die_roll = Some(total_stored.into());
                         }
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)

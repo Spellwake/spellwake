@@ -508,7 +508,8 @@ fn rewrite_condition_expr(
         }
         crate::toolbox::ConditionExpr::NonEmpty(q)
         | crate::toolbox::ConditionExpr::HasTag { query: q, .. }
-        | crate::toolbox::ConditionExpr::ObjectHasBoundCounterKind { query: q, .. } => {
+        | crate::toolbox::ConditionExpr::ObjectHasBoundCounterKind { query: q, .. }
+        | crate::toolbox::ConditionExpr::AnyObjectHasActivatedAbility { query: q, .. } => {
             rewrite_object_query(change, q);
         }
         crate::toolbox::ConditionExpr::AllMatch { query, filter, .. }

@@ -133,6 +133,12 @@ pub enum ConditionExpr {
     /// True when `subject` resolves to one or more objects and all of them share at least one
     /// standard MTG card type (CR 300.1, e.g. `All Good Things...`).
     AllShareCardType { subject: Box<ObjectQuery> },
+    /// True when at least one object resolved by `query` has an activated ability whose cost and
+    /// executable body match `ability` (`Oddric, Lunar Marquis`).
+    AnyObjectHasActivatedAbility {
+        query: Box<ObjectQuery>,
+        ability: Box<crate::activated::ActivatedAbility>,
+    },
 }
 
 impl ConditionExpr {
@@ -720,7 +726,8 @@ impl ConditionExpr {
             | Self::HasTag { query: q, .. }
             | Self::ObjectHasBoundCounterKind { query: q, .. }
             | Self::EachCouldExchangeBlockers { subject: q, .. }
-            | Self::AllShareCardType { subject: q } => q.uses_target(),
+            | Self::AllShareCardType { subject: q }
+            | Self::AnyObjectHasActivatedAbility { query: q, .. } => q.uses_target(),
             Self::AllMatch { query, filter, .. }
             | Self::AnyMatch { query, filter }
             | Self::SpellWouldDestroy {
@@ -775,7 +782,8 @@ impl ConditionExpr {
             | Self::HasTag { .. }
             | Self::EachCouldExchangeBlockers { .. }
             | Self::SpellWouldDestroy { .. }
-            | Self::AllShareCardType { .. } => true,
+            | Self::AllShareCardType { .. }
+            | Self::AnyObjectHasActivatedAbility { .. } => true,
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_source),
             Self::Not(c) => c.uses_source(),
             Self::TurnDamageSources {
@@ -814,7 +822,8 @@ impl ConditionExpr {
             | Self::HasTag { .. }
             | Self::EachCouldExchangeBlockers { .. }
             | Self::SpellWouldDestroy { .. }
-            | Self::AllShareCardType { .. } => false,
+            | Self::AllShareCardType { .. }
+            | Self::AnyObjectHasActivatedAbility { .. } => false,
             Self::And(cs) | Self::Or(cs) => cs.iter().all(Self::is_world_evaluable),
             Self::Not(c) => c.is_world_evaluable(),
             Self::TurnDamageSources {
@@ -1067,7 +1076,8 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_)
             | Self::EachCouldExchangeBlockers { .. }
-            | Self::AllShareCardType { .. } => {}
+            | Self::AllShareCardType { .. }
+            | Self::AnyObjectHasActivatedAbility { .. } => {}
             Self::TurnDamageSources { source_filter, .. }
             | Self::SpellWouldDestroy {
                 filter: source_filter,
@@ -1123,7 +1133,10 @@ impl ConditionExpr {
             | Self::HasTag { query: q, .. }
             | Self::ObjectHasBoundCounterKind { query: q, .. }
             | Self::EachCouldExchangeBlockers { subject: q, .. }
-            | Self::AllShareCardType { subject: q } => q.validate_vocabulary(vocabulary),
+            | Self::AllShareCardType { subject: q }
+            | Self::AnyObjectHasActivatedAbility { query: q, .. } => {
+                q.validate_vocabulary(vocabulary)
+            }
             Self::AllMatch { query, filter, .. }
             | Self::AnyMatch { query, filter }
             | Self::SpellWouldDestroy {
@@ -1216,7 +1229,8 @@ impl ConditionExpr {
             | Self::HasTag { .. }
             | Self::EachCouldExchangeBlockers { .. }
             | Self::SpellWouldDestroy { .. }
-            | Self::AllShareCardType { .. } => {
+            | Self::AllShareCardType { .. }
+            | Self::AnyObjectHasActivatedAbility { .. } => {
                 Err(CharacteristicDefinitionError::ContradictorySelector)
             }
             Self::TurnDamageSources { .. } => {
@@ -1281,7 +1295,8 @@ impl ConditionExpr {
             | Self::HasTag { .. }
             | Self::EachCouldExchangeBlockers { .. }
             | Self::SpellWouldDestroy { .. }
-            | Self::AllShareCardType { .. } => Err(DefinitionError::InvalidInstruction),
+            | Self::AllShareCardType { .. }
+            | Self::AnyObjectHasActivatedAbility { .. } => Err(DefinitionError::InvalidInstruction),
             Self::TurnDamageSources { .. } => {
                 if self.is_world_evaluable() {
                     Ok(())

@@ -5643,6 +5643,7 @@ fn lower_player_mutation_inner(
                     bind_to,
                 },
             ))));
+            ctx.bindings.last_random_card_name_binding = Some(bind_to);
             Ok(())
         }
         v2::PlayerMutation::TurnedToStone => {
