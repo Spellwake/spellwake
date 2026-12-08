@@ -942,7 +942,7 @@ fn assign_colored_pips(
     if remaining.is_empty() {
         return true;
     }
-    if *budget == 0 || taps.len() >= MAX_CAST_BATCH_TAPS {
+    if *budget == 0 {
         return false;
     }
     *budget -= 1;
@@ -977,6 +977,10 @@ fn assign_colored_pips(
             }
             return false;
         }
+    }
+
+    if taps.len() >= MAX_CAST_BATCH_TAPS {
+        return false;
     }
 
     // MRV: pick the pip position whose color has the fewest available distinct candidate sources.
@@ -1630,9 +1634,11 @@ fn is_castable_zone(zone: PlayerZoneKind, object: &PlayerObject, viewer: Uuid) -
         }
         PlayerZoneKind::Command => object.owner_seat_id == viewer,
         PlayerZoneKind::Library => object.may_play_from_library,
-        PlayerZoneKind::Battlefield | PlayerZoneKind::Stack | PlayerZoneKind::OutsideTheGame => {
-            false
-        }
+        PlayerZoneKind::Battlefield
+        | PlayerZoneKind::Stack
+        | PlayerZoneKind::OutsideTheGame
+        | PlayerZoneKind::Ante
+        | PlayerZoneKind::AbsolutelyRemoved => false,
     }
 }
 
@@ -1862,6 +1868,28 @@ fn probe_spell_object(
             )
         {
             return Some(spell);
+        }
+        for (idx, extra) in split.extra_faces.iter().enumerate() {
+            if let Ok(index) = u8::try_from(idx) {
+                let extra_cost = program_mana_cost(extra);
+                if let Some(plan) = solve_mana_plan(&extra_cost, snapshot, mana_sources)
+                    && let Some(spell) = probe_cast_with_resources_simple(
+                        scope,
+                        object,
+                        zone,
+                        &cost_text,
+                        &plan,
+                        Some(PlayerCastFace::SplitExtra { index }),
+                        false,
+                        None,
+                        false,
+                        &[],
+                        candidate_targets,
+                    )
+                {
+                    return Some(spell);
+                }
+            }
         }
     }
 
@@ -2789,6 +2817,29 @@ fn probe_hand_special_actions(
             }
         }
     }
+
+    // DiscardSpecialAction (CR 116.2 discard-from-hand special action, e.g. Circling Vultures)
+    if native_prog.is_some_and(|p| {
+        p.continuous
+            .iter()
+            .chain(&p.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                        rule: spellwake_engine::characteristics::StaticModifierRule::DiscardFromHandAnyTimeAsInstant,
+                        ..
+                    }
+                )
+            })
+    }) {
+        let candidates = [PlayerAction::DiscardSpecialAction {
+            source: object.handle.clone(),
+        }];
+        if !probe_candidates_no_taps(scope, &candidates).is_empty() {
+            special_actions.push(candidates[0].clone());
+        }
+    }
 }
 
 fn probe_turn_face_up(
@@ -3266,7 +3317,9 @@ fn collect_action_handles<'a>(action: &'a PlayerAction, out: &mut Vec<&'a Player
             out.push(source);
             out.push(ability);
         }
-        PlayerAction::PlayLand { source } | PlayerAction::PlayLandWithEntryColor { source, .. } => {
+        PlayerAction::PlayLand { source }
+        | PlayerAction::PlayLandWithEntryColor { source, .. }
+        | PlayerAction::DiscardSpecialAction { source } => {
             out.push(source);
         }
         PlayerAction::PlayLandWithEntryReveal { source, reveal } => {
