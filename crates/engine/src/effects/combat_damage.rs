@@ -972,6 +972,22 @@ impl EffectWindow {
             inputs,
             &mut journal,
         )?;
+        if self.pending_work.is_none() {
+            let completion = self.combat_damage_completion(position);
+            return Ok(RuleProgress::new(
+                self,
+                RuleResult::Complete {
+                    checks: CheckJournal::default(),
+                    completion: RuleCompletion::TurnWork(completion),
+                    journal,
+                    declarations: vec![],
+                    assignments: records,
+                    permanent_entry: None,
+                    draws: DrawJournal::default(),
+                },
+                append,
+            ));
+        }
         self.progress_rules(journal, vec![], records, DrawJournal::default(), append)
     }
 

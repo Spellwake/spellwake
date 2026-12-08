@@ -390,6 +390,13 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::AbilitySource)
                 }
             }
+            v2::AnaphoraRef::SecondPermanent => {
+                if let Some(slot) = ctx.bindings.second_permanent_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:object-stat-anaphora"))
+                }
+            }
             _ => Err(LoweringError::Unsupported("v2:value:object-stat-anaphora")),
         },
         v2::SubjectRef::Compound(_) if ctx.is_spell_body && ctx.has_revealed_cost_card => {
@@ -740,7 +747,8 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution
-                    | ObjectStatKind::MarkedDamage => ValueObjectRef::SacrificedPermanent,
+                    | ObjectStatKind::MarkedDamage
+                    | ObjectStatKind::DiceInStack => ValueObjectRef::SacrificedPermanent,
                     ObjectStatKind::Power
                     | ObjectStatKind::Toughness
                     | ObjectStatKind::BasePower
@@ -1136,7 +1144,10 @@ pub(crate) fn lower_value_expr(
                     factor: RulesInteger::from(i64::from(k)),
                 })
             } else {
-                Err(LoweringError::Unsupported("v2:value:non-const-mul"))
+                Ok(EngineValueExpr::Mul(
+                    Box::new(lower_value_expr(a, ctx)?),
+                    Box::new(lower_value_expr(b, ctx)?),
+                ))
             }
         }
         v2::ValueExpr::Div {
@@ -2850,22 +2861,93 @@ pub(crate) fn lower_value_expr(
                 else_value: Box::new(EngineValueExpr::literal(0)),
             })
         }
-        // Fail-closed: fractional quantities (`HalfUnits`, `Pi`, half-rounded height/shoe size)
-        // and unbuilt exotic value expressions MUST NOT be approximated as truncated integers.
+        v2::ValueExpr::Squared(inner) => {
+            let v = lower_value_expr(inner, ctx)?;
+            Ok(EngineValueExpr::Mul(Box::new(v.clone()), Box::new(v)))
+        }
+        v2::ValueExpr::ManaPaidForTax => Ok(EngineValueExpr::EventValue(
+            spellwake_engine::program::EventValueKind::ManaPaidForTax,
+        )),
+        v2::ValueExpr::PlayerHeightInFeet { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::HeightHalfFeet,
+                },
+            ))
+        }
+        v2::ValueExpr::PlayerAmericanShoeSize { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TabletopPlayerCount {
+                    player: rp,
+                    metric: spellwake_engine::program::TabletopPlayerMetric::ShoeSizeHalves,
+                },
+            ))
+        }
+        v2::ValueExpr::DiceInStack { target } => {
+            ctx.require_tabletop_honor_system()?;
+            let obj_ref = lower_value_object_ref(target, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::DiceInStack,
+            })
+        }
+        // Fail-closed: fractional quantities (`HalfUnits`, `Pi`) must only be lowered through
+        // fractional-aware consumers (`extract_half_units_expr`, `DamageAmountSpec::PiUnits`, etc.),
+        // never truncated to integers.
         v2::ValueExpr::FreshDieRoll { .. }
         | v2::ValueExpr::HalfUnits(_)
-        | v2::ValueExpr::ManaPaidForTax
         | v2::ValueExpr::CountInThatBand
         | v2::ValueExpr::Pi
-        | v2::ValueExpr::Squared(_)
         | v2::ValueExpr::LettersInSpelledWord
-        | v2::ValueExpr::PlayerHeightInFeet { .. }
-        | v2::ValueExpr::PlayerAmericanShoeSize { .. }
         | v2::ValueExpr::ChosenDieResult { .. }
-        | v2::ValueExpr::DiceInStack { .. }
         | v2::ValueExpr::DeckChoiceSlotCount(_) => {
             Err(LoweringError::Unsupported("v2:value:fresh-die-roll"))
         }
+    }
+}
+
+/// Extract an exact half-unit `EngineValueExpr` from a fractional `v2::ValueExpr`
+/// (`HalfUnits(h)` or `Mul(HalfUnits(h), expr)` / `Mul(expr, HalfUnits(h))`).
+/// Returns `None` if `expr` is not a half-unit expression.
+pub(crate) fn extract_half_units_expr(
+    expr: &v2::ValueExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<LowerResult<EngineValueExpr>> {
+    match expr {
+        v2::ValueExpr::HalfUnits(h) => Some(Ok(EngineValueExpr::literal(i64::from(*h)))),
+        v2::ValueExpr::Mul(a, b) => {
+            if let v2::ValueExpr::HalfUnits(h) = a.as_ref() {
+                Some(lower_value_expr(b, ctx).map(|inner| {
+                    if *h == 1 {
+                        inner
+                    } else {
+                        EngineValueExpr::Scale {
+                            expr: Box::new(inner),
+                            factor: RulesInteger::from(i64::from(*h)),
+                        }
+                    }
+                }))
+            } else if let v2::ValueExpr::HalfUnits(h) = b.as_ref() {
+                Some(lower_value_expr(a, ctx).map(|inner| {
+                    if *h == 1 {
+                        inner
+                    } else {
+                        EngineValueExpr::Scale {
+                            expr: Box::new(inner),
+                            factor: RulesInteger::from(i64::from(*h)),
+                        }
+                    }
+                }))
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
 }
 

@@ -1092,11 +1092,16 @@ pub(crate) fn lower_counter_kind(kind: &v2::CounterKind) -> LowerResult<EngineCo
             toughness: *toughness,
         }),
         v2::CounterKind::Any => Err(LoweringError::Unsupported("v2:counter:unspecified-any")),
-        v2::CounterKind::Acorn
-        | v2::CounterKind::Chosen
-        | v2::CounterKind::ReferencedByObject
-        | v2::CounterKind::BasePower(_)
-        | v2::CounterKind::BaseToughness(_) => Err(LoweringError::Unsupported("v2:counter:un-set")),
+        v2::CounterKind::Acorn => Ok(EngineCounterKind::Acorn),
+        v2::CounterKind::BasePower(n) => i8::try_from(*n)
+            .map(EngineCounterKind::BasePower)
+            .map_err(|_| LoweringError::Unsupported("v2:counter:un-set")),
+        v2::CounterKind::BaseToughness(n) => i8::try_from(*n)
+            .map(EngineCounterKind::BaseToughness)
+            .map_err(|_| LoweringError::Unsupported("v2:counter:un-set")),
+        v2::CounterKind::Chosen | v2::CounterKind::ReferencedByObject => {
+            Err(LoweringError::Unsupported("v2:counter:un-set"))
+        }
         v2::CounterKind::Named(name) => lower_named_counter_kind(name),
     }
 }
@@ -2219,9 +2224,21 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         v2::Duration::UntilAPlayerPlaneswalks => Ok(ResolvedDuration::WhileBound(
             spellwake_engine::characteristics::ResolvedBoundDuration::UntilAPlayerPlaneswalks,
         )),
-        v2::Duration::Perpetually | v2::Duration::NextTimeCast { .. } => {
-            Err(LoweringError::Unsupported("v2:duration:perpetually"))
-        }
+        v2::Duration::Perpetually => Ok(ResolvedDuration::Perpetually),
+        v2::Duration::NextTimeCast { .. } => Ok(ResolvedDuration::WhileBound(
+            spellwake_engine::characteristics::ResolvedBoundDuration::UntilNextCast,
+        )),
+        v2::Duration::ForTheRestOfTheMainGame => Ok(ResolvedDuration::RestOfGame),
+        v2::Duration::UntilSourceUnattached => Ok(ResolvedDuration::WhileBound(
+            spellwake_engine::characteristics::ResolvedBoundDuration::WhileSourceAttached {
+                source: None,
+            },
+        )),
+        v2::Duration::UntilSourceLeavesOrRansomPaid => Ok(ResolvedDuration::WhileBound(
+            spellwake_engine::characteristics::ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid {
+                source: None,
+            },
+        )),
         v2::Duration::UntilTurnedFaceDown(_)
         | v2::Duration::UntilPlayerCastsSpell { .. }
         | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
@@ -2230,10 +2247,7 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         | v2::Duration::DuringNextCombatOf(_)
         | v2::Duration::DuringAnyTurnWhenCondition(_)
         | v2::Duration::WhileRemainsOnTopOfLibrary(_)
-        | v2::Duration::RestOfDraftRound
-        | v2::Duration::ForTheRestOfTheMainGame
-        | v2::Duration::UntilSourceLeavesOrRansomPaid
-        | v2::Duration::UntilSourceUnattached => {
+        | v2::Duration::RestOfDraftRound => {
             Err(LoweringError::Unsupported("v2:stage4c:duration"))
         }
     }
@@ -3889,14 +3903,13 @@ pub(crate) fn lower_zone_ref(
                 Err(LoweringError::Unsupported("v2:zone:scoped-command"))
             }
         },
-        v2::ZoneKind::OutsideTheGame => Ok(QueryZone::OutsideTheGame(Box::new(
-            lower_zone_owner_selector(zone.owner, acc, ctx)?,
-        ))),
+        v2::ZoneKind::OutsideTheGame | v2::ZoneKind::Sideboard => Ok(QueryZone::OutsideTheGame(
+            Box::new(lower_zone_owner_selector(zone.owner, acc, ctx)?),
+        )),
         v2::ZoneKind::Ante => Ok(QueryZone::Ante),
         v2::ZoneKind::PlanarDeck
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack
-        | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
         | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
@@ -4042,14 +4055,13 @@ pub(crate) fn lower_world_query_zone(
                 Err(LoweringError::Unsupported("v2:zone:scoped-command"))
             }
         },
-        v2::ZoneKind::OutsideTheGame => {
+        v2::ZoneKind::OutsideTheGame | v2::ZoneKind::Sideboard => {
             Ok(QueryZone::OutsideTheGame(Box::new(owner_sel(zone.owner)?)))
         }
         v2::ZoneKind::Ante => Ok(QueryZone::Ante),
         v2::ZoneKind::PlanarDeck
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack
-        | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
         | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
@@ -4124,7 +4136,15 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             | v2::ZoneOwner::EachPlayer => Ok(ValueZone::Exile(None)),
             other => Ok(ValueZone::Exile(Some(single_owner(other)?))),
         },
-        v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => {
+        v2::ZoneKind::Stack => Ok(ValueZone::Stack),
+        v2::ZoneKind::CommandZone => match zone.owner {
+            v2::ZoneOwner::Default
+            | v2::ZoneOwner::Any
+            | v2::ZoneOwner::All
+            | v2::ZoneOwner::EachPlayer => Ok(ValueZone::Command(None)),
+            other => Ok(ValueZone::Command(Some(single_owner(other)?))),
+        },
+        v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:value-zone:unsupported-zone"))
         }
         v2::ZoneKind::PlanarDeck
@@ -4470,6 +4490,9 @@ pub(crate) fn lower_zone_dest(
         }
         v2::ZoneKind::CommandZone => Ok(EngineZoneDest::Command),
         v2::ZoneKind::Ante => Ok(EngineZoneDest::Ante),
+        v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever => {
+            Ok(EngineZoneDest::AbsolutelyRemovedFromTheFreakingGameForever)
+        }
         v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:zone-dest:stack")),
         v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:zone-dest:outside-the-game"))
@@ -4480,7 +4503,6 @@ pub(crate) fn lower_zone_dest(
         | v2::ZoneKind::Sideboard
         | v2::ZoneKind::Program
         | v2::ZoneKind::EnchantedZone
-        | v2::ZoneKind::AbsolutelyRemovedFromTheFreakingGameForever
         | v2::ZoneKind::WhammyDeck => Err(LoweringError::Unsupported("v2:stage4c:zone-dest")),
     }
 }
@@ -7938,6 +7960,13 @@ pub(crate) fn is_multi_player_optional_actor(actor: v2::PlayerRef) -> bool {
             }
             | v2::PlayerRef::ThosePlayers
             | v2::PlayerRef::ThoseOpponents
+            | v2::PlayerRef::YourTeam
+            | v2::PlayerRef::SubgameWinner
+            | v2::PlayerRef::EachSubgameNonWinner
+            | v2::PlayerRef::UnGamePlayer {
+                targeted: false,
+                ..
+            }
     )
 }
 

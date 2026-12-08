@@ -4473,6 +4473,11 @@ impl EffectWindow {
                 let rhs = self.resolve_inline_value_expr_env(rep, b, event_amount, inline_env)?;
                 Ok(lhs.minus(&rhs))
             }
+            ValueExpr::Mul(a, b) => {
+                let lhs = self.resolve_inline_value_expr_env(rep, a, event_amount, inline_env)?;
+                let rhs = self.resolve_inline_value_expr_env(rep, b, event_amount, inline_env)?;
+                Ok(lhs.times(&rhs))
+            }
             ValueExpr::Conditional {
                 left,
                 comparison,
@@ -5597,6 +5602,10 @@ impl EffectWindow {
                                     )?;
                                 }
                             }
+                        }
+                        crate::toolbox::LifeOp::GainHalfUnits(_)
+                        | crate::toolbox::LifeOp::LoseHalfUnits(_) => {
+                            return Err(EffectError::InconsistentProgram);
                         }
                         _ => {}
                     }
@@ -8421,6 +8430,10 @@ impl EffectWindow {
                 crate::program::DamageAmountSpec::Expr(expr) => self
                     .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
                     .max(0.into()),
+                crate::program::DamageAmountSpec::HalfUnits(_)
+                | crate::program::DamageAmountSpec::PiUnits(_) => {
+                    return Err(EffectError::InconsistentProgram);
+                }
                 crate::program::DamageAmountSpec::SourcePower => src_view
                     .and_then(|v| v.power_toughness.as_ref())
                     .map_or_else(|| 0.into(), |pt| pt.derived.power.clone().max(0.into())),

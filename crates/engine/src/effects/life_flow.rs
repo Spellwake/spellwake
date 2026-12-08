@@ -1221,4 +1221,192 @@ impl EffectWindow {
         }
         Ok(())
     }
+
+    /// Pay an exact half-unit life cost (`1` = `½` life), enforcing life-cost prohibitions,
+    /// life-total-can't-change, life-loss prohibitions, and emitting `RulesOccurrence::LifeChanged`.
+    pub(super) fn pay_half_life_at_cut(
+        &mut self,
+        player: SeatId,
+        halves: RulesInteger,
+        cause: EventCause,
+        turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        if !halves.is_positive() {
+            return Ok(());
+        }
+        if !self.window.participants().contains(&player) {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let before = self.rules_snapshot(turn)?;
+        if matches!(
+            cause,
+            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
+        ) && before.view().evaluated.life_and_creature_costs_prohibited()
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self
+            .life_total_cant_change_players(&before.view().evaluated)
+            .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let cur_whole = self
+            .life
+            .get(player)
+            .cloned()
+            .ok_or(EffectError::InvalidCastResource)?;
+        let cur_halves = cur_whole
+            .times(&2.into())
+            .plus(&i64::from(self.life.half_life(player)).into());
+        if cur_halves < halves {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let delta = RulesInteger::from(0).minus(&halves);
+        self.life.adjust_half_units(player, &delta);
+        let after_whole = self
+            .life
+            .get(player)
+            .cloned()
+            .unwrap_or_else(|| cur_whole.clone());
+        let whole_loss = cur_whole.minus(&after_whole).max(0.into());
+        let change = crate::life::LifeChange {
+            player,
+            kind: crate::life::LifeChangeKind::Loss,
+            lifelink: None,
+            amount: whole_loss,
+            before: cur_whole,
+            after: after_whole,
+        };
+        self.emit_from(cause, &before, turn, append, |_, _, _| {
+            Ok(vec![RulesOccurrence::LifeChanged(change)])
+        })
+    }
+
+    /// Gain or lose exact half-unit life (`1` = `½` life) for `seats`, enforcing life-gain/loss
+    /// restrictions and replacements via `restrict_life_gains`, updating turn trackers, and
+    /// emitting `RulesOccurrence::LifeChanged` so life triggers fire faithfully.
+    pub(super) fn adjust_players_half_units_at_cut(
+        &mut self,
+        entry: StackEntryId,
+        instruction: usize,
+        seats: &[SeatId],
+        halves: &RulesInteger,
+        is_gain: bool,
+        append: &mut RulesJournal,
+    ) -> Result<RulesInteger, EffectError> {
+        if !halves.is_positive() {
+            return Ok(0.into());
+        }
+        let active_seats: Vec<SeatId> = seats
+            .iter()
+            .copied()
+            .filter(|p| self.window.participants().contains(p))
+            .collect();
+        if active_seats.is_empty() {
+            return Ok(0.into());
+        }
+        let before = self.rules_snapshot(None)?;
+        let source_controller = self
+            .window
+            .resolving()
+            .filter(|e| e.id() == entry)
+            .map(crate::stack_window::StackEntry::controller)
+            .or_else(|| {
+                self.window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .map(crate::stack_window::StackEntry::controller)
+            });
+        let (probe_whole, _) = halves.div_rem_euclid_two();
+        let probe_amt = if probe_whole.is_positive() {
+            probe_whole
+        } else {
+            1.into()
+        };
+        let mut probe_adjustments: BTreeMap<SeatId, LifeAdjustment> = active_seats
+            .iter()
+            .copied()
+            .map(|p| {
+                let adj = if is_gain {
+                    LifeAdjustment::Gain(probe_amt.clone())
+                } else {
+                    LifeAdjustment::Lose(probe_amt.clone())
+                };
+                (p, adj)
+            })
+            .collect();
+        let outcome = self.restrict_life_gains(
+            &before.view().evaluated,
+            &mut probe_adjustments,
+            &BTreeSet::new(),
+            source_controller,
+        )?;
+        if let Some((opt_player, opt_adj, _)) = outcome.optional {
+            probe_adjustments.insert(opt_player, opt_adj);
+        }
+        let mut changes = Vec::new();
+        let mut affected_count: usize = 0;
+        for (p, survived_adj) in probe_adjustments {
+            let signed_halves = match survived_adj {
+                LifeAdjustment::Gain(_) => halves.clone(),
+                LifeAdjustment::Lose(_) => RulesInteger::from(0).minus(halves),
+                LifeAdjustment::Set(_) => continue,
+            };
+            let Some(cur_whole) = self.life.get(p).cloned() else {
+                continue;
+            };
+            self.life.adjust_half_units(p, &signed_halves);
+            let after_whole = self
+                .life
+                .get(p)
+                .cloned()
+                .unwrap_or_else(|| cur_whole.clone());
+            affected_count += 1;
+            let (kind, amount) = if signed_halves.is_positive() {
+                (
+                    crate::life::LifeChangeKind::Gain,
+                    after_whole.minus(&cur_whole).max(0.into()),
+                )
+            } else {
+                (
+                    crate::life::LifeChangeKind::Loss,
+                    cur_whole.minus(&after_whole).max(0.into()),
+                )
+            };
+            changes.push(crate::life::LifeChange {
+                player: p,
+                kind,
+                lifelink: None,
+                amount,
+                before: cur_whole,
+                after: after_whole,
+            });
+        }
+        if !changes.is_empty() {
+            self.emit_from(
+                EventCause::Instruction { entry, instruction },
+                &before,
+                None,
+                append,
+                |_, _, _| {
+                    Ok(changes
+                        .into_iter()
+                        .map(RulesOccurrence::LifeChanged)
+                        .collect())
+                },
+            )?;
+        }
+        for rep in outcome.mandatory {
+            self.execute_inline_replacement_body(
+                &rep,
+                EventCause::Instruction { entry, instruction },
+                append,
+            )?;
+        }
+        Ok(halves.times(&RulesInteger::from_usize(affected_count)))
+    }
 }

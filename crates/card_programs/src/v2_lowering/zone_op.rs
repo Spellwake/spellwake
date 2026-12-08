@@ -5344,6 +5344,13 @@ pub(crate) fn is_multi_player_ref(player: v2::PlayerRef) -> bool {
             | v2::PlayerRef::Targeted { .. }
             | v2::PlayerRef::ThosePlayers
             | v2::PlayerRef::ThoseOpponents
+            | v2::PlayerRef::YourTeam
+            | v2::PlayerRef::SubgameWinner
+            | v2::PlayerRef::EachSubgameNonWinner
+            | v2::PlayerRef::UnGamePlayer {
+                targeted: false,
+                ..
+            }
     )
 }
 

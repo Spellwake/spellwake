@@ -1519,6 +1519,34 @@ impl EffectWindow {
                     append,
                 ))
             }
+            ManaOutput::ChooseColorHalf {
+                half_amount,
+                colors,
+            } => {
+                let frame = ManaColorChoice {
+                    revision,
+                    source,
+                    ability,
+                    chooser: actor,
+                    amount: half_amount,
+                    colors,
+                };
+                next.pending_mana_color_half = true;
+                next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                    frame: frame.clone(),
+                    parent,
+                    controller_damage,
+                    triggered: false,
+                    activation_controller: None,
+                    restriction: resolved_restriction,
+                    sacrificed_source: None,
+                })));
+                Ok(ManaActivationProgress::new(
+                    next,
+                    ManaActivationResult::Pending { frame },
+                    append,
+                ))
+            }
             ManaOutput::ChooseColor { amount, colors } => {
                 let frame = ManaColorChoice {
                     revision,
@@ -2929,6 +2957,37 @@ impl EffectWindow {
                 Ok(ManaActivationProgress::new(
                     next,
                     ManaActivationResult::Complete { production },
+                    append,
+                ))
+            }
+            ManaOutput::ChooseColorHalf {
+                half_amount,
+                colors,
+            } => {
+                if colors.is_empty() {
+                    return Err(EffectError::UnknownManaAbility);
+                }
+                let frame = ManaColorChoice {
+                    revision,
+                    source: ObjectId::SENTINEL,
+                    ability,
+                    chooser: actor,
+                    amount: half_amount,
+                    colors,
+                };
+                next.pending_mana_color_half = true;
+                next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                    frame: frame.clone(),
+                    parent,
+                    controller_damage: None,
+                    triggered: false,
+                    activation_controller: Some(actor),
+                    restriction,
+                    sacrificed_source: None,
+                })));
+                Ok(ManaActivationProgress::new(
+                    next,
+                    ManaActivationResult::Pending { frame },
                     append,
                 ))
             }

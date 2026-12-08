@@ -110,6 +110,7 @@ impl EffectWindow {
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
             | ObjectStatKind::ArtCracksCovered
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
@@ -204,6 +205,7 @@ impl EffectWindow {
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
             | ObjectStatKind::ArtCracksCovered
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
@@ -357,6 +359,7 @@ impl EffectWindow {
             | ObjectStatKind::HasHat
             | ObjectStatKind::HeldAboveBattlefield
             | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
             | ObjectStatKind::ArtCracksCovered
             | ObjectStatKind::SignaturesCount
             | ObjectStatKind::UntouchedItemsInArtCount
@@ -1017,6 +1020,23 @@ impl EffectWindow {
                 )?;
                 Ok(lhs.plus(&rhs))
             }
+            ValueExpr::Mul(a, b) => {
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    a,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    b,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                Ok(lhs.times(&rhs))
+            }
             ValueExpr::Sub(a, b) => {
                 let lhs = self.resolve_value_expr_with_source_and_step(
                     controller,
@@ -1676,6 +1696,55 @@ impl EffectWindow {
                             .count();
                         Ok(RulesInteger::from_usize(count))
                     }
+                    ValueZone::Stack => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                card.zone == ObjectZone::Stack
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
+                    ValueZone::Command(owner_role) => {
+                        let req_owner = match owner_role {
+                            None => None,
+                            Some(crate::program::ResolvingPlayer::Controller) => Some(controller),
+                            Some(role) => Some(self.resolving_player_at(role, cursor)?),
+                        };
+                        let evaluated = self.evaluated_characteristics()?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                card.zone == ObjectZone::Command
+                                    && req_owner.is_none_or(|seat| {
+                                        self.window
+                                            .cards()
+                                            .get(card.object)
+                                            .is_some_and(|obj| obj.owner() == seat)
+                                    })
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
                     ValueZone::Library(player_role) => {
                         let seat = if player_role == crate::program::ResolvingPlayer::Controller {
                             controller
@@ -1891,12 +1960,16 @@ impl EffectWindow {
                         .map(ObjectZone::Graveyard)
                         .collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Stack => vec![ObjectZone::Stack],
+                    ValueZone::Command(_) => vec![ObjectZone::Command],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         unreachable!("handled above")
                     }
                 };
                 let owner_filter = match *zone {
-                    ValueZone::Exile(Some(rp)) => Some(resolve_rp(rp)?),
+                    ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                        Some(resolve_rp(rp)?)
+                    }
                     _ => None,
                 };
                 let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -2010,6 +2083,7 @@ impl EffectWindow {
                             | ObjectStatKind::HasHat
                             | ObjectStatKind::HeldAboveBattlefield
                             | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
                             | ObjectStatKind::ArtCracksCovered
                             | ObjectStatKind::SignaturesCount
                             | ObjectStatKind::UntouchedItemsInArtCount
@@ -2315,6 +2389,7 @@ impl EffectWindow {
                         | ObjectStatKind::HasHat
                         | ObjectStatKind::HeldAboveBattlefield
                         | ObjectStatKind::HandsTouchingCount
+                        | ObjectStatKind::DiceInStack
                         | ObjectStatKind::ArtCracksCovered
                         | ObjectStatKind::SignaturesCount
                         | ObjectStatKind::UntouchedItemsInArtCount
@@ -2589,6 +2664,7 @@ impl EffectWindow {
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::DiceInStack
                     | ObjectStatKind::ArtCracksCovered
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
@@ -3010,6 +3086,7 @@ impl EffectWindow {
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::DiceInStack
                     | ObjectStatKind::ArtCracksCovered
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
@@ -4091,12 +4168,14 @@ impl EffectWindow {
                             .map(ObjectZone::Graveyard)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             Vec::new()
                         }
                     };
                     let owner_filter = match *zone {
-                        ValueZone::Exile(Some(rp)) => {
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
                             Some(if rp == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
@@ -4641,6 +4720,37 @@ impl EffectWindow {
                                 .values()
                                 .filter(|o| {
                                     o.zone == ObjectZone::Exile
+                                        && o.owner == target_seat
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
+                            ValueZone::Stack => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Stack
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
+                            ValueZone::Command(_) => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Command
                                         && o.owner == target_seat
                                         && self.matches_object_filter(
                                             **filter,
@@ -5702,12 +5812,16 @@ impl EffectWindow {
                             .map(ObjectZone::Graveyard)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             unreachable!("handled above")
                         }
                     };
                     let owner_filter = match zone {
-                        ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                            Some(resolve_rp(*rp)?)
+                        }
                         _ => None,
                     };
                     let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -6073,12 +6187,16 @@ impl EffectWindow {
                             .map(ObjectZone::Graveyard)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             unreachable!("handled above")
                         }
                     };
                     let owner_filter = match zone {
-                        ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                            Some(resolve_rp(*rp)?)
+                        }
                         _ => None,
                     };
                     let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -6537,6 +6655,29 @@ impl EffectWindow {
                 Ok(i64::from(matched).into())
             }
             ValueExpr::EventValue(kind) => match kind {
+                EventValueKind::ManaPaidForTax => {
+                    let amount = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .fold(RulesInteger::from(0), |acc, m| {
+                                    if let crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                                        chosen_x: Some(paid),
+                                        ..
+                                    } = &m.related
+                                    {
+                                        acc.plus(paid)
+                                    } else {
+                                        acc
+                                    }
+                                })
+                        })
+                        .unwrap_or_else(|| 0.into());
+                    Ok(amount)
+                }
                 EventValueKind::ChosenX => {
                     let Some(entry) = self
                         .window

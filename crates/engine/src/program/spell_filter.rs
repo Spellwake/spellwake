@@ -72,7 +72,8 @@ impl SpellCastZoneFilter {
             ObjectZone::Battlefield
             | ObjectZone::Stack
             | ObjectZone::Ante
-            | ObjectZone::OutsideTheGame(_) => false,
+            | ObjectZone::OutsideTheGame(_)
+            | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => false,
         }
     }
 }

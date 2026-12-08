@@ -1928,6 +1928,10 @@ pub enum DamageRecipientsRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DamageAmountSpec {
     Expr(ValueExpr),
+    /// Exact fractional half-unit damage (e.g. `7` = `3½` damage for `Sauté`, `5` = `2½` for `Wet Willie`).
+    HalfUnits(ValueExpr),
+    /// Exact irrational `π`-unit damage (e.g. `1` = `π` damage for `Just Desserts`, `Pie-roclasm`).
+    PiUnits(ValueExpr),
     SourcePower,
     SourceToughness,
 }
@@ -2162,6 +2166,12 @@ pub enum TemporaryRuleKind {
         one_shot: bool,
         divided: bool,
         followup: Option<Box<crate::characteristics::DamagePreventFollowup>>,
+    },
+    /// Exact fractional half-unit damage prevention shield (e.g. `Save Life`: "Prevent the next 2½ damage...").
+    PreventHalfDamageShield {
+        half_amount: Box<ValueExpr>,
+        recipient: crate::characteristics::StaticDamageRecipient,
+        combat_only: bool,
     },
     /// Duration-scoped damage redirection shield (CR 614.9, e.g. Shield Dancer, Blood of the Martyr, Harm's Way).
     RedirectNextDamage {
@@ -2437,6 +2447,11 @@ impl TemporaryRuleKind {
                         ) || matches!(subject.as_ref(), EffectSubject::Matching(f) if filter_uses_target(f))
                     })
             }
+            Self::PreventHalfDamageShield {
+                half_amount,
+                recipient,
+                ..
+            } => half_amount.uses_target() || recipient_uses_target(recipient),
             Self::PreventDamageShield {
                 amount,
                 source,
@@ -5333,6 +5348,7 @@ fn validate_toolbox_zone_op(
         | ZoneDest::Command
         | ZoneDest::Ante
         | ZoneDest::OutsideTheGame
+        | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
         | ZoneDest::RevealOnly
         | ZoneDest::Delayed(_) => None,
     };
@@ -5489,7 +5505,13 @@ impl ExecutableBody {
                 matches!(
                     spec.recipients,
                     crate::toolbox::DamageTargetQuery::BoundTargets(_)
-                ) || matches!(&spec.amount, DamageAmountSpec::Expr(v) if v.uses_target())
+                ) || matches!(
+                    &spec.amount,
+                    DamageAmountSpec::Expr(v)
+                        | DamageAmountSpec::HalfUnits(v)
+                        | DamageAmountSpec::PiUnits(v)
+                        if v.uses_target()
+                )
             }
             Instruction::DrawCards(spec) => spec.uses_target(),
             Instruction::AdjustLife(spec) => spec.players.uses_target(),
@@ -6552,6 +6574,8 @@ impl ExecutableBody {
                     let op_fam = match &spec.op {
                         crate::toolbox::LifeOp::Gain(e)
                         | crate::toolbox::LifeOp::Lose(e)
+                        | crate::toolbox::LifeOp::GainHalfUnits(e)
+                        | crate::toolbox::LifeOp::LoseHalfUnits(e)
                         | crate::toolbox::LifeOp::Set(e)
                         | crate::toolbox::LifeOp::Pay(e) => {
                             e.required_operand_family(&self.target)?
@@ -7006,7 +7030,10 @@ impl ExecutableBody {
                         crate::toolbox::DamageTargetQuery::ExcessToController { .. } => None,
                     };
                     fam = toolbox_merge_family(fam, rec_fam)?;
-                    if let DamageAmountSpec::Expr(e) = &spec.amount {
+                    if let DamageAmountSpec::Expr(e)
+                    | DamageAmountSpec::HalfUnits(e)
+                    | DamageAmountSpec::PiUnits(e) = &spec.amount
+                    {
                         fam = toolbox_merge_family(fam, e.required_operand_family(&self.target)?)?;
                     }
                     fam
@@ -11531,6 +11558,10 @@ impl ExecutableBody {
                     players_fam
                 }
             }
+            TemporaryRuleKind::PreventHalfDamageShield { half_amount, .. } => {
+                half_amount.validate_amount(defined_slots, context, facts, vocabulary)?;
+                half_amount.required_operand_family(&self.target)?
+            }
             TemporaryRuleKind::PreventDamageShield {
                 amount,
                 source,
@@ -12662,6 +12693,7 @@ pub enum SupplementalSubtype {
     Mummy,
     Penguin,
     Ship,
+    Teddy,
     Townsfolk,
     AndOr,
     TheBiggestBaddestNastiest,
@@ -12710,6 +12742,7 @@ impl SupplementalSubtype {
             Self::Mummy => "Mummy",
             Self::Penguin => "Penguin",
             Self::Ship => "Ship",
+            Self::Teddy => "Teddy",
             Self::Townsfolk => "Townsfolk",
             Self::AndOr => "and/or",
             Self::TheBiggestBaddestNastiest => "The Biggest, Baddest, Nastiest,",
@@ -12750,6 +12783,7 @@ impl SupplementalSubtype {
             "Mummy" => Some(Self::Mummy),
             "Penguin" => Some(Self::Penguin),
             "Ship" => Some(Self::Ship),
+            "Teddy" => Some(Self::Teddy),
             "Townsfolk" => Some(Self::Townsfolk),
             "and/or" => Some(Self::AndOr),
             _ => None,
@@ -13385,6 +13419,8 @@ pub struct Program {
     /// Colors defined by the creating effect (CR 111.3), independently of an
     /// indicator or mana cost. An empty set explicitly defines colorless.
     pub effect_defined_colors: Option<BTreeSet<Color>>,
+    /// Non-WUBRG Un-set / silver-border colors (e.g. pink, gold), kept disjoint from CR 105.1.
+    pub extra_colors: BTreeSet<crate::characteristics::ExtraColor>,
     pub mana: Vec<ManaAbility>,
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
@@ -13914,6 +13950,7 @@ impl Program {
             kind,
             color_indicator: None,
             effect_defined_colors: None,
+            extra_colors: BTreeSet::new(),
             mana: vec![],
             zone_replacements: vec![],
             activated: vec![],

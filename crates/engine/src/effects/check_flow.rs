@@ -822,8 +822,13 @@ impl EffectWindow {
                 .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
             self.triggers.expire_end_of_turn_watches();
             self.regeneration_shields.clear();
+            self.half_prevention_shields
+                .retain(|shield| !shield.duration.expires_at_cleanup(active, number));
         }
-        let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty() {
+        let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty()
+            && self.damage_half.is_empty()
+            && self.damage_pi.is_empty()
+        {
             BTreeSet::new()
         } else {
             self.evaluated_characteristics()
@@ -852,6 +857,10 @@ impl EffectWindow {
                     .expire_delayed_event_triggers_at_cleanup(active, number);
             }
             self.damage.retain(|id, _| retained_damage_ids.contains(id));
+            self.damage_half
+                .retain(|id, _| retained_damage_ids.contains(id));
+            self.damage_pi
+                .retain(|id, _| retained_damage_ids.contains(id));
             return Ok(());
         }
         let before = self.rules_snapshot(Some(turn))?;
@@ -862,6 +871,10 @@ impl EffectWindow {
             self.characteristics.expire_at_cleanup(active, number)
         };
         self.damage.retain(|id, _| retained_damage_ids.contains(id));
+        self.damage_half
+            .retain(|id, _| retained_damage_ids.contains(id));
+        self.damage_pi
+            .retain(|id, _| retained_damage_ids.contains(id));
         self.emit_from(
             EventCause::CleanupCharacteristics {
                 position: turn.position(),
@@ -2957,9 +2970,14 @@ impl EffectWindow {
                 {
                     return None;
                 }
-                let derived = &characteristics.power_toughness.as_ref()?.derived;
+                let pt = characteristics.power_toughness.as_ref()?;
+                let derived = &pt.derived;
                 let damage = self.damage.get(object).cloned().unwrap_or_else(|| 0.into());
-                if derived.toughness <= 0.into() {
+                let half_dmg = self.damage_half.get(object).copied().unwrap_or(false);
+                let pi_dmg = self.damage_pi.get(object).copied().unwrap_or(0);
+                if derived.toughness < 0.into()
+                    || (derived.toughness == 0.into() && !pt.half_toughness)
+                {
                     return Some((
                         *object,
                         StateBasedMoveReasons::new(StateBasedMoveReason::ZeroToughness),
@@ -2968,9 +2986,29 @@ impl EffectWindow {
                 if characteristics.has_keyword(KeywordAbility::Indestructible) {
                     return None;
                 }
-                let mut causes = if damage.is_positive()
-                    && damage >= current.lethal_damage_threshold(characteristics)?
-                {
+                let has_any_damage = damage.is_positive() || half_dmg || pi_dmg > 0;
+                let threshold = current.lethal_damage_threshold(characteristics)?;
+                let threshold_halves = threshold
+                    .times(&2.into())
+                    .plus(&i64::from(pt.half_toughness).into());
+                let damage_halves = damage.times(&2.into()).plus(&i64::from(half_dmg).into());
+                let is_lethal = if !has_any_damage {
+                    false
+                } else if pi_dmg == 0 {
+                    damage_halves >= threshold_halves
+                } else {
+                    let diff = threshold_halves.minus(&damage_halves);
+                    if !diff.is_positive() {
+                        true
+                    } else if let Some(diff_u) = diff.to_usize() {
+                        // `damage` already includes `3 * pi_dmg` routed through the damage pipeline;
+                        // `pi_dmg` tracks the exact irrational excess `(π - 3)` per π-damage unit.
+                        (2.0 * f64::from(pi_dmg) * (std::f64::consts::PI - 3.0)) >= (diff_u as f64)
+                    } else {
+                        false
+                    }
+                };
+                let mut causes = if is_lethal {
                     StateBasedMoveReasons::new(StateBasedMoveReason::LethalDestruction)
                 } else if self.deathtouch_damage.contains(object) {
                     return Some((

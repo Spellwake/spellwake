@@ -287,6 +287,59 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::TemporaryRule(rule_kind) => {
+                if let TemporaryRuleKind::PreventHalfDamageShield {
+                    half_amount,
+                    combat_only,
+                    ..
+                } = rule_kind.as_ref()
+                {
+                    let halves = self.resolve_value_expr(entry.controller(), half_amount)?;
+                    if halves.is_positive() {
+                        let eval = self.evaluated_characteristics()?;
+                        let mut recipients = Vec::new();
+                        if let Some(targets) = &locked_objects {
+                            for &obj_id in targets {
+                                if let Some(v) = eval.get(obj_id) {
+                                    if v.is_creature() {
+                                        recipients
+                                            .push(crate::damage::DamageRecipient::Creature(obj_id));
+                                    } else if v
+                                        .current_types
+                                        .contains(&crate::program::CardType::Planeswalker)
+                                    {
+                                        recipients.push(
+                                            crate::damage::DamageRecipient::Planeswalker(obj_id),
+                                        );
+                                    } else if v
+                                        .current_types
+                                        .contains(&crate::program::CardType::Battle)
+                                    {
+                                        recipients
+                                            .push(crate::damage::DamageRecipient::Battle(obj_id));
+                                    }
+                                }
+                            }
+                        }
+                        if recipients.is_empty() {
+                            for t in entry.targets().targets() {
+                                if let TargetRef::Player(p) = t.choice().target {
+                                    recipients.push(crate::damage::DamageRecipient::Player(p));
+                                }
+                            }
+                        }
+                        for recipient in recipients {
+                            self.half_prevention_shields
+                                .push(super::HalfDamagePreventionShield {
+                                    recipient,
+                                    remaining_halves: halves.clone(),
+                                    combat_only: *combat_only,
+                                    duration: spec.duration.clone(),
+                                });
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 if let TemporaryRuleKind::PreventDamageShield {
                     source_chosen_object: true,
                     source,
@@ -983,12 +1036,23 @@ impl EffectWindow {
                         } else {
                             let eff = self.characteristics.add_effect_for_objects(
                                 entry.id(),
-                                affected,
+                                affected.clone(),
                                 parts,
                                 resolved_dur.clone(),
                             )?;
                             self.characteristics
                                 .set_effect_creator_controller(eff.id, controller);
+                            if resolved_dur == crate::characteristics::ResolvedDuration::Perpetually
+                            {
+                                let cids: BTreeSet<_> = affected
+                                    .iter()
+                                    .filter_map(|&id| {
+                                        self.window.cards().get(id).and_then(|c| c.card_id())
+                                    })
+                                    .collect();
+                                self.characteristics
+                                    .set_effect_perpetual_cards(eff.id, cids);
+                            }
                             Some(eff)
                         };
                         for &c in &chosen_colors {
@@ -1084,12 +1148,22 @@ impl EffectWindow {
                         let before = self.rules_snapshot(None)?;
                         let effect = self.characteristics.add_effect_for_objects(
                             entry.id(),
-                            selected,
+                            selected.clone(),
                             materialized,
                             spec.duration.clone(),
                         )?;
                         self.characteristics
                             .set_effect_creator_controller(effect.id, controller);
+                        if spec.duration == crate::characteristics::ResolvedDuration::Perpetually {
+                            let cids: BTreeSet<_> = selected
+                                .iter()
+                                .filter_map(|&id| {
+                                    self.window.cards().get(id).and_then(|c| c.card_id())
+                                })
+                                .collect();
+                            self.characteristics
+                                .set_effect_perpetual_cards(effect.id, cids);
+                        }
                         self.emit_from(
                             EventCause::Instruction {
                                 entry: entry.id(),

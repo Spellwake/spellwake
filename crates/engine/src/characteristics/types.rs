@@ -159,6 +159,14 @@ pub enum ResolvedBoundDuration {
     UntilEndOfTurnOrDieRoll { value: u8 },
     /// CR 901.14 / CR 611.2b: Active until a player planeswalks.
     UntilAPlayerPlaneswalks,
+    /// Active until the next time the affected card is cast (e.g. `Five-Finger Discount`).
+    UntilNextCast,
+    /// Active while the source permanent (`source`, materialized from ability source) remains attached
+    /// to the affected permanent (e.g. `Killer Cosplay`).
+    WhileSourceAttached { source: Option<ObjectId> },
+    /// Active while the source permanent (`source`, materialized from ability source) remains on
+    /// the battlefield and its ransom has not been paid (e.g. `Squidnapper`).
+    UntilSourceLeavesOrRansomPaid { source: Option<ObjectId> },
 }
 
 /// Last-known characteristics of a permanent controlled by a player immediately before that
@@ -372,6 +380,10 @@ pub enum ResolvedDuration {
     DuringPlayerSelectorNextTurn(Box<crate::toolbox::PlayerSelector>),
     /// Active while a runtime-bound attachment or player state remains true.
     WhileBound(ResolvedBoundDuration),
+    /// Digital/Mystery Booster `perpetually` duration: persists across zone changes for the rest of the game.
+    Perpetually,
+    /// Un-set subgame / main-game duration: lasts for the rest of the game (never expires at cleanup).
+    RestOfGame,
 }
 impl ResolvedDuration {
     /// Whether this authored duration requires an ability source permanent to bind against.
@@ -407,7 +419,10 @@ impl ResolvedDuration {
             Self::WhileTargetHasCounter(_)
                 | Self::WhileTargetEnchanted
                 | Self::WhileTargetTapped
-                | Self::WhileBound(ResolvedBoundDuration::WhileAttached { .. })
+                | Self::WhileBound(
+                    ResolvedBoundDuration::WhileAttached { .. }
+                        | ResolvedBoundDuration::WhileSourceAttached { .. }
+                )
         )
     }
 
@@ -441,10 +456,15 @@ impl ResolvedDuration {
             | Self::DuringPlayerSelectorNextTurn(_)
             | Self::WhileBound(
                 ResolvedBoundDuration::WhileAttached { .. }
+                | ResolvedBoundDuration::WhileSourceAttached { .. }
+                | ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid { .. }
+                | ResolvedBoundDuration::UntilNextCast
                 | ResolvedBoundDuration::WhilePlayerIsMonarch { .. }
                 | ResolvedBoundDuration::UntilSpellCast { .. }
                 | ResolvedBoundDuration::UntilAPlayerPlaneswalks,
-            ) => false,
+            )
+            | Self::Perpetually
+            | Self::RestOfGame => false,
             Self::UntilEndOfTurn
             | Self::UntilEndOfCombat
             | Self::WhileBound(ResolvedBoundDuration::UntilEndOfTurnOrDieRoll { .. }) => true,
@@ -1522,6 +1542,13 @@ pub enum ResolvedPart {
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
+    /// Exact half-unit P/T assignment in Layer 7a/7b (e.g. `Avatar of Me` height/shoe size rounded to ½).
+    SetPTHalf {
+        power: RulesInteger,
+        half_power: bool,
+        toughness: RulesInteger,
+        half_toughness: bool,
+    },
     SetPower(RulesInteger),
     SetToughness(RulesInteger),
     ModifyPT(PowerToughness),
@@ -1529,6 +1556,11 @@ pub enum ResolvedPart {
     ModifyPTHalfUnits {
         power_halves: i16,
         toughness_halves: i16,
+    },
+    /// Exact half-unit P/T modification in Layer 7c (e.g. `+7/+7` half-units = `+3½/+3½` for `Supersize`).
+    ModifyPTHalf {
+        power_halves: RulesInteger,
+        toughness_halves: RulesInteger,
     },
     SwitchPT,
 }
@@ -1561,10 +1593,12 @@ impl ResolvedPart {
             | Self::RetainSourceAttachmentOnProtection(_)
             | Self::RetainAttachments { .. }
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
-            Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
+            Self::SetPT(_) | Self::SetPTHalf { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
             }
-            Self::ModifyPT(_) | Self::ModifyPTHalfUnits { .. } => CharacteristicBucket::ModifyPT,
+            Self::ModifyPT(_)
+            | Self::ModifyPTHalfUnits { .. }
+            | Self::ModifyPTHalf { .. } => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
     }
@@ -1662,6 +1696,11 @@ pub enum ResolvedPartSpec {
     },
     SetPT(PowerToughness),
     ModifyPT(PowerToughness),
+    /// Exact half-unit P/T modification in Layer 7c (e.g. `+7/+7` half-units = `+3½/+3½` for `Supersize`).
+    ModifyPTHalf {
+        power_halves: RulesInteger,
+        toughness_halves: RulesInteger,
+    },
     /// Dynamic +P/+T modification evaluated at resolution time (CR 611.2c).
     ModifyPTExpr {
         power: Box<crate::program::ValueExpr>,
@@ -1711,7 +1750,9 @@ impl ResolvedPartSpec {
             Self::SetPT(_) | Self::SetPTExpr { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
             }
-            Self::ModifyPT(_) | Self::ModifyPTExpr { .. } => CharacteristicBucket::ModifyPT,
+            Self::ModifyPT(_) | Self::ModifyPTHalf { .. } | Self::ModifyPTExpr { .. } => {
+                CharacteristicBucket::ModifyPT
+            }
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
     }
@@ -3387,6 +3428,13 @@ impl ResolvedPartsSpec {
                         }
                     }
                     ResolvedPartSpec::ModifyPT(pair) => ResolvedPart::ModifyPT(pair.clone()),
+                    ResolvedPartSpec::ModifyPTHalf {
+                        power_halves,
+                        toughness_halves,
+                    } => ResolvedPart::ModifyPTHalf {
+                        power_halves: power_halves.clone(),
+                        toughness_halves: toughness_halves.clone(),
+                    },
                     ResolvedPartSpec::ModifyPTExpr { power, toughness } => {
                         ResolvedPart::ModifyPT(PowerToughness {
                             power: eval(power)?,
@@ -3444,6 +3492,8 @@ pub struct ResolvedContinuousEffect {
     pub timestamp: CharacteristicTimestamp,
     pub creator: StackEntryId,
     pub affected: BTreeSet<ObjectId>,
+    /// Physical card identities tracked across zone changes for `ResolvedDuration::Perpetually`.
+    pub perpetual_cards: BTreeSet<CardId>,
     pub parts: ResolvedParts,
     pub duration: ResolvedDuration,
     /// Optional watched permanent for target-bound durations (`WhileTargetTapped`,
@@ -3542,6 +3592,8 @@ pub struct DefinedCharacteristics {
     pub planeswalker_subtypes: BTreeSet<crate::program::PlaneswalkerSubtype>,
     pub planar_subtypes: BTreeSet<crate::program::PlanarSubtype>,
     pub colors: BTreeSet<Color>,
+    /// Non-WUBRG Un-set colors (e.g. Pink, Gold) carried on the copiable definition.
+    pub extra_colors: BTreeSet<super::ExtraColor>,
     pub printed_pt: Option<PrintedPowerToughness>,
     /// Whether this object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
@@ -3680,6 +3732,10 @@ pub struct PowerToughnessEvaluation {
     pub copiable: Option<PrintedPowerToughness>,
     pub base: PowerToughness,
     pub derived: PowerToughness,
+    /// Un-set fractional ½-power remainder (`false` for all black-border games).
+    pub half_power: bool,
+    /// Un-set fractional ½-toughness remainder (`false` for all black-border games).
+    pub half_toughness: bool,
     pub applied_effects: Vec<EffectInstanceKey>,
 }
 /// Scratch copies of the printed ability families containing admitted semantic
@@ -4037,6 +4093,8 @@ pub struct ObjectCharacteristics {
     /// Derived basic-land abilities after current type and ability effects.
     pub intrinsic_mana: BTreeSet<BasicLandType>,
     pub current_colors: BTreeSet<Color>,
+    /// Derived non-WUBRG Un-set colors (e.g. Pink, Gold).
+    pub current_extra_colors: BTreeSet<super::ExtraColor>,
     pub controller: Option<SeatId>,
     pub abilities: PrintedAbilityRoster,
     /// Printed semantic definitions after layer 3; availability is in `abilities`.

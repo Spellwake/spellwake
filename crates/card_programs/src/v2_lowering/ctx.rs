@@ -367,6 +367,8 @@ pub(crate) struct BindingEnv {
     pub last_chosen_word: Option<BindingId>,
     /// Binding holding the object(s) most recently chosen by a player via `ChoiceKind::ChooseObject`.
     pub last_player_chosen_object_binding: Option<BindingId>,
+    /// Binding holding the destination permanent of a two-permanent `MoveCounters` ("onto another").
+    pub second_permanent_binding: Option<BindingId>,
     /// Bindings for `Applejack` (`ExternalObjectHasTrait`): wings & horn answers so `Neither` is
     /// deterministically `!wings && !horn` without a redundant third prompt.
     pub external_object_wings_binding: Option<BindingId>,
@@ -1868,7 +1870,8 @@ fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool 
                 ValueZone::Graveyard(p)
                 | ValueZone::Hand(p)
                 | ValueZone::Library(p)
-                | ValueZone::Exile(Some(p)) => {
+                | ValueZone::Exile(Some(p))
+                | ValueZone::Command(Some(p)) => {
                     c |= rewrite_resolving_target_player_to_loop(p);
                 }
                 _ => {}
@@ -1883,10 +1886,11 @@ fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool 
                 ValueZone::Graveyard(p)
                 | ValueZone::Hand(p)
                 | ValueZone::Library(p)
-                | ValueZone::Exile(Some(p)),
+                | ValueZone::Exile(Some(p))
+                | ValueZone::Command(Some(p)),
             ..
         } => rewrite_resolving_target_player_to_loop(p),
-        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) | EngineValueExpr::Mul(a, b) => {
             let x = rewrite_value_expr_target_player_to_loop(a);
             let y = rewrite_value_expr_target_player_to_loop(b);
             x || y
@@ -1999,7 +2003,10 @@ fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bo
             _ => false,
         },
         Instruction::DealDamage(spec) => {
-            if let DamageAmountSpec::Expr(v) = &mut spec.amount {
+            if let DamageAmountSpec::Expr(v)
+            | DamageAmountSpec::HalfUnits(v)
+            | DamageAmountSpec::PiUnits(v) = &mut spec.amount
+            {
                 rewrite_value_expr_target_player_to_loop(v)
             } else {
                 false
@@ -2009,6 +2016,8 @@ fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bo
         Instruction::AdjustLife(spec) => match &mut spec.op {
             spellwake_engine::toolbox::LifeOp::Gain(v)
             | spellwake_engine::toolbox::LifeOp::Lose(v)
+            | spellwake_engine::toolbox::LifeOp::GainHalfUnits(v)
+            | spellwake_engine::toolbox::LifeOp::LoseHalfUnits(v)
             | spellwake_engine::toolbox::LifeOp::Set(v)
             | spellwake_engine::toolbox::LifeOp::Pay(v)
             | spellwake_engine::toolbox::LifeOp::Drain { amount: v, .. } => {

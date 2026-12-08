@@ -28,6 +28,10 @@ pub enum ValueZone {
     OpponentsHands,
     /// Exile (either all cards in exile, or cards owned by a specific resolving player).
     Exile(Option<ResolvingPlayer>),
+    /// The stack (CR 405: spells and abilities currently on the stack).
+    Stack,
+    /// The command zone (CR 408: either all objects in the command zone or those owned by a resolving player).
+    Command(Option<ResolvingPlayer>),
     /// Cards exiled with / imprinted by the ability source.
     LinkedExile,
     /// Cards in a resolving player's library.
@@ -160,6 +164,8 @@ pub enum ObjectStatKind {
     HeldAboveBattlefield,
     /// Number of physical hands touching this object (`A Real Handful`, Tabletop Honor System).
     HandsTouchingCount,
+    /// Number of dice currently stacked on the object (`Boomstacker`, Tabletop Honor System).
+    DiceInStack,
     /// `1` if the cracks in this object's art are completely covered (`Astroquarium`, Tabletop Honor System), else `0`.
     ArtCracksCovered,
     /// Number of people who have signed this object (`Autograph Book`, Tabletop Honor System).
@@ -511,6 +517,10 @@ pub enum TabletopPlayerFlag {
 pub enum TabletopPlayerMetric {
     AgeYears,
     AgeDecades,
+    /// Player height in half-feet (`Avatar of Me`, Tabletop Honor System).
+    HeightHalfFeet,
+    /// Player American shoe size in halves (`Avatar of Me`, Tabletop Honor System).
+    ShoeSizeHalves,
     GamesLostSinceLastWin,
     PeopleWhoHighFived,
     MagicBrandedItemsWorn,
@@ -1002,6 +1012,8 @@ pub enum EventValueKind {
     DeclaredAttackersAtController,
     TriggeringLifeChange,
     CombatDamageToPlayer,
+    /// Amount of extra mana paid for a tax that triggered the current ability (`Tax Taker`).
+    ManaPaidForTax,
     DamageReceived,
     CreaturesDiedThisTurn,
     LastSacrificeSucceeded,
@@ -1509,6 +1521,8 @@ pub enum ValueExpr {
     },
     /// Sum of two sub-expressions.
     Add(Box<ValueExpr>, Box<ValueExpr>),
+    /// Exact integer product of two value expressions (`a * b`).
+    Mul(Box<ValueExpr>, Box<ValueExpr>),
     /// Difference of two sub-expressions (`left - right`).
     Sub(Box<ValueExpr>, Box<ValueExpr>),
     /// CR 305.6: number of distinct basic land types among lands `ResolvingPlayer` controls (0..=5).
@@ -1783,6 +1797,10 @@ impl ValueExpr {
                 Box::new(a.substitute_chosen_x(chosen_x)),
                 Box::new(b.substitute_chosen_x(chosen_x)),
             ),
+            Self::Mul(a, b) => Self::Mul(
+                Box::new(a.substitute_chosen_x(chosen_x)),
+                Box::new(b.substitute_chosen_x(chosen_x)),
+            ),
             Self::Sub(a, b) => Self::Sub(
                 Box::new(a.substitute_chosen_x(chosen_x)),
                 Box::new(b.substitute_chosen_x(chosen_x)),
@@ -1860,7 +1878,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.references_ability_source()
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.references_ability_source() || b.references_ability_source()
             }
             Self::Conditional {
@@ -1983,11 +2001,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => world_player(p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => world_player(p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2002,6 +2023,8 @@ impl ValueExpr {
                         | ValueZone::Hand(_)
                         | ValueZone::Library(_)
                         | ValueZone::Exile(_)
+                        | ValueZone::Stack
+                        | ValueZone::Command(_)
                 ) && world_filter(filter)
             }
             Self::LastActionMatchingCount(_) => false,
@@ -2016,11 +2039,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => world_player(p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => world_player(p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2133,11 +2159,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => world_player(*p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => world_player(*p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2154,11 +2183,14 @@ impl ValueExpr {
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
+                        | ValueZone::Stack
+                        | ValueZone::Command(None)
                         | ValueZone::LinkedExile => true,
                         ValueZone::Graveyard(p)
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
-                        | ValueZone::Exile(Some(p)) => world_player(*p),
+                        | ValueZone::Exile(Some(p))
+                        | ValueZone::Command(Some(p)) => world_player(*p),
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             false
                         }
@@ -2196,11 +2228,14 @@ impl ValueExpr {
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
+                        | ValueZone::Stack
+                        | ValueZone::Command(None)
                         | ValueZone::LinkedExile => true,
                         ValueZone::Graveyard(p)
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
-                        | ValueZone::Exile(Some(p)) => world_player(p),
+                        | ValueZone::Exile(Some(p))
+                        | ValueZone::Command(Some(p)) => world_player(p),
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             false
                         }
@@ -2298,7 +2333,9 @@ impl ValueExpr {
                     | EventValueKind::DistinctCardTypesSacrificedThisTurn
             ),
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.is_world_evaluable(),
-            Self::Add(a, b) | Self::Sub(a, b) => a.is_world_evaluable() && b.is_world_evaluable(),
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
+                a.is_world_evaluable() && b.is_world_evaluable()
+            }
             Self::Conditional {
                 left,
                 right,
@@ -2435,11 +2472,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => trig_player(p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => trig_player(p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2454,6 +2494,8 @@ impl ValueExpr {
                         | ValueZone::Hand(_)
                         | ValueZone::Library(_)
                         | ValueZone::Exile(_)
+                        | ValueZone::Stack
+                        | ValueZone::Command(_)
                 ) && world_filter(filter)
             }
             Self::LastActionMatchingCount(_) => false,
@@ -2468,11 +2510,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => trig_player(p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => trig_player(p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2587,11 +2632,14 @@ impl ValueExpr {
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
+                    | ValueZone::Stack
+                    | ValueZone::Command(None)
                     | ValueZone::LinkedExile => true,
                     ValueZone::Graveyard(p)
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
-                    | ValueZone::Exile(Some(p)) => trig_player(*p),
+                    | ValueZone::Exile(Some(p))
+                    | ValueZone::Command(Some(p)) => trig_player(*p),
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         false
                     }
@@ -2608,11 +2656,14 @@ impl ValueExpr {
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
+                        | ValueZone::Stack
+                        | ValueZone::Command(None)
                         | ValueZone::LinkedExile => true,
                         ValueZone::Graveyard(p)
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
-                        | ValueZone::Exile(Some(p)) => trig_player(*p),
+                        | ValueZone::Exile(Some(p))
+                        | ValueZone::Command(Some(p)) => trig_player(*p),
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             false
                         }
@@ -2650,11 +2701,14 @@ impl ValueExpr {
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
+                        | ValueZone::Stack
+                        | ValueZone::Command(None)
                         | ValueZone::LinkedExile => true,
                         ValueZone::Graveyard(p)
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
-                        | ValueZone::Exile(Some(p)) => trig_player(p),
+                        | ValueZone::Exile(Some(p))
+                        | ValueZone::Command(Some(p)) => trig_player(p),
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             false
                         }
@@ -2777,7 +2831,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.is_trigger_world_evaluable()
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.is_trigger_world_evaluable() && b.is_trigger_world_evaluable()
             }
             Self::Conditional {
@@ -2854,7 +2908,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_trigger_world_condition(vocabulary)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.validate_trigger_world_condition(vocabulary)?;
                 b.validate_trigger_world_condition(vocabulary)
             }
@@ -2913,7 +2967,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_world_condition(vocabulary)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.validate_world_condition(vocabulary)?;
                 b.validate_world_condition(vocabulary)
             }
@@ -3005,7 +3059,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_vocabulary(vocabulary)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.validate_vocabulary(vocabulary)?;
                 b.validate_vocabulary(vocabulary)
             }
@@ -3047,13 +3101,14 @@ impl ValueExpr {
                     || filter.has_target_player()
                     || filter.uses_target_permanent()
                     || matches!(
-                        zone,
-                        ValueZone::Hand(r)
-                            | ValueZone::Graveyard(r)
-                            | ValueZone::Library(r)
-                            | ValueZone::Exile(Some(r))
-                            if role_uses(*r)
-                    )
+                            zone,
+                            ValueZone::Hand(r)
+                                | ValueZone::Graveyard(r)
+                                | ValueZone::Library(r)
+                                | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r))
+                                if role_uses(*r)
+                        )
             }
             Self::ZoneAggregate { zone, filter, .. } => {
                 let role_uses = |r: ResolvingPlayer| {
@@ -3068,13 +3123,14 @@ impl ValueExpr {
                 filter.has_target_player()
                     || filter.uses_target_permanent()
                     || matches!(
-                        zone,
-                        ValueZone::Hand(r)
-                            | ValueZone::Graveyard(r)
-                            | ValueZone::Library(r)
-                            | ValueZone::Exile(Some(r))
-                            if role_uses(*r)
-                    )
+                            zone,
+                            ValueZone::Hand(r)
+                                | ValueZone::Graveyard(r)
+                                | ValueZone::Library(r)
+                                | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r))
+                                if role_uses(*r)
+                        )
             }
             Self::CommanderStat { player, .. } => matches!(
                 player,
@@ -3137,6 +3193,7 @@ impl ValueExpr {
                                     | ValueZone::Graveyard(p)
                                     | ValueZone::Library(p)
                                     | ValueZone::Exile(Some(p))
+                                    | ValueZone::Command(Some(p))
                                     if role_uses(*p)
                             )
                     }
@@ -3154,6 +3211,7 @@ impl ValueExpr {
                             | ValueZone::Graveyard(p)
                             | ValueZone::Library(p)
                             | ValueZone::Exile(Some(p))
+                            | ValueZone::Command(Some(p))
                             if role_uses(*p)
                     ),
                     PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
@@ -3166,6 +3224,7 @@ impl ValueExpr {
                                     | ValueZone::Graveyard(p)
                                     | ValueZone::Library(p)
                                     | ValueZone::Exile(Some(p))
+                                    | ValueZone::Command(Some(p))
                                     if role_uses(*p)
                             )
                     }
@@ -3273,7 +3332,9 @@ impl ValueExpr {
                     | ResolvingPlayer::TargetSpellController
             ),
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.uses_target(),
-            Self::Add(a, b) | Self::Sub(a, b) => a.uses_target() || b.uses_target(),
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
+                a.uses_target() || b.uses_target()
+            }
             Self::Conditional {
                 left,
                 right,
@@ -3473,7 +3534,8 @@ impl ValueExpr {
                 if let ValueZone::Hand(r)
                 | ValueZone::Graveyard(r)
                 | ValueZone::Library(r)
-                | ValueZone::Exile(Some(r)) = zone
+                | ValueZone::Exile(Some(r))
+                | ValueZone::Command(Some(r)) = zone
                 {
                     merge(&mut out, role_family(*r)?)?;
                 }
@@ -3487,7 +3549,8 @@ impl ValueExpr {
                 if let ValueZone::Hand(r)
                 | ValueZone::Graveyard(r)
                 | ValueZone::Library(r)
-                | ValueZone::Exile(Some(r)) = zone
+                | ValueZone::Exile(Some(r))
+                | ValueZone::Command(Some(r)) = zone
                 {
                     merge(&mut out, role_family(*r)?)?;
                 }
@@ -3618,7 +3681,8 @@ impl ValueExpr {
                     if let ValueZone::Hand(r)
                     | ValueZone::Graveyard(r)
                     | ValueZone::Library(r)
-                    | ValueZone::Exile(Some(r)) = zone
+                    | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r)) = zone
                     {
                         merge(&mut out, role_family(*r)?)?;
                     }
@@ -3639,7 +3703,8 @@ impl ValueExpr {
                     if let ValueZone::Hand(r)
                     | ValueZone::Graveyard(r)
                     | ValueZone::Library(r)
-                    | ValueZone::Exile(Some(r)) = zone
+                    | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r)) = zone
                     {
                         role_family(*r)
                     } else {
@@ -3652,7 +3717,8 @@ impl ValueExpr {
                     if let ValueZone::Hand(r)
                     | ValueZone::Graveyard(r)
                     | ValueZone::Library(r)
-                    | ValueZone::Exile(Some(r)) = zone
+                    | ValueZone::Exile(Some(r))
+                    | ValueZone::Command(Some(r)) = zone
                     {
                         merge(&mut out, role_family(*r)?)?;
                     }
@@ -3774,7 +3840,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.required_operand_family(target)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 let mut out = a.required_operand_family(target)?;
                 merge(&mut out, b.required_operand_family(target)?)?;
                 Ok(out)
@@ -3832,7 +3898,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.rewrite_creature_type(from, to);
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.rewrite_creature_type(from, to);
                 b.rewrite_creature_type(from, to);
             }
@@ -3932,7 +3998,7 @@ impl ValueExpr {
             Self::UnaryMath { expr, .. } => {
                 expr.validate_amount(defined_slots, context, facts, vocabulary)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.validate_amount(defined_slots, context, facts, vocabulary)?;
                 b.validate_amount(defined_slots, context, facts, vocabulary)
             }
@@ -4090,6 +4156,7 @@ impl ValueExpr {
                     | ObjectStatKind::HasHat
                     | ObjectStatKind::HeldAboveBattlefield
                     | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::DiceInStack
                     | ObjectStatKind::ArtCracksCovered
                     | ObjectStatKind::SignaturesCount
                     | ObjectStatKind::UntouchedItemsInArtCount
@@ -4978,6 +5045,7 @@ impl ValueExpr {
                         Err(DefinitionError::InvalidInstruction)
                     }
                 }
+                EventValueKind::ManaPaidForTax => Ok(()),
                 EventValueKind::CombatDamageToPlayer => {
                     if let BodyContext::TriggerBound {
                         condition,
@@ -5358,6 +5426,7 @@ impl ValueExpr {
                 | EventValueKind::DeclaredSubtypeAttackers
                 | EventValueKind::TriggeringLifeChange
                 | EventValueKind::CombatDamageToPlayer
+                | EventValueKind::ManaPaidForTax
                 | EventValueKind::DamageReceived
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
@@ -5402,7 +5471,7 @@ impl ValueExpr {
             Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_condition(context, vocabulary)
             }
-            Self::Add(a, b) | Self::Sub(a, b) => {
+            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) => {
                 a.validate_condition(context, vocabulary)?;
                 b.validate_condition(context, vocabulary)
             }

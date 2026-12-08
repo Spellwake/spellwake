@@ -8419,6 +8419,7 @@ pub fn decode_for_owner(
         cannot_be_copied: false,
         planar_subtypes: BTreeSet::new(),
         supplemental_subtypes: BTreeSet::new(),
+        extra_colors: BTreeSet::new(),
         auxiliary_back: None,
         augment: None,
         cast_while_searching_library: false,
@@ -9081,6 +9082,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::OnlyBlockedByFlyingOrBoundPile { tag_id, choice_binding } => {
                     json!({"tag":"OnlyBlockedByFlyingOrBoundPile","tag_id":tag_id,"choice_binding":choice_binding.0})
                 }
+                ResolvedPartSpec::ModifyPTHalf { power_halves, toughness_halves } => {
+                    json!({"tag":"ModifyPTHalf","power_halves":power_halves,"toughness_halves":toughness_halves})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9124,6 +9128,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::SetPT(value) => {
                     json!({"tag":"SetPT","power":value.power,"toughness":value.toughness})
                 }
+                ResolvedPart::SetPTHalf { power, half_power, toughness, half_toughness } => {
+                    json!({"tag":"SetPTHalf","power":power,"half_power":half_power,"toughness":toughness,"half_toughness":half_toughness})
+                }
                 ResolvedPart::SetPower(value) => {
                     json!({"tag":"SetPower","power":value})
                 }
@@ -9132,6 +9139,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 }
                 ResolvedPart::ModifyPT(value) => {
                     json!({"tag":"ModifyPT","power":value.power,"toughness":value.toughness})
+                }
+                ResolvedPart::ModifyPTHalf { power_halves, toughness_halves } => {
+                    json!({"tag":"ModifyPTHalf","power_halves":power_halves,"toughness_halves":toughness_halves})
                 }
                 ResolvedPart::SwitchPT => json!({"tag":"SwitchPT"}),
                 ResolvedPart::Abilities(value) => ability_part(value),
@@ -9275,6 +9285,8 @@ pub fn duration(value: ResolvedDuration) -> Value {
             "kind": "WhileBound",
             "bound": format!("{bound:?}"),
         }),
+        ResolvedDuration::Perpetually => json!("Perpetually"),
+        ResolvedDuration::RestOfGame => json!("RestOfGame"),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {
@@ -11409,6 +11421,7 @@ pub fn token_definition(value: &TokenDefinition) -> Value {
             TokenSubtype::Artifact(value) => json!({"family":"Artifact","type":value.wire_label()}),
             TokenSubtype::Enchantment(value) => json!({"family":"Enchantment","type":value.wire_label()}),
             TokenSubtype::Land(value) => json!({"family":"Land","type":value.wire_label()}),
+            TokenSubtype::Supplemental(value) => json!({"family":"Supplemental","type":value.wire_label()}),
         }).collect::<Vec<_>>()})
         }
     };
@@ -14372,6 +14385,12 @@ fn mana_output_view(output: &ManaOutput) -> Value {
                 json!({"tag":"Modified","modifier":format!("{modifier:?}"),"output":mana_output_view(inner)})
             }
         },
+        ManaOutput::ChooseColorHalf {
+            half_amount,
+            colors,
+        } => {
+            json!({"tag":"ChooseColorHalf","half_amount":half_amount,"colors":format!("{colors:?}")})
+        }
     }
 }
 fn mana_abilities(abilities: &[ManaAbility]) -> Value {

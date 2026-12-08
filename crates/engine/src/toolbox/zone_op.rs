@@ -201,6 +201,8 @@ pub enum ZoneDest {
     Ante,
     /// CR 400.11: Move to the owner's outside-the-game / sideboard zone.
     OutsideTheGame,
+    /// Un-set (`AWOL`): move to the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
     Library {
         position: LibraryOrderPos,
     },
@@ -893,6 +895,7 @@ impl ZoneOpSpec {
             | ZoneDest::Command
             | ZoneDest::Ante
             | ZoneDest::OutsideTheGame
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -1006,6 +1009,7 @@ impl ZoneOpSpec {
             | ZoneDest::Command
             | ZoneDest::Ante
             | ZoneDest::OutsideTheGame
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}

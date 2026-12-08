@@ -278,6 +278,7 @@ fn permanent(
         supertypes: BTreeSet::new(),
         color_indicator: None,
         effect_defined_colors: None,
+        extra_colors: BTreeSet::new(),
         kind: ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,

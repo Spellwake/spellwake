@@ -1102,6 +1102,8 @@ pub enum LifeGainCostRecipient {
 pub enum ExtraLifeCost {
     /// Pay a fixed amount of life.
     Fixed(u16),
+    /// Pay a fixed amount of life in exact half-units (e.g. `1` = `½` life for `Necro-Impotence`).
+    HalfUnits(u16),
     /// Pay one life per distinct color in your commanders' combined color identity.
     CommanderColors,
     /// Pay life equal to the announced value of X.

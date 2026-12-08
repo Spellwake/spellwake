@@ -167,6 +167,9 @@ pub(crate) fn eval_printing_or_tabletop_stat(
                 .copied()
                 .unwrap_or(0),
         ))),
+        ObjectStatKind::DiceInStack => Some(RulesInteger::from(i64::from(
+            state.tabletop.dice_in_stack.get(&id).copied().unwrap_or(0),
+        ))),
         ObjectStatKind::ArtCracksCovered => Some(RulesInteger::from(i64::from(
             state.tabletop.art_cracks_covered.contains(&id),
         ))),
@@ -247,6 +250,22 @@ pub(crate) fn eval_tabletop_metric(
                 .copied()
                 .unwrap_or(0)
                 / 10,
+        ),
+        crate::program::TabletopPlayerMetric::HeightHalfFeet => i64::from(
+            state
+                .tabletop
+                .player_height_half_feet
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        ),
+        crate::program::TabletopPlayerMetric::ShoeSizeHalves => i64::from(
+            state
+                .tabletop
+                .player_shoe_size_halves
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
         ),
         crate::program::TabletopPlayerMetric::GamesLostSinceLastWin => i64::from(
             state
@@ -505,6 +524,8 @@ fn eval_world_value_expr_with_overlay(
             .plus(&eval_world_value_expr_with_overlay(ctx, b, overlay)),
         ValueExpr::Sub(a, b) => eval_world_value_expr_with_overlay(ctx, a, overlay)
             .minus(&eval_world_value_expr_with_overlay(ctx, b, overlay)),
+        ValueExpr::Mul(a, b) => eval_world_value_expr_with_overlay(ctx, a, overlay)
+            .times(&eval_world_value_expr_with_overlay(ctx, b, overlay)),
         ValueExpr::Conditional {
             left,
             comparison,
@@ -1189,7 +1210,8 @@ pub(crate) fn object_can_produce_mana_in_mask(
             crate::mana::ManaOutput::Fixed(map) => map
                 .keys()
                 .any(|mt| mt.color().is_some_and(|c| mask.contains(c))),
-            crate::mana::ManaOutput::ChooseColor { colors, .. } => colors
+            crate::mana::ManaOutput::ChooseColor { colors, .. }
+            | crate::mana::ManaOutput::ChooseColorHalf { colors, .. } => colors
                 .iter()
                 .any(|mt| mt.color().is_some_and(|c| mask.contains(c))),
             crate::mana::ManaOutput::Counted { mana_type, .. } => {
@@ -4853,6 +4875,20 @@ fn count_zone_for_seat(
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
+        ValueZone::Stack => ctx
+            .objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Stack && matches_world_object_filter(ctx, filter, o))
+            .count(),
+        ValueZone::Command(_) => ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == ObjectZone::Command
+                    && o.owner == seat
+                    && matches_world_object_filter(ctx, filter, o)
+            })
+            .count(),
         ValueZone::AllGraveyards => ctx
             .objects
             .values()
@@ -5004,6 +5040,7 @@ fn eval_world_object_stat(
         | ObjectStatKind::HasHat
         | ObjectStatKind::HeldAboveBattlefield
         | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
         | ObjectStatKind::ArtCracksCovered
         | ObjectStatKind::SignaturesCount
         | ObjectStatKind::UntouchedItemsInArtCount
@@ -5118,6 +5155,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             op.evaluate(value).unwrap_or_else(|| 0.into())
         }
         ValueExpr::Add(a, b) => eval_world_value_expr(ctx, a).plus(&eval_world_value_expr(ctx, b)),
+        ValueExpr::Mul(a, b) => eval_world_value_expr(ctx, a).times(&eval_world_value_expr(ctx, b)),
         ValueExpr::Sub(a, b) => eval_world_value_expr(ctx, a).minus(&eval_world_value_expr(ctx, b)),
         ValueExpr::Conditional {
             left,
@@ -5331,6 +5369,31 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .values()
                         .filter(|o| {
                             o.zone == ObjectZone::Exile
+                                && req_owner.is_none_or(|seat| o.owner == seat)
+                                && matches_world_object_filter(ctx, bound_filter, o)
+                        })
+                        .count()
+                }
+                ValueZone::Stack => ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Stack
+                            && matches_world_object_filter(ctx, bound_filter, o)
+                    })
+                    .count(),
+                ValueZone::Command(owner_role) => {
+                    let req_owner = match owner_role {
+                        None => None,
+                        Some(role) => match resolve_world_player(ctx, role) {
+                            Some(seat) => Some(seat),
+                            None => return 0.into(),
+                        },
+                    };
+                    ctx.objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Command
                                 && req_owner.is_none_or(|seat| o.owner == seat)
                                 && matches_world_object_filter(ctx, bound_filter, o)
                         })
@@ -5785,12 +5848,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
                 ValueZone::OpponentsGraveyards => opponents().map(ObjectZone::Graveyard).collect(),
                 ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                ValueZone::Stack => vec![ObjectZone::Stack],
+                ValueZone::Command(_) => vec![ObjectZone::Command],
                 ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                     Vec::new()
                 }
             };
             let owner_filter = match zone {
-                ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                    resolve_world_player(ctx, *rp)
+                }
                 _ => None,
             };
             let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -6853,12 +6920,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         opponents().map(ObjectZone::Graveyard).collect()
                     }
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Stack => vec![ObjectZone::Stack],
+                    ValueZone::Command(_) => vec![ObjectZone::Command],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         Vec::new()
                     }
                 };
                 let owner_filter = match zone {
-                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                        resolve_world_player(ctx, *rp)
+                    }
                     _ => None,
                 };
                 let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -8223,12 +8294,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         opponents().map(ObjectZone::Graveyard).collect()
                     }
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Stack => vec![ObjectZone::Stack],
+                    ValueZone::Command(_) => vec![ObjectZone::Command],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         Vec::new()
                     }
                 };
                 let owner_filter = match zone {
-                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                        resolve_world_player(ctx, *rp)
+                    }
                     _ => None,
                 };
                 let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -8289,12 +8364,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         opponents().map(ObjectZone::Graveyard).collect()
                     }
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Stack => vec![ObjectZone::Stack],
+                    ValueZone::Command(_) => vec![ObjectZone::Command],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         Vec::new()
                     }
                 };
                 let owner_filter = match zone {
-                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                        resolve_world_player(ctx, *rp)
+                    }
                     _ => None,
                 };
                 let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -8731,7 +8810,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
         ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             expr_can_eval_in_prune(expr)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             expr_can_eval_in_prune(a) && expr_can_eval_in_prune(b)
         }
         ValueExpr::Conditional {

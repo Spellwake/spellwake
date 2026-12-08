@@ -1439,6 +1439,10 @@ impl EffectWindow {
                                                     crate::mana::ManaOutput::ChooseColor {
                                                         colors,
                                                         ..
+                                                    }
+                                                    | crate::mana::ManaOutput::ChooseColorHalf {
+                                                        colors,
+                                                        ..
                                                     } => colors.iter().next().copied(),
                                                     crate::mana::ManaOutput::Counted {
                                                         mana_type,

@@ -527,7 +527,7 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
                 || value_expr_needs_trigger_subject(then_value)
                 || value_expr_needs_trigger_subject(else_value)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             value_expr_needs_trigger_subject(a) || value_expr_needs_trigger_subject(b)
         }
         _ => false,

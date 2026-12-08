@@ -104,6 +104,7 @@ fn defined(program: &Program) -> DefinedCharacteristics {
         planeswalker_subtypes: program.planeswalker_subtypes.clone(),
         planar_subtypes: program.planar_subtypes.clone(),
         colors: program.defined_colors(),
+        extra_colors: program.extra_colors.clone(),
         printed_pt: program
             .permanent()
             .and_then(|value| value.printed_pt.clone()),
@@ -129,6 +130,8 @@ fn initial_pt(object: ObjectId, defined: &DefinedCharacteristics) -> PowerToughn
         copiable: defined.printed_pt.clone(),
         base: baseline.clone(),
         derived: baseline,
+        half_power: false,
+        half_toughness: false,
         applied_effects: vec![],
     }
 }
@@ -452,6 +455,7 @@ pub(crate) fn evaluate(
             current_enchantment_subtypes: defined.enchantment_subtypes.clone(),
             intrinsic_mana: BTreeSet::new(),
             current_colors: defined.colors.clone(),
+            current_extra_colors: defined.extra_colors.clone(),
             defined,
             controller: if is_battlefield {
                 Some(physical.default_controller().ok_or(
@@ -843,6 +847,8 @@ pub(crate) fn evaluate(
                                     base: pt.clone(),
                                     applied_effects: Vec::new(),
                                     derived: pt,
+                                    half_power: false,
+                                    half_toughness: false,
                                 });
                             }
                         }
@@ -893,6 +899,17 @@ pub(crate) fn evaluate(
                     && card.controller() == Some(controller)
                     && card.tapped() == Some(true)
             }),
+            ResolvedDuration::WhileBound(
+                crate::characteristics::ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid {
+                    source: Some(att),
+                },
+            ) => {
+                !world.state.ransom_paid_sources.contains(&att)
+                    && world.cards.get(att).is_some_and(|card| {
+                        card.zone() == ObjectZone::Battlefield
+                            && world.cards.phased_out_under(att).is_none()
+                    })
+            }
             _ => true,
         };
         if !duration_live {
@@ -1576,6 +1593,32 @@ pub(crate) fn evaluate(
                         affected: component.affected.clone(),
                         generated: component.generated.clone(),
                     });
+                }
+            }
+        }
+        if bucket == CharacteristicBucket::SetPT {
+            for object in &battlefield {
+                if let Some(pt) = objects
+                    .get_mut(object)
+                    .and_then(|object| object.power_toughness.as_mut())
+                {
+                    for (kind, counts) in &world.state.named_counters {
+                        if let Some(cnt) = counts.get(object)
+                            && cnt.is_positive()
+                        {
+                            match *kind {
+                                crate::effects::CounterKind::BasePower(power) => {
+                                    pt.derived.power = i64::from(power).into();
+                                    pt.half_power = false;
+                                }
+                                crate::effects::CounterKind::BaseToughness(toughness) => {
+                                    pt.derived.toughness = i64::from(toughness).into();
+                                    pt.half_toughness = false;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2526,11 +2569,9 @@ fn apply_definitions(
                     .find(|part| part.bucket() == bucket)
                     .map(|part| (key, part))
             });
-        let mut cda_pt_acc: Option<(
-            Option<RulesInteger>,
-            Option<RulesInteger>,
-            EffectInstanceKey,
-        )> = None;
+        type CdaHalfVal = (RulesInteger, bool);
+        let mut cda_pt_acc: Option<(Option<CdaHalfVal>, Option<CdaHalfVal>, EffectInstanceKey)> =
+            None;
         for (key, part) in keyword_part.into_iter().chain(authored_parts) {
             let operation = match part {
                 DefiningPart::CommanderChosenColor(_) => {
@@ -2589,8 +2630,21 @@ fn apply_definitions(
                         .get(*source)
                         .ok_or(CharacteristicInvariantError::InvalidStaticParts(*source))?;
                     let controller = current.controller.unwrap_or(physical.owner());
+                    let is_half_metric = |expression: &NumericExpression| match expression {
+                        NumericExpression::Eval(expr) => matches!(
+                            expr.as_ref(),
+                            crate::program::ValueExpr::PlayerStat(
+                                crate::program::PlayerStatExpr::TabletopPlayerCount {
+                                    metric: crate::program::TabletopPlayerMetric::HeightHalfFeet
+                                        | crate::program::TabletopPlayerMetric::ShoeSizeHalves,
+                                    ..
+                                }
+                            )
+                        ),
+                        _ => false,
+                    };
                     let eval_p = power.as_ref().map(|expression| {
-                        numeric(
+                        let raw = numeric(
                             world,
                             expression,
                             *source,
@@ -2598,10 +2652,15 @@ fn apply_definitions(
                             objects,
                             battlefield,
                             world.name_rules,
-                        )
+                        );
+                        if is_half_metric(expression) {
+                            raw.div_rem_euclid_two()
+                        } else {
+                            (raw, false)
+                        }
                     });
                     let eval_t = toughness.as_ref().map(|expression| {
-                        numeric(
+                        let raw = numeric(
                             world,
                             expression,
                             *source,
@@ -2609,7 +2668,12 @@ fn apply_definitions(
                             objects,
                             battlefield,
                             world.name_rules,
-                        )
+                        );
+                        if is_half_metric(expression) {
+                            raw.div_rem_euclid_two()
+                        } else {
+                            (raw, false)
+                        }
                     });
                     let entry = cda_pt_acc.get_or_insert((None, None, key));
                     if eval_p.is_some() {
@@ -2634,20 +2698,26 @@ fn apply_definitions(
             let baseline = current
                 .power_toughness
                 .as_ref()
-                .map(|pt| pt.derived.clone())
-                .unwrap_or_else(|| initial_pt(*source, &current.defined).derived);
+                .map(|pt| (pt.derived.clone(), pt.half_power, pt.half_toughness))
+                .unwrap_or_else(|| (initial_pt(*source, &current.defined).derived, false, false));
+            let (power, half_power) = acc_p.unwrap_or((baseline.0.power, baseline.1));
+            let (toughness, half_toughness) = acc_t.unwrap_or((baseline.0.toughness, baseline.2));
+            let part = if half_power || half_toughness {
+                ResolvedPart::SetPTHalf {
+                    power,
+                    half_power,
+                    toughness,
+                    half_toughness,
+                }
+            } else {
+                ResolvedPart::SetPT(PowerToughness { power, toughness })
+            };
             components.push(GeneratedComponent {
                 key: pt_key,
                 bucket,
                 present: true,
                 affected: BTreeSet::from([*source]),
-                generated: BTreeMap::from([(
-                    *source,
-                    ResolvedPart::SetPT(PowerToughness {
-                        power: acc_p.unwrap_or(baseline.power),
-                        toughness: acc_t.unwrap_or(baseline.toughness),
-                    }),
-                )]),
+                generated: BTreeMap::from([(*source, part)]),
             });
         }
     }
@@ -2860,7 +2930,9 @@ pub(super) fn select_affected(
                     ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
                     ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
                     ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
-                    ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
+                    ObjectZone::Ante
+                        | ObjectZone::OutsideTheGame(_)
+                        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => 0,
                 };
                 let seat = match o.zone {
                     ObjectZone::Battlefield | ObjectZone::Stack => o.controller.unwrap_or(o.owner),
@@ -3781,6 +3853,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::HasHat
                             | crate::program::ObjectStatKind::HeldAboveBattlefield
                             | crate::program::ObjectStatKind::HandsTouchingCount
+                            | crate::program::ObjectStatKind::DiceInStack
                             | crate::program::ObjectStatKind::ArtCracksCovered
                             | crate::program::ObjectStatKind::SignaturesCount
                             | crate::program::ObjectStatKind::UntouchedItemsInArtCount
@@ -3834,6 +3907,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::HasHat
                             | crate::program::ObjectStatKind::HeldAboveBattlefield
                             | crate::program::ObjectStatKind::HandsTouchingCount
+                            | crate::program::ObjectStatKind::DiceInStack
                             | crate::program::ObjectStatKind::ArtCracksCovered
                             | crate::program::ObjectStatKind::SignaturesCount
                             | crate::program::ObjectStatKind::UntouchedItemsInArtCount
@@ -5215,32 +5289,49 @@ fn generate(
                             .any(|kw| matches!(kw, KeywordAbility::Devour(_)))
                 )
             });
-            let affected: BTreeSet<_> = effect
-                .affected
-                .iter()
-                .copied()
-                .filter(|id| {
-                    battlefield.contains(id)
-                        || (allows_stack
-                            && objects.get(id).is_some_and(|o| o.zone == ObjectZone::Stack))
-                        || (allows_graveyard
-                            && objects
-                                .get(id)
-                                .is_some_and(|o| matches!(o.zone, ObjectZone::Graveyard(_))))
-                        || (allows_exile
-                            && objects.get(id).is_some_and(|o| o.zone == ObjectZone::Exile))
-                })
-                .filter(|&id| {
-                    let watch = effect.condition_object.unwrap_or(id);
-                    is_target_duration_active(
-                        effect.duration.clone(),
-                        watch,
-                        world,
-                        objects,
-                        battlefield,
-                    )
-                })
-                .collect();
+            let affected: BTreeSet<_> = if effect.duration == ResolvedDuration::Perpetually
+                && !effect.perpetual_cards.is_empty()
+            {
+                objects
+                    .keys()
+                    .copied()
+                    .filter(|id| {
+                        effect.affected.contains(id)
+                            || world
+                                .cards
+                                .get(*id)
+                                .and_then(|c| c.card_id())
+                                .is_some_and(|cid| effect.perpetual_cards.contains(&cid))
+                    })
+                    .collect()
+            } else {
+                effect
+                    .affected
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        battlefield.contains(id)
+                            || (allows_stack
+                                && objects.get(id).is_some_and(|o| o.zone == ObjectZone::Stack))
+                            || (allows_graveyard
+                                && objects
+                                    .get(id)
+                                    .is_some_and(|o| matches!(o.zone, ObjectZone::Graveyard(_))))
+                            || (allows_exile
+                                && objects.get(id).is_some_and(|o| o.zone == ObjectZone::Exile))
+                    })
+                    .filter(|&id| {
+                        let watch = effect.condition_object.unwrap_or(id);
+                        is_target_duration_active(
+                            effect.duration.clone(),
+                            watch,
+                            world,
+                            objects,
+                            battlefield,
+                        )
+                    })
+                    .collect()
+            };
             let mut matching: Vec<ResolvedPart> = effect
                 .parts
                 .0
@@ -6047,7 +6138,9 @@ fn generate(
                                                 ObjectZone::Command => {
                                                     SelectorZoneScope::ZONE_COMMAND
                                                 }
-                                                ObjectZone::Ante | ObjectZone::OutsideTheGame(_) => 0,
+                                                ObjectZone::Ante
+                        | ObjectZone::OutsideTheGame(_)
+                        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => 0,
                                             };
                                             clauses.iter().any(|(filter, mask)| {
                                                 (*mask & zone_bit) != 0
@@ -6867,6 +6960,26 @@ fn apply_part(
             if let Some(pt) = object.power_toughness.as_mut() {
                 pt.base = pair.clone();
                 pt.derived = pair.clone();
+                pt.half_power = false;
+                pt.half_toughness = false;
+                pt.applied_effects.push(key);
+            }
+        }
+        ResolvedPart::SetPTHalf {
+            power,
+            half_power,
+            toughness,
+            half_toughness,
+        } => {
+            if let Some(pt) = object.power_toughness.as_mut() {
+                let pair = PowerToughness {
+                    power: power.clone(),
+                    toughness: toughness.clone(),
+                };
+                pt.base = pair.clone();
+                pt.derived = pair;
+                pt.half_power = *half_power;
+                pt.half_toughness = *half_toughness;
                 pt.applied_effects.push(key);
             }
         }
@@ -6874,6 +6987,7 @@ fn apply_part(
             if let Some(pt) = object.power_toughness.as_mut() {
                 pt.base.power = power.clone();
                 pt.derived.power = power.clone();
+                pt.half_power = false;
                 pt.applied_effects.push(key);
             }
         }
@@ -6881,6 +6995,7 @@ fn apply_part(
             if let Some(pt) = object.power_toughness.as_mut() {
                 pt.base.toughness = toughness.clone();
                 pt.derived.toughness = toughness.clone();
+                pt.half_toughness = false;
                 pt.applied_effects.push(key);
             }
         }
@@ -6908,12 +7023,40 @@ fn apply_part(
                     .plus(&RulesInteger::from(i64::from(total_t.div_euclid(2))));
                 object.pt_half_remainder =
                     (total_p.rem_euclid(2) as i8, total_t.rem_euclid(2) as i8);
+                pt.half_power = object.pt_half_remainder.0 != 0;
+                pt.half_toughness = object.pt_half_remainder.1 != 0;
+                pt.applied_effects.push(key);
+            }
+        }
+        ResolvedPart::ModifyPTHalf {
+            power_halves,
+            toughness_halves,
+        } => {
+            if let Some(pt) = object.power_toughness.as_mut() {
+                let cur_p = pt
+                    .derived
+                    .power
+                    .times(&2.into())
+                    .plus(&i64::from(pt.half_power).into());
+                let (new_p, new_hp) = cur_p.plus(power_halves).div_rem_euclid_two();
+                let cur_t = pt
+                    .derived
+                    .toughness
+                    .times(&2.into())
+                    .plus(&i64::from(pt.half_toughness).into());
+                let (new_t, new_ht) = cur_t.plus(toughness_halves).div_rem_euclid_two();
+                pt.derived.power = new_p;
+                pt.half_power = new_hp;
+                pt.derived.toughness = new_t;
+                pt.half_toughness = new_ht;
+                object.pt_half_remainder = (i8::from(new_hp), i8::from(new_ht));
                 pt.applied_effects.push(key);
             }
         }
         ResolvedPart::SwitchPT => {
             if let Some(pt) = object.power_toughness.as_mut() {
                 std::mem::swap(&mut pt.derived.power, &mut pt.derived.toughness);
+                std::mem::swap(&mut pt.half_power, &mut pt.half_toughness);
                 pt.applied_effects.push(key);
             }
         }

@@ -82,7 +82,7 @@ fn value_expr_uses_damage_pairs(expr: &crate::program::ValueExpr) -> bool {
         ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_pairs(expr)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             value_expr_uses_damage_pairs(a) || value_expr_uses_damage_pairs(b)
         }
         ValueExpr::Conditional {
@@ -166,7 +166,10 @@ fn body_uses_damage_pairs(body: &crate::program::ExecutableBody) -> bool {
             Instruction::DealDamage(spec) => {
                 let amount_uses = matches!(
                     &spec.amount,
-                    crate::program::DamageAmountSpec::Expr(e) if value_expr_uses_damage_pairs(e)
+                    crate::program::DamageAmountSpec::Expr(e)
+                        | crate::program::DamageAmountSpec::HalfUnits(e)
+                        | crate::program::DamageAmountSpec::PiUnits(e)
+                        if value_expr_uses_damage_pairs(e)
                 );
                 let source_uses = match &spec.source {
                     crate::toolbox::DamageSourceQuery::Objects(q) => match q {
@@ -437,7 +440,7 @@ fn value_expr_uses_damage_dealt_by(expr: &crate::program::ValueExpr) -> bool {
         ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_dealt_by(expr)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             value_expr_uses_damage_dealt_by(a) || value_expr_uses_damage_dealt_by(b)
         }
         ValueExpr::Conditional {
@@ -582,6 +585,8 @@ fn body_uses_damage_dealt_by(body: &crate::program::ExecutableBody) -> bool {
         Instruction::AdjustLife(spec) => match &spec.op {
             crate::toolbox::LifeOp::Gain(v)
             | crate::toolbox::LifeOp::Lose(v)
+            | crate::toolbox::LifeOp::GainHalfUnits(v)
+            | crate::toolbox::LifeOp::LoseHalfUnits(v)
             | crate::toolbox::LifeOp::Set(v)
             | crate::toolbox::LifeOp::Pay(v)
             | crate::toolbox::LifeOp::Drain { amount: v, .. } => value_expr_uses_damage_dealt_by(v),
@@ -593,7 +598,10 @@ fn body_uses_damage_dealt_by(body: &crate::program::ExecutableBody) -> bool {
         Instruction::DealDamage(spec) => {
             matches!(
                 &spec.amount,
-                crate::program::DamageAmountSpec::Expr(v) if value_expr_uses_damage_dealt_by(v)
+                crate::program::DamageAmountSpec::Expr(v)
+                    | crate::program::DamageAmountSpec::HalfUnits(v)
+                    | crate::program::DamageAmountSpec::PiUnits(v)
+                    if value_expr_uses_damage_dealt_by(v)
             ) || matches!(
                 &spec.recipients,
                 crate::toolbox::DamageTargetQuery::Divided { total, .. } if value_expr_uses_damage_dealt_by(total)
@@ -1509,6 +1517,7 @@ impl EffectWindow {
                                                     }
                                                     crate::effects::CounterKind::Energy
                                                     | crate::effects::CounterKind::Rad
+                                                    | crate::effects::CounterKind::Acorn
                                                     | crate::effects::CounterKind::Custom(_) => {
                                                         let before = self.player_counters_of_kind(
                                                             controller, kind,

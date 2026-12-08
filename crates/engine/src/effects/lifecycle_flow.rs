@@ -692,7 +692,9 @@ impl EffectWindow {
                     .retain(|rule| !rule.duration.expires_at_upkeep_end(active, turn_no));
             }
         }
-        if let Some(ended) = previous.filter(|_| entered && !self.mana.is_empty()) {
+        if let Some(ended) = previous.filter(|_| {
+            entered && (!self.mana.is_empty() || !self.floating_mana.half_mana.is_empty())
+        }) {
             let before = self.rules_snapshot(Some(ended))?;
             let retained = self.retained_mana_types(&before.view().evaluated);
             let converted = self.converted_unspent_mana_types(&before.view().evaluated);

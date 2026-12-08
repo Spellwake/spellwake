@@ -104,6 +104,25 @@ pub(crate) fn lower_object_mutation(
             )
         }
         v2::ObjectMutation::ModifyPT {
+            power: v2::PtDelta::HalfUnits(ph),
+            toughness: v2::PtDelta::HalfUnits(th),
+            scale: None,
+        } => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPTHalf {
+                        power_halves: i64::from(*ph).into(),
+                        toughness_halves: i64::from(*th).into(),
+                    }]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectMutation::ModifyPT {
             power,
             toughness,
             scale,
@@ -1331,6 +1350,44 @@ pub(crate) fn lower_object_mutation(
             }
             let from_q = lower_mutation_subject_query(from, acc, ctx)?;
             let to_q = lower_mutation_subject_query(to, acc, ctx)?;
+            if matches!(
+                to.as_ref(),
+                v2::SubjectRef::Group(_) | v2::SubjectRef::Counted { .. }
+            ) {
+                let dest_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                            query: to_q,
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                        bind_to: dest_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    },
+                )));
+                ctx.bindings.second_permanent_binding = Some(dest_slot);
+                return emit_object_mutation(
+                    from_q,
+                    EngineObjectMutation::Counters(CounterOp::Move {
+                        to: ObjectQuery::Bound(dest_slot),
+                        kind: engine_kind,
+                        amount: Some(amount),
+                    }),
+                    acc,
+                    ctx,
+                );
+            }
             emit_object_mutation(
                 from_q,
                 EngineObjectMutation::Counters(CounterOp::Move {

@@ -1161,6 +1161,9 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
         ObjectDestination::Command => json!({"tag":"Command"}),
         ObjectDestination::Ante => json!({"tag":"Ante"}),
         ObjectDestination::OutsideTheGame => json!({"tag":"OutsideTheGame"}),
+        ObjectDestination::AbsolutelyRemovedFromTheFreakingGameForever => {
+            json!({"tag":"AbsolutelyRemovedFromTheFreakingGameForever"})
+        }
     }
 }
 pub fn game_seed_input(value: &spellwake_engine::setup::GameSeed) -> Value {

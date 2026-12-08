@@ -22,7 +22,7 @@ mod types;
 mod world;
 pub(crate) mod world_eval;
 
-pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
+pub use colors::{Color, ColorFilter, ColorOperation, ExtraColor, StaticColorOperand};
 pub(crate) use evaluation::{
     colors_among_permanents, count_permanents, devotion_bonus_for, evaluate,
     selector_matches_permanent, selector_matches_permanent_with_state,
@@ -87,6 +87,12 @@ pub struct TabletopState {
     pub player_height_mm: BTreeMap<SeatId, u32>,
     /// Player real-world age in years (`Granny's Payback`, `Avatar of Me`).
     pub player_age_years: BTreeMap<SeatId, u16>,
+    /// Player height in half-feet (`Avatar of Me`, e.g. 11 = 5½ feet).
+    pub player_height_half_feet: BTreeMap<SeatId, u16>,
+    /// Player American shoe size in halves (`Avatar of Me`, e.g. 21 = 10½).
+    pub player_shoe_size_halves: BTreeMap<SeatId, u16>,
+    /// Number of dice currently stacked on an object (`Boomstacker`).
+    pub dice_in_stack: BTreeMap<ObjectId, u32>,
     /// Magic games won today per seat (`Ghazbán Ogress`).
     pub games_won_today: BTreeMap<SeatId, u32>,
     /// Magic games lost to an opponent since last win against them (`Gus`).
@@ -876,6 +882,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) harnessed: BTreeSet<ObjectId>,
     /// Battlefield permanents whose Motivate cost has been paid (`Lazier Goblin`).
     pub(crate) motivated: BTreeSet<ObjectId>,
+    /// Permanent sources whose ransom has been paid (`UntilSourceLeavesOrRansomPaid`).
+    pub(crate) ransom_paid_sources: BTreeSet<ObjectId>,
     pub(crate) end_step_casts: BTreeMap<ObjectId, crate::program::EndStepCast>,
     /// Cast provenance and mana-spent summary carried from spell resolution onto the battlefield permanent (CR 400.7a).
     pub(crate) cast_summaries: BTreeMap<ObjectId, crate::mana::CastManaSummary>,
@@ -1268,6 +1276,7 @@ impl Default for CharacteristicState {
             permanent_fold_counts: BTreeMap::new(),
             bingo_marked_mana_values: BTreeMap::new(),
             tabletop: TabletopState::default(),
+            ransom_paid_sources: BTreeSet::new(),
             indestructible_counters: BTreeMap::new(),
             indestructible_grants: BTreeMap::new(),
             keyword_counter_grants: BTreeMap::new(),
@@ -2593,6 +2602,7 @@ impl CharacteristicState {
             timestamp: CharacteristicTimestamp(self.next_timestamp),
             creator,
             affected,
+            perpetual_cards: BTreeSet::new(),
             parts,
             duration,
             condition_object,
@@ -2625,6 +2635,48 @@ impl CharacteristicState {
         if let Some(effect) = self.resolved.get_mut(&id) {
             effect.creator_controller = Some(controller);
         }
+    }
+
+    /// Bind physical `CardId`s to a perpetual continuous effect so it persists across zone changes.
+    pub(crate) fn set_effect_perpetual_cards(
+        &mut self,
+        id: ContinuousEffectId,
+        cards: BTreeSet<CardId>,
+    ) {
+        if let Some(effect) = self.resolved.get_mut(&id) {
+            effect.perpetual_cards = cards;
+        }
+    }
+
+    /// Record that `source`'s ransom was paid, ending any `UntilSourceLeavesOrRansomPaid` effect.
+    pub fn mark_ransom_paid(&mut self, source: ObjectId) {
+        self.ransom_paid_sources.insert(source);
+    }
+
+    /// Expire `UntilNextCast` continuous effects whose affected object or card identity matches the cast spell.
+    pub(crate) fn expire_until_next_cast(
+        &mut self,
+        spell: ObjectId,
+        card_id: Option<CardId>,
+        cards: &GameObjects,
+    ) {
+        self.resolved.retain(|_, effect| {
+            if !matches!(
+                effect.duration,
+                ResolvedDuration::WhileBound(ResolvedBoundDuration::UntilNextCast)
+            ) {
+                return true;
+            }
+            let matches_obj = effect.affected.contains(&spell);
+            let matches_card = card_id.is_some_and(|cid| {
+                effect.perpetual_cards.contains(&cid)
+                    || effect
+                        .affected
+                        .iter()
+                        .any(|&o| cards.get(o).and_then(|c| c.card_id()) == Some(cid))
+            });
+            !(matches_obj || matches_card)
+        });
     }
 
     pub(crate) fn effect_creator_controller(&self, id: ContinuousEffectId) -> Option<SeatId> {
@@ -3426,11 +3478,25 @@ impl CharacteristicState {
                 ResolvedDuration::WhileBound(
                     crate::characteristics::ResolvedBoundDuration::WhileAttached {
                         attachment: Some(att),
+                    }
+                    | crate::characteristics::ResolvedBoundDuration::WhileSourceAttached {
+                        source: Some(att),
                     },
                 ) => cards.get(*att).is_some_and(|card| {
                     card.zone() == crate::object_identity::ObjectZone::Battlefield
                         && cards.phased_out_under(*att).is_none()
                 }),
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilSourceLeavesOrRansomPaid {
+                        source: Some(att),
+                    },
+                ) => {
+                    !self.ransom_paid_sources.contains(att)
+                        && cards.get(*att).is_some_and(|card| {
+                            card.zone() == crate::object_identity::ObjectZone::Battlefield
+                                && cards.phased_out_under(*att).is_none()
+                        })
+                }
                 _ => true,
             }
         };
@@ -3480,6 +3546,9 @@ impl CharacteristicState {
                 ResolvedDuration::WhileBound(
                     crate::characteristics::ResolvedBoundDuration::WhileAttached {
                         attachment: Some(att),
+                    }
+                    | crate::characteristics::ResolvedBoundDuration::WhileSourceAttached {
+                        source: Some(att),
                     },
                 ) => {
                     on_bf
@@ -3745,6 +3814,19 @@ impl CharacteristicState {
                             .any(|kw| matches!(kw, KeywordAbility::Devour(_)))
                 )
             });
+            if effect.duration == ResolvedDuration::Perpetually
+                && !effect.perpetual_cards.is_empty()
+            {
+                return true;
+            }
+            if matches!(
+                effect.duration,
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilNextCast
+                )
+            ) {
+                return true;
+            }
             if !allows_graveyard {
                 effect.affected.retain(|object| {
                     live.contains(object)

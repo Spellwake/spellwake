@@ -242,6 +242,7 @@ pub enum TokenSubtype {
     Enchantment(crate::program::EnchantmentSubtype),
     Creature(CreatureTypeId),
     Land(LandType),
+    Supplemental(crate::program::SupplementalSubtype),
 }
 /// A specified proper name is never inferred from its spelling or suffix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +375,13 @@ impl TokenDefinition {
                         .copied()
                         .map(TokenSubtype::Land),
                 )
+                .chain(
+                    self.program
+                        .supplemental_subtypes
+                        .iter()
+                        .copied()
+                        .map(TokenSubtype::Supplemental),
+                )
                 .collect();
             if supplied != expected {
                 return Err(TokenDefinitionError::SubtypeCoverage);
@@ -444,6 +452,7 @@ impl TokenDefinition {
                         TokenSubtype::Land(value) => Ok(value.rules_label()),
                         TokenSubtype::Artifact(value) => Ok(value.wire_label()),
                         TokenSubtype::Enchantment(value) => Ok(value.wire_label()),
+                        TokenSubtype::Supplemental(value) => Ok(value.wire_label()),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 words.push("Token");

@@ -168,7 +168,8 @@ impl EffectWindow {
                 | ObjectZone::Exile
                 | ObjectZone::Stack
                 | ObjectZone::Ante
-                | ObjectZone::OutsideTheGame(_) => false,
+                | ObjectZone::OutsideTheGame(_)
+                | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => false,
             };
             if public_zone && matches_object(card.id()) {
                 sources.insert(DamageSourceId::Object(card.id()));

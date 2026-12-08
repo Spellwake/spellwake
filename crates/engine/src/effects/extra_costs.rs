@@ -521,9 +521,16 @@ impl EffectWindow {
                         .collect()
                 })?;
             }
+            ExtraActivationCost::PayLife(ExtraLifeCost::HalfUnits(halves)) => {
+                let needed = RulesInteger::from(i64::from(*halves));
+                if needed.is_positive() {
+                    self.pay_half_life_at_cut(actor, needed, cause.clone(), turn, append)?;
+                }
+            }
             ExtraActivationCost::PayLife(amount) => {
                 let life = match amount {
                     ExtraLifeCost::Fixed(n) => RulesInteger::from(i64::from(*n)),
+                    ExtraLifeCost::HalfUnits(_) => unreachable!("handled above"),
                     ExtraLifeCost::CommanderColors => {
                         RulesInteger::from_usize(self.commander_mana_colors(actor)?.len())
                     }

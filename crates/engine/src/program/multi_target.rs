@@ -659,6 +659,8 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
             match &spec.op {
                 crate::toolbox::LifeOp::Gain(v)
                 | crate::toolbox::LifeOp::Lose(v)
+                | crate::toolbox::LifeOp::GainHalfUnits(v)
+                | crate::toolbox::LifeOp::LoseHalfUnits(v)
                 | crate::toolbox::LifeOp::Set(v)
                 | crate::toolbox::LifeOp::Pay(v) => collect_value_expr_bindings(v, out),
                 crate::toolbox::LifeOp::Drain {
@@ -685,7 +687,10 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 DamageSourceQuery::EntrySource => {}
             }
             collect_damage_target_query_bindings(&spec.recipients, out);
-            if let super::DamageAmountSpec::Expr(v) = &spec.amount {
+            if let super::DamageAmountSpec::Expr(v)
+            | super::DamageAmountSpec::HalfUnits(v)
+            | super::DamageAmountSpec::PiUnits(v) = &spec.amount
+            {
                 collect_value_expr_bindings(v, out);
             }
         }
@@ -1346,7 +1351,7 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
             chooser: Some(p), ..
         } => collect_player_selector_bindings(p, out),
         ValueExpr::TurnEvent(_) => {}
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             collect_value_expr_bindings(a, out);
             collect_value_expr_bindings(b, out);
         }
@@ -1514,6 +1519,14 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
                 }
                 collect_damage_recipient_bindings(recipient, out);
             }
+        }
+        TemporaryRuleKind::PreventHalfDamageShield {
+            half_amount,
+            recipient,
+            ..
+        } => {
+            collect_value_expr_bindings(half_amount, out);
+            collect_damage_recipient_bindings(recipient, out);
         }
         _ => {}
     }

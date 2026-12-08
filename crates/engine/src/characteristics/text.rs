@@ -382,6 +382,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             ResolvedPartSpec::Names(_)
             | ResolvedPartSpec::Control(_)
             | ResolvedPartSpec::Color(_)
+            | ResolvedPartSpec::ModifyPTHalf { .. }
             | ResolvedPartSpec::ChosenColor { .. }
             | ResolvedPartSpec::CannotAttackResolvingPlayer(_)
             | ResolvedPartSpec::OnlyBlockedByFlyingOrBoundPile { .. }
@@ -573,6 +574,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
             Instruction::AdjustLife(spec) => match &mut spec.op {
                 crate::toolbox::LifeOp::Gain(v)
                 | crate::toolbox::LifeOp::Lose(v)
+                | crate::toolbox::LifeOp::GainHalfUnits(v)
+                | crate::toolbox::LifeOp::LoseHalfUnits(v)
                 | crate::toolbox::LifeOp::Set(v)
                 | crate::toolbox::LifeOp::Pay(v)
                 | crate::toolbox::LifeOp::Drain { amount: v, .. } => rewrite_amount(v),
@@ -642,7 +645,10 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                         }
                     }
                 }
-                if let crate::program::DamageAmountSpec::Expr(e) = &mut spec.amount {
+                if let crate::program::DamageAmountSpec::Expr(e)
+                | crate::program::DamageAmountSpec::HalfUnits(e)
+                | crate::program::DamageAmountSpec::PiUnits(e) = &mut spec.amount
+                {
                     rewrite_amount(e);
                 }
             }
@@ -1260,6 +1266,7 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
         }
         ManaOutput::Fixed(_)
         | ManaOutput::ChooseColor { .. }
+        | ManaOutput::ChooseColorHalf { .. }
         | ManaOutput::Triggered(_)
         | ManaOutput::TwoColors { .. }
         | ManaOutput::CounterBased(_)

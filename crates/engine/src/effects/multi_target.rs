@@ -269,6 +269,15 @@ impl EffectWindow {
                     kicker_count,
                     kicker_counts,
                 )?)),
+            ValueExpr::Mul(a, b) => Ok(self
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .times(&self.eval_announcement_value_expr(
+                    b,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?)),
             ValueExpr::Conditional {
                 left,
                 comparison,

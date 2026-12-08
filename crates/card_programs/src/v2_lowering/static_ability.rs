@@ -9888,7 +9888,7 @@ pub(super) fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
         | EngineValueExpr::UnaryMath { expr: inner, .. } => {
             bind_chosen_player_in_world_expr(inner);
         }
-        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) | EngineValueExpr::Mul(a, b) => {
             bind_chosen_player_in_world_expr(a);
             bind_chosen_player_in_world_expr(b);
         }
@@ -10211,7 +10211,7 @@ fn bind_attached_host_controller_in_world_expr(expr: &mut EngineValueExpr) {
                 *controller_scope = Some(ResolvingPlayer::AttachedHostController);
             }
         }
-        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) | EngineValueExpr::Mul(a, b) => {
             bind_attached_host_controller_in_world_expr(a);
             bind_attached_host_controller_in_world_expr(b);
         }
@@ -10247,7 +10247,7 @@ fn bind_chosen_number_in_world_expr(expr: &mut EngineValueExpr) {
                 stat: spellwake_engine::program::ObjectStatKind::EntryChosenNumber,
             };
         }
-        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) | EngineValueExpr::Mul(a, b) => {
             bind_chosen_number_in_world_expr(a);
             bind_chosen_number_in_world_expr(b);
         }

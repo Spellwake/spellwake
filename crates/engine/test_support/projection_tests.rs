@@ -151,6 +151,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         cannot_be_copied: false,
         planar_subtypes: std::collections::BTreeSet::new(),
         supplemental_subtypes: std::collections::BTreeSet::new(),
+        extra_colors: std::collections::BTreeSet::new(),
         auxiliary_back: None,
         augment: None,
         cast_while_searching_library: false,
