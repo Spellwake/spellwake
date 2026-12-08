@@ -97,6 +97,7 @@ import {
   type TabletopEventKind,
 } from "../../match/tabletop-feedback";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
+import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
 
@@ -192,7 +193,9 @@ function DecisionPanel({
   const [selectedBlockers, setSelectedBlockers] = useState<
     Record<string, string[]>
   >({});
-  const [chosenNumber, setChosenNumber] = useState<string>("0");
+  const [chosenNumber, setChosenNumber] = useState<string>(() =>
+    decision.domain.kind === "number" ? decision.domain.minimum : "0",
+  );
 
   const d = decision.domain;
 
@@ -206,6 +209,7 @@ function DecisionPanel({
           return object ? objectName(object) : "Card";
         }}
         labelOf={(target) => targetLabel(target, objects, seatNames)}
+        seatNameOf={(seatId) => seatNames.get(seatId) ?? "Player"}
         pending={pending}
         onChoose={onChoose}
       />
@@ -405,70 +409,19 @@ function DecisionPanel({
     );
   }
 
-  if (d.kind === "payment") {
-    return (
-      <div className={s.decisionCard} role="region" aria-label="Payment">
-        <p className={s.decisionTitle}>Pay cost ({d.total} total)</p>
-        <div className={s.decisionRow}>
-          <ActionButton
-            disabled={pending}
-            onClick={() =>
-              onChoose({ kind: "pay", payment: { spend: d.minimumSpend } })
-            }
-          >
-            Pay cost
-          </ActionButton>
-          {d.allowDecline && (
-            <ActionButton
-              disabled={pending}
-              onClick={() => onChoose({ kind: "decline" })}
-            >
-              Decline
-            </ActionButton>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (d.kind === "library-search") {
-    return (
-      <div className={s.decisionCard} role="region" aria-label="Library search">
-        <p className={s.decisionTitle}>Choose from library</p>
-        <div className={s.decisionRow}>
-          {d.eligible.map((opt) => (
-            <ActionButton
-              key={opt.handle}
-              disabled={pending}
-              onClick={() =>
-                onChoose({ kind: "objects", objects: [opt.handle] })
-              }
-            >
-              {opt.label}
-            </ActionButton>
-          ))}
-          {!d.required && (
-            <ActionButton
-              disabled={pending}
-              onClick={() => onChoose({ kind: "objects", objects: [] })}
-            >
-              Fail to find
-            </ActionButton>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   if (d.kind === "number") {
-    const val = Number(chosenNumber);
+    const parsed = parseRulesInteger(chosenNumber);
+    const minBig = BigInt(d.minimum);
+    const maxBig = BigInt(d.maximum);
     const min = Number(d.minimum);
     const max = Number(d.maximum);
-    const valid = Number.isInteger(val) && val >= min && val <= max;
+    const valid = parsed !== null && parsed >= minBig && parsed <= maxBig;
     return (
       <div className={s.decisionCard} role="region" aria-label="Choose number">
         <p className={s.decisionTitle}>
-          Choose a number ({d.minimum} to {d.maximum})
+          {d.manaSplit
+            ? `Choose ${d.manaSplit[0]} / ${d.manaSplit[1]} split (${d.minimum} to ${d.maximum})`
+            : `Choose a number (${d.minimum} to ${d.maximum})`}
         </p>
         <div className={s.decisionRow}>
           <TextField
@@ -476,15 +429,18 @@ function DecisionPanel({
             hideLabel
             type="number"
             treatment="compact-form"
-            min={min}
-            max={max}
+            min={Number.isSafeInteger(min) ? min : undefined}
+            max={Number.isSafeInteger(max) ? max : undefined}
             value={chosenNumber}
             onValueChange={setChosenNumber}
             style={{ width: 96 }}
           />
           <ActionButton
             disabled={pending || !valid}
-            onClick={() => onChoose({ kind: "number", value: String(val) })}
+            onClick={() =>
+              parsed !== null &&
+              onChoose({ kind: "number", value: parsed.toString() })
+            }
           >
             Confirm
           </ActionButton>
