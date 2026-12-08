@@ -5534,6 +5534,11 @@ impl EffectWindow {
         }
     }
     pub fn mana(&self, player: SeatId, mana_type: ManaType) -> RulesInteger {
+        if mana_type == ManaType::Colourless
+            && self.floating_mana.infinite_colorless.contains(&player)
+        {
+            return RulesInteger::from(1_000_000);
+        }
         self.mana
             .get(&(player, mana_type))
             .cloned()
@@ -6266,6 +6271,9 @@ impl EffectWindow {
             .clear();
         next.characteristics.players_dealt_damage_this_turn.clear();
         next.characteristics.eot_chosen_artists.clear();
+        next.characteristics.eot_artist_overrides.clear();
+        next.characteristics.eot_log_groups.clear();
+        next.characteristics.floating_tap_symbols.clear();
         next.characteristics.aggressive_only_next_combat = false;
         next.characteristics.current_combat_aggressive_only = false;
         next.characteristics
@@ -6612,6 +6620,34 @@ impl EffectWindow {
                     crate::mana::ManaRestriction::CreatureOrEnchantmentSpell => spell_view.is_some_and(|value| {
                         value.has_type(CardType::Creature) || value.has_type(CardType::Enchantment)
                     }),
+                    crate::mana::ManaRestriction::NthSpellInTurn(n) => {
+                        let prior = self
+                            .characteristics
+                            .spells_cast_this_turn
+                            .get(&actor)
+                            .copied()
+                            .unwrap_or(0);
+                        u32::from(prior).saturating_add(1) == *n
+                    }
+                    crate::mana::ManaRestriction::UnCosts => true,
+                    crate::mana::ManaRestriction::SpellWithWatermark => match spell.kind() {
+                        StackKind::CardSpell(object) => self
+                            .copiable_program(*object)
+                            .and_then(|p| p.printing_metadata.as_ref())
+                            .and_then(|m| m.watermark.as_deref())
+                            .is_some_and(|w| !w.trim().is_empty()),
+                        _ => false,
+                    },
+                    crate::mana::ManaRestriction::SpellSharingWatermarkWithSource => {
+                        match spell.kind() {
+                            StackKind::CardSpell(object) => self
+                                .copiable_program(*object)
+                                .and_then(|p| p.printing_metadata.as_ref())
+                                .and_then(|m| m.watermark.as_deref())
+                                .is_some_and(|w| !w.trim().is_empty()),
+                            _ => false,
+                        }
+                    }
                     crate::mana::ManaRestriction::Predicate(pred) => {
                         self.predicate_allows_spell(pred, spell, spell_view, actor, cost)
                     }
@@ -7111,6 +7147,11 @@ impl EffectWindow {
     }
     fn debit_mana(&mut self, actor: SeatId, spend: &[ManaSpend]) {
         for payment in spend {
+            if payment.mana_type == ManaType::Colourless
+                && self.floating_mana.infinite_colorless.contains(&actor)
+            {
+                continue;
+            }
             self.mana.insert(
                 (actor, payment.mana_type),
                 self.mana(actor, payment.mana_type).minus(&payment.amount),

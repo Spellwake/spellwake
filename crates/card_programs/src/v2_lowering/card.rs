@@ -5042,6 +5042,9 @@ fn lower_face_v2_inner(
             header,
             instant_speed: augment_instant_speed,
         }));
+        program
+            .printed_keywords
+            .insert(spellwake_engine::characteristics::KeywordAbility::Augment);
     }
 
     Ok(program)

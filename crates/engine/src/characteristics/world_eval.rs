@@ -1182,6 +1182,12 @@ pub(super) fn object_has_keyword_tag(
         KeywordTag::Prowess => has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::Prowess)),
         KeywordTag::Melee => has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::Melee)),
         KeywordTag::Flanking => has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::Flanking)),
+        KeywordTag::Ingest => {
+            has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::Ingest))
+                || p.has_keyword(KeywordAbility::Ingest)
+        }
+        KeywordTag::Augment => p.has_keyword(KeywordAbility::Augment),
+        KeywordTag::BestInShow => p.has_keyword(KeywordAbility::BestInShow),
         KeywordTag::Poisonous => {
             has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::Poisonous(_)))
         }

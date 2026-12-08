@@ -1668,6 +1668,9 @@ pub enum KeywordTag {
     Rampage,
     Storied,
     Teamwork,
+    Augment,
+    Ingest,
+    BestInShow,
 }
 
 /// Orthogonal relational comparison between a candidate object and an object bound in [`crate::toolbox::ExecEnv`].

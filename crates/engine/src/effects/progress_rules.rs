@@ -5388,6 +5388,33 @@ impl EffectWindow {
                 produced
             }
             EffectManaYield::Fixed(produced) => produced.clone(),
+            EffectManaYield::HalfFixed(halves) => {
+                let mut whole: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                for (&mt, amt) in halves {
+                    if !amt.is_positive() {
+                        continue;
+                    }
+                    let slot = self
+                        .floating_mana
+                        .half_mana
+                        .entry((recipient, mt))
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(amt);
+                    while *slot >= 2.into() {
+                        *slot = slot.minus(&2.into());
+                        let w = whole.entry(mt).or_insert_with(|| 0.into());
+                        *w = w.plus(&1.into());
+                    }
+                    if !slot.is_positive() {
+                        self.floating_mana.half_mana.remove(&(recipient, mt));
+                    }
+                }
+                whole
+            }
+            EffectManaYield::InfiniteColorless => {
+                self.floating_mana.infinite_colorless.insert(recipient);
+                BTreeMap::new()
+            }
             EffectManaYield::ObjectManaCost(query) => {
                 let mut produced = BTreeMap::new();
                 let ids = self.eval_object_query_at(

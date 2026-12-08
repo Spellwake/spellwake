@@ -2976,6 +2976,234 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::SetArtist {
+                artist_binding,
+                fixed_artist,
+                until_end_of_turn,
+            }) => {
+                let artist_name = if let Some(fixed) = fixed_artist {
+                    Some(fixed.clone())
+                } else if let Some(slot) = artist_binding {
+                    self.resolution_cursor().and_then(|c| {
+                        c.env
+                            .card_name(*slot)
+                            .map(str::to_owned)
+                            .or_else(|| c.env.text(*slot).map(str::to_owned))
+                    })
+                } else {
+                    None
+                };
+                if let Some(artist) = artist_name {
+                    let normalized = artist.trim().to_ascii_lowercase();
+                    for id in selected {
+                        if *until_end_of_turn {
+                            self.characteristics
+                                .eot_artist_overrides
+                                .insert(id, normalized.clone());
+                        } else {
+                            self.characteristics
+                                .permanent_artist_overrides
+                                .insert(id, normalized.clone());
+                        }
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCopyOfNamedCard {
+                card_name,
+            }) => {
+                for id in selected {
+                    self.characteristics
+                        .named_card_copy_overrides
+                        .insert(id, card_name.clone());
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCommander { player }) => {
+                let seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    player,
+                    self.resolution_cursor(),
+                )?;
+                for id in selected {
+                    if let Some(card_id) = self.window.cards().get(id).and_then(|o| o.card_id()) {
+                        for &seat in &seats {
+                            let to_remove: Vec<_> = self
+                                .characteristics
+                                .commander_cards
+                                .iter()
+                                .copied()
+                                .filter(|cid| {
+                                    self.window
+                                        .cards()
+                                        .iter()
+                                        .any(|o| o.card_id() == Some(*cid) && o.owner() == seat)
+                                })
+                                .collect();
+                            for old in to_remove {
+                                self.characteristics.commander_cards.remove(&old);
+                                self.commanders.remove(&old);
+                            }
+                        }
+                        self.characteristics.commander_cards.insert(card_id);
+                        self.commanders
+                            .insert(card_id, crate::effects::CommanderRecord::default());
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::JumpInALog) => {
+                if !selected.is_empty() {
+                    let group: BTreeSet<ObjectId> = selected.iter().copied().collect();
+                    self.characteristics.eot_log_groups.push(group);
+                    mutated.extend(selected);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AlsoAttackSameTargetAs {
+                reference,
+            }) => {
+                let ref_ids = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    reference,
+                    self.resolution_cursor(),
+                )?;
+                let target_pair = ref_ids.into_iter().find_map(|ref_id| {
+                    self.combat
+                        .as_ref()
+                        .and_then(|c| c.attacker(ref_id))
+                        .map(|a| (a.defender(), a.defending_planeswalker()))
+                });
+                if let Some((defender_seat, defender_walker)) = target_pair
+                    && self.combat.is_some()
+                {
+                    let eval = self.evaluated_characteristics()?;
+                    let mut eligible: Vec<crate::combat::Combatant> = Vec::new();
+                    for &id in &selected {
+                        if let Some(obj) = self.window.cards().get(id)
+                            && obj.zone() == ObjectZone::Battlefield
+                            && let Some(ctrl) = eval
+                                .get(id)
+                                .and_then(|e| e.controller)
+                                .or_else(|| obj.controller())
+                            && let Some(combatant) =
+                                crate::combat::Combatant::from_object_with_controller(obj, ctrl)
+                        {
+                            eligible.push(combatant);
+                        }
+                    }
+                    if let Some(combat) = &mut self.combat {
+                        for combatant in eligible {
+                            let id = combatant.object();
+                            combat.enter_attacking_target(
+                                combatant,
+                                defender_seat,
+                                defender_walker,
+                            );
+                            mutated.push(id);
+                            succeeded = true;
+                        }
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::HostAtRealm) => {
+                if let Some(realm_id) = match entry.kind() {
+                    StackKind::ActivatedAbility { source, .. }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                } {
+                    for id in selected {
+                        self.characteristics.hosted_at_realm.insert(id, realm_id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AdvanceFourFacedStage) => {
+                for id in selected {
+                    let cur_stage = self
+                        .characteristics
+                        .four_faced_stage
+                        .get(&id)
+                        .copied()
+                        .unwrap_or(1);
+                    let next_stage = if cur_stage >= 4 { 1 } else { cur_stage + 1 };
+                    self.characteristics.four_faced_stage.insert(id, next_stage);
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::EquipmentSwap) => {
+                if let Some(source_id) = match entry.kind() {
+                    StackKind::ActivatedAbility { source, .. }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
+                } {
+                    let host_target = self.attached_to(source_id);
+                    let equip_in_hand = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|c| c.zone() == ObjectZone::Hand(controller))
+                        .map(|c| c.id())
+                        .find(|&cid| {
+                            self.copiable_program(cid).is_some_and(|p| {
+                                p.artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Equipment)
+                            })
+                        });
+                    if let Some(new_equip) = equip_in_hand {
+                        let new_equip_card_id =
+                            self.window.cards().get(new_equip).and_then(|c| c.card_id());
+                        self.move_objects_to_subject_destination_ids(
+                            entry,
+                            index,
+                            controller,
+                            &[source_id],
+                            crate::program::SubjectDestination::Hand,
+                            ctx.append,
+                        )?;
+                        self.move_objects_to_subject_destination_ids(
+                            entry,
+                            index,
+                            controller,
+                            &[new_equip],
+                            crate::program::SubjectDestination::Battlefield {
+                                tapped: false,
+                                attacking: false,
+                                transformed: false,
+                                under_owner_control: false,
+                                with_counter: None,
+                                attach_to_self: false,
+                            },
+                            ctx.append,
+                        )?;
+                        if let Some(host) = host_target
+                            && let Some(cid) = new_equip_card_id
+                        {
+                            let new_id = self
+                                .window
+                                .cards()
+                                .iter()
+                                .find(|c| {
+                                    c.zone() == ObjectZone::Battlefield && c.card_id() == Some(cid)
+                                })
+                                .map(|c| c.id());
+                            if let Some(new_id) = new_id {
+                                let _ = self.attach_if_legal(entry.id(), new_id, host)?;
+                            }
+                        }
+                        mutated.push(source_id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(
                 ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared

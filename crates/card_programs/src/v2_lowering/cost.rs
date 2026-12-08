@@ -5156,10 +5156,14 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
+        v2::ManaSpendPurpose::CastNthSpellInTurn(n) => Some(ManaOutputRestriction::Fixed(
+            ManaRestriction::NthSpellInTurn(*n),
+        )),
+        v2::ManaSpendPurpose::PayUnCosts => {
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::UnCosts))
+        }
         v2::ManaSpendPurpose::ActivateThisAbilityWithColor
-        | v2::ManaSpendPurpose::GenericManaCosts
-        | v2::ManaSpendPurpose::CastNthSpellInTurn(_)
-        | v2::ManaSpendPurpose::PayUnCosts => None,
+        | v2::ManaSpendPurpose::GenericManaCosts => None,
     }
 }
 
@@ -5389,6 +5393,31 @@ fn lower_spell_mana_restriction(
         return Some(ManaOutputRestriction::Fixed(
             ManaRestriction::ColoredSpellWithoutX,
         ));
+    }
+    if flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.len() == 1
+    {
+        match &flt.predicates[0] {
+            v2::FilterPredicate::HasWatermark(v2::WatermarkSpec::Any) => {
+                return Some(ManaOutputRestriction::Fixed(
+                    ManaRestriction::SpellWithWatermark,
+                ));
+            }
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::Watermark,
+                negated: false,
+                ..
+            } => {
+                return Some(ManaOutputRestriction::Fixed(
+                    ManaRestriction::SpellSharingWatermarkWithSource,
+                ));
+            }
+            _ => {}
+        }
     }
     if flt.any_spell
         && !flt.any_permanent

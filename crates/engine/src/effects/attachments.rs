@@ -140,8 +140,22 @@ impl EffectWindow {
     ) -> bool {
         match host {
             TargetRef::Player(player) => {
-                enchant == EnchantRestriction::Player
-                    && self.window.participants().contains(&player)
+                if !self.window.participants().contains(&player) {
+                    return false;
+                }
+                match enchant {
+                    EnchantRestriction::Player | EnchantRestriction::AnyZone => true,
+                    EnchantRestriction::Zone { owner, .. } => match owner {
+                        crate::program::ControllerFilter::You
+                        | crate::program::ControllerFilter::OwnerYou => player == actor,
+                        crate::program::ControllerFilter::Opponent
+                        | crate::program::ControllerFilter::NotYou
+                        | crate::program::ControllerFilter::OwnerOpponent => player != actor,
+                        crate::program::ControllerFilter::Any => true,
+                        _ => false,
+                    },
+                    _ => false,
+                }
             }
             TargetRef::Object(host) => evaluated
                 .get(host)

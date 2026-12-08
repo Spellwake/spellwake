@@ -1003,6 +1003,18 @@ pub enum PlayerMutation {
     RequireCondition(InterveningCondition),
     /// Remove all counters of `kind` from each selected player (e.g. poison counters).
     LoseAllCounters(CounterKind),
+    /// Unfinity (`Sole Performer`): add `{T}` tap symbols that can be spent to pay `{T}` costs.
+    AddTapSymbols(u8),
+    /// Unstable (`Clocknapper`): steal the chosen phase from `target_player` during their next turn.
+    StealPhaseNextTurn {
+        target_player: Box<PlayerSelector>,
+        phase_binding: Option<super::BindingId>,
+    },
+    /// Choose a random Magic card name (Discord, Lord of Disharmony) and bind it to `bind_to`.
+    ChooseRandomCardName {
+        nonland_only: bool,
+        bind_to: super::BindingId,
+    },
     /// Remove the resolving source emblem from the command zone.
     RemoveSourceEmblem,
     /// Conjure one or more real non-token card objects from the named-card catalog into a zone.
@@ -1098,9 +1110,12 @@ impl PlayerMutation {
             | Self::OfferSourceCounters { .. }
             | Self::RequireCondition(_)
             | Self::LoseAllCounters(_)
+            | Self::AddTapSymbols(_)
+            | Self::ChooseRandomCardName { .. }
             | Self::RemoveSourceEmblem
             | Self::CommitSubgameOutcome { .. }
             | Self::CommitPhysicalFlip { .. } => false,
+            Self::StealPhaseNextTurn { target_player, .. } => target_player.uses_target(),
             Self::SacrificeRandomUntilLand
             | Self::ExileOnePerPlayerUntilSourceLeaves
             | Self::ChooseRevealedHandCard { .. } => true,

@@ -926,6 +926,59 @@ pub enum KeywordAbility {
     },
     /// CR 702.25: Flanking.
     Flanking,
+    /// CR 702.115: Ingest.
+    Ingest,
+    /// Unfinity (`Blue Ribbon`): Best in show (whenever another creature becomes the target of a
+    /// spell or ability you control, you may copy that spell or ability targeting this creature).
+    BestInShow,
+    /// Unstable: Augment keyword (combinable onto a Host creature).
+    Augment,
+    /// Playtest (`Throat Wolf`): deals combat damage to creatures before creatures with first strike.
+    FirstestStrike,
+    /// Unstable (`Slaying Mantis`): players can't move permanents while this spell is on the stack.
+    JustASecond,
+    /// Playtest (`Seasoned Weaponsmith`): can be attacked directly; if attacked, can't block others.
+    Tasty,
+    /// Unhinged (`Rocket-Powered Turbo Slug`): may attack from hand the turn before you cast it.
+    SuperHaste,
+    /// Playtest (`Interplanar Brushwagg`): enters onto the interplanar battlefield.
+    Interplanar,
+    /// Playtest (`Defender of the Queue`): locks creatures in left-to-right order.
+    Positioning,
+    /// Playtest (`Champion of the Hareish`): writes creature types onto your buddy list.
+    BuddyList,
+    /// Playtest (`Memory Bank`): exile until end of match; castable in another game this match.
+    Bank,
+    /// Unfinity (`Space Beleren`): divides the battlefield into alpha, beta, and gamma sectors.
+    SpaceSculptor,
+    /// Playtest (`Weaponized Scrap`): enters covering another artifact you control, with haste.
+    Upgrade,
+    /// Playtest (`Blood Poet`): activates spark abilities by spending or gaining spark counters.
+    Spark,
+    /// Playtest (`Loopy Lobster`): advances through 4 stages whenever it becomes tapped.
+    FourFaced,
+    /// Playtest (`Built Bear`): deckbuilding-configured ability choices.
+    Legacy,
+    /// Playtest (`Vuzzle Spaceship`): enters with N +1/+1 counters, removes counters instead of damage.
+    Spaceship(u8),
+    /// Playtest (`Panglacial Shinobi`): ninjutsu activated while searching your library.
+    LibraryNinjutsu,
+    /// Playtest (`Arcanum Things`): exchange this Equipment with an Equipment card in your hand.
+    EquipmentSwap,
+    /// Playtest (`Immersturm Battlefield`): host target creature at this Realm.
+    Host,
+    /// Playtest (`Pyromancy 101`): exile taught to a creature you control to copy/cast for teach cost.
+    Teach,
+    /// Playtest (`Boltfire`): cast from exile for flashforward cost, then put on bottom of library.
+    Flashforward,
+    /// Playtest (`Biting Remark`): reveal and cast while scrying for scrycast cost.
+    Scrycast,
+    /// Playtest (`Sunimret`): cast from bottom of library when beginning to search it.
+    ReverseMiracle,
+    /// Playtest (`Spellmorph Raise Dead`): cast face down as a 2/2, cast any time for spellmorph cost.
+    Spellmorph,
+    /// Playtest (`Cleaver Blow`): pay multicleave cost any number of times to remove bracketed clauses.
+    Multicleave,
     /// CR 702.105: Dethrone.
     Dethrone,
     /// CR 702.116: Myriad.

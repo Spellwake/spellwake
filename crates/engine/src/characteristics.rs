@@ -290,6 +290,22 @@ pub(crate) struct CharacteristicState {
     pub(crate) named_cards: BTreeMap<ObjectId, String>,
     /// Artist names chosen until end of turn (e.g. Fascist Art Director), keyed by permanent ObjectId.
     pub(crate) eot_chosen_artists: BTreeMap<ObjectId, BTreeSet<String>>,
+    /// Artist credit overrides applied until end of turn (e.g. Brushstroke Paintermage).
+    pub(crate) eot_artist_overrides: BTreeMap<ObjectId, String>,
+    /// Permanent artist credit overrides.
+    pub(crate) permanent_artist_overrides: BTreeMap<ObjectId, String>,
+    /// Named-card copy overrides applied to spells/permanents (e.g. Transcantation).
+    pub(crate) named_card_copy_overrides: BTreeMap<ObjectId, String>,
+    /// Creatures currently riding in a log together until end of turn (Unfinity: Log Flume).
+    pub(crate) eot_log_groups: Vec<BTreeSet<ObjectId>>,
+    /// Floating `{T}` tap symbols added by Sole Performer (spendable to pay `{T}` costs).
+    pub(crate) floating_tap_symbols: BTreeMap<SeatId, u32>,
+    /// Phases stolen from a player for their next turn (Unstable: Clocknapper): `(victim, thief, phase_label)`.
+    pub(crate) stolen_phases: Vec<(SeatId, SeatId, String)>,
+    /// Creatures hosted at a Realm enchantment (Playtest: Immersturm Battlefield): `creature -> realm`.
+    pub(crate) hosted_at_realm: BTreeMap<ObjectId, ObjectId>,
+    /// Current stage (1..=4) for Four-faced permanents (Playtest: Loopy Lobster).
+    pub(crate) four_faced_stage: BTreeMap<ObjectId, u8>,
     /// Players currently wearing glasses (Unstable: `Blurry`).
     pub wearing_glasses_seats: BTreeSet<SeatId>,
     /// Snapshot of players wearing glasses when a spell with `Blurry` was cast, keyed by ObjectId.
@@ -866,6 +882,14 @@ impl Default for CharacteristicState {
             put_into_gy_from_library_this_turn: BTreeSet::new(),
             named_cards: BTreeMap::new(),
             eot_chosen_artists: BTreeMap::new(),
+            eot_artist_overrides: BTreeMap::new(),
+            permanent_artist_overrides: BTreeMap::new(),
+            named_card_copy_overrides: BTreeMap::new(),
+            eot_log_groups: Vec::new(),
+            floating_tap_symbols: BTreeMap::new(),
+            stolen_phases: Vec::new(),
+            hosted_at_realm: BTreeMap::new(),
+            four_faced_stage: BTreeMap::new(),
             wearing_glasses_seats: BTreeSet::new(),
             blurry_cast_glasses_seats: BTreeMap::new(),
             aggressive_only_next_combat: false,
