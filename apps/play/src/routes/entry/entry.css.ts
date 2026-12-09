@@ -51,8 +51,7 @@ export const card = style({
   padding: "36px 36px 34px",
   border: "1px solid rgba(255, 255, 255, 0.10)",
   borderRadius: "18px",
-  background:
-    "rgba(16, 19, 26, 0.96)" /* token-allow: higher opacity on entry card over full-bleed background art */,
+  background: t.glass.elevated,
   WebkitBackdropFilter: t.glass.blurPanel,
   backdropFilter: t.glass.blurPanel,
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
