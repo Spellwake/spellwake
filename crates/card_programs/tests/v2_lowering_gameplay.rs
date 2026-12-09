@@ -9477,7 +9477,8 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
     );
 
     // 2. White Ward compiles cleanly via RetainAttachmentScope::SelfOnly;
-    //    Spectra Ward ("This effect doesn't remove Auras.") must still fail closed.
+    //    Spectra Ward ("This effect doesn't remove Auras.") compiles cleanly via
+    //    RetainAttachmentScope::Auras -> StaticPart::RetainAttachments.
     let _white_ward = compile_card(
         &vocab,
         "White Ward",
@@ -9486,17 +9487,35 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
         None,
         "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
     );
+    let spectra_ward = compile_card(
+        &vocab,
+        "Spectra Ward",
+        "Enchantment \u{2014} Aura",
+        Some("{3}{W}{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
+    );
     assert!(
-        try_compile_card(
-            &vocab,
-            "Spectra Ward",
-            "Enchantment \u{2014} Aura",
-            Some("{3}{W}{W}"),
-            None,
-            "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
-        )
-        .is_err(),
-        "Spectra Ward ('This effect doesn't remove Auras.') must remain fail-closed"
+        spectra_ward
+            .continuous
+            .iter()
+            .chain(spectra_ward.additional_battlefield_abilities.iter())
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                    parts,
+                    ..
+                } if parts.0.iter().any(|p| matches!(
+                    p,
+                    spellwake_engine::characteristics::StaticPart::RetainAttachments {
+                        include_equipment: false,
+                        controller_only: false,
+                        exempt_protection: true,
+                        exempt_cant_be_enchanted: false,
+                    }
+                ))
+            )),
+        "Spectra Ward ('This effect doesn't remove Auras.') must lower to StaticPart::RetainAttachments"
     );
 
     // 3. Colored-only spell cost reduction (Ragemonger-style: DiscountMana { colored_only: true })
@@ -60814,10 +60833,11 @@ fn wave_a29_march_from_velis_vel_nonbasic_land_type_choice() {
         spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } => {
             assert_eq!(
                 allowed.len(),
-                12,
-                "CR 205.3i: nonbasic land type domain must contain all 12 nonbasic land types"
+                13,
+                "CR 205.3i: nonbasic land type domain must contain all 13 nonbasic land types"
             );
             assert!(allowed.contains(&spellwake_engine::land::LandType::Desert));
+            assert!(allowed.contains(&spellwake_engine::land::LandType::Dimension));
             assert!(allowed.contains(&spellwake_engine::land::LandType::Gate));
             assert!(allowed.contains(&spellwake_engine::land::LandType::Cave));
             assert!(!allowed.contains(&spellwake_engine::land::LandType::Island));
@@ -69399,15 +69419,18 @@ fn wave_c36_double_variable_x_and_copy_x_spells_unbound_flourishing() {
         },
     )
     .into_state();
-    // Resolve Unbound Flourishing's copy trigger (decline retargeting -> copy keeps Bob as target).
+    // Resolve Unbound Flourishing's copy trigger (retain Bob as target via interactive CopyTargets).
     g = pass(&g);
     g = pass(&g);
-    if g.pending_decision().is_some() {
-        g = reply(
-            &g,
-            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
-        );
-    }
+    let pending = g
+        .pending_decision()
+        .expect("Unbound Flourishing copy trigger must prompt Alice to choose new targets");
+    assert!(
+        matches!(pending.frame(), RuleFrame::CopyTargets(cr) if cr.chooser() == ALICE),
+        "Expected CopyTargets prompt for Alice, got {:?}",
+        pending.frame()
+    );
+    g = reply(&g, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
     // Resolve Blaze copy (2 damage), then resolve original Blaze (2 damage).
     g = resolve_top(&g);
     g = resolve_top(&g);
