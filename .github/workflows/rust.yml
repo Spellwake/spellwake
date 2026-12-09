@@ -1,4 +1,4 @@
-name: Rust foundation
+﻿name: Rust foundation
 on:
   push:
     branches: [dev, staging, main]
@@ -32,17 +32,17 @@ jobs:
       - name: Test
         env:
           # Match the stack allocation used by the native Linux qualification.
-          RUST_MIN_STACK: "67108864"
+          RUST_MIN_STACK: "134217728"
         run: >
           cargo test --locked --workspace -- --skip
           ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes
       - name: Run v2 parser integrity, compositional, and custom-card suites
         env:
-          RUST_MIN_STACK: "67108864"
+          RUST_MIN_STACK: "134217728"
         run: cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
       - name: Run reported-cards gameplay regression gate
         env:
-          RUST_MIN_STACK: "67108864"
+          RUST_MIN_STACK: "134217728"
         run: >
           cargo test --locked -p spellwake-card-programs --test v2_lowering_gameplay
           reported_cards:: -- --ignored --test-threads=1
