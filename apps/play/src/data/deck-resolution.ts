@@ -24,7 +24,29 @@ export async function resolveDeckLines(
     | Omit<Extract<ResolvedDeckLine, { state: "resolved" }>, "line">
     | { state: "missing" | "ambiguous" | "unavailable" };
   const key = (line: DeckTextLine) =>
-    JSON.stringify([line.name, line.printingHint]);
+    JSON.stringify([line.name, line.printingHint, line.finishHint ?? null]);
+  const pickByFinish = <T extends { finish: string; collectorNumber?: string | null }>(
+    items: readonly T[],
+    finishHint: DeckTextLine["finishHint"],
+  ): T | null => {
+    if (items.length === 0) return null;
+    const norm = (f: string) => f.trim().toLowerCase();
+    const preferred =
+      finishHint === "etched"
+        ? items.filter((item) => norm(item.finish) === "etched")
+        : finishHint === "foil"
+          ? items.filter((item) => norm(item.finish) === "foil")
+          : items.filter((item) => norm(item.finish) === "nonfoil");
+    const pool = preferred.length > 0 ? preferred : items;
+    if (pool.length === 1) return pool[0]!;
+    return (
+      [...pool].sort((a, b) =>
+        (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "", undefined, {
+          numeric: true,
+        }),
+      )[0] ?? pool[0]!
+    );
+  };
   const pending = [
     ...new Map(lines.map((line) => [key(line), line])).entries(),
   ];
@@ -41,15 +63,15 @@ export async function resolveDeckLines(
           continue;
         }
         try {
-          if (line.printingHint) {
+          if (line.printingHint || line.finishHint) {
             const result = await api.namedPrintings(
               bearer,
               line.name,
               {
-                ...(line.printingHint.setCode
+                ...(line.printingHint?.setCode
                   ? { setCode: line.printingHint.setCode }
                   : {}),
-                ...(line.printingHint.collectorNumber
+                ...(line.printingHint?.collectorNumber
                   ? { collectorNumber: line.printingHint.collectorNumber }
                   : {}),
               },
@@ -59,21 +81,18 @@ export async function resolveDeckLines(
             if (result.status !== "success")
               results.set(id, { state: "unavailable" });
             else {
-              const first = result.data.items[0];
+              const picked = pickByFinish(result.data.items, line.finishHint);
               results.set(
                 id,
-                !first
+                !picked
                   ? { state: "missing" }
-                  : result.data.items.length !== 1 ||
-                      result.data.nextCursor !== null
-                    ? { state: "ambiguous" }
-                    : {
-                        state: "resolved",
-                        identity: {
-                          definitionId: first.definitionId,
-                          printingId: first.id,
-                        },
+                  : {
+                      state: "resolved",
+                      identity: {
+                        definitionId: picked.definitionId,
+                        printingId: picked.id,
                       },
+                    },
               );
             }
           } else {

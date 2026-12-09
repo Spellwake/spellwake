@@ -949,6 +949,8 @@ impl Bindings {
                                         | TriggerRelated::AttackGroup { .. }
                                         | TriggerRelated::CardDrawn { .. }
                                         | TriggerRelated::PlayerLost(_)
+                                        | TriggerRelated::Planar { .. }
+                                        | TriggerRelated::SchemeSetInMotion { .. }
                                         | TriggerRelated::SagaChapter { .. }
                                         | TriggerRelated::CounterSource(_)
                                         | TriggerRelated::Combatant(_)
@@ -978,6 +980,7 @@ impl Bindings {
                                         | TriggerRelated::MiracleRevealed(_)
                                         | TriggerRelated::ReflexiveTrigger { .. }
                                         | TriggerRelated::CounterDelta { .. }
+                                        | TriggerRelated::DieRollResult(_)
                                         | TriggerRelated::LeftGame(_) => false,
                                     }
                                 }

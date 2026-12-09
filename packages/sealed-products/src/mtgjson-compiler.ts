@@ -36,6 +36,8 @@ export type MtgjsonCardInput = {
   colors?: readonly string[];
   borderColor?: string;
   layout?: string;
+  type?: string;
+  types?: readonly string[];
   finishes?: readonly string[];
   promoTypes?: readonly string[];
   identifiers?: {
@@ -206,8 +208,14 @@ function isFoilTreatmentToken(token: string): boolean {
     token.includes("textured") ||
     token.includes("raised") ||
     token.includes("firstplace") ||
+    token.includes("first_place") ||
+    token.includes("first place") ||
     token.includes("gleaminggold") ||
     token.includes("silverscroll") ||
+    token.includes("silver_scroll") ||
+    token.includes("silver scroll") ||
+    token.includes("silverfoil") ||
+    token.includes("silver foil") ||
     token.includes("stepandcompleat") ||
     token.includes("step-and-compleat") ||
     token.includes("step_and_compleat") ||
@@ -342,38 +350,66 @@ export function resolveMtgjsonCardFinish(params: {
   ) {
     return { finishKind: "pattern_foil", patternKind: "vault" };
   }
-  if (combined.includes("etched") || combined.includes("silverscroll") || combined.includes("silverfoil")) {
+  if (
+    combined.includes("silverscroll") ||
+    combined.includes("silver_scroll") ||
+    combined.includes("silver scroll") ||
+    combined.includes("silverfoil") ||
+    combined.includes("silver foil")
+  ) {
+    return { finishKind: "silver_scroll" };
+  }
+  if (combined.includes("etched")) {
     return { finishKind: "etched" };
   }
   if (combined.includes("galaxy") || combined.includes("cosmic")) {
     return { finishKind: "galaxy" };
   }
-  if (combined.includes("surge") || combined.includes("ripple")) {
+  if (combined.includes("ripple")) {
+    return { finishKind: "ripple" };
+  }
+  if (combined.includes("surge")) {
     return { finishKind: "surge" };
+  }
+  if (combined.includes("confetti")) {
+    return { finishKind: "confetti" };
   }
   if (
     combined.includes("fracture") ||
-    combined.includes("confetti") ||
     combined.includes("facet") ||
     combined.includes("dazzle")
   ) {
     return { finishKind: "fractured" };
   }
   if (
-    combined.includes("halo") ||
     combined.includes("oilslick") ||
     combined.includes("oil slick") ||
     combined.includes("oil_slick")
   ) {
+    return { finishKind: "oil_slick" };
+  }
+  if (combined.includes("halo")) {
     return { finishKind: "halo" };
   }
   if (
-    combined.includes("gilded") ||
-    combined.includes("textured") ||
-    combined.includes("raised") ||
     combined.includes("firstplace") ||
+    combined.includes("first_place") ||
+    combined.includes("first place") ||
     combined.includes("gleaminggold")
   ) {
+    return { finishKind: "first_place" };
+  }
+  if (combined.includes("textured")) {
+    return { finishKind: "textured" };
+  }
+  if (
+    combined.includes("raised") ||
+    combined.includes("raisedfoil") ||
+    combined.includes("raised_foil")
+  ) {
+    return { finishKind: "raised_foil" };
+  }
+  if (combined.includes("gilded")) {
     return { finishKind: "gilded" };
   }
   return { finishKind: "traditional" };
@@ -423,10 +459,26 @@ export function classifyMtgjsonProductLine(
   ) {
     return "booster_box";
   }
-  if (cat === "booster_pack") {
+  if (
+    cat === "booster_pack" ||
+    (cat === "" &&
+      !title.includes("prerelease") &&
+      !title.includes("bundle") &&
+      !title.includes("fat pack") &&
+      !title.includes("box") &&
+      (title.includes("booster") ||
+        title.includes("tournament pack") ||
+        title.includes("promo pack") ||
+        title.includes("showdown")))
+  ) {
     if (sub.includes("collector") || title.includes("collector")) return "collector_booster";
     if (sub.includes("play") || title.includes("play booster")) return "play_booster";
-    if (sub.includes("set") || title.includes("set booster")) return "set_booster";
+    if (
+      sub.includes("set") ||
+      (title.includes("set booster") && !title.includes("core set booster"))
+    ) {
+      return "set_booster";
+    }
     if (sub.includes("jumpstart") || title.includes("jumpstart")) return "jumpstart_booster";
     if (sub.includes("theme") || title.includes("theme booster")) return "theme_booster";
     if (
@@ -454,6 +506,13 @@ export function classifyMtgjsonProductLine(
       return "tournament_pack";
     }
     return "draft_booster";
+  }
+  if (
+    sub.includes("tournament") ||
+    title.includes("tournament pack") ||
+    title.includes("starter deck")
+  ) {
+    return "tournament_pack";
   }
   if (cat === "limited_aid_tool" || sub.includes("prerelease") || title.includes("prerelease")) {
     return "prerelease_pack";
@@ -520,11 +579,26 @@ function inferPackCountFromContents(
   if (count > 0) return count;
 
   const lower = title.toLowerCase();
+  const setOfMatch = title.match(/\bset of (\d+)\b/i);
+  if (
+    setOfMatch &&
+    (productLine === "commander_deck" ||
+      productLine === "precon_deck" ||
+      productLine === "duel_deck" ||
+      productLine === "starter_kit" ||
+      productLine === "theme_booster" ||
+      productLine === "secret_lair")
+  ) {
+    const parsed = Number.parseInt(setOfMatch[1] ?? "0", 10);
+    if (Number.isFinite(parsed) && parsed >= 2) {
+      return Math.min(12, parsed);
+    }
+  }
   if (productLine === "booster_box") {
     if (lower.includes("collector")) return 12;
     if (lower.includes("epilogue") || lower.includes("beyond") || lower.includes("jumpstart")) return 24;
     if (lower.includes("masters") || lower.includes("horizons")) return 24;
-    if (lower.includes("play booster")) return 30;
+    if (lower.includes("set booster") || lower.includes("play booster")) return 30;
     return 36;
   }
   if (productLine === "sealed_case") return 6;
@@ -586,6 +660,36 @@ function sheetFrontToBackOrder(sheetKey: string): { order: number; chapter: numb
     return { order: 40, chapter: 2 };
   }
   return { order: 35, chapter: 1 };
+}
+
+/**
+ * Planechase Planar Decks (Plane / Phenomenon) and Archenemy Scheme Decks
+ * (Scheme) are free host-selectable lobby modes available to all players.
+ * Sealed Planechase & Archenemy boxes grant only the normal playable Magic
+ * cards / 60-card decks from those releases, stripping these oversized mode
+ * cards from sealed drop tables.
+ */
+export function isFreeLobbyModeOversizedCard(
+  card: MtgjsonCardInput | undefined,
+): boolean {
+  if (!card) return false;
+  const layout = card.layout?.toLowerCase();
+  if (layout === "planar" || layout === "scheme") return true;
+  if (
+    card.types?.some((t) => {
+      const lower = t.toLowerCase();
+      return lower === "plane" || lower === "phenomenon" || lower === "scheme";
+    })
+  ) {
+    return true;
+  }
+  const typeLine = card.type?.toLowerCase() ?? "";
+  return (
+    typeLine.startsWith("plane") ||
+    typeLine.startsWith("phenomenon") ||
+    typeLine.startsWith("scheme") ||
+    typeLine.startsWith("ongoing scheme")
+  );
 }
 
 function buildEntryFromMtgjsonCard(params: {
@@ -898,6 +1002,7 @@ export function compileMtgjsonSetToSealedProducts(
           for (const item of list ?? []) {
             const count = Math.max(1, item.count ?? 1);
             const card = cardsByUuid.get(item.uuid);
+            if (isFreeLobbyModeOversizedCard(card)) continue;
             for (let i = 0; i < count; i += 1) {
               deckEntries.push(
                 buildEntryFromMtgjsonCard({
@@ -944,35 +1049,42 @@ export function compileMtgjsonSetToSealedProducts(
     }
 
     if ((contents.card?.length ?? 0) > 0) {
-      const fixedEntries: SealedCardEntry[] = (contents.card ?? []).map((cardRef) =>
-        buildEntryFromMtgjsonCard({
-          uuid: cardRef.uuid,
-          card: cardsByUuid.get(cardRef.uuid),
-          setCode: (cardRef.set ?? setCode).toUpperCase(),
-          weight: 1,
-          sheetFoil: Boolean(cardRef.foil),
-          squareCorners,
-          fallbackName: cardRef.name,
-          ...(cardRef.number ? { fallbackNumber: cardRef.number } : {}),
-        }),
-      );
-      const anyFoil = fixedEntries.some((e) => e.finishKind !== "nonfoil");
-      const sheetKey = `${prefix}_fixed_promos`;
-      sheets[sheetKey] = {
-        sheetKey,
-        entries: fixedEntries,
-        isFoil: anyFoil,
-        finishKind: anyFoil ? "traditional" : "nonfoil",
-        isFixed: true,
-        balanceColors: false,
-        allowDuplicates: true,
-        revealChapter: 2,
-      };
-      components.push({
-        kind: "fixed_cards",
-        sheetKey,
-        label: "Included Promo / Fixed Cards",
-      });
+      const fixedEntries: SealedCardEntry[] = (contents.card ?? [])
+        .filter(
+          (cardRef) =>
+            !isFreeLobbyModeOversizedCard(cardsByUuid.get(cardRef.uuid)),
+        )
+        .map((cardRef) =>
+          buildEntryFromMtgjsonCard({
+            uuid: cardRef.uuid,
+            card: cardsByUuid.get(cardRef.uuid),
+            setCode: (cardRef.set ?? setCode).toUpperCase(),
+            weight: 1,
+            sheetFoil: Boolean(cardRef.foil),
+            squareCorners,
+            fallbackName: cardRef.name,
+            ...(cardRef.number ? { fallbackNumber: cardRef.number } : {}),
+          }),
+        );
+      if (fixedEntries.length > 0) {
+        const anyFoil = fixedEntries.some((e) => e.finishKind !== "nonfoil");
+        const sheetKey = `${prefix}_fixed_promos`;
+        sheets[sheetKey] = {
+          sheetKey,
+          entries: fixedEntries,
+          isFoil: anyFoil,
+          finishKind: anyFoil ? "traditional" : "nonfoil",
+          isFixed: true,
+          balanceColors: false,
+          allowDuplicates: true,
+          revealChapter: 2,
+        };
+        components.push({
+          kind: "fixed_cards",
+          sheetKey,
+          label: "Included Promo / Fixed Cards",
+        });
+      }
     }
 
     // Select variable config deterministically by highest MTGJSON probability (`chance / weight`).
@@ -1085,7 +1197,9 @@ export function compileMtgjsonSetToSealedProducts(
       title: sealed.name,
     });
     const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
-    const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount);
+    const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount, {
+      title: sealed.name,
+    });
 
     results.push({
       skuKey,
@@ -1157,20 +1271,41 @@ export function compileMtgjsonSetListToIndex(
       seenSkus.add(skuKey);
 
       const packCount = inferPackCountFromContents(sp.contents, productLine, sp.name);
+      const lowerTitle = sp.name.toLowerCase();
+      const rawCardCount = sp.cardCount ?? null;
+      const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount, {
+        title: sp.name,
+      });
+      const cardCount =
+        lowerTitle.includes("beginner box")
+          ? (rawCardCount && rawCardCount > 3 ? rawCardCount : 200)
+          : productLine === "commander_deck"
+            ? (rawCardCount && rawCardCount > 3 ? rawCardCount : 100)
+            : productLine === "box_set" && (!rawCardCount || rawCardCount <= 3)
+              ? Math.min(400, Math.max(60, packEquivalentUnits * 15))
+              : rawCardCount;
       const msrpUsdCents = estimateMsrpUsdCents(productLine, {
         packCount,
-        cardCount: sp.cardCount ?? null,
+        cardCount,
         title: sp.name,
       });
       const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
-      const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount);
+      const isSetOfN =
+        /\bset of \d+\b/i.test(sp.name) &&
+        (packCount ?? 0) > 1 &&
+        (productLine === "commander_deck" ||
+          productLine === "precon_deck" ||
+          productLine === "duel_deck" ||
+          productLine === "starter_kit" ||
+          productLine === "theme_booster" ||
+          productLine === "secret_lair");
       const isContainer =
+        isSetOfN ||
         productLine === "booster_box" ||
         productLine === "sealed_case" ||
         productLine === "prerelease_pack" ||
         productLine === "bundle" ||
-        productLine === "gift_bundle" ||
-        productLine === "multiplayer_box";
+        productLine === "gift_bundle";
 
       entries.push({
         skuKey,
@@ -1185,7 +1320,7 @@ export function compileMtgjsonSetListToIndex(
         physicalModelKind,
         legalityScope,
         packCount,
-        cardCount: sp.cardCount ?? null,
+        cardCount,
         isContainer,
         msrpUsdCents,
         basePriceCoins,

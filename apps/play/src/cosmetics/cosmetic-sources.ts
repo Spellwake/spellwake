@@ -31,8 +31,10 @@ export const COSMETIC_KINDS: readonly CosmeticKind[] = [
   "pet",
 ];
 
-/** How an item is drawn: artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
+/** How an item is drawn: live 3D sleeve/back, live 3D dice set, artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
 export type CosmeticLook =
+  | { sleeve3d: { id: string } }
+  | { dice3d: { id: string } }
   | { imageUrl: string }
   | { paint: string }
   | { playmat: { id: string } }
@@ -44,6 +46,10 @@ export type CosmeticItem = {
   name: string;
   kind: CosmeticKind;
   look: CosmeticLook | null;
+  /** Optional short craft description shown in the preview panel. */
+  subtitle?: string | null;
+  /** Optional provenance pill such as "Free Default" or "Patreon Tier IV". */
+  badge?: string | null;
 };
 
 /** One choice per category. Null is "None", which only some categories allow. */
@@ -61,30 +67,14 @@ export type AppearanceOptions = {
   };
 };
 
-export type DefaultSettingsSource =
-  | { status: SourceGap }
-  | {
-      status: "ready";
-      categories: readonly CosmeticKind[];
-      /** Categories that may be left at None. */
-      optional: readonly CosmeticKind[];
-      /** What the account owns. "failed" is a list that could not be read. */
-      options: {
-        state: "loading" | "ready" | "failed";
-        items: readonly CosmeticItem[];
-      };
-      /** The defaults as last saved. New decks start from these. */
-      saved: DefaultSelection;
-      /** `message` on failure is ready to show: it tells a failed save from an unconfirmed one. */
-      save: (selection: DefaultSelection) => Promise<Outcome>;
-    };
-
 export type ShopItem = CosmeticItem & {
   isOwned: boolean;
   /** True for an item sold by itself for cash. */
   isSold: boolean;
   /** The listed price, such as "$4.99", or null where the source has none to show. */
   price: string | null;
+  /** External Patreon tier URL for supporter-exclusive cosmetics (never sold via Stripe). */
+  patreonUrl?: string | null;
 };
 
 /** One line of passive status about the chosen item's purchase. */
@@ -102,6 +92,18 @@ export type CosmeticsSource =
       /** "failed" keeps whatever was loaded. It is never shown as an empty shop. */
       state: "loading" | "ready" | "failed";
       items: readonly ShopItem[];
+      /**
+       * Deck defaults that new decks inherit. Null while account summary is
+       * still loading or unavailable.
+       */
+      defaults: {
+        /** Categories that may be left at None. */
+        optional: readonly CosmeticKind[];
+        /** The defaults as last saved. */
+        saved: DefaultSelection;
+        /** Persists updated deck defaults. */
+        save: (selection: DefaultSelection) => Promise<Outcome>;
+      } | null;
       /**
        * Buying one item at a time through hosted checkout. Null where nothing
        * can be bought. The source follows the item named by `choose`.
@@ -145,6 +147,20 @@ export function firstChoice(
   return items.find((item) => item.kind === kind)?.id ?? null;
 }
 
+/** Strip redundant category suffixes (e.g. "Full Set" on dice, "Back" on card backs). */
+export function displayCosmeticName(name: string, kind: CosmeticKind): string {
+  if (kind === "dice") {
+    return name.replace(/\s+\(?full\s+set\)?$/i, "").trim();
+  }
+  if (kind === "back") {
+    return name.replace(/\s+back$/i, "").trim();
+  }
+  if (kind === "playmat") {
+    return name.replace(/\s+playmat$/i, "").trim();
+  }
+  return name;
+}
+
 /** Items of a kind whose names contain the search, in the order the source gave them. */
 export function matching<Item extends CosmeticItem>(
   items: readonly Item[],
@@ -155,7 +171,11 @@ export function matching<Item extends CosmeticItem>(
   return items.filter(
     (item) =>
       item.kind === kind &&
-      (needle === "" || item.name.toLowerCase().includes(needle)),
+      (needle === "" ||
+        displayCosmeticName(item.name, item.kind)
+          .toLowerCase()
+          .includes(needle) ||
+        item.name.toLowerCase().includes(needle)),
   );
 }
 

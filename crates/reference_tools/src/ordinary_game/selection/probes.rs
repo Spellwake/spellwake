@@ -9,7 +9,6 @@ use crate::{
     packet,
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use spellwake_contracts::creature_types::CreatureTypeId;
 use spellwake_engine::{
     effects::{
@@ -53,7 +52,7 @@ pub(super) fn validate_attachment(
     probes: &[SelectionProbeDeclaration],
 ) -> Result<(), String> {
     let bytes = include_bytes!("probe-declarations-v1.json");
-    if format!("{:x}", Sha256::digest(bytes))
+    if crate::ordinary_game::embedded_json_digest(bytes)
         != "755aa2ce6e6db79cb6bc896304043b9c4ff44f63804b3b2aef1825ccbb34d8fe"
     {
         return Err("compiled selection probe contract authority mismatch".into());

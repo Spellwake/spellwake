@@ -302,6 +302,7 @@ fn trigger_bound_related_player_keeps_its_context_contract_after_countering() {
                 BodyContext::TriggerBound {
                     condition: &crate::program::TriggerSpec::self_cast(),
                     grouping,
+                    bound_player: false,
                 },
             ),
             Ok(())
@@ -313,6 +314,7 @@ fn trigger_bound_related_player_keeps_its_context_contract_after_countering() {
             BodyContext::TriggerBound {
                 condition: &crate::program::TriggerSpec::self_cast(),
                 grouping: TriggerGrouping::OneOrMoreTogether,
+                bound_player: false,
             },
         ),
         Err(DefinitionError::UnguaranteedRelatedPlayer)

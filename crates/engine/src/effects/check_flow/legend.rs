@@ -26,33 +26,71 @@ impl EffectWindow {
             return Ok(conflicts);
         }
         for controller in self.window.apnap_players()? {
-            let controller_legend_exempt = current.objects.values().any(|source| {
-                source.zone == ObjectZone::Battlefield
-                    && source.controller == Some(controller)
-                    && source.has_battlefield_rule(|rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::Modifier {
-                                rule: crate::characteristics::StaticModifierRule::IgnoreLegendRuleForController,
-                                ..
-                            }
-                        )
-                    })
-            });
-            if controller_legend_exempt {
-                continue;
-            }
             let mut by_name: BTreeMap<EnglishCardName, BTreeSet<ObjectId>> = BTreeMap::new();
-            let exempt_subtypes=current.objects.values().filter(|o|o.zone==ObjectZone::Battlefield && o.controller==Some(controller)).flat_map(|source|
-                source.printed_text.continuous.iter().chain(&source.printed_text.additional_battlefield_abilities).filter_map(move |rule| {
-                    let crate::characteristics::StaticContinuousAbility::Modifier { id, rule: crate::characteristics::StaticModifierRule::IgnoreLegendForSubtype(subtype) }=rule else {return None;};
-                    (source.abilities.continuous==Some(*id) || source.abilities.additional_battlefield_abilities.contains(id)).then_some(*subtype)
-                })).collect::<BTreeSet<_>>();
+            let exempt_selectors: Vec<(ObjectId, SeatId, &crate::characteristics::PermanentSelector)> =
+                current
+                    .objects
+                    .iter()
+                    .filter(|(_, o)| o.zone == ObjectZone::Battlefield)
+                    .filter_map(|(&src_id, source)| {
+                        let src_ctrl = source.controller?;
+                        Some((src_id, src_ctrl, source))
+                    })
+                    .flat_map(|(src_id, src_ctrl, source)| {
+                        source
+                            .printed_text
+                            .continuous
+                            .iter()
+                            .chain(&source.printed_text.additional_battlefield_abilities)
+                            .filter_map(move |rule| {
+                                let (id, selector) = match rule {
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        id,
+                                        rule:
+                                            crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                                                selector,
+                                            ),
+                                    } => (id, selector.as_ref()),
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        id,
+                                        rule:
+                                            crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                                selector: Some(selector),
+                                                ..
+                                            },
+                                    } => (id, selector.as_ref()),
+                                    _ => return None,
+                                };
+                                (source.abilities.continuous == Some(*id)
+                                    || source
+                                        .abilities
+                                        .additional_battlefield_abilities
+                                        .contains(id))
+                                .then_some((src_id, src_ctrl, selector))
+                            })
+                    })
+                    .collect();
             for (id, traits) in &current.objects {
                 if traits.zone != ObjectZone::Battlefield
                     || traits.controller != Some(controller)
-                    || !exempt_subtypes.is_disjoint(&traits.current_creature_subtypes)
                     || !traits.current_supertypes.contains(&Supertype::Legendary)
+                    || traits.cant_leave_battlefield
+                {
+                    continue;
+                }
+                if exempt_selectors
+                    .iter()
+                    .any(|&(src_id, src_ctrl, selector)| {
+                        crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            current,
+                            src_id,
+                            src_ctrl,
+                            selector,
+                            *id,
+                            &self.name_rules,
+                        )
+                    })
                 {
                     continue;
                 }

@@ -13,6 +13,7 @@ pub mod checks;
 pub mod combat;
 pub mod damage;
 pub mod day_night;
+pub mod draft_notes;
 pub mod draw;
 pub mod dungeon;
 pub mod emblem;
@@ -32,6 +33,7 @@ pub mod targets;
 pub mod token;
 pub mod toolbox;
 pub mod turn;
+pub mod variants;
 
 use spellwake_contracts::RulesInteger;
 use std::collections::BTreeSet;

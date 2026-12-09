@@ -232,6 +232,10 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
 
     // "Showcase" / "Slipcase" must never misclassify as wholesale sealed_case.
     expect(classifyMtgjsonProductLine("box_set", undefined, "Foundations Showcase Slipcase")).toBe("box_set");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Modern Horizons 3 Play Booster")).toBe("play_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Champions of Kamigawa Draft Booster")).toBe("draft_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Collector Booster")).toBe("collector_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Booster Box")).toBe("booster_box");
 
     // Collector boosters emit foil commons/uncommons (never nonfoil).
     const neo = openSealedProduct(UNIVERSAL_SEALED_CATALOG, "neo_collector_booster", { seedHex: seed1 });
@@ -314,6 +318,27 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     expect(
       resolveMtgjsonCardFinish({ promoTypes: ["manafoil"], sheetFoil: true }),
     ).toEqual({ finishKind: "pattern_foil", patternKind: "mana_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["confettifoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "confetti" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["oilslick"], sheetFoil: true }),
+    ).toEqual({ finishKind: "oil_slick" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["textured"], sheetFoil: true }),
+    ).toEqual({ finishKind: "textured" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["raisedfoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "raised_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["ripplefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "ripple" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["firstplacefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "first_place" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["silverscroll"], sheetFoil: true }),
+    ).toEqual({ finishKind: "silver_scroll" });
     const idx = compileMtgjsonSetListToIndex([
       {
         code: "KLD",
@@ -332,6 +357,51 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     ]);
     expect(idx[0]?.productLine).toBe("prerelease_pack");
     expect(idx[0]?.physicalModelKind).toBe("prerelease_pack");
-    expect(idx[0]?.basePriceCoins).toBe(6500);
+    expect(idx[0]?.basePriceCoins).toBe(6000);
+
+    // Bulk discounts & Collector Box pack-equivalent parity
+    const bulkIdx = compileMtgjsonSetListToIndex([
+      {
+        code: "FDN",
+        name: "Foundations",
+        type: "core",
+        releaseDate: "2024-11-15",
+        sealedProduct: [
+          {
+            uuid: "fdn-bundle-1",
+            name: "Foundations Bundle",
+            category: "bundle",
+            subtype: "bundle",
+          },
+          {
+            uuid: "fdn-gift-1",
+            name: "Foundations Gift Bundle",
+            category: "bundle",
+            subtype: "gift_bundle",
+          },
+          {
+            uuid: "fdn-box-1",
+            name: "Foundations Play Booster Box",
+            category: "booster_box",
+            subtype: "play",
+            contents: { sealed: [{ count: 36, name: "Foundations Play Booster", set: "fdn", uuid: "p" }] },
+          },
+          {
+            uuid: "fdn-cbox-1",
+            name: "Foundations Collector Booster Box",
+            category: "booster_box",
+            subtype: "collector",
+            contents: { sealed: [{ count: 12, name: "Foundations Collector Booster", set: "fdn", uuid: "c" }] },
+          },
+        ],
+      },
+    ]);
+    const byTitle = (t: string) => bulkIdx.find((e) => e.title === t);
+    expect(byTitle("Foundations Bundle")?.basePriceCoins).toBe(8550); // 5% off 9,000
+    expect(byTitle("Foundations Gift Bundle")?.basePriceCoins).toBe(13300); // 5% off 14,000
+    expect(byTitle("Foundations Play Booster Box")?.basePriceCoins).toBe(32400); // 10% off 36,000
+    expect(byTitle("Foundations Play Booster Box")?.packEquivalentUnits).toBe(36);
+    expect(byTitle("Foundations Collector Booster Box")?.basePriceCoins).toBe(54000); // 10% off 60,000
+    expect(byTitle("Foundations Collector Booster Box")?.packEquivalentUnits).toBe(60);
   });
 });

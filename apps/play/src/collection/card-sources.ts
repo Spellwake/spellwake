@@ -1,3 +1,9 @@
+import {
+  FOIL_FINISH_SPECS,
+  parseCardTreatment,
+  type CardBorderColor,
+} from "../cosmetics/card-foils";
+import { lookupFormatLegality } from "../data/card-metadata-adapter";
 import { matchesScryfallQuery, parseScryfallQuery } from "./scryfall-query";
 
 /**
@@ -61,8 +67,20 @@ export type OwnedPrinting = {
   faceUrl: string | null;
   /** The other face of a two-faced printing. */
   backUrl: string | null;
+  /** Optional Scryfall / MTGJSON promoTypes (e.g. "neoninkpink", "manafoil", "serialized"). */
+  promoTypes?: readonly string[] | null;
+  /** Optional serialized stamp plaque (e.g. "042 / 500"). */
+  serialNumber?: string | null;
+  /** Optional frame border color ("black", "white", "silver", "gold", "borderless"). */
+  borderColor?: CardBorderColor | null;
+  /** True for square-corner printings such as Collector's Edition (CED/CEI). */
+  squareCorners?: boolean;
+  /** Optional MTG card layout ("normal", "flip", "split", "aftermath", "planar", "battle", etc.). */
+  layout?: string | null;
   /** True when this printing belongs to Universes Beyond. */
   isUniversesBeyond?: boolean;
+  /** True when this printing is one of the 6 canonical unlimited basic land printings. */
+  isUnlimitedBasic?: boolean;
 };
 
 /** One card of the collection, with every printing owned of it. */
@@ -72,6 +90,8 @@ export type OwnedCard = {
   name: string;
   /** Copies owned across every printing. */
   copies: number;
+  /** True when any printing of this card is a canonical unlimited basic land. */
+  isUnlimitedBasic?: boolean;
   /** Most copies first. */
   printings: readonly OwnedPrinting[];
   /** The type line, or null when unknown. */
@@ -83,6 +103,8 @@ export type OwnedCard = {
   identity: readonly CardColor[] | null;
   /** Legality by lower-case format name, or null when unknown. */
   legality: Readonly<Record<string, string>> | null;
+  /** Parsed mana symbols (e.g. ["1", "W"]) when known. */
+  cost?: readonly string[];
   power?: string | null;
   toughness?: string | null;
   isGameChanger?: boolean;
@@ -176,9 +198,16 @@ export const printingLabel = (printing: OwnedPrinting): string =>
   [printing.setCode ?? printing.setName, printing.number]
     .filter(Boolean)
     .join(" · ");
-/** A catalogue finish as written for people: "nonfoil" is "Nonfoil", "foil" is "Foil". */
-export const finishLabel = (finish: string): string =>
-  finish.charAt(0).toUpperCase() + finish.slice(1);
+/** A catalogue finish as written for people across all 18 WebGL2 foil treatments. */
+export const finishLabel = (finish: string): string => {
+  const norm = finish.trim().toLowerCase();
+  if (!norm) return "Nonfoil";
+  if (norm === "nonfoil" || norm === "non-foil") return "Nonfoil";
+  if (norm === "foil" || norm === "traditional") return "Traditional Foil";
+  const parsed = parseCardTreatment(norm);
+  if (parsed.finish !== "nonfoil") return FOIL_FINISH_SPECS[parsed.finish].label;
+  return finish.charAt(0).toUpperCase() + finish.slice(1);
+};
 export const copiesLabel = (copies: number): string =>
   `${copies} ${copies === 1 ? "copy" : "copies"}`;
 
@@ -237,8 +266,9 @@ export function matchCards(
   const scryfallAst = parseScryfallQuery(query.search);
   const matches = cards.flatMap((card): CardMatch[] => {
     if (query.format) {
-      const record = card.legality?.[query.format.toLowerCase()];
-      if (record !== "legal" && record !== "restricted") return [];
+      if (lookupFormatLegality(card.legality, query.format) !== "legal") {
+        return [];
+      }
     }
     if (
       !colorMatches(card, query) ||
@@ -316,6 +346,8 @@ export function orderPrintings(
 ): OwnedPrinting[] {
   return [...printings].sort(
     (a, b) =>
+      Number(Boolean(b.isUnlimitedBasic)) -
+        Number(Boolean(a.isUnlimitedBasic)) ||
       b.copies - a.copies ||
       printingLabel(a).localeCompare(printingLabel(b)) ||
       a.finish.localeCompare(b.finish),

@@ -7,6 +7,9 @@ use crate::{
     },
     player_wire::{PlayerCommand, PlayerCommandAck},
 };
+
+const ENTROPY_REFILL_THRESHOLD: usize = 256;
+const ENTROPY_REFILL_WORDS: usize = 512;
 fn refusal(field: &str, reason: &str) -> ApiResponse<PlayerCommandAck> {
     ApiResponse::Fail {
         data: std::collections::BTreeMap::from([(field.to_owned(), reason.to_owned())]),
@@ -180,8 +183,124 @@ impl NativeGameRuntime {
                     Some((next_evidence, next_seq)),
                 );
             }
+            if next.state().outcome().is_none()
+                && next
+                    .state()
+                    .entropy()
+                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                && let Err(err) = self.refill_entropy_best_effort(
+                    repository,
+                    owner,
+                    authority.viewer(),
+                    original.basis.game_id,
+                )
+            {
+                tracing::warn!(
+                    game_id = %original.basis.game_id,
+                    error = %err,
+                    "best-effort mid-game entropy refill failed"
+                );
+            }
             self.notify_game(original.basis.game_id, next.basis().revision.get());
         }
         Ok(committed)
+    }
+
+    fn refill_entropy_best_effort(
+        &self,
+        repository: &NativeSourceRepository,
+        owner: &NativeHostOwner,
+        viewer: Uuid,
+        game_id: Uuid,
+    ) -> Result<(), NativeSourceError> {
+        let Some(latest) = repository.recover_owned_history_cached(
+            game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            owner,
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(());
+        };
+        if latest.checkpoint().state().outcome().is_some()
+            || !latest
+                .checkpoint()
+                .state()
+                .entropy()
+                .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+        {
+            return Ok(());
+        }
+        let binding = latest
+            .checkpoint()
+            .binding(viewer)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let scope = NativeScope::new(latest.checkpoint().state(), binding)
+            .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
+        let mut seed = [0u8; 32];
+        seed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+        seed[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+        let words =
+            crate::shuffle_proof::derive_entropy_words(game_id, &seed, ENTROPY_REFILL_WORDS);
+        let prepared = scope
+            .prepare_entropy(words)
+            .map_err(|error| NativeSourceError(Failure::Input(error)))?;
+        let input = self
+            .store
+            .retain(
+                latest.checkpoint().basis().game_id,
+                latest.checkpoint().basis().context_id,
+                NativeArtifactRole::Input,
+                prepared.record(),
+            )
+            .map_err(|error| NativeSourceError(Failure::Artifact(error)))?;
+        let next = latest
+            .checkpoint()
+            .append(&self.store, input, NativeCheckpointInput::Entropy, viewer)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        if next.candidate() != prepared.candidate() {
+            return Err(invalid());
+        }
+        next.retain(&self.store)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        next.prepare_activity_event()
+            .and_then(|proof| proof.retain(&self.store))
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        next.prepare_activity_results()
+            .and_then(|proof| proof.retain(&self.store))
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let candidate = latest.prepare_activity_candidate(&next)?;
+        let request_id = Uuid::new_v4();
+        let sys_original = NativeSystemOriginal::prepare_entropy(request_id, &latest, &next)?;
+        repository.commit_entropy(
+            &self.store,
+            &latest,
+            request_id,
+            &next,
+            &candidate,
+            &sys_original,
+        )?;
+        let next_evidence = match latest.history_evidence() {
+            NativeHistoryEvidence::HistoricalUnqualified => {
+                NativeHistoryEvidence::HistoricalUnqualified
+            }
+            _ => NativeHistoryEvidence::ActivityTransitionsV1,
+        };
+        if let Ok(next_seq) = latest
+            .source()
+            .last_event_sequence()
+            .checked_add(&crate::amount::Amount::from(1))
+        {
+            self.checkpoints.record(
+                game_id,
+                latest.checkpoint().initial_reference().as_str(),
+                self.programs.identity().hex(),
+                next,
+                Some((next_evidence, next_seq)),
+            );
+        }
+        Ok(())
     }
 }

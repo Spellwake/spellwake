@@ -403,6 +403,7 @@ fn probe_card_support(source: &NativeProgramSource) -> BTreeMap<&'static str, bo
                     },
                 ],
                 entropy: make_entropy(42),
+                playing_for_ante: false,
             },
         );
         out.insert(oid, res.is_ok());
@@ -686,6 +687,7 @@ fn run_game(
                 },
             ],
             entropy: make_entropy(seed),
+            playing_for_ante: false,
         },
     )
     .map_err(|e| format!("prepare_initial failed: {e}"))?;

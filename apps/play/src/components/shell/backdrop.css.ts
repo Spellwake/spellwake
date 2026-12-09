@@ -24,14 +24,23 @@ export const root = style({
   backgroundImage:
     "radial-gradient(ellipse 60% 55% at 78% 18%,#27345c59,transparent 70%),radial-gradient(ellipse 55% 50% at 16% 82%,#5a3a1c40,transparent 72%),linear-gradient(160deg,#0a111b,#070c13 55%,#0b0f18)",
 });
-const push = keyframes({
-  from: { opacity: 0, scale: "1.14", filter: "blur(10px)" },
-  to: { opacity: 1, scale: "1.06", filter: "blur(0)" },
+const reveal = keyframes({
+  from: { opacity: 0, filter: "blur(6px)" },
+  to: { opacity: 1, filter: "blur(0px)" },
 });
 /**
- * Artwork fills the frame and is cropped around its focal point. It sits a
- * little oversized so the pointer lean never exposes an edge, and arrives with
- * one slow push-in. Nothing else moves the camera.
+ * Gentle Ken Burns drift: stays zoomed in slightly (>= 1.06) so the edges
+ * never pull into view while the painting slowly wanders and breathes.
+ */
+const drift = keyframes({
+  "0%": { transform: "scale(1.06) translate3d(0%, 0%, 0)" },
+  "33%": { transform: "scale(1.105) translate3d(-1.6%, -1%, 0)" },
+  "66%": { transform: "scale(1.085) translate3d(1.4%, -0.6%, 0)" },
+  "100%": { transform: "scale(1.06) translate3d(0%, 0%, 0)" },
+});
+/**
+ * Artwork fills the frame around its focal point, comes softly into focus on
+ * load, and slowly drifts when motion is allowed.
  */
 export const art = style({
   position: "absolute",
@@ -40,43 +49,88 @@ export const art = style({
   height: "100%",
   objectFit: "cover",
   objectPosition: `${focusX} ${focusY}`,
-  transformOrigin: `${focusX} ${focusY}`,
-  scale: "1.06",
   opacity: 0,
   userSelect: "none",
   willChange: "transform",
-  selectors: { "&[data-ready=true]": { opacity: 1 } },
+  selectors: {
+    "&[data-ready=true]": { opacity: 1 },
+    [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
+  },
   "@media": {
     // Forced colours drop the scrim, so artwork would sit at full brightness behind text.
     "(forced-colors: active)": { display: "none" },
     [standardMotion]: {
       selectors: {
         "&[data-ready=true]": {
-          animation: `${push} ${m.duration.camera}s ${cssEase(m.ease.arrive)} both`,
+          animation: `${reveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
         },
+        [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
       },
     },
   },
 });
-export const motes = style({
+
+/**
+ * Previous artwork held underneath while a new painting decodes and fades in,
+ * preventing any flash back to the dark ground during art transitions.
+ */
+export const previousArt = style({
   position: "absolute",
   inset: 0,
   width: "100%",
   height: "100%",
-  mixBlendMode: "screen",
-  "@media": { "(forced-colors: active)": { display: "none" } },
+  objectFit: "cover",
+  transform: "scale(1.06)",
+  opacity: 1,
+  userSelect: "none",
+  "@media": {
+    "(forced-colors: active)": { display: "none" },
+  },
 });
+
 /**
  * Keeps controls legible over any artwork. The flat layer darkens bright art
  * toward the ground colour; the gradients add the header shade and a vignette.
+ * Applied immediately without a background transition so artwork never flashes
+ * bright before settling into its darkened state.
  */
 export const veil = style({
   position: "absolute",
   inset: 0,
   background: `linear-gradient(180deg,#05090fbf 0%,#05090f38 26%,#05090f1f 62%,#05090f8c 100%),radial-gradient(ellipse 80% 70% at 50% 46%,transparent 40%,#04070c99 100%),color-mix(in srgb,${shellTokens.ground} calc(${scrim} * 100%),transparent)`,
+});
+
+export const credit = style({
+  position: "absolute",
+  right: "16PX",
+  bottom: "10PX",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5PX",
+  fontFamily: shellTokens.sans,
+  fontSize: "10.5PX",
+  fontWeight: 500,
+  lineHeight: 1,
+  color: "rgba(238, 231, 219, 0.56)",
+  textShadow: "0 1px 5px rgba(0, 0, 0, 0.85)",
+  userSelect: "none",
+  opacity: 0,
+  selectors: { "&[data-ready=true]": { opacity: 1 } },
   "@media": {
+    "(forced-colors: active)": { display: "none" },
     [standardMotion]: {
-      transition: `background ${m.duration.hero}s ${cssEase(m.ease.arrive)}`,
+      selectors: {
+        "&[data-ready=true]": {
+          animation: `${reveal} 0.45s ${cssEase(m.ease.arrive)} both`,
+        },
+      },
     },
   },
+});
+
+export const creditIcon = style({
+  width: "10.5PX",
+  height: "10.5PX",
+  flexShrink: 0,
+  opacity: 0.78,
 });

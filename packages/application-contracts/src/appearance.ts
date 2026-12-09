@@ -3,7 +3,7 @@ import { z } from "zod";
 import { identifierSchema } from "./primitives.ts";
 export const appearanceSchema = z.strictObject({
   backId: identifierSchema,
-  sleeveId: identifierSchema,
+  sleeveId: identifierSchema.nullable(),
   diceId: identifierSchema,
   playmatId: identifierSchema.nullable(),
 });

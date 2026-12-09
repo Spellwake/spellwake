@@ -39,7 +39,7 @@ pub use attack_mana::{AttackManaChoice, AttackManaId};
 mod conclusion;
 mod counter_replacement;
 mod facts;
-pub use conclusion::{GameConclusion, GameConclusionCause};
+pub use conclusion::{GameConclusion, GameConclusionCause, WinCause};
 #[cfg(test)]
 mod concession_tests;
 #[cfg(test)]
@@ -382,6 +382,7 @@ pub enum GameCommand {
         permanent: ObjectId,
         ability: usize,
         payment: Option<ManaPayment>,
+        selected_objects: Vec<ObjectId>,
     },
     /// Immediately concede this originally two-player game as the acting seat.
     Concede,
@@ -407,6 +408,9 @@ pub enum GameCommand {
     Suspend {
         source: ObjectId,
         payment: Option<ManaPayment>,
+    },
+    DiscardSpecialAction {
+        source: ObjectId,
     },
     PlayLand {
         land: ObjectId,
@@ -482,6 +486,12 @@ pub enum GameCommand {
         source: ObjectId,
         ability: ActivatedAbilityId,
         targets: Vec<TargetRef>,
+        payment: Option<ManaPayment>,
+    },
+    ActivateSlotTargets {
+        source: ObjectId,
+        ability: ActivatedAbilityId,
+        slot_targets: Vec<Vec<TargetRef>>,
         payment: Option<ManaPayment>,
     },
     ActivateGranted {
@@ -660,6 +670,27 @@ impl NativeCandidate {
     pub fn into_state(self) -> GameState {
         self.next
     }
+    /// Register a validated card program in this candidate's named-card conjure catalog.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `program.names` is empty or `program` fails validation.
+    pub fn register_conjure_program(
+        &mut self,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.next.register_conjure_program(program)
+    }
+    /// Attach a shared pre-validated named-card conjure catalog to this opening candidate.
+    pub fn set_conjure_catalog(
+        &mut self,
+        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+    ) {
+        self.next.set_conjure_catalog(catalog);
+    }
+    /// Configure whether CR 407 ante rules are enabled on this opening candidate.
+    pub fn set_playing_for_ante(&mut self, enabled: bool) {
+        self.next.set_playing_for_ante(enabled);
+    }
 }
 
 /// One root owns one executor and its accepted boundary/continuation metadata.
@@ -670,6 +701,7 @@ pub struct GameState {
     execution: Box<EffectWindow>,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
     pending: Option<Box<DecisionState>>,
+    pending_turn_draw_queue: Option<std::collections::VecDeque<(SeatId, usize)>>,
     counter_replacement: Option<Box<counter_replacement::SuspendedCounterPlacement>>,
     next_decision: u64,
     turn: Option<TurnScheduler>,
@@ -762,6 +794,186 @@ impl GameState {
         self.next_decision
     }
 
+    /// Configured multiplayer table variant for this game.
+    #[must_use]
+    pub fn table_variant(&self) -> crate::variants::TableVariant {
+        self.execution.table_variant()
+    }
+
+    /// Read-only access to opt-in Tabletop Honor System physical/environmental state.
+    #[must_use]
+    pub fn tabletop_state(&self) -> &crate::characteristics::TabletopState {
+        self.execution.tabletop_state()
+    }
+
+    /// Set a preferred card to draw from `player`'s library when
+    /// `StaticDrawRule::DrawFromAnywhereInLibrary` is active (Heart of a Duelist).
+    pub fn set_preferred_library_draw(&mut self, player: SeatId, card: ObjectId) {
+        self.execution.set_preferred_library_draw(player, card);
+    }
+
+    /// Set the Tabletop Honor System time-of-day state (`true` = sunrise to sunset / daytime,
+    /// `false` = sunset to sunrise / nighttime) for `ActivationRestriction::TabletopHonorTimeOfDay`.
+    pub fn set_tabletop_honor_daytime(&mut self, daytime: bool) {
+        self.execution.set_tabletop_honor_daytime(daytime);
+    }
+
+    /// Mutable access to opt-in Tabletop Honor System physical/environmental state.
+    pub fn tabletop_state_mut(&mut self) -> &mut crate::characteristics::TabletopState {
+        self.execution.tabletop_state_mut()
+    }
+
+    /// Entry-chosen freeform text (word, artist, watermark, etc.) stored for `object`.
+    #[must_use]
+    pub fn entry_chosen_text(&self, object: ObjectId) -> Option<&str> {
+        self.execution.entry_chosen_text(object)
+    }
+
+    /// Set the number of folds recorded on a folded permanent (e.g. Contortionist / Octo Opus).
+    pub fn set_permanent_fold_count(&mut self, object: ObjectId, folds: u32) {
+        self.execution.set_permanent_fold_count(object, folds);
+    }
+
+    /// Mark a mana value (`1..=9`) with a chip counter on a B-I-N-G-O permanent.
+    pub fn mark_bingo_mana_value(&mut self, object: ObjectId, mana_value: u8) {
+        self.execution.mark_bingo_mana_value(object, mana_value);
+    }
+
+    /// Number of cards revealed by `seat` during the current turn.
+    #[must_use]
+    pub fn cards_revealed_this_turn(&self, seat: SeatId) -> u32 {
+        self.execution.cards_revealed_this_turn(seat)
+    }
+
+    /// Register a validated card program in this game's named-card conjure catalog under `name`.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `name` is blank or `program` fails validation.
+    pub fn register_conjure_card(
+        &mut self,
+        name: impl Into<String>,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.execution.register_conjure_card(name, program)
+    }
+
+    /// Register a validated card program in this game's named-card conjure catalog under each
+    /// printed name carried by `program.names`.
+    ///
+    /// # Errors
+    /// Returns [`crate::program::DefinitionError`] if `program.names` is empty or `program` fails validation.
+    pub fn register_conjure_program(
+        &mut self,
+        program: crate::program::Program,
+    ) -> Result<(), crate::program::DefinitionError> {
+        self.execution.register_conjure_program(program)
+    }
+
+    /// Attach a shared pre-validated named-card conjure catalog to this game.
+    pub fn set_conjure_catalog(
+        &mut self,
+        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+    ) {
+        self.execution.set_conjure_catalog(catalog);
+    }
+
+    /// Whether `name` resolves in this game's conjure catalog or seeded card programs.
+    #[must_use]
+    pub fn has_conjure_program(&self, name: &str) -> bool {
+        self.execution.has_conjure_program(name)
+    }
+
+    /// Seat-to-team mapping for team-based variants.
+    #[must_use]
+    pub fn seat_teams(&self) -> &BTreeMap<SeatId, crate::variants::TeamId> {
+        self.execution.seat_teams()
+    }
+
+    /// Active Range of Influence limit, if any (CR 801).
+    #[must_use]
+    pub fn range_of_influence(&self) -> Option<u8> {
+        self.execution.range_of_influence()
+    }
+
+    /// Check whether `target_seat` is within `source_seat`'s Range of Influence (CR 801).
+    #[must_use]
+    pub fn seats_within_range_of_influence(
+        &self,
+        source_seat: SeatId,
+        target_seat: SeatId,
+    ) -> bool {
+        self.execution
+            .seats_within_range_of_influence(source_seat, target_seat)
+    }
+
+    /// Planechase state, if enabled for this game (CR 901).
+    #[must_use]
+    pub fn planechase(&self) -> Option<&crate::variants::PlanechaseState> {
+        self.execution.planechase()
+    }
+
+    /// Current CRANK! counter sprocket (`0` = not yet placed, `1..=3` = active sprocket) for `seat` (CR 701.39).
+    #[must_use]
+    pub fn crank_counter(&self, seat: SeatId) -> u8 {
+        self.execution.crank_counter(seat)
+    }
+
+    /// Sprocket number (`1..=3`) assigned to a Contraption on the battlefield, if any (CR 701.39).
+    #[must_use]
+    pub fn contraption_sprocket(&self, object: ObjectId) -> Option<u8> {
+        self.execution.contraption_sprocket(object)
+    }
+
+    /// Archenemy state, if enabled for this game (CR 904).
+    #[must_use]
+    pub fn archenemy(&self) -> Option<&crate::variants::ArchenemyState> {
+        self.execution.archenemy()
+    }
+
+    /// Designated PvE Challenge Deck seat, if configured for this match.
+    #[must_use]
+    pub fn challenge_deck_seat(&self) -> Option<SeatId> {
+        self.execution.challenge_deck_seat()
+    }
+
+    /// Configure the designated PvE Challenge Deck seat for this match.
+    pub fn set_challenge_deck_seat(&mut self, seat: Option<SeatId>) {
+        self.execution.set_challenge_deck_seat(seat);
+    }
+
+    /// Configure the format's minimum deck size (default 60; e.g. 40 for Limited, 100 for Commander).
+    pub fn set_minimum_deck_size(&mut self, min_size: usize) {
+        self.execution.set_minimum_deck_size(min_size);
+    }
+
+    /// Override the recorded starting library size for `seat` (e.g. for tests or custom setups).
+    pub fn set_starting_library_size(&mut self, seat: SeatId, size: usize) {
+        self.execution.set_starting_library_size(seat, size);
+    }
+
+    /// Record how many games `seat` has lost in the current match (e.g. Ruff, Underdog Champ).
+    pub fn set_match_games_lost(&mut self, seat: SeatId, losses: u32) {
+        self.execution.set_match_games_lost(seat, losses);
+    }
+
+    /// Emperor (3v3) state, if enabled for this game (CR 809).
+    #[must_use]
+    pub fn emperor(&self) -> Option<&crate::variants::EmperorState> {
+        self.execution.emperor()
+    }
+
+    /// Kingdoms (5–6p) state, if enabled for this game.
+    #[must_use]
+    pub fn kingdoms(&self) -> Option<&crate::variants::KingdomsState> {
+        self.execution.kingdoms()
+    }
+
+    /// Shared-team turn and priority state for Two-Headed Giant, if enabled (CR 810).
+    #[must_use]
+    pub fn shared_team_turn(&self) -> Option<&crate::variants::SharedTeamTurnState> {
+        self.execution.shared_team_turn()
+    }
+
     pub fn initialize(
         game: GameId,
         context: GameContext,
@@ -780,6 +992,130 @@ impl GameState {
     ) -> Result<NativeCandidate, GameError> {
         let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
+    }
+    /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
+    /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
+    #[must_use]
+    pub fn with_entropy(mut self, entropy: EntropyTape) -> Self {
+        self.random = Some(entropy);
+        self
+    }
+
+    /// Seed a supplemental side deck (e.g., Attraction, Sticker, Planar, Contraption) for `owner`.
+    #[must_use]
+    pub fn with_side_deck(
+        mut self,
+        owner: Option<SeatId>,
+        kind: crate::toolbox::SideDeckKind,
+        cards: Vec<crate::object_identity::CardId>,
+    ) -> Self {
+        self.execution
+            .side_decks_mut()
+            .get_mut_or_default(owner, kind)
+            .cards = cards;
+        self
+    }
+
+    /// CR 702.106a: Configure a Conspiracy with Hidden Agenda face down in the command zone
+    /// with its secretly chosen card name before the game begins.
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not a Hidden Agenda Conspiracy in the command zone.
+    pub fn with_hidden_agenda(
+        mut self,
+        object: ObjectId,
+        chosen_name: impl Into<String>,
+    ) -> Result<Self, GameError> {
+        self.execution
+            .configure_hidden_agenda(object, chosen_name)?;
+        Ok(self)
+    }
+    /// Place a Double Agenda Conspiracy face down in the command zone with two distinct secretly
+    /// chosen card names before the game begins (CR 702.105b).
+    ///
+    /// # Errors
+    /// Returns an error if `object` is not a Double Agenda Conspiracy in the command zone or if
+    /// the two names are identical/empty.
+    pub fn with_double_agenda(
+        mut self,
+        object: ObjectId,
+        first_name: impl Into<String>,
+        second_name: impl Into<String>,
+    ) -> Result<Self, GameError> {
+        self.execution
+            .setup_double_agenda(object, first_name, second_name)?;
+        Ok(self)
+    }
+    /// Borrow the game's draft-phase and pre-game note store.
+    #[must_use]
+    pub fn draft_notes(&self) -> &crate::draft_notes::DraftNoteStore {
+        self.execution.draft_notes()
+    }
+    /// Mutably borrow the game's draft-phase and pre-game note store.
+    pub fn draft_notes_mut(&mut self) -> &mut crate::draft_notes::DraftNoteStore {
+        self.execution.draft_notes_mut()
+    }
+    /// Record a pre-game number choice for a Conspiracy with `BeforeOpeningHandNumberChoice`
+    /// (e.g. Emissary's Ploy).
+    ///
+    /// # Errors
+    /// Returns an error if the value is not in the Conspiracy's allowed choices.
+    pub fn choose_pregame_number(&mut self, object: ObjectId, value: u8) -> Result<(), GameError> {
+        self.execution.choose_pregame_number(object, value)?;
+        Ok(())
+    }
+    /// Opt this game into CR 407 ante rules.
+    pub fn enable_ante(&mut self) {
+        self.execution.set_playing_for_ante(true);
+    }
+    /// Configure whether CR 407 ante rules are enabled for this game.
+    pub fn set_playing_for_ante(&mut self, enabled: bool) {
+        self.execution.set_playing_for_ante(enabled);
+    }
+    /// Whether CR 407 ante rules are enabled for this game.
+    #[must_use]
+    pub fn is_playing_for_ante(&self) -> bool {
+        self.execution.is_playing_for_ante()
+    }
+    /// Whether Camouflage's turn-scoped random blocker-pile replacement is active.
+    #[must_use]
+    pub fn camouflage_blockers_active(&self) -> bool {
+        self.execution.camouflage_blockers_active()
+    }
+    /// Resolve Camouflage's blocker-pile random assignment for `defender`.
+    ///
+    /// # Errors
+    /// Returns an error if Camouflage is not active, pile count mismatches attackers,
+    /// or a creature appears in more piles than it can block.
+    pub fn resolve_camouflage_blocker_piles(
+        &self,
+        defender: SeatId,
+        piles: &[Vec<ObjectId>],
+        seed: u64,
+    ) -> Result<Vec<(ObjectId, ObjectId)>, GameError> {
+        Ok(self
+            .execution
+            .resolve_camouflage_blocker_piles(defender, piles, seed)?)
+    }
+    /// Net minimum deck size delta for `seat` from face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn minimum_deck_size_delta(&self, seat: SeatId) -> i16 {
+        self.execution.minimum_deck_size_delta(seat)
+    }
+    /// Starting hand size override for `seat` from face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn starting_hand_size_override(&self, seat: SeatId) -> Option<u8> {
+        self.execution.starting_hand_size_override(seat)
+    }
+    /// Additional opening hands granted to `seat` by face-up Conspiracies in the command zone.
+    #[must_use]
+    pub fn additional_opening_hands(&self, seat: SeatId) -> Vec<u8> {
+        self.execution.additional_opening_hands(seat)
+    }
+    /// Seats owning a face-up `Power Play` (`YouAreStartingPlayer`) Conspiracy in the command zone.
+    #[must_use]
+    pub fn starting_player_conspiracy_seats(&self) -> Vec<SeatId> {
+        self.execution.starting_player_conspiracy_seats()
     }
     /// Start a constructed Commander game with the declared command cards face up.
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
@@ -924,15 +1260,56 @@ impl GameState {
             context: context.clone(),
         };
         let mut facts = TransitionFacts::default();
+        let mut seed = seed;
         let multiplayer = seed.seats.len() > 2;
-        let active = seed.active;
-        let (turn, opening, random) = match boundary {
+        let (turn, opening, mut random) = match boundary {
             InitialBoundary::Interaction => (None, None, None),
             InitialBoundary::Turn(turn) => (Some(turn), None, None),
             InitialBoundary::Opening(random) => {
                 (None, Some(OpeningState::new(multiplayer)), Some(random))
             }
         };
+        // Conspiracy (`Power Play`): face-up command-zone conspiracies with
+        // `StaticModifierRule::YouAreStartingPlayer` override the starting player;
+        // if multiple players have one, choose one among them at random.
+        let starting_claimants: Vec<SeatId> = seed
+            .seats
+            .iter()
+            .copied()
+            .filter(|&seat| {
+                seed.cards.iter().any(|card| {
+                    card.owner == seat
+                        && card.destination == crate::object_identity::ObjectDestination::Command
+                        && card
+                            .program
+                            .continuous
+                            .iter()
+                            .chain(&card.program.additional_battlefield_abilities)
+                            .any(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        rule: crate::characteristics::StaticModifierRule::YouAreStartingPlayer,
+                                        ..
+                                    }
+                                )
+                            })
+                })
+            })
+            .collect();
+        if starting_claimants.len() == 1 {
+            seed.active = starting_claimants[0];
+        } else if starting_claimants.len() > 1 {
+            let idx = if let Some(tape) = random.take() {
+                let (picked, next_tape) = tape.uniform_index(starting_claimants.len())?;
+                random = Some(next_tape);
+                picked
+            } else {
+                usize::try_from(game.0 % (starting_claimants.len() as u128)).unwrap_or(0)
+            };
+            seed.active = starting_claimants[idx];
+        }
+        let active = seed.active;
         let mut execution = EffectWindow::new(seed)?;
         if opening.is_some() {
             execution = execution.begin_opening(execution.revision())?;
@@ -950,6 +1327,8 @@ impl GameState {
             execution.set_calendar_position(schedule.position());
             if schedule.position().step == Step::Untap {
                 execution = execution.record_turn_start(execution.revision())?;
+            } else {
+                execution.seed_initial_turn_started(active);
             }
             facts.turn_transitions.push(TurnTransition {
                 from: None,
@@ -971,6 +1350,7 @@ impl GameState {
             library_reveals: Vec::new(),
             cascade_reveals: Vec::new(),
             pending: None,
+            pending_turn_draw_queue: None,
             counter_replacement: None,
             next_decision: 1,
             turn,
@@ -1155,9 +1535,88 @@ impl GameState {
     pub fn conclusion(&self) -> Option<&GameConclusion> {
         self.conclusion.as_ref()
     }
+    /// Designate physical cards as commanders in a seeded game state.
+    pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
+        self.execution.designate_commanders(designated);
+    }
+    /// Record creatures hosted at `realm` (`Immersturm Battlefield`).
+    pub fn set_hosted_by_realm(
+        &mut self,
+        realm: crate::object_identity::ObjectId,
+        creatures: BTreeSet<crate::object_identity::ObjectId>,
+    ) {
+        self.execution.set_hosted_by_realm(realm, creatures);
+    }
+    /// Record left-to-right creature positioning order for `seat` (`Defender of the Queue`).
+    pub fn set_creature_position_order(
+        &mut self,
+        seat: SeatId,
+        order: Vec<crate::object_identity::ObjectId>,
+    ) {
+        self.execution.set_creature_position_order(seat, order);
+    }
+    /// Record an entry-chosen artist for a source permanent (`Drawn Together`).
+    pub fn set_entry_chosen_artist(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        artist: impl Into<String>,
+    ) {
+        self.execution.set_entry_chosen_artist(source, artist);
+    }
+    /// Record entry-chosen text/word/character/set/keyword for a source object.
+    pub fn set_entry_chosen_text(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        text: impl Into<String>,
+    ) {
+        self.execution.set_entry_chosen_text(source, text);
+    }
+    /// Record a deck-construction choice filter for `source` (`Convention Maro`).
+    pub fn set_deck_choice_slot_filter(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        slot: u8,
+        filter: crate::program::ObjectFilter,
+    ) {
+        self.execution
+            .set_deck_choice_slot_filter(source, slot, filter);
+    }
+    /// Record a deck-construction choice count expression for `seat` and `slot` (`Convention Maro`).
+    pub fn set_deck_choice_slot_value(
+        &mut self,
+        seat: SeatId,
+        slot: u8,
+        value: crate::program::ValueExpr,
+    ) {
+        self.execution.set_deck_choice_slot_value(seat, slot, value);
+    }
+    /// Record a noted letter on `source` (`Abstract Iguanart`); returns `true` if newly noted.
+    pub fn record_noted_letter(
+        &mut self,
+        source: crate::object_identity::ObjectId,
+        letter: u8,
+    ) -> bool {
+        self.execution.record_noted_letter(source, letter)
+    }
+    /// Add a creature type to `seat`'s buddy list (`Champion of the Hareish`).
+    pub fn add_buddy_list_type(
+        &mut self,
+        seat: SeatId,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) -> bool {
+        self.execution.add_buddy_list_type(seat, creature_type)
+    }
     /// Privileged native observation, not a seat-safe projection or mutable handle.
     pub fn execution(&self) -> &EffectWindow {
         &self.execution
+    }
+    /// Stick two permanents together into a single combined creature (e.g. `S.N.O.T.`).
+    pub fn stick_objects_together(&mut self, a: ObjectId, b: ObjectId) {
+        self.execution.stick_objects_together(a, b);
+    }
+    /// Attach a multi-host Aura (`EnchantRestriction::Multiple`, e.g. `Soulmates`) to multiple hosts.
+    pub fn attach_multiple(&mut self, attachment: ObjectId, hosts: Vec<crate::targets::TargetRef>) {
+        self.execution.attach_multiple(attachment, hosts);
     }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
@@ -1497,7 +1956,8 @@ impl GameState {
                                     | crate::land::EntryChoice::CreatureType(_)
                                     | crate::land::EntryChoice::CardName(_)
                                     | crate::land::EntryChoice::PayLife(_)
-                                    | crate::land::EntryChoice::OptionIndex(_) => {
+                                    | crate::land::EntryChoice::OptionIndex(_)
+                                    | crate::land::EntryChoice::Text(_) => {
                                         return Err(EffectError::WrongDecisionKind.into());
                                     }
                                 }
@@ -1794,6 +2254,28 @@ impl GameState {
                 )?);
                 None
             }
+            (
+                Some(pending),
+                command @ (GameCommand::CastWithResources { .. }
+                | GameCommand::Cast { .. }
+                | GameCommand::CastPaid { .. }
+                | GameCommand::CastUntargeted { .. }),
+            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_own_library_search(input.actor)) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    return Err(GameError::UnexpectedKernelPhase);
+                };
+                next.cast_while_searching_in_advance(
+                    &self.execution,
+                    self.turn.as_ref(),
+                    revision,
+                    input.actor,
+                    command,
+                    frame,
+                    &mut facts,
+                )?;
+                None
+            }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
             (None, GameCommand::Pass) => {
@@ -1831,6 +2313,20 @@ impl GameState {
                     input.actor,
                     source,
                     payment.as_ref(),
+                    turn,
+                )?;
+                next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::DiscardSpecialAction { source }) => {
+                let turn = self
+                    .turn
+                    .as_ref()
+                    .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                let transition = self.execution.discard_from_hand_special_action(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
                     turn,
                 )?;
                 next.accept_execution(transition, &mut facts);
@@ -1941,6 +2437,29 @@ impl GameState {
                         chosen_x: None,
                         granting_effect: None,
                         origin: crate::activated::ActivationOrigin::PermanentTargets(targets),
+                    },
+                    payment,
+                    &mut facts,
+                )?;
+                None
+            }
+            (
+                None,
+                GameCommand::ActivateSlotTargets {
+                    source,
+                    ability,
+                    slot_targets,
+                    payment,
+                },
+            ) => {
+                next.activate_for_input(
+                    input.actor,
+                    crate::activated::ActivationRequest {
+                        source,
+                        ability,
+                        chosen_x: None,
+                        granting_effect: None,
+                        origin: crate::activated::ActivationOrigin::slot_targets(slot_targets),
                     },
                     payment,
                     &mut facts,
@@ -2357,14 +2876,16 @@ impl GameState {
                     permanent,
                     ability,
                     payment,
+                    selected_objects,
                 },
             ) => {
-                let action = self.execution.turn_face_up(
+                let action = self.execution.turn_face_up_with_objects(
                     self.execution.revision(),
                     input.actor,
                     permanent,
                     ability,
                     payment.as_ref(),
+                    &selected_objects,
                     self.turn.as_ref(),
                 )?;
                 next.accept_execution(action, &mut facts);
@@ -2439,6 +2960,67 @@ impl GameState {
             facts,
         })
     }
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn cast_while_searching_in_advance(
+        &mut self,
+        source_exec: &EffectWindow,
+        turn: Option<&TurnScheduler>,
+        revision: u64,
+        actor: SeatId,
+        command: GameCommand,
+        frame: &crate::effects::LibraryTopFrame,
+        facts: &mut TransitionFacts,
+    ) -> Result<(), GameError> {
+        let (spell, target, payment) = match command {
+            GameCommand::CastWithResources {
+                spell,
+                target,
+                payment,
+            } => (spell, target, payment),
+            GameCommand::Cast { spell, target } => {
+                (spell, Some(target), crate::mana::CastingPayment::default())
+            }
+            GameCommand::CastPaid {
+                spell,
+                target,
+                payment,
+            } => (
+                spell,
+                Some(target),
+                crate::mana::CastingPayment {
+                    mana: Some(payment),
+                    ..crate::mana::CastingPayment::default()
+                },
+            ),
+            GameCommand::CastUntargeted { spell, payment } => (
+                spell,
+                None,
+                crate::mana::CastingPayment {
+                    mana: payment,
+                    ..crate::mana::CastingPayment::default()
+                },
+            ),
+            _ => return Err(GameError::UnexpectedKernelPhase),
+        };
+        let (cast, updated_frame) = source_exec.cast_while_searching_library(
+            source_exec.revision(),
+            actor,
+            spell,
+            target,
+            payment,
+            turn,
+            frame,
+        )?;
+        let payment = self.accept_execution(cast, facts);
+        if !self.execution.has_deferred_payment() {
+            facts.mana_payment = Some(payment);
+        }
+        self.basis.revision = revision;
+        self.bind_decision(RuleFrame::LibraryTop(updated_frame))?;
+        Ok(())
+    }
+
     fn validate_basis(&self, basis: &GameBasis) -> Result<(), GameError> {
         if basis.game != self.basis.game {
             return Err(GameError::WrongGame);
@@ -2465,9 +3047,12 @@ impl GameState {
             return true;
         }
         match (frame, work) {
-            (RuleFrame::DrawReplacement(_) | RuleFrame::ZoneReplacement(_), TurnWork::Draw) => {
-                self.execution.draw_decision() == frame.effect_decision()
-            }
+            (
+                RuleFrame::DrawReplacement(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::OptionalEffect(_),
+                TurnWork::Draw,
+            ) => self.execution.draw_decision() == frame.effect_decision(),
             (RuleFrame::TransformOrder(_) | RuleFrame::UntapKeepTapped(_), TurnWork::Untap) => true,
             (
                 RuleFrame::EntryChoice(_)
@@ -2476,6 +3061,11 @@ impl GameState {
                 _,
             ) => self.execution.has_pending_cost_or_linked(),
             (RuleFrame::ZoneReplacement(_), _) if self.execution.has_pending_cost_or_linked() => {
+                true
+            }
+            (RuleFrame::OptionalEffect(_), TurnWork::Cleanup)
+                if self.execution.has_pending_turn_replacement() =>
+            {
                 true
             }
             (RuleFrame::ZoneReplacement(frame), TurnWork::Cleanup)
@@ -2599,6 +3189,17 @@ impl GameState {
                                         .jump_to_cleanup()?,
                                 )
                             }
+                            CheckBoundary::Priority
+                                if state.take_end_combat_phase_jump()
+                                    && state.state_based_losses().is_empty() =>
+                            {
+                                Some(
+                                    self.turn
+                                        .as_ref()
+                                        .ok_or(GameError::UnexpectedKernelPhase)?
+                                        .jump_to_postcombat_main(),
+                                )
+                            }
                             CheckBoundary::Priority => None,
                             CheckBoundary::Cleanup(position) => {
                                 let turn =
@@ -2609,10 +3210,19 @@ impl GameState {
                                     return Err(GameError::UnexpectedKernelPhase);
                                 }
                                 if state.state_based_losses().is_empty() {
-                                    Some(turn.complete_work(WorkCompleted::Cleanup {
-                                        priority_required: completed.performed()
-                                            || completed.waiting_triggers(),
-                                    })?)
+                                    let reverse_phases = state.has_static_modifier(|rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                                        )
+                                    });
+                                    Some(turn.complete_work_with_reverse(
+                                        WorkCompleted::Cleanup {
+                                            priority_required: completed.performed()
+                                                || completed.waiting_triggers(),
+                                        },
+                                        reverse_phases,
+                                    )?)
                                 } else {
                                     None
                                 }
@@ -2628,11 +3238,17 @@ impl GameState {
                         if entry.is_some() {
                             return Err(GameError::UnexpectedKernelPhase);
                         }
+                        let reverse_phases = state.has_static_modifier(|rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                            )
+                        });
                         Some(
                             self.turn
                                 .as_ref()
                                 .ok_or(GameError::UnexpectedKernelPhase)?
-                                .complete_work(work)?,
+                                .complete_work_with_reverse(work, reverse_phases)?,
                         )
                     }
                 };
@@ -2642,9 +3258,24 @@ impl GameState {
                     }
                     facts.permanent_entry = entry;
                 }
+                if state.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    state.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = state
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    return self.accept_rule_progress(next, facts);
+                }
                 self.execution = state;
                 self.pending = None;
-                if let Some(schedule) = schedule {
+                if let Some((deferred_schedule, preselected_active)) =
+                    self.execution.take_deferred_turn_schedule()
+                {
+                    self.accept_schedule_with_active(deferred_schedule, preselected_active, facts)?;
+                } else if let Some(schedule) = schedule {
                     self.accept_schedule(schedule, facts)?;
                 }
             }
@@ -2671,6 +3302,17 @@ impl GameState {
                         facts.shuffle_journal.push(shuffle);
                         return self.accept_rule_progress(next, facts);
                     }
+                }
+                if state.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    state.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = state
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    return self.accept_rule_progress(next, facts);
                 }
                 if state.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -2746,6 +3388,19 @@ impl GameState {
                 self.bind_decision(frame.into())?;
                 return Ok(self);
             }
+            if self.execution.post_resolution_shuffle_pending() {
+                let empty = EntropyTape::new(vec![]);
+                self.execution
+                    .preflight_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                let (next, entropy, shuffle) = self
+                    .execution
+                    .clone()
+                    .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                self.random = Some(entropy);
+                facts.shuffle_journal.push(shuffle);
+                self.accept_rule_progress(next, facts)?;
+                continue;
+            }
             if let Some(frame) = self.execution.pending_resolution_decision() {
                 if self.execution.graveyard_shuffle_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -2761,6 +3416,20 @@ impl GameState {
                         self.accept_rule_progress(next, facts)?;
                         continue;
                     }
+                }
+                if self.execution.post_resolution_shuffle_pending() {
+                    let empty = EntropyTape::new(vec![]);
+                    self.execution.preflight_post_resolution_shuffle(
+                        self.random.as_ref().unwrap_or(&empty),
+                    )?;
+                    let (next, entropy, shuffle) = self
+                        .execution
+                        .clone()
+                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
+                    self.random = Some(entropy);
+                    facts.shuffle_journal.push(shuffle);
+                    self.accept_rule_progress(next, facts)?;
+                    continue;
                 }
                 if self.execution.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
@@ -2813,23 +3482,32 @@ impl GameState {
                     if skip_draw {
                         consumed_skips.push(Step::Draw);
                     }
-                    let mut next =
-                        turn.complete_priority_with_step_skip(completed, skip_draw, |candidate| {
-                            match self.execution.should_skip_step(active_player, candidate) {
-                                Ok(skip) => {
-                                    if skip {
-                                        consumed_skips.push(candidate);
-                                    }
-                                    skip
+                    let reverse_phases = self.execution.has_static_modifier(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                        )
+                    });
+                    let mut next = turn.complete_priority_with_step_skip_and_reverse(
+                        completed,
+                        skip_draw,
+                        reverse_phases,
+                        |candidate| match self.execution.should_skip_step(active_player, candidate)
+                        {
+                            Ok(skip) => {
+                                if skip {
+                                    consumed_skips.push(candidate);
                                 }
-                                Err(err) => {
-                                    if skip_err.is_none() {
-                                        skip_err = Some(err);
-                                    }
-                                    false
-                                }
+                                skip
                             }
-                        })?;
+                            Err(err) => {
+                                if skip_err.is_none() {
+                                    skip_err = Some(err);
+                                }
+                                false
+                            }
+                        },
+                    )?;
                     if let Some(err) = skip_err {
                         return Err(err.into());
                     }
@@ -2841,6 +3519,11 @@ impl GameState {
                         && self.execution.take_additional_combat(turn.position().step)
                     {
                         next = next.begin_additional_combat();
+                    } else if let Some(extra_step) = self
+                        .execution
+                        .take_additional_step(turn.position().step, next.position().step)
+                    {
+                        next = next.begin_additional_step(extra_step);
                     }
 
                     self.accept_schedule(next, facts)?;
@@ -2872,29 +3555,76 @@ impl GameState {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
-                            let turn =
-                                self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
-                            let transition = self.execution.progress_direct_draw(
-                                self.execution.revision(),
-                                self.execution.window().active_player(),
-                                1.into(),
-                                DrawOrigin::Turn {
-                                    position: turn.position(),
-                                },
-                            )?;
-                            match self.accept_execution(transition, facts) {
-                                Ok(journal) => facts.draw_journal.append(journal),
-                                Err(frame) => {
-                                    facts
-                                        .draw_journal
-                                        .append(self.execution.take_draw_receipts());
-                                    self.bind_decision(frame.into())?;
-                                    return Ok(self);
+                            let turn_position = self
+                                .turn
+                                .as_ref()
+                                .ok_or(GameError::UnexpectedKernelPhase)?
+                                .position();
+                            if self.pending_turn_draw_queue.is_none() {
+                                let active_player = self.execution.window().active_player();
+                                let evaluated = self.execution.evaluated_characteristics()?;
+                                let mut queue = std::collections::VecDeque::new();
+                                queue.push_back((active_player, 1));
+                                for seat in self
+                                    .execution
+                                    .window()
+                                    .apnap_players()
+                                    .map_err(EffectError::from)?
+                                    .filter(|seat| *seat != active_player)
+                                {
+                                    let count = evaluated.controlled_rules(seat, |rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                                rule: crate::characteristics::StaticDrawRule::DrawDuringOpponentsDrawStep,
+                                                ..
+                                            }
+                                        )
+                                    });
+                                    if count > 0 {
+                                        queue.push_back((seat, count));
+                                    }
+                                }
+                                self.pending_turn_draw_queue = Some(queue);
+                            }
+                            while let Some((seat, count)) = self
+                                .pending_turn_draw_queue
+                                .as_ref()
+                                .and_then(|q| q.front().copied())
+                            {
+                                let amount = i64::try_from(count).unwrap_or(i64::MAX);
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    seat,
+                                    amount.into(),
+                                    DrawOrigin::Turn {
+                                        position: turn_position,
+                                    },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => {
+                                        if let Some(q) = self.pending_turn_draw_queue.as_mut() {
+                                            q.pop_front();
+                                        }
+                                        facts.draw_journal.append(journal);
+                                    }
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    self.pending_turn_draw_queue = None;
+                                    break;
                                 }
                             }
                             if self.execution.won_by_effect.is_some() {
                                 continue;
                             }
+                            self.pending_turn_draw_queue = None;
                             WorkCompleted::Draw
                         }
                         TurnWork::Cleanup => {
@@ -2935,11 +3665,17 @@ impl GameState {
                             continue;
                         }
                     };
+                    let reverse_phases = self.execution.has_static_modifier(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticModifierRule::ReverseTurnPhases
+                        )
+                    });
                     let next = self
                         .turn
                         .as_ref()
                         .ok_or(GameError::UnexpectedKernelPhase)?
-                        .complete_work(result)?;
+                        .complete_work_with_reverse(result, reverse_phases)?;
                     self.accept_schedule(next, facts)?;
                 }
                 WindowPhase::Priority(PriorityPhase::Ready { .. }) | WindowPhase::StepEnded => {
@@ -2954,6 +3690,14 @@ impl GameState {
         next: TurnScheduler,
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
+        self.accept_schedule_with_active(next, None, facts)
+    }
+    fn accept_schedule_with_active(
+        &mut self,
+        next: TurnScheduler,
+        preselected_active: Option<SeatId>,
+        facts: &mut TransitionFacts,
+    ) -> Result<(), GameError> {
         let previous_turn = self
             .turn
             .as_ref()
@@ -2963,13 +3707,56 @@ impl GameState {
         let position = next.position();
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
-            self.execution.take_next_active_player()?
+            let next_active = if let Some(seat) = preselected_active {
+                seat
+            } else {
+                let max_skips = self.execution.window().participants().len().max(1) * 8;
+                let mut chosen = None;
+                for _ in 0..max_skips {
+                    let candidate = self.execution.take_next_active_player()?;
+                    if let Some(rep) = self
+                        .execution
+                        .find_begin_turn_replacement(candidate, &BTreeSet::new())?
+                    {
+                        if rep.optional {
+                            self.execution.suspend_begin_turn_replacement(
+                                next,
+                                candidate,
+                                rep,
+                                BTreeSet::new(),
+                            );
+                            return Ok(());
+                        }
+                        let append = self
+                            .execution
+                            .execute_begin_turn_replacement_now(&rep, position)?;
+                        facts.rules_journal.append(append);
+                        self.execution.advance_turn_order_after_skip(candidate)?;
+                        continue;
+                    }
+                    chosen = Some(candidate);
+                    break;
+                }
+                match chosen {
+                    Some(seat) => seat,
+                    None => self.execution.take_next_active_player()?,
+                }
+            };
+            self.execution.activate_turn_control_for_turn(next_active);
+            next_active
         } else {
             before
         };
+        if previous.step.phase() != position.step.phase() {
+            self.execution.update_turn_control_for_phase(
+                after,
+                previous.step.phase(),
+                position.step.phase(),
+            );
+        }
         if (previous.step == Step::EndCombat
             || previous.step.phase() == crate::turn::Phase::Combat
-                && position.step == Step::Cleanup)
+                && position.step.phase() != crate::turn::Phase::Combat)
             && previous != position
         {
             let transition = self
@@ -3138,6 +3925,7 @@ mod tests {
             library_reveals: Vec::new(),
             cascade_reveals: Vec::new(),
             pending: None,
+            pending_turn_draw_queue: None,
             counter_replacement: None,
             next_decision: 1,
             opening: None,
@@ -3966,7 +4754,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
     selector: None,
@@ -3975,7 +4763,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::DealDamage(Box::new(
                                         crate::toolbox::DealDamageSpec {
@@ -4082,6 +4870,7 @@ mod tests {
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             })),
             Instruction::ApplyContinuous(Box::new(
                 crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),

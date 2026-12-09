@@ -57,10 +57,12 @@ pub struct AccountSummary {
     pub defaults: AppearanceSelection,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub wallet: Wallet,
+    #[serde(default)]
+    pub trade_restricted: bool,
 }
 fn valid_appearance(selection: &AppearanceSelection) -> bool {
     !selection.back_id.is_nil()
-        && !selection.sleeve_id.is_nil()
+        && selection.sleeve_id.is_none_or(|id| !id.is_nil())
         && !selection.dice_id.is_nil()
         && selection.playmat_id.is_none_or(|id| !id.is_nil())
 }
@@ -114,6 +116,9 @@ pub struct DeckSummary {
     /// True when the deck's current revision contains one or more Open Play custom cards.
     #[serde(default)]
     pub has_custom_cards: bool,
+    /// Union of WUBRG color identities across non-considering cards in the current revision.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_identity: Vec<String>,
 }
 /// A deck's face card: official catalogue printing or Open Play custom card revision.
 ///

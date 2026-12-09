@@ -25,7 +25,9 @@ pub(super) fn compile(
         .collect::<Vec<_>>();
     let ascend = spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
         id: StaticAbilityId(0),
-        rule: spellwake_engine::characteristics::StaticModifierRule::Ascend,
+        rule: spellwake_engine::characteristics::StaticModifierRule::ThresholdDesignation(
+            spellwake_engine::characteristics::ThresholdDesignation::CitysBlessing,
+        ),
     };
     let program = match lines.as_slice() {
         [
@@ -55,7 +57,7 @@ pub(super) fn compile(
                     )],
                 ),
             });
-            land.activation_restrictions.insert(
+            land.activation_tables.restrictions.insert(
                 id,
                 ActivationRestriction::condition(
                     spellwake_engine::toolbox::ConditionExpr::has_city_blessing(),

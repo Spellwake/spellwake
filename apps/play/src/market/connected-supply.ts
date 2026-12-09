@@ -11,19 +11,28 @@ import {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import { refreshEconomyQueries } from "../data/economy-cache";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import {
   usePackProducts,
   usePackQuote,
-  usePackQuotes,
 } from "../data/economy-queries";
+import { useScryfallSets } from "../data/scryfall-sets";
+import { stripLeadingSetName } from "../data/sealed-product-name";
+import type {
+  SealedProductLine,
+  SealedProductModelKind,
+} from "@spellwake/sealed-products";
 import {
   READ_ATTEMPTS,
   useInventoryGap,
 } from "../collection/connected-inventory";
+import { seasonCodeOf } from "../league/league-sources";
 import {
   ballotDates,
+  classifyBallotBucket,
+  isCollectibleSupplySet,
   shortDate,
   type Ballot,
   type BallotSave,
@@ -50,6 +59,7 @@ const exact = (amount: string | null): number | null => {
 type WireQuote = {
   quantity: string;
   remaining: string;
+  availableNow?: string | undefined;
   total: string | null;
   policyId: string;
   revision: string;
@@ -58,9 +68,12 @@ const termsOf = (quote: WireQuote): QuoteTerms | null => {
   const remaining = exact(quote.remaining);
   const quantity = exact(quote.quantity);
   if (remaining === null || quantity === null) return null;
+  const availableNow =
+    quote.availableNow !== undefined ? exact(quote.availableNow) : null;
   return {
     quantity,
     remaining,
+    ...(availableNow !== null ? { availableNow } : {}),
     total: exact(quote.total),
     policyId: quote.policyId,
     revision: quote.revision,
@@ -102,7 +115,7 @@ function unresolvedPurchases(
 }
 
 /** Every published set, read in full so search covers the whole catalogue. */
-function useAllSets() {
+export function useAllSets() {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -112,6 +125,8 @@ function useAllSets() {
     queryKey: ["supply-sets", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
     initialPageParam: null as string | null,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ pageParam, signal }) => {
       if (!owner || !services) throw new Error("Sign in to see sets.");
@@ -171,43 +186,127 @@ export function useConnectedSupply(): SupplySource {
     () => (products.data?.pages ?? []).flatMap((page) => page.items),
     [products.data],
   );
-  const quotes = usePackQuotes(productList.map((item) => item.id));
-  const quoteKey = quotes
-    .map((quote) => `${quote.status}:${quote.dataUpdatedAt}`)
-    .join("|");
+  const supplyShop = useQuery({
+    queryKey: ["set-supply-shop", session?.accountId, session?.sessionId],
+    enabled: Boolean(session && services),
+    staleTime: 60_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services) throw new Error(LOAD_FAILED);
+      const result = await services.api.supplyShop(
+        await ownerBearer(services, session),
+        undefined,
+        signal,
+      );
+      if (result.status !== "success") throw new Error(LOAD_FAILED);
+      return result.data.pools;
+    },
+  });
+
+  const scryfallSets = useScryfallSets();
+  const scryfallByCode = useMemo(
+    () => new Map(scryfallSets.map((entry) => [entry.code, entry] as const)),
+    [scryfallSets],
+  );
+
   const tiles = useMemo((): SupplyTile[] => {
     const setList = (sets.data?.pages ?? []).flatMap((page) => page.items);
-    const offered = new Set(productList.map((item) => item.setId));
-    const productTiles = productList.map((item, index): SupplyTile => {
-      const set = setList.find((entry) => entry.id === item.setId);
-      const read = quotes[index];
-      const terms = read?.data ? termsOf(read.data.quote) : null;
-      return {
-        kind: "product",
-        id: item.id,
-        setId: item.setId,
-        setName: item.setName,
-        setCode: item.setCode?.toUpperCase() ?? set?.code?.toUpperCase() ?? null,
-        keyArtUrl: item.keyArtUrl ?? set?.keyArtUrl ?? null,
-        product: item.name.startsWith(item.setName)
-          ? item.name.slice(item.setName.length).trim() || item.name
-          : item.name,
-        fullName: item.name,
-        quote: terms,
-        quoteState: terms ? "ready" : read?.isError ? "failed" : "checking",
-      };
-    });
+    const setByCode = new Map(
+      setList
+        .filter((entry) => Boolean(entry.code))
+        .map((entry) => [entry.code!.toUpperCase(), entry]),
+    );
+
+    const pools = supplyShop.data ?? [];
+    const offeredCodes = new Set<string>();
+    const productTiles: SupplyTile[] = [];
+
+    for (const pool of pools) {
+      const code = pool.setCode.toUpperCase();
+      offeredCodes.add(code);
+      const set = setByCode.get(code);
+      const setName = pool.setName ?? set?.name ?? code;
+      const setId = set?.id ?? pool.poolId;
+      const keyArtUrl = pool.keyArtUrl ?? set?.keyArtUrl ?? null;
+
+      for (const sku of pool.products) {
+        const productLine = sku.productLine as SealedProductLine;
+        const physicalModelKind =
+          sku.physicalModelKind as SealedProductModelKind;
+        const unitPrice = exact(sku.unitQuoteCoins) ?? exact(sku.basePriceCoins);
+        const packEquiv = Math.max(1, sku.packEquivalentUnits);
+        const totalCap = Math.max(
+          0,
+          Math.floor(pool.startingPackUnits / packEquiv),
+        );
+        const waveCap = Math.max(
+          0,
+          Math.floor(pool.unlockedPackUnits / packEquiv),
+        );
+        const quarterRem = Math.max(
+          0,
+          Math.floor(pool.remainingPackUnits / packEquiv),
+        );
+        const availableNow = Math.max(0, sku.availableQuantity);
+        // For wave-gated sets (unlocked < starting), show current wave capacity so Day-1
+        // untouched supply displays 100% full (e.g. 640 / 640) rather than looking depleted.
+        const displayTotal =
+          pool.unlockedPackUnits < pool.startingPackUnits
+            ? Math.max(availableNow, waveCap)
+            : totalCap;
+        const label = stripLeadingSetName(setName, sku.title);
+
+        productTiles.push({
+          kind: "product",
+          id: sku.id,
+          recipeId: null,
+          setId,
+          setName,
+          setCode: code,
+          releasedAt:
+            set?.releasedAt ?? scryfallByCode.get(code)?.releasedAt ?? null,
+          keyArtUrl,
+          product: label,
+          fullName: sku.title,
+          productLine,
+          physicalModelKind,
+          packEquivalentUnits: sku.packEquivalentUnits,
+          quote: {
+            quantity: 1,
+            remaining: quarterRem,
+            totalCapacity: displayTotal,
+            availableNow,
+            total: unitPrice,
+            policyId: pool.poolId,
+            revision: "0",
+            totalText: sku.unitQuoteCoins ?? sku.basePriceCoins,
+          },
+          quoteState: "ready",
+        });
+      }
+    }
+
     const bare = setList
-      .filter((set) => !offered.has(set.id))
-      .map((set): SupplyTile => ({
-        kind: "set",
-        id: set.id,
-        setName: set.name,
-        setCode: set.code?.toUpperCase() ?? null,
-      }));
+      .filter(
+        (set) =>
+          isCollectibleSupplySet(set) &&
+          (!set.code || !offeredCodes.has(set.code.toUpperCase())),
+      )
+      .map((set): SupplyTile => {
+        const code = set.code?.toUpperCase() ?? null;
+        return {
+          kind: "set",
+          id: set.id,
+          setName: set.name,
+          setCode: code,
+          releasedAt:
+            set.releasedAt ??
+            (code ? (scryfallByCode.get(code)?.releasedAt ?? null) : null),
+          keyArtUrl: set.keyArtUrl ?? null,
+        };
+      });
     return [...productTiles, ...bare];
-    // Quotes are compared by their read state, as the list of queries is rebuilt each render.
-  }, [sets.data, productList, quoteKey]);
+  }, [sets.data, supplyShop.data, scryfallByCode]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{
@@ -225,11 +324,56 @@ export function useConnectedSupply(): SupplySource {
       ),
     [],
   );
-  const dialogQuote = usePackQuote(
-    target?.tileId ?? null,
-    String(target?.quantity ?? 1),
-    target !== null,
+  const targetTile = useMemo(
+    () =>
+      target
+        ? (tiles.find(
+            (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+              entry.kind === "product" && entry.id === target.tileId,
+          ) ?? null)
+        : null,
+    [target, tiles],
   );
+  const isDirectPackTarget = Boolean(targetTile?.recipeId);
+  const dialogQuote = usePackQuote(
+    isDirectPackTarget ? (target?.tileId ?? null) : null,
+    String(target?.quantity ?? 1),
+    target !== null && isDirectPackTarget,
+  );
+  const sealedQuote = useQuery({
+    queryKey: [
+      "sealed-product-quote",
+      session?.accountId,
+      services?.api.origin,
+      targetTile?.quote?.policyId ?? null,
+      target?.tileId ?? null,
+      target?.quantity ?? 1,
+    ],
+    enabled: Boolean(
+      session &&
+        services &&
+        target !== null &&
+        targetTile &&
+        !isDirectPackTarget &&
+        targetTile.quote?.policyId,
+    ),
+    staleTime: 15_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services || !target || !targetTile?.quote?.policyId) {
+        throw new Error(LOAD_FAILED);
+      }
+      const res = await services.api.supplyShopQuote(
+        await ownerBearer(services, session),
+        targetTile.quote.policyId,
+        target.tileId,
+        target.quantity,
+        signal,
+      );
+      if (res.status !== "success") throw new Error(LOAD_FAILED);
+      return res.data;
+    },
+  });
 
   // One purchase at a time, held open until its outcome is known.
   const [purchase, setPurchase] = useState<Purchase | null>(null);
@@ -329,6 +473,7 @@ export function useConnectedSupply(): SupplySource {
   const ballotQuery = useQuery({
     queryKey: ["supply-ballot", session?.accountId, session?.sessionId],
     enabled: !!session && !!services,
+    staleTime: 60_000,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({
       signal,
@@ -343,28 +488,76 @@ export function useConnectedSupply(): SupplySource {
       const rawItems = Array.isArray(seasonsRes.data["items"])
         ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
         : [];
-      const active =
-        rawItems.find((s) => s["state"] === "active") ?? rawItems[0];
-      const seasonId =
-        active && typeof active["id"] === "string" ? active["id"] : null;
-      if (!seasonId) return null;
-      const ballotRes = await services.api.seasonBallot(
-        bearer,
-        seasonId,
-        signal,
-      );
-      if (ballotRes.status !== "success") return null;
-      const parsed = ballotPageSchema.safeParse(ballotRes.data);
-      return parsed.success ? { seasonId, page: parsed.data } : null;
+      // Quarterly ballots belong to the upcoming quarter's season (scheduled),
+      // so check scheduled/future seasons first before falling back to active.
+      const candidates = [...rawItems]
+        .filter((s) => typeof s["id"] === "string")
+        .sort((a, b) => {
+          const rank = (entry: Record<string, unknown>): number =>
+            entry["state"] === "scheduled"
+              ? 0
+              : entry["state"] === "active"
+                ? 1
+                : 2;
+          const byState = rank(a) - rank(b);
+          if (byState !== 0) return byState;
+          const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
+          const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
+          return bStart.localeCompare(aStart);
+        });
+
+      for (const entry of candidates) {
+        const seasonId = entry["id"] as string;
+        const firstRes = await services.api.seasonBallot(
+          bearer,
+          seasonId,
+          signal,
+          null,
+          100,
+        );
+        if (firstRes.status !== "success") continue;
+        const firstParsed = ballotPageSchema.safeParse(firstRes.data);
+        if (!firstParsed.success) continue;
+        const allItems = [...firstParsed.data.items];
+        let cursor = firstParsed.data.nextCursor;
+        while (cursor) {
+          const nextRes = await services.api.seasonBallot(
+            bearer,
+            seasonId,
+            signal,
+            cursor,
+            100,
+          );
+          if (nextRes.status !== "success") break;
+          const nextParsed = ballotPageSchema.safeParse(nextRes.data);
+          if (!nextParsed.success) break;
+          allItems.push(...nextParsed.data.items);
+          cursor = nextParsed.data.nextCursor;
+        }
+        return {
+          seasonId,
+          page: { ...firstParsed.data, items: allItems, nextCursor: null },
+        };
+      }
+      return null;
     },
   });
 
-  const setCodes = useMemo(
+  const setMetaById = useMemo(
     () =>
       new Map(
         (sets.data?.pages ?? []).flatMap((page) =>
           page.items.map(
-            (set) => [set.id, set.code?.toUpperCase() ?? null] as const,
+            (set) =>
+              [
+                set.id,
+                {
+                  code: set.code?.toUpperCase() ?? null,
+                  setType: set.setType ?? null,
+                  releasedAt: set.releasedAt ?? null,
+                  keyArtUrl: set.keyArtUrl ?? null,
+                },
+              ] as const,
           ),
         ),
       ),
@@ -372,24 +565,39 @@ export function useConnectedSupply(): SupplySource {
   );
 
   const ballot: Ballot | null = useMemo(() => {
+    if (ballotQuery.isPending) return { status: "loading" };
     if (!ballotQuery.data) return null;
     const { page } = ballotQuery.data;
     const dates = ballotDates(new Date(page.cutoff));
     const closes = shortDate(new Date(page.cutoff));
     const nextDrop = shortDate(dates.nextDrop);
+    const seasonLabel = seasonCodeOf(dates.nextDrop);
     const winners = page.items.filter((c) => c.winner === true);
     return {
       status: "ready",
       closes,
       nextDrop,
+      seasonLabel,
       isOpen: page.isOpen,
       canVote: page.canVote,
       qualifies: page.qualifies,
-      candidates: page.items.map((item) => ({
-        setId: item.setId,
-        name: item.name,
-        code: setCodes.get(item.setId) ?? null,
-      })),
+      candidates: page.items.map((item) => {
+        const localMeta = setMetaById.get(item.setId);
+        const code = localMeta?.code ?? null;
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        const setType = localMeta?.setType ?? sf?.setType ?? null;
+        const releasedAt = localMeta?.releasedAt ?? sf?.releasedAt ?? null;
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        return {
+          setId: item.setId,
+          name: item.name,
+          code,
+          bucket: classifyBallotBucket(setType, releasedAt),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+        };
+      }),
       saved: page.approvedSetIds,
       results:
         page.publication !== null
@@ -402,7 +610,14 @@ export function useConnectedSupply(): SupplySource {
       readFailed: ballotQuery.isError,
       save: ballotSave,
     };
-  }, [ballotQuery.data, ballotQuery.isError, setCodes, ballotSave]);
+  }, [
+    ballotQuery.isPending,
+    ballotQuery.data,
+    ballotQuery.isError,
+    setMetaById,
+    scryfallByCode,
+    ballotSave,
+  ]);
 
   const saveBallot = useCallback(
     async (setIds: readonly string[]) => {
@@ -445,16 +660,24 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending && products.isPending) return { status: "loading" };
+  const hasInitialSets = Boolean(sets.data?.pages.length);
+  const setsLoading =
+    !hasInitialSets &&
+    (sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError));
+  if (setsLoading || supplyShop.isPending) {
+    return { status: "loading" };
+  }
   const readFailed =
-    (sets.isError && !sets.data) || (products.isError && !products.data);
+    (sets.isError && !sets.data) || (supplyShop.isError && !supplyShop.data);
   const balance = Number(summary.data?.wallet.available);
-  const dialogTerms = dialogQuote.data ? termsOf(dialogQuote.data.quote) : null;
+  const activeQuoteQuery = isDirectPackTarget ? dialogQuote : sealedQuote;
+  const dialogTerms = activeQuoteQuery.data
+    ? termsOf(activeQuoteQuery.data.quote)
+    : null;
   return {
     status: "ready",
     tiles,
-    isAppending:
-      sets.hasNextPage || products.hasNextPage || sets.isFetchingNextPage,
+    isAppending: sets.hasNextPage || sets.isFetchingNextPage,
     isUnread: readFailed && tiles.length === 0,
     failure: readFailed && !isFailureDismissed ? LOAD_FAILED : null,
     dismissFailure: () => setIsFailureDismissed(true),
@@ -463,7 +686,7 @@ export function useConnectedSupply(): SupplySource {
     quote: target
       ? {
           ...target,
-          state: dialogQuote.isError
+          state: activeQuoteQuery.isError
             ? "failed"
             : dialogTerms
               ? "ready"
@@ -476,6 +699,115 @@ export function useConnectedSupply(): SupplySource {
     buy: (tileId, quantity, terms) => {
       if (terms.total === null || terms.totalText === null) return;
       if (purchase && purchase.stage.kind !== "rejected") return;
+      const tile = tiles.find(
+        (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+          entry.kind === "product" && entry.id === tileId,
+      );
+      if (!tile) return;
+      if (tile.recipeId === null) {
+        if (!session || !services) return;
+        const maxTotalCoins = terms.totalText;
+        const poolId = terms.policyId;
+        setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
+        void (async () => {
+          try {
+            const bearer = await ownerBearer(services, session);
+            const res = await services.api.buySealedProduct(bearer, {
+              requestId: crypto.randomUUID(),
+              poolId,
+              sealedProductId: tileId,
+              quantity,
+              maxTotalCoins,
+            });
+            if (res.status === "success") {
+              setCompleted({
+                kind: "bought",
+                setName: tile.setName,
+                quantity,
+              });
+              setPurchase(null);
+              await Promise.all([
+                refreshEconomyQueries(
+                  queries,
+                  session.accountId,
+                  services.api.origin,
+                ),
+                queries.invalidateQueries({
+                  queryKey: ["sealed-product-quote", session.accountId],
+                }),
+              ]);
+              return;
+            }
+            if (res.status === "fail") {
+              const errors = res.data as Record<string, unknown>;
+              const message =
+                "coins" in errors
+                  ? NO_COINS
+                  : "price" in errors || "quote" in errors
+                    ? CHANGED
+                    : "stock" in errors
+                      ? "Not enough stock available right now."
+                      : "account" in errors
+                        ? CLOSED
+                        : "pool" in errors || "product" in errors
+                          ? GONE
+                          : "Couldn’t complete purchase. Try again.";
+              setPurchase((current) =>
+                current
+                  ? withStage(current, { kind: "rejected", message })
+                  : current,
+              );
+              await Promise.all([
+                queries.invalidateQueries({
+                  queryKey: ["set-supply-shop", session.accountId],
+                }),
+                queries.invalidateQueries({
+                  queryKey: ["sealed-product-quote", session.accountId],
+                }),
+              ]);
+              return;
+            }
+            setPurchase((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : current,
+            );
+            void Promise.allSettled([
+              refreshEconomyQueries(
+                queries,
+                session.accountId,
+                services.api.origin,
+              ),
+              queries.invalidateQueries({
+                queryKey: ["sealed-product-quote", session.accountId],
+              }),
+            ]);
+          } catch {
+            setPurchase((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : current,
+            );
+            void Promise.allSettled([
+              refreshEconomyQueries(
+                queries,
+                session.accountId,
+                services.api.origin,
+              ),
+              queries.invalidateQueries({
+                queryKey: ["sealed-product-quote", session.accountId],
+              }),
+            ]);
+          }
+        })();
+        return;
+      }
       setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
       setWantsSubmit({
         kind: "pack_buy",

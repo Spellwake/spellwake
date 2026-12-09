@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useQueryState, parseAsString } from "nuqs";
+import { parseAsString, useQueryStates } from "nuqs";
 import {
   cardArtProfileSchema,
   identifierSchema,
   type AccountSession,
   type CardArtProfile,
 } from "@spellwake/application-contracts";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  formatRankLabel,
+  parsePatreonTier,
+  parsePortraitBadgeSelection,
+  parseRankTier,
+  pickHighestRank,
+  rankToSealId,
+  resolvePortraitSealId,
+  type PortraitSealId,
+  type RankBadgeInput,
+} from "@spellwake/rank-emblem/spec";
 import { useAccount } from "../auth/AccountProvider";
 import type { ApplicationServices } from "../auth/services";
 import { ownerBearer, useAccountSummary, useOwnProfile } from "../data/account";
@@ -15,10 +27,12 @@ import { useDeckFormats } from "../data/deck-commands";
 import { useConfirmedDeletion } from "../data/deletion";
 import { scryfallImage } from "../data/scryfall-images";
 import { useSocialStatus } from "../data/social";
+import { useSocialSlotCommand } from "../data/social-commands";
+import type { SocialIntent } from "../data/social-journal";
 import { failed, succeeded } from "../decks/deck-sources";
+import { seasonOf } from "../league/league-sources";
 import type {
   AccountSettingsSource,
-  ArtChoice,
   BadgeChoice,
   OwnIdentity,
   Portrait,
@@ -28,33 +42,28 @@ import type {
 import { usePatreonLink } from "./connected-patreon";
 import { CENTRED } from "./portrait-crop";
 import { purchaseRows } from "./purchase-rows";
+import { useScryfallArtSearch } from "./scryfall-art-search";
+import { seal2dUrl } from "./seal-assets";
 
 export type RegisteredSession = AccountSession & { accountId: string };
-
-const SEARCH_PAUSE_MS = 250;
 
 function parseCardArt(raw: unknown): CardArtProfile | null {
   const parsed = cardArtProfileSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 
-function rankEmblem(tier: string): { name: string; emblemUrl: string } | null {
-  const clean = tier.trim();
-  if (!clean) return null;
-  const known = [
-    "unranked",
-    "bronze",
-    "silver",
-    "gold",
-    "platinum",
-    "diamond",
-    "mythic",
-  ];
-  const lower = clean.toLowerCase();
-  const slug = known.includes(lower) ? lower : "unranked";
+function rankEmblem(
+  tier: string,
+  division?: number | null,
+  rating?: string | number | null,
+): { name: string; emblemUrl: string } | null {
+  const parsedTier = parseRankTier(tier);
+  if (!parsedTier) return null;
+  const sealId = rankToSealId({ tier: parsedTier, division, rating });
+  const resolved = pickHighestRank([{ tier: parsedTier, division, rating }]);
   return {
-    name: clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase(),
-    emblemUrl: `${import.meta.env.BASE_URL}ranks/${slug}.svg`,
+    name: formatRankLabel(parsedTier, resolved?.division ?? null),
+    emblemUrl: seal2dUrl(sealId),
   };
 }
 
@@ -76,10 +85,15 @@ function useResolvedPortrait(
         { printingIds: [printingId] },
         signal,
       );
-      if (res.status !== "success") return null;
-      const hit = res.data.printings.find((p) => p.printingId === printingId);
-      if (!hit) return null;
-      return scryfallImage(hit.externalPrintingRef, "art_crop") ?? hit.imageUrl;
+      if (res.status === "success") {
+        const hit = res.data.printings.find((p) => p.printingId === printingId);
+        if (hit) {
+          return (
+            scryfallImage(hit.externalPrintingRef, "art_crop") ?? hit.imageUrl
+          );
+        }
+      }
+      return scryfallImage(printingId, "art_crop");
     },
   });
   if (!artProfile || !meta.data) return null;
@@ -101,6 +115,7 @@ export function useConnectedIdentity(): OwnIdentity {
       ? (state.session as RegisteredSession)
       : null;
   const profile = useOwnProfile();
+  const formatsQuery = useDeckFormats();
   const publicSummary = useQuery({
     queryKey: ["player-public-summary", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
@@ -114,13 +129,49 @@ export function useConnectedIdentity(): OwnIdentity {
       return res.status === "success" ? res.data : null;
     },
   });
+  const formatRankSeals = useMemo(() => {
+    const out: Record<string, PortraitSealId> = {};
+    const names = new Map<string, string>();
+    for (const page of formatsQuery.data?.pages ?? []) {
+      for (const f of page.items) names.set(f.id, f.name);
+    }
+    for (const entry of publicSummary.data?.ranks ?? []) {
+      const sId = rankToSealId({
+        tier: entry.tier,
+        division: entry.division,
+        rating: entry.rating,
+      });
+      out[entry.formatId.toLowerCase()] = sId;
+      const name = names.get(entry.formatId);
+      if (name) out[name.toLowerCase()] = sId;
+    }
+    return out;
+  }, [formatsQuery.data, publicSummary.data?.ranks]);
   const artProfile =
     profile.data?.cardArtProfile ??
     parseCardArt(publicSummary.data?.cardArtProfile);
   const portrait = useResolvedPortrait(owner, services, artProfile);
-  const badge: BadgeChoice =
-    publicSummary.data?.selectedBadge === "supporter" ? "supporter" : "none";
-  return { portrait, badge };
+  const activePatreonTier =
+    parsePatreonTier(profile.data?.supporterTier) ??
+    parsePatreonTier(publicSummary.data?.supporterTier) ??
+    (profile.data?.supporter || publicSummary.data?.supporter ? "initiate" : null);
+  const highestRank: RankBadgeInput | null =
+    profile.data?.highestRank ??
+    publicSummary.data?.highestRank ??
+    pickHighestRank(publicSummary.data?.ranks);
+  const rawBadge =
+    profile.data?.selectedBadge ?? publicSummary.data?.selectedBadge ?? null;
+  const badge: BadgeChoice = parsePortraitBadgeSelection(
+    rawBadge,
+    activePatreonTier,
+  );
+  const sealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: badge,
+    activePatreonTier,
+    highestRank,
+  });
+  return { portrait, badge, sealId, formatRankSeals };
 }
 
 /**
@@ -152,11 +203,27 @@ export function useConnectedAccountSettings(
   });
   const [savedBadge, setSavedBadge] = useState<BadgeChoice | null>(null);
   const [savedPortrait, setSavedPortrait] = useState<Portrait | null>(null);
+  const activePatreonTier =
+    patreon.tier ??
+    parsePatreonTier(profile.data?.supporterTier) ??
+    parsePatreonTier(publicSummary.data?.supporterTier) ??
+    (patreon.link === "active" || profile.data?.supporter ? "initiate" : null);
+  const highestRank: RankBadgeInput | null =
+    profile.data?.highestRank ??
+    publicSummary.data?.highestRank ??
+    pickHighestRank(publicSummary.data?.ranks);
   const activeBadge: BadgeChoice =
     savedBadge ??
-    (publicSummary.data?.selectedBadge === "supporter" ? "supporter" : "none");
-  const canUseSupporter =
-    patreon.link === "active" || profile.data?.supporter === true;
+    parsePortraitBadgeSelection(
+      profile.data?.selectedBadge ?? publicSummary.data?.selectedBadge,
+      activePatreonTier,
+    );
+  const activeSealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: activeBadge,
+    activePatreonTier,
+    highestRank,
+  });
 
   const currentArtProfile =
     profile.data?.cardArtProfile ??
@@ -168,43 +235,9 @@ export function useConnectedAccountSettings(
   );
   const activePortrait = savedPortrait ?? resolvedPortrait;
 
-  // Card artwork search for the portrait editor.
+  // Card artwork search for the portrait editor (Scryfall infinite scroll).
   const [artQuery, setArtQuery] = useState("");
-  const [sentArtQuery, setSentArtQuery] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setSentArtQuery(artQuery.trim()),
-      SEARCH_PAUSE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [artQuery]);
-  const artSearch = useQuery({
-    queryKey: ["portrait-art-search", owner.accountId, sentArtQuery],
-    enabled: sentArtQuery.length > 0,
-    queryFn: async ({ signal }) => {
-      const res = await services.api.searchCardsRich(
-        await ownerBearer(services, owner),
-        { query: sentArtQuery, limit: 30 },
-        signal,
-      );
-      if (res.status !== "success") throw new Error("Art search unavailable.");
-      const seen = new Set<string>();
-      const choices: ArtChoice[] = [];
-      for (const item of res.data.items) {
-        const artUrl =
-          scryfallImage(item.externalPrintingRef, "art_crop") ?? item.imageUrl;
-        if (!artUrl || seen.has(item.printingId)) continue;
-        seen.add(item.printingId);
-        choices.push({
-          id: item.printingId,
-          name: item.name,
-          artist: item.setName || null,
-          artUrl,
-        });
-      }
-      return choices;
-    },
-  });
+  const scryfallArt = useScryfallArtSearch(artQuery);
 
   // Purchases are named from the cosmetic catalogue, which is read in full.
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = catalogue;
@@ -239,21 +272,18 @@ export function useConnectedAccountSettings(
   return {
     status: "ready",
     username: summary.data.username,
+    tradeRestricted: summary.data.tradeRestricted === true,
     portrait: activePortrait,
     badge: activeBadge,
+    sealId: activeSealId,
     picture: {
       search: {
         query: artQuery,
         setQuery: setArtQuery,
-        state:
-          sentArtQuery.length === 0
-            ? "ready"
-            : artSearch.isError
-              ? "failed"
-              : artSearch.isPending
-                ? "loading"
-                : "ready",
-        results: sentArtQuery.length === 0 ? [] : (artSearch.data ?? []),
+        state: scryfallArt.state,
+        results: scryfallArt.results,
+        loadMore: scryfallArt.loadMore,
+        isLoadingMore: scryfallArt.isLoadingMore,
       },
       save: async (art, crop) => {
         try {
@@ -288,7 +318,8 @@ export function useConnectedAccountSettings(
       },
     },
     badges: {
-      canUseSupporter,
+      activePatreonTier,
+      highestRank,
       save: async (choice) => {
         try {
           const bearer = await ownerBearer(services, owner);
@@ -297,12 +328,17 @@ export function useConnectedAccountSettings(
             choice === "none" ? null : choice,
           );
           if (res.status !== "success") {
-            return failed("Couldn’t save badge choice.");
+            return failed("Couldn’t save frame choice.");
           }
           setSavedBadge(choice);
-          await queries.invalidateQueries({
-            queryKey: ["player-public-summary", owner.accountId],
-          });
+          await Promise.all([
+            queries.invalidateQueries({
+              queryKey: ["own-profile", owner.accountId],
+            }),
+            queries.invalidateQueries({
+              queryKey: ["player-public-summary", owner.accountId],
+            }),
+          ]);
           return succeeded(undefined);
         } catch {
           return failed("Couldn’t reach the server.");
@@ -367,13 +403,16 @@ export function useConnectedPublicProfile(
   services: ApplicationServices,
 ): PublicProfileSource {
   const isValidId = identifierSchema.safeParse(playerId).success;
-  const [, setMessages] = useQueryState("messages", parseAsString);
-  const [, setPlayer] = useQueryState("player", parseAsString);
+  const [, setOverlayParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
   const formatsQuery = useDeckFormats();
   const socialStatus = useSocialStatus(
     isValidId && playerId !== owner.accountId ? playerId : null,
     isValidId && playerId !== owner.accountId,
   );
+  const runSocialSlot = useSocialSlotCommand();
   const summary = useQuery({
     queryKey: ["player-public-summary", owner.accountId, playerId],
     enabled: isValidId,
@@ -408,30 +447,98 @@ export function useConnectedPublicProfile(
 
   const ranks: RankRow[] = summary.data.ranks.map((entry) => ({
     format: formatNames.get(entry.formatId) ?? "Format",
-    tier: rankEmblem(entry.tier),
+    tier: rankEmblem(entry.tier, entry.division, entry.rating),
     rating: Number(entry.rating) || 1000,
     record: summary.data!.record,
   }));
-  const canMessage =
-    playerId !== owner.accountId &&
-    socialStatus.data?.person?.canContact === true;
+  const activePatreonTier =
+    parsePatreonTier(summary.data.supporterTier) ??
+    (summary.data.supporter ? "initiate" : null);
+  const highestRank: RankBadgeInput | null =
+    summary.data.highestRank ?? pickHighestRank(summary.data.ranks);
+  const badge: BadgeChoice = parsePortraitBadgeSelection(
+    summary.data.selectedBadge,
+    activePatreonTier,
+  );
+  const sealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: badge,
+    activePatreonTier,
+    highestRank,
+  });
+  const socialPerson =
+    playerId !== owner.accountId ? (socialStatus.data?.person ?? null) : null;
+  const canMessage = socialPerson?.canContact === true;
+  const socialRelationship: "friend" | "incoming" | "outgoing" | "none" =
+    socialPerson?.relationship === "friend"
+      ? "friend"
+      : socialPerson?.relationship === "incoming_request"
+        ? "incoming"
+        : socialPerson?.relationship === "outgoing_request"
+          ? "outgoing"
+          : "none";
 
   return {
     status: "ready",
     username: summary.data.person.username,
     portrait: portrait ?? (artProfile ? { artUrl: "", crop: CENTRED } : null),
-    badge:
-      summary.data.selectedBadge === "supporter" && summary.data.supporter
-        ? "supporter"
-        : "none",
-    season: null,
+    badge,
+    sealId,
+    season: seasonOf(new Date()).label,
     ranks,
     isStale: summary.isError,
     message: canMessage
       ? async () => {
-          await setPlayer(null);
-          await setMessages(playerId);
+          await setOverlayParams({ player: null, messages: playerId });
           return succeeded(undefined);
+        }
+      : null,
+    social: socialPerson
+      ? {
+          relationship: socialRelationship,
+          isBlocked: socialPerson.isBlocked,
+          act: async (action) => {
+            const requestId = crypto.randomUUID();
+            const isBlock = action === "block" || action === "unblock";
+            const intent: SocialIntent = isBlock
+              ? {
+                  kind: "social",
+                  input: {
+                    kind: "block",
+                    command: {
+                      requestId,
+                      otherAccountId: playerId,
+                      blocked: action === "block",
+                    },
+                  },
+                }
+              : {
+                  kind: "social",
+                  input: {
+                    kind: "friendship",
+                    command: {
+                      requestId,
+                      otherAccountId: playerId,
+                      action:
+                        action === "add"
+                          ? "request"
+                          : action === "accept"
+                            ? "accept"
+                            : "remove",
+                    },
+                  },
+                };
+            const result = await runSocialSlot(
+              { kind: isBlock ? "block" : "friendship", targetId: playerId },
+              intent,
+            );
+            if (!result || result.state === "unresolved") {
+              return failed("Couldn’t confirm that change.");
+            }
+            return result.state === "accepted"
+              ? succeeded(undefined)
+              : failed("Couldn’t complete that action.");
+          },
         }
       : null,
   };
@@ -441,4 +548,5 @@ export function useConnectedPublicProfile(
 export const CONNECTED_IDENTITY: OwnIdentity = {
   portrait: null,
   badge: "none",
+  sealId: DEFAULT_UNBADGED_SEAL_ID,
 };

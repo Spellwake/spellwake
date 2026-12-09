@@ -1,30 +1,41 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { EconomyCommand } from "@spellwake/application-contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  isUnlimitedBasicLandPrinting,
+  type EconomyCommand,
+} from "@spellwake/application-contracts";
+import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
-import { useAccountSummary } from "../data/account";
+import { ownerBearer, useAccountSummary } from "../data/account";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
-import { finishLabel, RARITIES, type Rarity } from "../collection/card-sources";
+import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
+import { useAllSets } from "./connected-supply";
+import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import { CONSTRUCTED_FORMAT_NAMES } from "../data/formats";
+import { RARITIES, type Rarity } from "../collection/card-sources";
 import { usePageLabels } from "../collection/connected-cards";
 import {
   useInventoryGap,
   useWholeInventory,
 } from "../collection/connected-inventory";
-import type {
-  Completed,
-  ListableAsset,
-  Listing,
-  ListingItem,
-  ListingsSource,
-  Operation,
-  OperationStage,
+import {
+  MAX_MARKET_BUY_QTY,
+  type BuyOrder,
+  type Completed,
+  type ListableAsset,
+  type Listing,
+  type ListingItem,
+  type ListingsSource,
+  type Operation,
+  type OperationStage,
 } from "./listing-sources";
 
 const LOAD_FAILED = "Couldn’t load listings.";
 const UNAVAILABLE = "Listing no longer available.";
 const ACCOUNT_LIMIT = "This purchase exceeds your account limit.";
-const NO_COINS = "Not enough available coins.";
+const NO_COINS = "Insufficient balance.";
 const NOT_ENOUGH = "Not enough available to list.";
 const MARKET_CLOSED = "The market is unavailable for this account.";
 
@@ -43,11 +54,21 @@ type Pending = { kind: Kind; targetId: string; operation: Operation };
 function rejection(journal: EconomyJournal, kind: Kind): string {
   if (journal.state !== "rejected") return UNAVAILABLE;
   const errors = journal.errors as Record<string, unknown>;
+  if ("restriction" in errors) {
+    return friendlyFailMessage(
+      errors,
+      kind === "listing_create"
+        ? "Trade restricted: couldn’t create listing."
+        : ACCOUNT_LIMIT,
+    );
+  }
   if ("coins" in errors) return NO_COINS;
   if ("value" in errors) return ACCOUNT_LIMIT;
   if ("account" in errors) return MARKET_CLOSED;
   if ("assets" in errors && kind === "listing_create") return NOT_ENOUGH;
-  return kind === "listing_create" ? "Couldn’t create listing." : UNAVAILABLE;
+  const fallback =
+    kind === "listing_create" ? "Couldn’t create listing." : UNAVAILABLE;
+  return friendlyFailMessage(errors, fallback);
 }
 
 /** Commands of this account whose answer never came, as saved by their journals. Reading sends nothing. */
@@ -99,6 +120,7 @@ function useAllListings(owned: boolean) {
  */
 export function useConnectedListings(): ListingsSource {
   const gap = useInventoryGap();
+  const queries = useQueryClient();
   const { state, services } = useAccount();
   const session =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -107,7 +129,20 @@ export function useConnectedListings(): ListingsSource {
   const summary = useAccountSummary();
   const publicRead = useAllListings(false);
   const ownRead = useAllListings(true);
+  const buyOrdersRead = useQuery({
+    queryKey: ["market-buy-orders", session?.accountId ?? null],
+    enabled: Boolean(session && services),
+    queryFn: async ({ signal }) => {
+      if (!session || !services) return [];
+      const bearer = await ownerBearer(services, session);
+      const res = await services.api.listBuyOrders(bearer, signal);
+      return res.status === "success" ? res.data.items : [];
+    },
+    staleTime: 15_000,
+    retry: false,
+  });
   const inventory = useWholeInventory();
+  const sets = useAllSets();
   const products = usePackProducts();
   // Every product page is read, so each pack has its name.
   const {
@@ -134,11 +169,24 @@ export function useConnectedListings(): ListingsSource {
     return [...byId.values()];
   }, [publicRead.data, ownRead.data]);
 
-  // Names for every card printing listed or owned, read a hundred at a time.
+  const ownHistoryRecords = useMemo(() => {
+    const byId = new Map<string, (typeof records)[number]>();
+    for (const page of ownRead.data?.pages ?? [])
+      for (const item of page.items)
+        if (item.isOwnListing && (item.state === "sold" || item.state === "canceled"))
+          byId.set(item.id, item);
+    return [...byId.values()];
+  }, [ownRead.data]);
+
+  // Names for every card printing listed, bid on, or owned, read a hundred at a time.
   const printingPages = useMemo(() => {
     const ids = new Set<string>();
     for (const record of records)
       if (record.asset.kind === "card") ids.add(record.asset.printingId);
+    for (const record of ownHistoryRecords)
+      if (record.asset.kind === "card") ids.add(record.asset.printingId);
+    for (const order of buyOrdersRead.data ?? [])
+      if (order.asset.kind === "card") ids.add(order.asset.printingId);
     for (const items of inventory.pages)
       for (const item of items)
         if (item.asset.kind === "card") ids.add(item.asset.printingId);
@@ -147,21 +195,53 @@ export function useConnectedListings(): ListingsSource {
     for (let at = 0; at < all.length; at += 100)
       pages.push(all.slice(at, at + 100));
     return pages;
-  }, [records, inventory.pages]);
+  }, [records, ownHistoryRecords, buyOrdersRead.data, inventory.pages]);
   const labels = usePageLabels(printingPages);
   const named = useMemo(() => {
-    const cards = new Map<string, string>();
+    const cards = new Map<
+      string,
+      NonNullable<(typeof labels.pages)[number]>["cards"][number]
+    >();
     const printings = new Map<
       string,
       NonNullable<(typeof labels.pages)[number]>["printings"][number]
     >();
     for (const page of labels.pages) {
-      for (const card of page?.cards ?? []) cards.set(card.id, card.name);
+      for (const card of page?.cards ?? []) cards.set(card.id, card);
       for (const printing of page?.printings ?? [])
         printings.set(printing.id, printing);
     }
     return { cards, printings };
   }, [labels.pages]);
+  const setLookup = useMemo(() => {
+    const byId = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    const byName = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    const byCode = new Map<
+      string,
+      { name: string; code: string | null; keyArtUrl: string | null }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const entry of page.items) {
+        const meta = {
+          code: entry.code ?? null,
+          keyArtUrl: entry.keyArtUrl ?? null,
+        };
+        byId.set(entry.id, meta);
+        byName.set(entry.name.toLowerCase(), meta);
+        if (entry.code) {
+          byCode.set(entry.code.toUpperCase(), { name: entry.name, ...meta });
+        }
+      }
+    }
+    return { byId, byName, byCode };
+  }, [sets.data]);
+
   const packNames = useMemo(
     () =>
       new Map(
@@ -178,44 +258,80 @@ export function useConnectedListings(): ListingsSource {
       asset:
         | { kind: "card"; printingId: string }
         | { kind: "pack"; recipeId: string }
+        | {
+            kind: "sealed_product";
+            sealedProductId: string;
+            title?: string | undefined;
+            setCode?: string | null | undefined;
+            productLine?: string | undefined;
+            physicalModelKind?: string | undefined;
+          }
         | { kind: "coin"; currencyKey: string },
     ): ListingItem | null => {
       if (asset.kind === "coin") return null;
+      if (asset.kind === "sealed_product") {
+        const code = asset.setCode?.toUpperCase() ?? null;
+        const setMeta = code ? setLookup.byCode.get(code) : undefined;
+        return {
+          kind: "pack",
+          product: asset.title ?? "Sealed product",
+          setName: setMeta?.name ?? code ?? "Sealed product",
+          setCode: code ?? setMeta?.code ?? null,
+          keyArtUrl: setMeta?.keyArtUrl ?? null,
+        };
+      }
       if (asset.kind === "pack") {
         const product = packNames.get(asset.recipeId);
+        const setMeta = product
+          ? (setLookup.byId.get(product.setId) ??
+            setLookup.byName.get(product.setName.toLowerCase()))
+          : undefined;
         return {
           kind: "pack",
           product: product?.name ?? "Sealed pack",
           setName: product?.setName ?? "Sealed pack",
-          setCode: product?.setCode ?? null,
-          keyArtUrl: product?.keyArtUrl ?? null,
+          setCode: product?.setCode ?? setMeta?.code ?? null,
+          keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
         };
       }
       const printing = named.printings.get(asset.printingId);
-      const name = printing
+      const cardMeta = printing
         ? named.cards.get(printing.definitionId)
         : undefined;
-      if (!printing || !name) return null;
+      if (!printing || !cardMeta) return null;
+      const isRawNonfoil =
+        printing.finish.trim().toLowerCase() === "nonfoil" ||
+        printing.finish.trim().toLowerCase() === "non-foil";
+      const promoTypes =
+        !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
+          ? printing.promoTypes
+          : null;
       return {
         kind: "card",
         cardId: printing.definitionId,
-        name,
+        name: cardMeta.name,
         setCode: printing.set.code?.toUpperCase() ?? null,
         setName: printing.set.name,
         number: printing.collectorNumber,
-        finish: finishLabel(printing.finish),
+        finish: formatPrintingTreatment({
+          finish: printing.finish,
+          promoTypes,
+          frameEffects: printing.frameEffects ?? null,
+          borderColor: printing.borderColor ?? null,
+        }),
+        ...(promoTypes ? { promoTypes } : {}),
         rarity: rarityOf(printing.rarity),
-        faceUrl: null,
-        artUrl: null,
-        type: null,
+        faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+        artUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
+        type: cardMeta.typeLine ?? null,
         rules: null,
-        manaValue: null,
-        colors: null,
-        identity: null,
-        legality: null,
+        manaValue: cardMeta.manaValue ?? null,
+        colors: cardMeta.colors ?? null,
+        identity: cardMeta.colorIdentity ?? null,
+        legality: cardMeta.legalities ?? null,
       };
     },
-    [named, packNames],
+    [named, packNames, setLookup],
   );
 
   const accountId = session?.accountId ?? null;
@@ -228,6 +344,7 @@ export function useConnectedListings(): ListingsSource {
         return [
           {
             id: record.id,
+            assetId: record.assetId,
             revision: record.revision,
             item,
             quantity,
@@ -243,10 +360,112 @@ export function useConnectedListings(): ListingsSource {
             },
             isMine: record.isOwnListing,
             listedAt: null,
+            state: "listed",
           },
         ];
       }),
     [records, itemOf, accountId],
+  );
+  const myListingHistory = useMemo<readonly Listing[]>(
+    () =>
+      ownHistoryRecords.flatMap((record): Listing[] => {
+        const item = itemOf(record.asset);
+        const quantity = exact(record.quantity);
+        if (!item || quantity === null || quantity < 1) return [];
+        return [
+          {
+            id: record.id,
+            assetId: record.assetId,
+            revision: record.revision,
+            item,
+            quantity,
+            total: exact(record.totalPrice),
+            totalText: record.totalPrice,
+            seller: {
+              id: record.seller?.id ?? accountId ?? "self",
+              name: "You",
+            },
+            isMine: true,
+            listedAt: null,
+            state: record.state === "sold" ? "sold" : "canceled",
+          },
+        ];
+      }),
+    [ownHistoryRecords, itemOf, accountId],
+  );
+  const buyOrders = useMemo<readonly BuyOrder[]>(
+    () =>
+      (buyOrdersRead.data ?? []).flatMap((order): BuyOrder[] => {
+        if (order.state !== "open") return [];
+        const item = itemOf(order.asset);
+        const remaining = exact(order.remainingQuantity);
+        const unitPrice = exact(order.unitPriceCoins);
+        if (!item || remaining === null || remaining < 1 || unitPrice === null) {
+          return [];
+        }
+        const parsedCreated = order.createdAt
+          ? Date.parse(order.createdAt)
+          : Number.NaN;
+        return [
+          {
+            id: order.id,
+            assetId: order.assetId,
+            item,
+            quantity: remaining,
+            unitPriceCoins: unitPrice,
+            totalCoins: remaining * unitPrice,
+            isMine: order.isMine,
+            createdAt: Number.isFinite(parsedCreated) ? parsedCreated : null,
+            state: "open",
+          },
+        ];
+      }),
+    [buyOrdersRead.data, itemOf],
+  );
+  const myBuyOrderHistory = useMemo<readonly BuyOrder[]>(
+    () =>
+      (buyOrdersRead.data ?? []).flatMap((order): BuyOrder[] => {
+        if (
+          !order.isMine ||
+          (order.state !== "filled" && order.state !== "cancelled")
+        ) {
+          return [];
+        }
+        const item = itemOf(order.asset);
+        const qty = exact(order.quantity);
+        const unitPrice = exact(order.unitPriceCoins);
+        if (!item || qty === null || qty < 1 || unitPrice === null) {
+          return [];
+        }
+        const parsedCreated = order.createdAt
+          ? Date.parse(order.createdAt)
+          : Number.NaN;
+        return [
+          {
+            id: order.id,
+            assetId: order.assetId,
+            item,
+            quantity: qty,
+            unitPriceCoins: unitPrice,
+            totalCoins: qty * unitPrice,
+            isMine: true,
+            createdAt: Number.isFinite(parsedCreated) ? parsedCreated : null,
+            state: order.state,
+          },
+        ];
+      }),
+    [buyOrdersRead.data, itemOf],
+  );
+  const catalogPacks = useMemo(
+    () =>
+      (products.data?.pages ?? []).flatMap((page) =>
+        page.items.flatMap((product) => {
+          const item = itemOf({ kind: "pack", recipeId: product.id });
+          if (!item) return [];
+          return [{ assetId: product.productId, item }];
+        }),
+      ),
+    [products.data, itemOf],
   );
   const assets = useMemo((): ListableAsset[] | null => {
     if (inventory.isPending) return null;
@@ -255,6 +474,22 @@ export function useConnectedListings(): ListingsSource {
         const item = itemOf(entry.asset);
         const available = exact(entry.available);
         if (!item || available === null || available < 1) return [];
+        if (item.kind === "card") {
+          const rawFinish =
+            entry.asset.kind === "card"
+              ? (named.printings.get(entry.asset.printingId)?.finish ??
+                item.finish)
+              : item.finish;
+          if (
+            isUnlimitedBasicLandPrinting({
+              setCode: item.setCode,
+              collectorNumber: item.number,
+              finish: rawFinish,
+            })
+          ) {
+            return [];
+          }
+        }
         return [{ id: entry.assetId, item, available }];
       }),
     );
@@ -373,7 +608,26 @@ export function useConnectedListings(): ListingsSource {
   };
 
   if (gap) return { status: gap };
-  if (publicRead.isPending && ownRead.isPending) return { status: "loading" };
+  const publicLoading =
+    publicRead.isPending ||
+    (publicRead.hasNextPage && !publicRead.isFetchNextPageError);
+  const ownLoading =
+    ownRead.isPending ||
+    (ownRead.hasNextPage && !ownRead.isFetchNextPageError);
+  const productsLoading =
+    products.isPending ||
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  if (
+    publicLoading ||
+    ownLoading ||
+    labels.isPending ||
+    productsLoading ||
+    setsLoading
+  ) {
+    return { status: "loading" };
+  }
   const readFailed =
     (publicRead.isError && !publicRead.data) ||
     (ownRead.isError && !ownRead.data);
@@ -383,7 +637,7 @@ export function useConnectedListings(): ListingsSource {
     status: "ready",
     listings,
     facets: {
-      formats: null,
+      formats: [...CONSTRUCTED_FORMAT_NAMES],
       color: false,
       type: false,
       rarity: true,
@@ -403,7 +657,122 @@ export function useConnectedListings(): ListingsSource {
     dismissFailure: () => setIsFailureDismissed(true),
     balance: Number.isSafeInteger(balance) ? balance : null,
     assets,
+    catalogPacks,
+    buyOrders,
+    myListingHistory,
+    myBuyOrderHistory,
     canTrade: session?.state === "active",
+    placeBuyOrder: async ({ assetId, quantity, unitPriceCoins }) => {
+      if (!session || !services) {
+        return { ok: false, message: MARKET_CLOSED };
+      }
+      try {
+        const bearer = await ownerBearer(services, session);
+        const scryfallMatch = /^scryfall:([\x21-\x7e]{1,128}):(nonfoil|foil|etched)$/i.exec(
+          assetId,
+        );
+        const payload = scryfallMatch
+          ? {
+              externalPrintingRef: scryfallMatch[1]!,
+              finish: scryfallMatch[2]!.toLowerCase() as
+                | "nonfoil"
+                | "foil"
+                | "etched",
+              quantity: String(quantity),
+              unitPriceCoins: String(unitPriceCoins),
+              requestId: crypto.randomUUID(),
+            }
+          : {
+              assetId,
+              quantity: String(quantity),
+              unitPriceCoins: String(unitPriceCoins),
+              requestId: crypto.randomUUID(),
+            };
+        const res = await services.api.placeBuyOrder(bearer, payload);
+        if (res.status === "success") {
+          await Promise.all([
+            queries.invalidateQueries({ queryKey: ["market-buy-orders"] }),
+            queries.invalidateQueries({ queryKey: ["market-listings"] }),
+            queries.invalidateQueries({ queryKey: ["inventory"] }),
+            queries.invalidateQueries({ queryKey: ["account-summary"] }),
+          ]);
+          return { ok: true, orderId: res.data.resourceId };
+        }
+        const errors =
+          res.status === "fail" ? (res.data as Record<string, unknown>) : {};
+        const restriction =
+          typeof errors.restriction === "string"
+            ? friendlyErrorMessage(errors.restriction, "Couldn’t place bid.")
+            : null;
+        const message =
+          restriction ??
+          ("asset" in errors
+            ? "This printing isn’t in the Spellwake catalogue yet."
+            : "coins" in errors
+              ? NO_COINS
+              : "account" in errors
+                ? MARKET_CLOSED
+                : "Couldn’t place bid.");
+        return { ok: false, message };
+      } catch {
+        return { ok: false, message: "Couldn’t place bid." };
+      }
+    },
+    cancelBuyOrder: async (orderId) => {
+      if (!session || !services) {
+        return { ok: false, message: MARKET_CLOSED };
+      }
+      try {
+        const bearer = await ownerBearer(services, session);
+        const res = await services.api.cancelBuyOrder(
+          bearer,
+          orderId,
+          crypto.randomUUID(),
+        );
+        if (res.status === "success") {
+          await Promise.all([
+            queries.invalidateQueries({ queryKey: ["market-buy-orders"] }),
+            queries.invalidateQueries({ queryKey: ["account-summary"] }),
+          ]);
+          return { ok: true };
+        }
+        return { ok: false, message: "Couldn’t cancel bid." };
+      } catch {
+        return { ok: false, message: "Couldn’t cancel bid." };
+      }
+    },
+    fillBuyOrder: async (orderId, quantity) => {
+      if (!session || !services) {
+        return { ok: false, message: MARKET_CLOSED };
+      }
+      try {
+        const bearer = await ownerBearer(services, session);
+        const res = await services.api.fillBuyOrder(bearer, orderId, {
+          quantity: String(quantity),
+          requestId: crypto.randomUUID(),
+        });
+        if (res.status === "success") {
+          await Promise.all([
+            queries.invalidateQueries({ queryKey: ["market-buy-orders"] }),
+            queries.invalidateQueries({ queryKey: ["market-listings"] }),
+            queries.invalidateQueries({ queryKey: ["inventory"] }),
+            queries.invalidateQueries({ queryKey: ["account-summary"] }),
+          ]);
+          return { ok: true };
+        }
+        const errors =
+          res.status === "fail" ? (res.data as Record<string, unknown>) : {};
+        const message =
+          "assets" in errors
+            ? NOT_ENOUGH
+            : "account" in errors
+              ? MARKET_CLOSED
+              : "Couldn’t sell into bid.";
+        return { ok: false, message };
+      } catch {
+        return { ok: false, message: "Couldn’t sell into bid." };
+      }
+    },
     operation: pending?.operation ?? null,
     completed,
     dismissCompleted: () => setCompleted(null),
@@ -426,6 +795,107 @@ export function useConnectedListings(): ListingsSource {
           },
         },
       );
+    },
+    buyPartial: (listingId, requestedQuantity) => {
+      const listing = listings.find((entry) => entry.id === listingId);
+      if (
+        !listing ||
+        listing.isMine ||
+        listing.total === null ||
+        !session ||
+        !services ||
+        isBusy
+      ) {
+        return;
+      }
+      const qty = Math.max(
+        1,
+        Math.min(
+          MAX_MARKET_BUY_QTY,
+          listing.quantity,
+          Math.floor(requestedQuantity),
+        ),
+      );
+      if (qty >= listing.quantity) {
+        start(
+          {
+            kind: "listing_buy",
+            targetId: listing.id,
+            operation: { kind: "buy", listing, stage: { kind: "pending" } },
+          },
+          {
+            kind: "listing_buy",
+            command: {
+              requestId: crypto.randomUUID(),
+              listingId: listing.id,
+              expectedRevision: listing.revision,
+              expectedTotal: listing.totalText,
+            },
+          },
+        );
+        return;
+      }
+      setPending({
+        kind: "listing_buy",
+        targetId: listing.id,
+        operation: { kind: "buy", listing, stage: { kind: "pending" } },
+      });
+      void (async () => {
+        try {
+          const bearer = await ownerBearer(services, session);
+          const res = await services.api.buyListingPartial(bearer, listing.id, {
+            requestId: crypto.randomUUID(),
+            quantity: String(qty),
+            expectedRevision: listing.revision,
+          });
+          if (res.status === "success") {
+            setPending(null);
+            setCompleted({ kind: "bought", listing, quantity: qty });
+            await Promise.all([
+              queries.invalidateQueries({ queryKey: ["market-listings"] }),
+              queries.invalidateQueries({ queryKey: ["inventory"] }),
+              queries.invalidateQueries({ queryKey: ["account-summary"] }),
+            ]);
+            return;
+          }
+          if (res.status === "error") {
+            setPending((current) =>
+              current
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: "Couldn’t complete purchase. Try again.",
+                  })
+                : null,
+            );
+            return;
+          }
+          const errors = res.data as Record<string, unknown>;
+          const message =
+            "coins" in errors
+              ? NO_COINS
+              : "value" in errors
+                ? ACCOUNT_LIMIT
+                : "account" in errors
+                  ? MARKET_CLOSED
+                  : "revision" in errors || "price" in errors
+                    ? "Listing changed. Check the updated terms."
+                    : "listing" in errors || "assets" in errors || "quantity" in errors
+                      ? UNAVAILABLE
+                      : "Couldn’t complete purchase. Try again.";
+          setPending((current) =>
+            current ? withStage(current, { kind: "rejected", message }) : null,
+          );
+        } catch {
+          setPending((current) =>
+            current
+              ? withStage(current, {
+                  kind: "rejected",
+                  message: "Couldn’t complete purchase. Try again.",
+                })
+              : null,
+          );
+        }
+      })();
     },
     create: (assetId, quantity, total) => {
       const asset = assets?.find((entry) => entry.id === assetId);

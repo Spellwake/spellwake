@@ -189,17 +189,27 @@ async fn prepare_source_inner(
         Ok((_, _, other)) => return source_projection(other),
         Err(_) => return unavailable(),
     };
-    let runtime = match config.temporal.clone() {
-        Some(runtime) => runtime,
-        None => return unavailable(),
-    };
-    let prepared = match runtime.connect("spellwake-api-price-probe").await {
-        Ok(client) => crate::price_workflow::probe::ensure_probe(&client, basis.input()).await,
-        Err(_) => return unavailable(),
-    };
-    let prepared = match prepared {
-        Ok(status) => status,
-        Err(_) => return unavailable(),
+    let prepared = if let Some(runtime) = config.temporal.clone() {
+        let prepared = match runtime.connect("spellwake-api-price-probe").await {
+            Ok(client) => crate::price_workflow::probe::ensure_probe(&client, basis.input()).await,
+            Err(_) => return unavailable(),
+        };
+        match prepared {
+            Ok(status) => status,
+            Err(_) => return unavailable(),
+        }
+    } else {
+        let probe_config = config.clone();
+        let slot = basis.basis.slot;
+        let external_id = basis.basis.external_printing_id;
+        match tokio::task::spawn_blocking(move || {
+            prepare_live_scryfall_probe(&probe_config, slot, external_id)
+        })
+        .await
+        {
+            Ok(Ok(status)) => status,
+            Ok(Err(_)) | Err(_) => return unavailable(),
+        }
     };
     let revalidate_permit = match tokio::time::timeout(
         Duration::from_millis(50),
@@ -243,6 +253,55 @@ async fn prepare_source_inner(
     .await
     .unwrap_or_else(|_| unavailable())
 }
+/// Fetches the exact Scryfall card printing and records a daily price probe
+/// via `service_role` when no Temporal price-probe worker is configured.
+fn prepare_live_scryfall_probe(
+    config: &ApiConfig,
+    slot: chrono::NaiveDate,
+    external_printing_id: Uuid,
+) -> Result<crate::price_workflow::probe::ProbeStatus, &'static str> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent("Spellwake/1.0")
+        .build()
+        .map_err(|_| "http client build failed")?;
+    let url = format!("https://api.scryfall.com/cards/{external_printing_id}");
+    let response = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .map_err(|_| "scryfall request failed")?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(crate::price_workflow::probe::ProbeStatus::Unavailable);
+    }
+    if !response.status().is_success() {
+        return Err("scryfall upstream error");
+    }
+    let card: Value = response.json().map_err(|_| "scryfall json invalid")?;
+    if card.get("object").and_then(Value::as_str) != Some("card") {
+        return Ok(crate::price_workflow::probe::ProbeStatus::Unavailable);
+    }
+    let minimal_card = json!({
+        "object": "card",
+        "id": external_printing_id.to_string(),
+        "finishes": card.get("finishes").cloned().unwrap_or_else(|| json!([])),
+        "prices": card.get("prices").cloned().unwrap_or_else(|| json!({})),
+    });
+    let backend = BackendConfig::new(&config.base, &config.secret_key)
+        .and_then(|cfg| BackendClient::new(cfg, "spellwake-price-probe", Duration::from_secs(15)))
+        .map_err(|_| "backend client failed")?;
+    let _probe_id: Uuid = backend
+        .rpc(
+            "record_live_scryfall_price_probe",
+            &json!({
+                "p_slot": slot.to_string(),
+                "p_card": minimal_card,
+            }),
+        )
+        .map_err(|_| "record live price probe failed")?;
+    Ok(crate::price_workflow::probe::ProbeStatus::Completed)
+}
+
 fn source_projection<T: Serialize>(result: Result<ApiResponse<T>, ActorError>) -> Response {
     match result {
         Ok(ApiResponse::Fail { data }) if data.get("price").is_some_and(|v| v == "unavailable") => {

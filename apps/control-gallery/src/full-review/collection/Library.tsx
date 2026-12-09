@@ -161,7 +161,6 @@ export function DeckLibrary({
             {!cards.length && (
               <EmptyState
                 title="No matching decks"
-                description="Try another name or format."
                 action={
                   <Btn
                     onClick={() => {
@@ -249,13 +248,11 @@ export function LibraryBoard({ id, go }: { id: string; go: Jump }) {
                 ) : i === 1 ? (
                   <EmptyState
                     title="No decks yet"
-                    description="Create or import a deck."
                     action={<Btn onClick={create}>Create deck</Btn>}
                   />
                 ) : i === 2 ? (
                   <EmptyState
                     title="No matching decks"
-                    description="Try another name or format."
                     action={
                       <Btn onClick={() => go("DL-01")}>Clear filters</Btn>
                     }
@@ -390,11 +387,6 @@ export function PackLibrary({
               <EmptyState
                 treatment="panel"
                 title={id === "CP-05" ? "No packs yet" : "No matching packs"}
-                description={
-                  id === "CP-05"
-                    ? "Your packs will appear here."
-                    : "Try another name or set."
-                }
                 action={
                   id !== "CP-05" && (
                     <Btn

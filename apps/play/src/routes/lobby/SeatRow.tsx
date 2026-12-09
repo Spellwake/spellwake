@@ -6,7 +6,7 @@ import {
   Copy,
   Sparkle,
   UserRound,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import { SelectMenu } from "@spellwake/ui";
 import { Portrait } from "../../account/Portrait";
 import { useDeviceClass } from "../../lib/display-scale";
@@ -74,7 +74,11 @@ export function SeatRow({
             <UserRound strokeWidth={1.4} />
           </span>
         ) : (
-          <Portrait portrait={seat.portrait} diameter={isPhone ? 56 : 76} />
+          <Portrait
+            portrait={seat.portrait}
+            sealId={seat.sealId}
+            diameter={isPhone ? 56 : 76}
+          />
         )}
       </span>
       <p className={s.name}>
@@ -89,20 +93,25 @@ export function SeatRow({
       <span className={s.divider} />
       <span className={s.controls}>
         {seat.kind === "you" ? (
-          <button
-            type="button"
-            className={s.deckButton}
-            disabled={isLocked}
-            data-needs={seat.needsNewDeck}
-            aria-label={
-              deckLabel ? `Your deck: ${deckLabel}. Choose deck` : "Choose deck"
-            }
-            onClick={onChooseDeck}
-          >
-            <Copy className={s.icon} aria-hidden="true" />
-            <span className={s.deckLabel}>{deckLabel ?? "Choose deck"}</span>
-            <ChevronDown className={s.icon} aria-hidden="true" />
-          </button>
+          <>
+            {controller}
+            <button
+              type="button"
+              className={s.deckButton}
+              disabled={isLocked}
+              data-needs={seat.needsNewDeck}
+              aria-label={
+                deckLabel
+                  ? `Your deck: ${deckLabel}. Choose deck`
+                  : "Choose deck"
+              }
+              onClick={onChooseDeck}
+            >
+              <Copy className={s.icon} aria-hidden="true" />
+              <span className={s.deckLabel}>{deckLabel ?? "Choose deck"}</span>
+              <ChevronDown className={s.icon} aria-hidden="true" />
+            </button>
+          </>
         ) : seat.kind === "ai" ? (
           <>
             {controller ?? <span className={s.passive}>Bot</span>}

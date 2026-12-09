@@ -1,11 +1,23 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  buildDice3DAssembly,
+  resolveDice3DSpec,
+  type BuiltDice3DAssembly,
+  type CosmeticDice3DSpec,
+} from "./cosmetic-dice-3d";
 
+/**
+ * Any canonical 3D dice cosmetic ID (from `ALL_COSMETIC_DICE_3D_SPECS`) or
+ * legacy tabletop dice style alias (`cream`, `charcoal`, `obsidian-ember`, `gold-relic`).
+ */
 export type TabletopDiceStyle =
   | "cream"
   | "charcoal"
   | "obsidian-ember"
-  | "gold-relic";
+  | "gold-relic"
+  | (string & {});
 
 export type TabletopDeckBoxColor = "W" | "U" | "B" | "R" | "G";
 
@@ -28,58 +40,13 @@ function resolveDeckBoxTint(
   return a.lerp(b, 0.5).getHex();
 }
 
-function createDiceStyleProps(style: TabletopDiceStyle): {
-  bodyHex: number;
-  roughness: number;
-  metalness: number;
-  clearcoat: number;
-  emissiveHex: number;
-  emissiveIntensity: number;
-  coinHex: number;
-} {
-  switch (style) {
-    case "charcoal":
-      return {
-        bodyHex: 0x22262f,
-        roughness: 0.42,
-        metalness: 0.08,
-        clearcoat: 0.28,
-        emissiveHex: 0x000000,
-        emissiveIntensity: 0,
-        coinHex: 0x9aa4b4,
-      };
-    case "obsidian-ember":
-      return {
-        bodyHex: 0x181316,
-        roughness: 0.24,
-        metalness: 0.18,
-        clearcoat: 0.85,
-        emissiveHex: 0xc94112,
-        emissiveIntensity: 0.26,
-        coinHex: 0xd98a3c,
-      };
-    case "gold-relic":
-      return {
-        bodyHex: 0xd7a948,
-        roughness: 0.22,
-        metalness: 0.88,
-        clearcoat: 0.65,
-        emissiveHex: 0x472808,
-        emissiveIntensity: 0.14,
-        coinHex: 0xf4cf72,
-      };
-    case "cream":
-    default:
-      return {
-        bodyHex: 0xe9dec8,
-        roughness: 0.34,
-        metalness: 0.04,
-        clearcoat: 0.42,
-        emissiveHex: 0x000000,
-        emissiveIntensity: 0,
-        coinHex: 0xd9b56c,
-      };
-  }
+function resolveTabletopDiceSpec(
+  style: TabletopDiceStyle | undefined,
+): CosmeticDice3DSpec {
+  return (
+    resolveDice3DSpec(style) ??
+    ALL_COSMETIC_DICE_3D_SPECS[0]!
+  );
 }
 
 export type TabletopPropsOptions = {
@@ -105,14 +72,18 @@ type TumbleAnim = {
  * - Unified 3D Leather Deck Box (`models/deck-box-leather.glb` + PBR leather maps)
  * - Tactile 3D Polyhedral d20 + Milled d2 Coin with live physics-style roll/flip animations
  */
+export type TabletopDieSides = 4 | 6 | 8 | 10 | 12 | 20;
+
 export class TabletopPropsRig {
   readonly group = new THREE.Group();
   private readonly deckBoxAnchor = new THREE.Group();
   private readonly diceAnchor = new THREE.Group();
-  private readonly d20Mesh: THREE.Mesh;
-  private readonly d20Mat: THREE.MeshPhysicalMaterial;
-  private readonly coinGroup: THREE.Group;
-  private readonly coinMat: THREE.MeshPhysicalMaterial;
+  private readonly d20Mesh = new THREE.Group();
+  private readonly dieMeshes = new Map<TabletopDieSides, THREE.Group>();
+  private readonly coinGroup = new THREE.Group();
+  private diceAssembly: BuiltDice3DAssembly | null = null;
+  private activeDiceSpecId = "";
+  private diceAnimPhase = 0;
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
   private readonly ownedMats: THREE.Material[] = [];
   private readonly ownedTex: THREE.Texture[] = [];
@@ -165,69 +136,57 @@ export class TabletopPropsRig {
     this.deckBoxAnchor.rotation.y = -0.34;
     this.diceAnchor.position.set(-12.4, 0.02, 8.8);
 
-    const style = createDiceStyleProps(options.diceStyle ?? "cream");
-
-    // Faceted 3D Polyhedral d20
-    const d20Geo = new THREE.IcosahedronGeometry(0.56, 0);
-    this.ownedGeos.push(d20Geo);
-    this.d20Mat = new THREE.MeshPhysicalMaterial({
-      color: style.bodyHex,
-      roughness: style.roughness,
-      metalness: style.metalness,
-      clearcoat: style.clearcoat,
-      clearcoatRoughness: 0.14,
-      emissive: style.emissiveHex,
-      emissiveIntensity: style.emissiveIntensity,
-      flatShading: true,
-    });
-    this.ownedMats.push(this.d20Mat);
-    this.d20Mesh = new THREE.Mesh(d20Geo, this.d20Mat);
     this.d20Mesh.position.copy(this.d20BasePos);
     this.d20Mesh.rotation.set(0.32, 0.48, 0.14);
-    this.d20Mesh.castShadow = true;
-    this.d20Mesh.receiveShadow = true;
     this.diceAnchor.add(this.d20Mesh);
 
-    // Subtle brass edge wireframe accent on the d20 facets for tactile readability
-    const d20EdgeGeo = new THREE.EdgesGeometry(d20Geo, 12);
-    this.ownedGeos.push(d20EdgeGeo);
-    const d20EdgeMat = new THREE.LineBasicMaterial({
-      color: 0xd9be86,
-      transparent: true,
-      opacity: 0.34,
-    });
-    this.ownedMats.push(d20EdgeMat);
-    this.d20Mesh.add(new THREE.LineSegments(d20EdgeGeo, d20EdgeMat));
-
-    // Milled 3D d2 Coin
-    this.coinGroup = new THREE.Group();
     this.coinGroup.position.copy(this.coinBasePos);
-    const coinGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.1, 32);
-    const rimGeo = new THREE.TorusGeometry(0.44, 0.032, 8, 32);
-    rimGeo.rotateX(Math.PI / 2);
-    this.ownedGeos.push(coinGeo, rimGeo);
-    this.coinMat = new THREE.MeshPhysicalMaterial({
-      color: style.coinHex,
-      roughness: 0.24,
-      metalness: 0.86,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.15,
-    });
-    this.ownedMats.push(this.coinMat);
-    const coinBody = new THREE.Mesh(coinGeo, this.coinMat);
-    coinBody.castShadow = true;
-    coinBody.receiveShadow = true;
-    const topRim = new THREE.Mesh(rimGeo, this.coinMat);
-    topRim.position.y = 0.044;
-    const botRim = new THREE.Mesh(rimGeo, this.coinMat);
-    botRim.position.y = -0.044;
-    this.coinGroup.add(coinBody, topRim, botRim);
     this.diceAnchor.add(this.coinGroup);
+
+    this.mountDiceSpec(resolveTabletopDiceSpec(options.diceStyle));
 
     this.loadUnifiedLeatherDeckBox(
       options.assetBaseUrl ?? "/",
       options.deckBoxColors,
     );
+  }
+
+  private mountDiceSpec(spec: CosmeticDice3DSpec): void {
+    if (this.activeDiceSpecId === spec.id && this.diceAssembly) return;
+    this.activeDiceSpecId = spec.id;
+
+    this.d20Mesh.clear();
+    this.dieMeshes.clear();
+    this.coinGroup.clear();
+    this.diceAssembly?.dispose();
+
+    const assembly = buildDice3DAssembly(spec, {
+      includeD6: true,
+      includeCoin: true,
+      includePolyhedralSet: true,
+      d20Radius: 0.56,
+      d6HalfSize: 0.34,
+      coinRadius: 0.46,
+      includeLights: false,
+    });
+    this.diceAssembly = assembly;
+    const entries: ReadonlyArray<readonly [TabletopDieSides, THREE.Group | undefined]> = [
+      [4, assembly.d4],
+      [6, assembly.d6],
+      [8, assembly.d8],
+      [10, assembly.d10],
+      [12, assembly.d12],
+      [20, assembly.d20],
+    ];
+    for (const [sides, mesh] of entries) {
+      if (!mesh) continue;
+      mesh.visible = sides === 20;
+      this.dieMeshes.set(sides, mesh);
+      this.d20Mesh.add(mesh);
+    }
+    if (assembly.coin) {
+      this.coinGroup.add(assembly.coin);
+    }
   }
 
   private loadUnifiedLeatherDeckBox(
@@ -371,25 +330,23 @@ export class TabletopPropsRig {
   }
 
   setDiceStyle(style: TabletopDiceStyle): void {
-    const cfg = createDiceStyleProps(style);
-    this.d20Mat.color.setHex(cfg.bodyHex);
-    this.d20Mat.roughness = cfg.roughness;
-    this.d20Mat.metalness = cfg.metalness;
-    this.d20Mat.clearcoat = cfg.clearcoat;
-    this.d20Mat.emissive.setHex(cfg.emissiveHex);
-    this.d20Mat.emissiveIntensity = cfg.emissiveIntensity;
-    this.d20Mat.needsUpdate = true;
-    this.coinMat.color.setHex(cfg.coinHex);
-    this.coinMat.needsUpdate = true;
+    this.mountDiceSpec(resolveTabletopDiceSpec(style));
     this.onUpdate?.();
   }
 
-  /** Trigger a grounded 3D d20 roll animation on the tabletop. Returns the rolled value (1..20). */
-  rollD20(seedValue?: number): number {
+  getActiveDiceSpecId(): string {
+    return this.activeDiceSpecId;
+  }
+
+  /** Trigger a grounded 3D polyhedral die roll (d4, d6, d8, d10, d12, or d20) on the tabletop. */
+  rollDie(sides: TabletopDieSides = 20, seedValue?: number): number {
     const result =
       seedValue !== undefined
-        ? Math.min(20, Math.max(1, Math.round(seedValue)))
-        : 1 + Math.floor(Math.random() * 20);
+        ? Math.min(sides, Math.max(1, Math.round(seedValue)))
+        : 1 + Math.floor(Math.random() * sides);
+    for (const [dieSides, mesh] of this.dieMeshes.entries()) {
+      mesh.visible = dieSides === sides;
+    }
     this.group.visible = true;
     this.diceAnchor.visible = true;
     this.d20Mesh.visible = true;
@@ -417,6 +374,11 @@ export class TabletopPropsRig {
     };
     this.onUpdate?.();
     return result;
+  }
+
+  /** Trigger a grounded 3D d20 roll animation on the tabletop. Returns the rolled value (1..20). */
+  rollD20(seedValue?: number): number {
+    return this.rollDie(20, seedValue);
   }
 
   /** Trigger a grounded 3D d2 coin flip animation on the tabletop. Returns "heads" or "tails". */
@@ -485,6 +447,10 @@ export class TabletopPropsRig {
       this.coinAnim.active ||
       this.d20Linger > 0 ||
       this.coinLinger > 0;
+    if (anyDiceVisible && this.diceAssembly) {
+      this.diceAnimPhase = (this.diceAnimPhase + dt * 1.4) % (Math.PI * 2);
+      this.diceAssembly.animate(this.diceAnimPhase, this.d20Mesh.quaternion);
+    }
     this.diceAnchor.visible = anyDiceVisible;
     this.group.visible = anyDiceVisible;
   }
@@ -529,6 +495,8 @@ export class TabletopPropsRig {
     if (this.disposed) return;
     this.disposed = true;
     this.group.removeFromParent();
+    this.diceAssembly?.dispose();
+    this.diceAssembly = null;
     for (const g of this.ownedGeos) g.dispose();
     for (const m of this.ownedMats) m.dispose();
     for (const t of this.ownedTex) t.dispose();

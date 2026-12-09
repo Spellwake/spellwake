@@ -193,6 +193,20 @@ impl NativeScope<'_> {
                 .any(|entry| entry.id() == id),
         }
     }
+    pub(super) fn has_mulligan_exile_hand_draw(&self, player: SeatId) -> bool {
+        self.source
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|card| card.zone() == ObjectZone::Hand(player))
+            .any(|card| {
+                self.source
+                    .execution()
+                    .copiable_program(card.id())
+                    .is_some_and(|program| program.mulligan_exile_hand_draw)
+            })
+    }
     pub(super) fn validate_reference(
         &self,
         value: NativeReference,
@@ -204,7 +218,8 @@ impl NativeScope<'_> {
             NativeReference::Zone(zone) => match zone {
                 ObjectZone::Library(seat)
                 | ObjectZone::Hand(seat)
-                | ObjectZone::Graveyard(seat) => self
+                | ObjectZone::Graveyard(seat)
+                | ObjectZone::OutsideTheGame(seat) => self
                     .binding
                     .seats
                     .iter()
@@ -212,7 +227,9 @@ impl NativeScope<'_> {
                 ObjectZone::Battlefield
                 | ObjectZone::Stack
                 | ObjectZone::Exile
-                | ObjectZone::Command => true,
+                | ObjectZone::Command
+                | ObjectZone::Ante
+                | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => true,
             },
             NativeReference::Stack(id) => self
                 .source
@@ -295,11 +312,21 @@ impl NativeScope<'_> {
                         spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } => usize::from(index) < allowed.len(),
                         _ => false,
                     })
-                    || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
-                    || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
+                    || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()) || (matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }) && self.source.execution().copiable_program(frame.object()).or_else(|| self.source.execution().base_program(frame.object())).is_some_and(|p| usize::from(index) < p.entry_choice_labels.len())))
+                    || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()) || (matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }) && usize::from(index) < frame.preview().definition.entry_choice_labels.len()))
             }
             NativeReference::Mulligan(choice) => {
-                matches!(self.frame()?, RuleFrame::Opening(OpeningDecision::Declare { can_mulligan, .. }) if choice == MulliganChoice::Keep || *can_mulligan)
+                matches!(
+                    self.frame()?,
+                    RuleFrame::Opening(OpeningDecision::Declare {
+                        player,
+                        can_mulligan,
+                        ..
+                    }) if choice == MulliganChoice::Keep
+                        || (*can_mulligan
+                            && (choice == MulliganChoice::Mulligan
+                                || self.has_mulligan_exile_hand_draw(*player)))
+                )
             }
             NativeReference::CopyTargets(choice) => {
                 matches!(self.frame()?, RuleFrame::CopyTargets(_))

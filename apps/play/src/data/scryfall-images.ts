@@ -15,7 +15,20 @@ export function scryfallImage(
   version: ScryfallImage,
   face: "front" | "back" = "front",
 ): string | null {
-  if (!CARD_ID.test(externalPrintingRef)) return null;
-  const [first = "", second = ""] = externalPrintingRef;
-  return `https://cards.scryfall.io/${version}/${face}/${first}/${second}/${externalPrintingRef}.jpg`;
+  const normalized = externalPrintingRef
+    .trim()
+    .replace(/^scryfall:/i, "")
+    .toLowerCase();
+  if (!CARD_ID.test(normalized)) return null;
+  const [first = "", second = ""] = normalized;
+  return `https://cards.scryfall.io/${version}/${face}/${first}/${second}/${normalized}.jpg`;
+}
+
+/** Converts any Scryfall full-card image URL (`/normal/`, `/large/`, etc.) to pure artwork (`/art_crop/`). */
+export function toArtCropUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.replace(
+    /\/(small|normal|large|png|border_crop)\/(front|back)\//,
+    "/art_crop/$2/",
+  );
 }

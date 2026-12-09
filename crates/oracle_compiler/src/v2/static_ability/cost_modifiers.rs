@@ -13,16 +13,26 @@ use super::cond_ext::{parse_static_condition, parse_static_scale_expr};
 /// Parse `The next/first <flt> you/they cast this/each turn can't be countered / can be cast ... / has <kws> / costs {M} less to cast`.
 pub(super) fn parse_next_spell_modifier(
     ts: &mut TokenStream<'_>,
-    condition: Option<ConditionExpr>,
+    mut condition: Option<ConditionExpr>,
 ) -> PResult<StaticAbility> {
     let cp = ts.checkpoint();
     if ts.eat_any_phrase(&[&["the", "next"], &["the", "first"]])
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
     {
-        let caster = if ts.eat_any_phrase(&[
+        // `The first card you foretell each turn costs {0} to foretell.` (`Ranar the Ever-Watchful`)
+        if ts.eat_phrase(&["you", "foretell", "each", "turn", "costs"])
+            && let Some(cost) = ts.eat_mana_cost()
+            && ts.eat_phrase(&["to", "foretell"])
+        {
+            return Ok(StaticAbility::FirstCardForetellCost(cost));
+        }
+        let mut own_turn_only = false;
+        let caster = if ts.eat_phrase(&["you", "cast", "during", "each", "of", "your", "turns"]) {
+            own_turn_only = true;
+            Some((PlayerRef::You, Some(ControllerRelation::You)))
+        } else if ts.eat_any_phrase(&[
             &["you", "cast", "this", "turn"],
             &["you", "cast", "each", "turn"],
-            &["you", "cast", "during", "each", "of", "your", "turns"],
         ]) {
             Some((PlayerRef::You, Some(ControllerRelation::You)))
         } else if ts.eat_any_phrase(&[
@@ -38,11 +48,17 @@ pub(super) fn parse_next_spell_modifier(
         ]) {
             Some((PlayerRef::ThatPlayer, Some(ControllerRelation::ThatPlayer)))
         } else if flt.controller.is_some()
-            && ts.eat_any_phrase(&[
-                &["this", "turn"],
-                &["each", "turn"],
-                &["during", "each", "of", "your", "turns"],
-            ])
+            && ts.eat_phrase(&["during", "each", "of", "your", "turns"])
+        {
+            own_turn_only = true;
+            let p = match flt.controller {
+                Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
+                Some(ControllerRelation::EnchantedPlayer) => PlayerRef::EnchantedPlayer,
+                _ => PlayerRef::You,
+            };
+            Some((p, flt.controller))
+        } else if flt.controller.is_some()
+            && ts.eat_any_phrase(&[&["this", "turn"], &["each", "turn"]])
         {
             let p = match flt.controller {
                 Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
@@ -53,8 +69,38 @@ pub(super) fn parse_next_spell_modifier(
         } else {
             None
         };
+        if own_turn_only {
+            let turn_cond = ConditionExpr::Flag(ConditionFlag::IsYourTurn);
+            condition = Some(match condition {
+                Some(prev) => ConditionExpr::And(Box::new(prev), Box::new(turn_cond)),
+                None => turn_cond,
+            });
+        }
         if let Some((player, ctrl)) = caster {
             flt.controller = ctrl;
+            // Optional trailing `with mana value <N> [or greater | or less]` (e.g. `TARDIS Bay`).
+            {
+                let mv_cp = ts.checkpoint();
+                if ts.eat_phrase(&["with", "mana", "value"])
+                    && let Some(n) = ts.next_number(false)
+                {
+                    let op = if ts.eat_phrase(&["or", "greater"]) {
+                        crate::ast::CompareOp::Ge
+                    } else if ts.eat_phrase(&["or", "less"]) {
+                        crate::ast::CompareOp::Le
+                    } else {
+                        crate::ast::CompareOp::Eq
+                    };
+                    flt.stat_bounds.push(crate::v2::ir::StatBound {
+                        stat: crate::ast::StatKind::ManaValue,
+                        op,
+                        value: Box::new(crate::v2::ir::ValueExpr::Const(n)),
+                        total: false,
+                    });
+                } else {
+                    ts.restore(mv_cp);
+                }
+            }
             if ts.eat_phrase(&["can't", "be", "countered"]) {
                 return Ok(StaticAbility::NextSpellModifier {
                     filter: flt,
@@ -97,6 +143,14 @@ pub(super) fn parse_next_spell_modifier(
                         condition,
                     }),
                 });
+            }
+            if ts.eat_phrase(&["that", "mana", "from"])
+                && let Ok(source) = try_parse(ts, parse_object_filter)
+                && !source.is_empty()
+                && ts.eat_phrase(&["was", "spent", "to", "cast", "has"])
+                && let Ok(keyword) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+            {
+                return Ok(StaticAbility::FirstSpellWithManaSourceGainsKeyword { source, keyword });
             }
             if ts.eat_word("has")
                 && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
@@ -502,5 +556,27 @@ fn parse_cost_scale_expr(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::Valu
         })));
     }
     ts.restore(cp);
-    opt(ts, parse_static_scale_expr)
+    let scale_start = ts.pos;
+    let mut parsed = opt(ts, parse_static_scale_expr)?;
+    let scale_end = ts.pos;
+    if let ValueExpr::Count(ref mut flt) = parsed
+        && flt.controller == Some(ControllerRelation::ThatPlayer)
+        && scale_end >= scale_start + 3
+    {
+        let tail = &ts.tokens[scale_end - 3..scale_end];
+        let ends_with_its_controller_controls = matches!(
+            (&tail[0].kind, &tail[1].kind, &tail[2].kind),
+            (
+                crate::v2::lexer::TokenKind::Word(w0),
+                crate::v2::lexer::TokenKind::Word(w1),
+                crate::v2::lexer::TokenKind::Word(w2),
+            ) if (w0.eq_ignore_ascii_case("its") || w0.eq_ignore_ascii_case("their"))
+                && w1.eq_ignore_ascii_case("controller")
+                && w2.eq_ignore_ascii_case("controls")
+        );
+        if ends_with_its_controller_controls {
+            flt.controller = Some(ControllerRelation::ItsController);
+        }
+    }
+    Some(parsed)
 }

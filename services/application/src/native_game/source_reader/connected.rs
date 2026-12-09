@@ -175,6 +175,7 @@ fn owned_native_source_reader_reconstructs_original_and_advanced_checkpoint() {
                         2048
                     }
                 ],
+                playing_for_ante: false,
             },
             selection,
         )

@@ -139,7 +139,7 @@ impl SealedProductLine {
     }
 }
 
-/// Individual card finish aligned with all 11 WebGL2 card foil treatments.
+/// Individual card finish aligned with all 18 WebGL2 card foil treatments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardFinish {
@@ -155,6 +155,13 @@ pub enum CardFinish {
     NeonInk,
     PatternFoil,
     DoubleRainbow,
+    Confetti,
+    OilSlick,
+    Textured,
+    RaisedFoil,
+    Ripple,
+    FirstPlace,
+    SilverScroll,
 }
 
 /// One component inside a sealed product recipe.
@@ -302,22 +309,115 @@ fn smooth_v2_multiplier_rational(w: u64, r: u64) -> Result<(u128, u128), SealedP
     }
 }
 
-/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
-/// Smooth V2 Supply Shop pool (`starting_units = W`, `remaining_units = R`).
+/// Standard flagship quarterly print-run reference (pack-units at 1x baseline MAU) used as a
+/// fallback when a caller does not pass `relative_supply_ratio_bps` explicitly.
+pub const FLAGSHIP_REFERENCE_PACK_UNITS: u64 = 3_500;
+
+/// Relative print-run supply ratio for a Standard Flagship set (`10_000 = 1.00x`).
+pub const STANDARD_FLAGSHIP_RATIO_BPS: u32 = 10_000;
+
+const PRINT_SCARCITY_BPS_DEN: u128 = 10_000;
+const PRINT_SCARCITY_BPS_MIN: u128 = 10_000;
+const PRINT_SCARCITY_BPS_MAX: u128 = 100_000;
+const PRINT_SCARCITY_EXPONENT: f64 = 0.65;
+
+/// Compute the deterministic MAU-invariant print-run scarcity multiplier in basis points
+/// (`10_000 = 1.00x`, `100_000 = 10.00x`) from a set's historical `relative_supply_ratio_bps`
+/// (`10_000 = 1.00x` Flagship Standard, `300 = 0.03x` Alpha):
+/// `clamp(floor((10_000 / ratio_bps)^0.65 * 10_000), 10_000, 100_000)`.
 ///
-/// Sums per-unit ceiling prices (`sum(ceil(unit_base * m_i))`) across all deducted
-/// `quantity * pack_equivalent_units`, matching `policy::PricingWindow::purchase_total`
-/// to the exact coin so multi-pack boxes or prerelease packs never undercut single packs.
+/// Matches `app.quote_set_pool_sku_coins` in Postgres.
+#[must_use]
+pub fn print_run_scarcity_bps_from_ratio(relative_supply_ratio_bps: u32) -> u128 {
+    if relative_supply_ratio_bps == 0 {
+        return PRINT_SCARCITY_BPS_MAX;
+    }
+    if relative_supply_ratio_bps >= STANDARD_FLAGSHIP_RATIO_BPS {
+        return PRINT_SCARCITY_BPS_MIN;
+    }
+    let ratio = f64::from(STANDARD_FLAGSHIP_RATIO_BPS) / f64::from(relative_supply_ratio_bps);
+    // ratio is bounded in (1.0, 10_000.0], so ratio^0.65 * 10_000 is finite, positive, and <= 4_000_000.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bps = (ratio.powf(PRINT_SCARCITY_EXPONENT) * 10_000.0).floor() as u128;
+    bps.clamp(PRINT_SCARCITY_BPS_MIN, PRINT_SCARCITY_BPS_MAX)
+}
+
+/// Fallback print-run scarcity multiplier derived from `normal_pack_units` against the
+/// `1x` baseline flagship reference (`3_500` pack-units) when `relative_supply_ratio_bps`
+/// is not provided explicitly.
+#[must_use]
+pub fn print_run_scarcity_bps(normal_pack_units: u64) -> u128 {
+    if normal_pack_units == 0 || normal_pack_units >= FLAGSHIP_REFERENCE_PACK_UNITS {
+        return PRINT_SCARCITY_BPS_MIN;
+    }
+    let derived_ratio_bps = u32::try_from(
+        (u128::from(normal_pack_units) * u128::from(STANDARD_FLAGSHIP_RATIO_BPS))
+            / u128::from(FLAGSHIP_REFERENCE_PACK_UNITS),
+    )
+    .unwrap_or(STANDARD_FLAGSHIP_RATIO_BPS)
+    .clamp(1, STANDARD_FLAGSHIP_RATIO_BPS);
+    print_run_scarcity_bps_from_ratio(derived_ratio_bps)
+}
+
+/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
+/// Smooth V2 Supply Shop pool (`starting_units = W`, `remaining_units = R`), assuming
+/// a fresh drop with no carryover (`N = W`).
+///
+/// Sums per-unit ceiling prices across all deducted `quantity * pack_equivalent_units`,
+/// preserving any base bulk discount on `base_price_coins` while applying automatic
+/// softened print-run scarcity (`clamp((1 / R_set)^0.65, 1.00x, 10.00x)`) and Smooth V2 depletion scaling.
 pub fn quote_sealed_product_coins(
     recipe: &SealedProductRecipe,
     quantity: u32,
     starting_pack_units: u64,
     remaining_pack_units: u64,
 ) -> Result<u64, SealedProductError> {
+    quote_sealed_product_coins_with_scarcity(
+        recipe,
+        quantity,
+        starting_pack_units,
+        remaining_pack_units,
+        starting_pack_units,
+    )
+}
+
+/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
+/// Smooth V2 Supply Shop pool with fallback `normal_pack_units` scarcity and bounded carryover
+/// clearance scaling `max(3/5, N / W)`.
+pub fn quote_sealed_product_coins_with_scarcity(
+    recipe: &SealedProductRecipe,
+    quantity: u32,
+    starting_pack_units: u64,
+    remaining_pack_units: u64,
+    normal_pack_units: u64,
+) -> Result<u64, SealedProductError> {
+    quote_sealed_product_coins_with_ratio(
+        recipe,
+        quantity,
+        starting_pack_units,
+        remaining_pack_units,
+        normal_pack_units,
+        None,
+    )
+}
+
+/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
+/// Smooth V2 Supply Shop pool with MAU-invariant `relative_supply_ratio_bps` scarcity
+/// `clamp((10_000 / ratio_bps)^0.65, 1.00x, 10.00x)` and bounded carryover clearance scaling
+/// `max(3/5, N / W)`.
+pub fn quote_sealed_product_coins_with_ratio(
+    recipe: &SealedProductRecipe,
+    quantity: u32,
+    starting_pack_units: u64,
+    remaining_pack_units: u64,
+    normal_pack_units: u64,
+    relative_supply_ratio_bps: Option<u32>,
+) -> Result<u64, SealedProductError> {
     if recipe.pack_equivalent_units == 0
         || recipe.base_price_coins == 0
         || quantity == 0
         || starting_pack_units == 0
+        || normal_pack_units == 0
         || remaining_pack_units > starting_pack_units
     {
         return Err(SealedProductError::InvalidUnits);
@@ -335,6 +435,22 @@ pub fn quote_sealed_product_coins(
         });
     }
 
+    // Automatic softened print-run scarcity multiplier in basis points:
+    // clamp((10_000 / ratio_bps)^0.65, 1.00x, 10.00x).
+    let print_scarcity_num = match relative_supply_ratio_bps {
+        Some(ratio_bps) => print_run_scarcity_bps_from_ratio(ratio_bps),
+        None => print_run_scarcity_bps(normal_pack_units),
+    };
+
+    // Bounded carryover / clearance multiplier: max(3/5, N / W)
+    let w128 = u128::from(starting_pack_units);
+    let n128 = u128::from(normal_pack_units);
+    let (carryover_num, carryover_den) = if n128.saturating_mul(5) < w128.saturating_mul(3) {
+        (3u128, 5u128)
+    } else {
+        (n128, w128)
+    };
+
     let unit_base_num = u128::from(recipe.base_price_coins);
     let unit_base_den = u128::from(recipe.pack_equivalent_units);
     let mut total_coins: u128 = 0;
@@ -344,9 +460,13 @@ pub fn quote_sealed_product_coins(
         let (m_num, m_den) = smooth_v2_multiplier_rational(starting_pack_units, r)?;
         let step_num = unit_base_num
             .checked_mul(m_num)
+            .and_then(|v| v.checked_mul(carryover_num))
+            .and_then(|v| v.checked_mul(print_scarcity_num))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_den = unit_base_den
             .checked_mul(m_den)
+            .and_then(|v| v.checked_mul(carryover_den))
+            .and_then(|v| v.checked_mul(PRINT_SCARCITY_BPS_DEN))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_ceil = step_num
             .checked_add(step_den - 1)
@@ -476,7 +596,7 @@ fn expand_recipe_recursive(
                             out.push(OpenedCardGrant {
                                 printing_ref: entry.printing_ref.clone(),
                                 card_name: entry.card_name.clone(),
-                                finish: if *guaranteed_foil {
+                                finish: if *guaranteed_foil && entry.finish == CardFinish::Nonfoil {
                                     CardFinish::Foil
                                 } else {
                                     entry.finish
@@ -543,6 +663,152 @@ pub fn build_prerelease_pack_recipe(
                 label: format!("{set_name} Spindown Life Counter"),
             },
         ],
+    }
+}
+
+/// One SKU's live availability and Smooth V2 quote against a set's shared `SetSupplyPool`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetSkuOffer {
+    pub sku_key: String,
+    pub product_line: SealedProductLine,
+    pub pack_equivalent_units: u32,
+    pub max_purchasable_quantity: u64,
+    pub unit_quote_coins: Option<u64>,
+}
+
+/// Shared set-level Smooth V2 Supply Pool drawn down in `pack_equivalent_units` across
+/// every authentic sealed product line published for that set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetSupplyPool {
+    pub set_code: String,
+    pub starting_pack_units: u64,
+    pub remaining_pack_units: u64,
+    pub unlocked_pack_units: u64,
+    pub relative_supply_ratio_bps: u32,
+}
+
+impl SetSupplyPool {
+    /// Construct a shared set supply pool from a quarterly MAU allocation and the set's
+    /// real-world print-run scarcity tier (`StandardPremier = 1.00x`, `Innovation = 0.65x`,
+    /// `LimitedCollector = 0.25x`), with Wave 1 (`1/3`) initially unlocked.
+    ///
+    /// # Errors
+    /// Returns [`SealedProductError::InvalidUnits`] if the resulting pool has zero units.
+    pub fn from_quarterly_allocation(
+        allocation: &crate::policy::QuarterlySetAllocation,
+        tier: crate::policy::PrintRunSupplyTier,
+    ) -> Result<Self, SealedProductError> {
+        let ratio_bps = tier.relative_supply_ratio_bps();
+        let scaled = u128::from(allocation.pack_quantity)
+            .checked_mul(u128::from(ratio_bps))
+            .ok_or(SealedProductError::MathOverflow)?
+            / 10_000u128;
+        let starting = u64::try_from(scaled)
+            .map_err(|_| SealedProductError::MathOverflow)?
+            .max(1);
+        let wave1 = crate::policy::compute_wave_unlocked_quantity(starting, 1).max(1);
+        Ok(Self {
+            set_code: allocation.set_code.to_ascii_uppercase(),
+            starting_pack_units: starting,
+            remaining_pack_units: starting,
+            unlocked_pack_units: wave1.min(starting),
+            relative_supply_ratio_bps: ratio_bps,
+        })
+    }
+
+    /// Advance the monthly wave availability gate (`1..=3`) without resetting Smooth V2 pricing.
+    pub fn unlock_wave(&mut self, wave_index: u8) {
+        let next =
+            crate::policy::compute_wave_unlocked_quantity(self.starting_pack_units, wave_index);
+        self.unlocked_pack_units = self
+            .unlocked_pack_units
+            .max(next)
+            .min(self.starting_pack_units);
+    }
+
+    /// Pack-equivalent units currently available to buy (bounded by both remaining and wave unlock).
+    #[must_use]
+    pub fn available_now_units(&self) -> u64 {
+        let sold = self
+            .starting_pack_units
+            .saturating_sub(self.remaining_pack_units);
+        self.unlocked_pack_units
+            .saturating_sub(sold)
+            .min(self.remaining_pack_units)
+    }
+
+    /// Compute live offers for all active SKUs belonging to this set.
+    /// SKUs for other sets are ignored so sparse vintage sets (e.g. Alpha) naturally expose
+    /// only their real product lines while modern sets expose all of theirs.
+    #[must_use]
+    pub fn offers_for_catalog(&self, catalog: &[SealedProductRecipe]) -> Vec<SetSkuOffer> {
+        let avail_now = self.available_now_units();
+        catalog
+            .iter()
+            .filter(|recipe| recipe.set_code.eq_ignore_ascii_case(&self.set_code))
+            .map(|recipe| {
+                let units = u64::from(recipe.pack_equivalent_units.max(1));
+                let max_qty = avail_now / units;
+                let unit_quote = if max_qty > 0 {
+                    quote_sealed_product_coins_with_ratio(
+                        recipe,
+                        1,
+                        self.starting_pack_units,
+                        self.remaining_pack_units,
+                        self.starting_pack_units,
+                        Some(self.relative_supply_ratio_bps),
+                    )
+                    .ok()
+                } else {
+                    None
+                };
+                SetSkuOffer {
+                    sku_key: recipe.sku_key.clone(),
+                    product_line: recipe.product_line,
+                    pack_equivalent_units: recipe.pack_equivalent_units,
+                    max_purchasable_quantity: max_qty,
+                    unit_quote_coins: unit_quote,
+                }
+            })
+            .collect()
+    }
+
+    /// Purchase `quantity` of `recipe` from this shared set pool, quoting exact Smooth V2 coins
+    /// and atomically deducting `quantity * recipe.pack_equivalent_units`.
+    ///
+    /// # Errors
+    /// Fails closed on mismatched set, wave-gated shortage, insufficient remaining units, or overflow.
+    pub fn purchase_sku(
+        &mut self,
+        recipe: &SealedProductRecipe,
+        quantity: u32,
+    ) -> Result<u64, SealedProductError> {
+        if !recipe.set_code.eq_ignore_ascii_case(&self.set_code) {
+            return Err(SealedProductError::InvalidUnits);
+        }
+        let units_needed = u64::from(recipe.pack_equivalent_units)
+            .checked_mul(u64::from(quantity))
+            .ok_or(SealedProductError::MathOverflow)?;
+        let avail_now = self.available_now_units();
+        if units_needed > avail_now {
+            return Err(SealedProductError::InsufficientSupply {
+                requested: units_needed,
+                remaining: avail_now,
+            });
+        }
+        let coins = quote_sealed_product_coins_with_ratio(
+            recipe,
+            quantity,
+            self.starting_pack_units,
+            self.remaining_pack_units,
+            self.starting_pack_units,
+            Some(self.relative_supply_ratio_bps),
+        )?;
+        self.remaining_pack_units = self
+            .remaining_pack_units
+            .checked_sub(units_needed)
+            .ok_or(SealedProductError::MathOverflow)?;
+        Ok(coins)
     }
 }
 
@@ -642,6 +908,84 @@ mod tests {
     }
 
     #[test]
+    fn guaranteed_foil_slot_preserves_special_foil_treatments_without_clobbering() {
+        let mut sheets = BTreeMap::new();
+        sheets.insert(
+            "collector-chase".to_owned(),
+            vec![
+                SheetWeightEntry {
+                    printing_ref: "galaxy-sol-ring".to_owned(),
+                    card_name: "Sol Ring".to_owned(),
+                    finish: CardFinish::Galaxy,
+                    weight: 1,
+                },
+                SheetWeightEntry {
+                    printing_ref: "surge-sheoldred".to_owned(),
+                    card_name: "Sheoldred, the Apocalypse".to_owned(),
+                    finish: CardFinish::Surge,
+                    weight: 1,
+                },
+                SheetWeightEntry {
+                    printing_ref: "fractured-lathril".to_owned(),
+                    card_name: "Lathril, Blade of the Elves".to_owned(),
+                    finish: CardFinish::Fractured,
+                    weight: 1,
+                },
+            ],
+        );
+        sheets.insert(
+            "plain-common".to_owned(),
+            vec![SheetWeightEntry {
+                printing_ref: "plain-bolt".to_owned(),
+                card_name: "Lightning Bolt".to_owned(),
+                finish: CardFinish::Nonfoil,
+                weight: 1,
+            }],
+        );
+        let collector_booster = SealedProductRecipe {
+            sku_key: "test-collector-booster".to_owned(),
+            set_code: "TST".to_owned(),
+            title: "Test Collector Booster".to_owned(),
+            product_line: SealedProductLine::CollectorBooster,
+            msrp_usd_cents: 2_500,
+            base_price_coins: 5_000,
+            pack_equivalent_units: 5,
+            contents: vec![
+                SealedContentComponent::WeightedSheetSlot {
+                    sheet_key: "collector-chase".to_owned(),
+                    count: 3,
+                    guaranteed_foil: true,
+                    date_stamped: false,
+                },
+                SealedContentComponent::WeightedSheetSlot {
+                    sheet_key: "plain-common".to_owned(),
+                    count: 1,
+                    guaranteed_foil: true,
+                    date_stamped: false,
+                },
+            ],
+        };
+        let nested = BTreeMap::new();
+        let opened =
+            open_sealed_product_deterministic(&collector_booster, &nested, &sheets, &[9u8; 32])
+                .expect("collector booster opens");
+        assert_eq!(opened.len(), 4);
+        // Special foil treatments must NOT be clobbered to plain CardFinish::Foil.
+        for chase in &opened[0..3] {
+            assert!(
+                matches!(
+                    chase.finish,
+                    CardFinish::Galaxy | CardFinish::Surge | CardFinish::Fractured
+                ),
+                "unexpected clobbered finish: {:?}",
+                chase.finish
+            );
+        }
+        // Plain Nonfoil entry in a guaranteed_foil slot still upgrades to CardFinish::Foil.
+        assert_eq!(opened[3].finish, CardFinish::Foil);
+    }
+
+    #[test]
     fn multi_unit_sealed_product_quote_integrates_smooth_v2_scarcity_without_arbitrage() {
         let prerelease = build_prerelease_pack_recipe(
             "FDN",
@@ -650,19 +994,112 @@ mod tests {
             "fdn-rare",
             3_000, // $30.00 MSRP -> 6,000 coins = 1,000/pack-unit
         );
-        // Full stock (W=1000, R=1000): starts at 1.0x and rises smoothly over the 6 units.
-        let fresh_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 1_000).expect("fresh");
-        assert_eq!(fresh_quote, 6_015);
+        let booster = SealedProductRecipe {
+            sku_key: "test-booster".to_owned(),
+            set_code: "FDN".to_owned(),
+            title: "Test Booster Pack".to_owned(),
+            product_line: SealedProductLine::PlayBooster,
+            msrp_usd_cents: 500,
+            base_price_coins: 1_000,
+            pack_equivalent_units: 1,
+            contents: vec![],
+        };
 
-        // Mid-stock (W=1000, R=500): Smooth V2 linear segment (~1.5x -> 9,015 coins).
-        let mid_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 500).expect("mid");
-        assert_eq!(mid_quote, 9_015);
+        // Flagship Standard print run (1.00x ratio): starts at 1.00x (1,000/pack).
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(
+                &booster,
+                1,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                Some(10_000),
+            )
+            .expect("flagship fresh"),
+            1_000
+        );
 
-        // Deep in scarcity tail (W=1000, R=100): exact coin-for-coin match with policy::PricingWindow (15,519).
-        let scarce_quote = quote_sealed_product_coins(&prerelease, 1, 1_000, 100).expect("scarce");
-        assert_eq!(scarce_quote, 15_519);
+        // MAU-invariance: 5x larger pool with same 1.00x ratio keeps identical Day-1 price.
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(
+                &booster,
+                1,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                Some(10_000),
+            )
+            .expect("flagship 5x mau"),
+            1_000
+        );
 
-        // 36-pack box (W=777, R=200): exact coin-for-coin match with policy::PricingWindow (66,211).
+        // Carryover oversupply (N = 3,500, W = 5,834): clearance floor at 0.60x (600/pack).
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(
+                &booster,
+                1,
+                5_834,
+                5_834,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                Some(10_000),
+            )
+            .expect("flagship clearance"),
+            600
+        );
+
+        // 2009-2019 tier (0.50x ratio): (1/0.50)^0.65 = 1.5691x -> 1,570 coins/pack.
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(&booster, 1, 1_750, 1_750, 1_750, Some(5_000))
+                .expect("modern archive fresh"),
+            1_570
+        );
+
+        // Masters tier (0.35x ratio): (1/0.35)^0.65 = 1.9782x -> 1,979 coins/pack.
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(&booster, 1, 1_225, 1_225, 1_225, Some(3_500))
+                .expect("masters fresh"),
+            1_979
+        );
+
+        // Vintage / Alpha tier (0.03x ratio): (1/0.03)^0.65 = 9.7698x -> 9,770 coins/pack on Day 1,
+        // scaling up via Smooth V2 as packs sell (and unchanged at 5x MAU).
+        let alpha_fresh =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 105, 105, 105, Some(300))
+                .expect("alpha fresh");
+        let alpha_5x_mau =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 525, 525, 525, Some(300))
+                .expect("alpha 5x mau");
+        let alpha_scarce =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 105, 10, 105, Some(300))
+                .expect("alpha scarce");
+        assert_eq!(alpha_fresh, 9_770);
+        assert_eq!(alpha_5x_mau, alpha_fresh);
+        assert!(alpha_scarce > alpha_fresh * 2);
+
+        // Multi-unit prerelease rises monotonically as remaining units drop.
+        let fresh_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+        )
+        .expect("fresh");
+        let mid_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS / 2,
+        )
+        .expect("mid");
+        let scarce_quote = quote_sealed_product_coins(
+            &prerelease,
+            1,
+            FLAGSHIP_REFERENCE_PACK_UNITS,
+            FLAGSHIP_REFERENCE_PACK_UNITS / 10,
+        )
+        .expect("scarce");
+        assert!(fresh_quote >= 6_000 && mid_quote > fresh_quote && scarce_quote > mid_quote);
+
         let box_36 = SealedProductRecipe {
             sku_key: "fdn-play-box".to_owned(),
             set_code: "FDN".to_owned(),
@@ -673,8 +1110,6 @@ mod tests {
             pack_equivalent_units: 36,
             contents: vec![],
         };
-        let box_quote = quote_sealed_product_coins(&box_36, 1, 777, 200).expect("box");
-        assert_eq!(box_quote, 66_211);
 
         // Fail-closed: remaining > starting or exceeding MAX_PACKS_PER_PURCHASE rejected.
         assert!(matches!(
@@ -693,6 +1128,154 @@ mod tests {
                 requested: 12,
                 remaining: 10
             })
+        ));
+    }
+
+    #[test]
+    fn shared_set_pool_scales_proportionally_for_sparse_alpha_vs_full_modern_set() {
+        use crate::policy::{
+            DEFAULT_SUPPLY_COEFFICIENT_C, PrintRunSupplyTier, QuarterlyBallotSlotKind,
+            QuarterlyBallotWinner, compute_quarterly_allocations,
+        };
+
+        // Arrange: 1,000 MAU quarterly drop with Foundations (1.00x) and Alpha (0.25x, Deep-Cut).
+        let winners = vec![
+            QuarterlyBallotWinner {
+                set_code: "FDN".into(),
+                slot_kind: QuarterlyBallotSlotKind::Premier,
+                approval_votes: 500,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "LEA".into(),
+                slot_kind: QuarterlyBallotSlotKind::DeepCut,
+                approval_votes: 500,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+        ];
+        let allocs =
+            compute_quarterly_allocations(&winners, 1_000, DEFAULT_SUPPLY_COEFFICIENT_C).unwrap();
+        let mut fdn_pool = SetSupplyPool::from_quarterly_allocation(
+            &allocs[0],
+            PrintRunSupplyTier::StandardPremier,
+        )
+        .unwrap();
+        let mut lea_pool = SetSupplyPool::from_quarterly_allocation(
+            &allocs[1],
+            PrintRunSupplyTier::LimitedCollector,
+        )
+        .unwrap();
+
+        // Alpha receives exactly 0.25x of Foundations' pack-equivalent pool despite equal votes.
+        assert_eq!(
+            lea_pool.starting_pack_units * 4,
+            fdn_pool.starting_pack_units
+        );
+
+        let catalog = vec![
+            // Alpha only had Boosters (1 unit) and Starter Decks (4 units).
+            SealedProductRecipe {
+                sku_key: "lea-draft-booster".into(),
+                set_code: "LEA".into(),
+                title: "Alpha Booster Pack".into(),
+                product_line: SealedProductLine::DraftBooster,
+                msrp_usd_cents: 500,
+                base_price_coins: 1_000,
+                pack_equivalent_units: 1,
+                contents: vec![],
+            },
+            SealedProductRecipe {
+                sku_key: "lea-starter-deck".into(),
+                set_code: "LEA".into(),
+                title: "Alpha Starter Deck".into(),
+                product_line: SealedProductLine::TournamentPack,
+                msrp_usd_cents: 2_000,
+                base_price_coins: 4_000,
+                pack_equivalent_units: 4,
+                contents: vec![],
+            },
+            // Foundations has 5 distinct modern product lines sharing one pool.
+            SealedProductRecipe {
+                sku_key: "fdn-play-booster".into(),
+                set_code: "FDN".into(),
+                title: "Foundations Play Booster".into(),
+                product_line: SealedProductLine::PlayBooster,
+                msrp_usd_cents: 500,
+                base_price_coins: 1_000,
+                pack_equivalent_units: 1,
+                contents: vec![],
+            },
+            build_prerelease_pack_recipe(
+                "FDN",
+                "Foundations",
+                "fdn-play-booster",
+                "fdn-rare",
+                3_000,
+            ),
+            SealedProductRecipe {
+                sku_key: "fdn-bundle".into(),
+                set_code: "FDN".into(),
+                title: "Foundations Bundle".into(),
+                product_line: SealedProductLine::Bundle,
+                msrp_usd_cents: 4_500,
+                base_price_coins: 9_000,
+                pack_equivalent_units: 9,
+                contents: vec![],
+            },
+            SealedProductRecipe {
+                sku_key: "fdn-play-box".into(),
+                set_code: "FDN".into(),
+                title: "Foundations Play Booster Box".into(),
+                product_line: SealedProductLine::BoosterBox,
+                msrp_usd_cents: 18_000,
+                base_price_coins: 36_000,
+                pack_equivalent_units: 36,
+                contents: vec![],
+            },
+            SealedProductRecipe {
+                sku_key: "fdn-commander-deck".into(),
+                set_code: "FDN".into(),
+                title: "Foundations Commander Deck".into(),
+                product_line: SealedProductLine::CommanderDeck,
+                msrp_usd_cents: 4_500,
+                base_price_coins: 9_000,
+                pack_equivalent_units: 9,
+                contents: vec![],
+            },
+        ];
+
+        // Act & Assert: Alpha exposes only its 2 authentic SKUs; Foundations exposes all 5.
+        let lea_offers = lea_pool.offers_for_catalog(&catalog);
+        let fdn_offers = fdn_pool.offers_for_catalog(&catalog);
+        assert_eq!(lea_offers.len(), 2);
+        assert_eq!(fdn_offers.len(), 5);
+
+        // Buying 1 Alpha Starter Deck deducts 4 pack-equivalent units from Alpha's shared pool.
+        let lea_before = lea_pool.remaining_pack_units;
+        let starter_coins = lea_pool.purchase_sku(&catalog[1], 1).unwrap();
+        assert_eq!(lea_pool.remaining_pack_units, lea_before - 4);
+        assert!(starter_coins >= 4_000);
+
+        // Zero-arbitrage check on Foundations: buying 1x 36-pack box costs the exact same
+        // coins as buying 36 single boosters sequentially from the same pool state.
+        let mut fdn_pool_singles = fdn_pool.clone();
+        let box_coins = fdn_pool.purchase_sku(&catalog[5], 1).unwrap();
+        let mut singles_sum = 0u64;
+        for _ in 0..36 {
+            singles_sum += fdn_pool_singles.purchase_sku(&catalog[2], 1).unwrap();
+        }
+        assert_eq!(box_coins, singles_sum);
+        assert_eq!(
+            fdn_pool.remaining_pack_units,
+            fdn_pool_singles.remaining_pack_units
+        );
+
+        // Mismatched set SKU is rejected fail-closed.
+        assert!(matches!(
+            lea_pool.purchase_sku(&catalog[2], 1),
+            Err(SealedProductError::InvalidUnits)
         ));
     }
 }

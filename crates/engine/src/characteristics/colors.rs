@@ -11,6 +11,13 @@ pub enum Color {
     Red,
     Green,
 }
+
+/// Non-WUBRG Un-set / silver-border colors (kept disjoint from CR 105.1 `Color`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExtraColor {
+    Pink,
+    Gold,
+}
 impl Color {
     pub const ALL: [Self; 5] = [Self::White, Self::Blue, Self::Black, Self::Red, Self::Green];
 
@@ -94,4 +101,6 @@ impl<T> ColorOperation<T> {
 pub enum StaticColorOperand {
     Literal(BTreeSet<Color>),
     SourceCurrentColors,
+    /// Color chosen as the source permanent entered the battlefield (`entry_color`).
+    SourceEntryColor,
 }

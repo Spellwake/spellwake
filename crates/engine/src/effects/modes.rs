@@ -52,7 +52,7 @@ impl SelectedMode {
         }
     }
     pub(super) fn targets(&self) -> impl Iterator<Item = (TargetId, BodyTarget)> + '_ {
-        self.target.iter().chain(&self.extra_targets).copied()
+        self.target.iter().chain(&self.extra_targets).cloned()
     }
 }
 
@@ -88,14 +88,17 @@ impl EffectWindow {
             .collect()
     }
 
-    pub(super) fn select_modes(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn select_modes_with_kicker(
         &self,
         definition: &SpellDefinition,
         choices: &[CastMode],
         entwined: bool,
+        kicker_count: usize,
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
         actor: SeatId,
+        bonus_max_modes: u8,
     ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
         let spec = definition
             .modes
@@ -106,6 +109,115 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         let bounds = if entwined {
             (bodies.len(), bodies.len())
+        } else if kicker_count > 0
+            && let Some((kicked_min, kicked_max)) = spec.kicked_count
+        {
+            let min_modes = usize::from(kicked_min);
+            let max_modes = usize::from(kicked_max);
+            if spec.allow_repeat {
+                (min_modes, max_modes)
+            } else {
+                (min_modes.min(bodies.len()), max_modes.min(bodies.len()))
+            }
+        } else if spec.up_to_x {
+            let max_x = self
+                .window
+                .resolving()
+                .and_then(|e| e.chosen_x().and_then(RulesInteger::to_usize))
+                .unwrap_or_else(|| {
+                    if spec.allow_repeat {
+                        usize::from(u8::MAX)
+                    } else {
+                        bodies.len()
+                    }
+                });
+            let capped = if spec.allow_repeat {
+                max_x
+            } else {
+                max_x.min(bodies.len())
+            };
+            (0, capped)
+        } else if let Some(dynamic) = &spec.dynamic_count {
+            let eval_modal_bound =
+                |expr: &crate::program::ValueExpr| -> Result<usize, EffectError> {
+                    let val = if expr.is_chosen_x() {
+                        self.window
+                            .resolving()
+                            .and_then(|e| e.chosen_x().cloned())
+                            .unwrap_or_else(|| 0.into())
+                    } else {
+                        self.resolve_value_expr_with_source(actor, expr, None, Some(source.object))?
+                    };
+                    Ok(val.max(0.into()).to_usize().unwrap_or(0))
+                };
+            match dynamic.as_ref() {
+                crate::program::DynamicModalCount::ExactExpr(expr) => {
+                    let count = eval_modal_bound(expr)?;
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (capped, capped)
+                }
+                crate::program::DynamicModalCount::UpToExpr(expr) => {
+                    let count = eval_modal_bound(expr)?;
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (0, capped)
+                }
+                crate::program::DynamicModalCount::RangeExpr { min, max } => {
+                    let min_count = eval_modal_bound(min)?;
+                    let max_count = eval_modal_bound(max)?;
+                    let capped_max = if spec.allow_repeat {
+                        max_count
+                    } else {
+                        max_count.min(bodies.len())
+                    };
+                    (min_count.min(capped_max), capped_max)
+                }
+                crate::program::DynamicModalCount::Random(n) => {
+                    let count = usize::from(*n);
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (capped, capped)
+                }
+                crate::program::DynamicModalCount::EachModeDifferentPlayer => {
+                    let mut max_modes = usize::from(spec.maximum);
+                    if let Some((cond, cond_max)) = &spec.conditional_maximum {
+                        let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                        let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                        if cond.comparison.evaluate(&lhs, &rhs) {
+                            max_modes = max_modes.max(usize::from(*cond_max));
+                        }
+                    }
+                    (usize::from(spec.minimum), max_modes)
+                }
+            }
+        } else if let Some(budget) = spec.pawprint_budget {
+            let min_positive_cost = spec
+                .mode_pawprint_costs
+                .iter()
+                .copied()
+                .filter(|&c| c > 0)
+                .min();
+            let max_modes = if spec.allow_repeat {
+                let max_by_budget = min_positive_cost.map_or(usize::from(budget), |c| {
+                    usize::from(budget) / usize::from(c)
+                });
+                usize::from(spec.maximum).max(max_by_budget)
+            } else {
+                usize::from(spec.maximum)
+                    .max(bodies.len())
+                    .min(bodies.len())
+            };
+            (usize::from(spec.minimum), max_modes)
         } else {
             let mut max_modes = usize::from(spec.maximum);
             if let Some((cond, cond_max)) = &spec.conditional_maximum {
@@ -117,15 +229,87 @@ impl EffectWindow {
             }
             (usize::from(spec.minimum), max_modes)
         };
+        let bounds = if bonus_max_modes > 0 {
+            let boosted = bounds.1.saturating_add(usize::from(bonus_max_modes));
+            let capped = if spec.allow_repeat {
+                boosted
+            } else {
+                boosted.min(bodies.len())
+            };
+            (bounds.0, capped)
+        } else {
+            bounds
+        };
+        let is_random = spec.random
+            || matches!(
+                spec.dynamic_count.as_deref(),
+                Some(crate::program::DynamicModalCount::Random(_))
+            );
+        let random_choices_owned: Vec<CastMode>;
+        let effective_choices: &[CastMode] = if is_random && !entwined && !bodies.is_empty() {
+            let want = bounds.0.max(1).min(bounds.1.max(1));
+            let avail: Vec<u8> = (0..bodies.len())
+                .filter_map(|i| u8::try_from(i).ok())
+                .collect();
+            let picked_indices =
+                self.pick_random_mode_indices(want, &avail, spec.allow_repeat, actor);
+            let prot = super::protection::ProtectionSource::from(source).with_controller(actor);
+            let mut built = Vec::with_capacity(picked_indices.len());
+            for mode_idx in picked_indices {
+                if let Some(existing) = choices.iter().find(|c| c.mode == mode_idx) {
+                    built.push(existing.clone());
+                } else {
+                    let body = bodies[usize::from(mode_idx)];
+                    let auto_target = if body.target == BodyTarget::None {
+                        None
+                    } else {
+                        self.first_legal_mode_target(body, actor, &prot, current)
+                    };
+                    built.push(CastMode {
+                        mode: mode_idx,
+                        target: auto_target,
+                        targets: Vec::new(),
+                    });
+                }
+            }
+            random_choices_owned = built;
+            &random_choices_owned
+        } else {
+            choices
+        };
+        if !entwined && let Some(budget) = spec.pawprint_budget {
+            let mut total_pawprints: usize = 0;
+            for choice in effective_choices {
+                let cost = spec
+                    .mode_pawprint_costs
+                    .get(usize::from(choice.mode))
+                    .copied()
+                    .ok_or(EffectError::InvalidCastResource)?;
+                total_pawprints = total_pawprints.saturating_add(usize::from(cost));
+            }
+            if total_pawprints > usize::from(budget) {
+                return Err(EffectError::InvalidCastResource);
+            }
+        }
+        let (effective_bounds, effective_allow_repeat) = if !entwined
+            && let Some(no_repeat) = self.choose_any_number_of_modes_for(current, actor)
+        {
+            (
+                (1usize.min(bodies.len()), bodies.len()),
+                if no_repeat { false } else { spec.allow_repeat },
+            )
+        } else {
+            (bounds, spec.allow_repeat)
+        };
         let (body, modes, targets) = self.compose_modes_with_wrap(
             &bodies,
-            choices,
-            bounds,
-            spec.allow_repeat,
+            effective_choices,
+            effective_bounds,
+            effective_allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
             |_, body, target| {
-                !Self::protected_target(
+                !self.protected_target_in_window(
                     target,
                     &super::protection::ProtectionSource::from(source).with_controller(actor),
                     current,
@@ -142,7 +326,164 @@ impl EffectWindow {
         {
             return Err(EffectError::IllegalTarget);
         }
+        if matches!(
+            spec.dynamic_count.as_deref(),
+            Some(crate::program::DynamicModalCount::EachModeDifferentPlayer)
+        ) {
+            let mut seen_players = BTreeSet::new();
+            for choice in &targets {
+                if let TargetRef::Player(seat) = choice.target
+                    && !seen_players.insert(seat)
+                {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
+        }
         Ok((body, modes, targets))
+    }
+
+    /// Deterministically pick `count` mode indices uniformly at random from `available`
+    /// using the engine's revision-seeded PRNG.
+    pub(super) fn pick_random_mode_indices(
+        &self,
+        count: usize,
+        available: &[u8],
+        allow_repeat: bool,
+        actor: SeatId,
+    ) -> Vec<u8> {
+        if available.is_empty() || count == 0 {
+            return Vec::new();
+        }
+        let mut pool = available.to_vec();
+        let target_len = if allow_repeat {
+            count
+        } else {
+            count.min(pool.len())
+        };
+        let mut out = Vec::with_capacity(target_len);
+        let mut seed = self.revision ^ u64::from(actor.0).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..target_len {
+            if pool.is_empty() {
+                break;
+            }
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let idx = usize::try_from(seed % (pool.len() as u64)).unwrap_or(0);
+            if allow_repeat {
+                out.push(pool[idx]);
+            } else {
+                out.push(pool.remove(idx));
+            }
+        }
+        out
+    }
+
+    fn first_legal_mode_target(
+        &self,
+        body: &ExecutableBody,
+        actor: SeatId,
+        protection: &super::protection::ProtectionSource,
+        current: &EvaluatedCharacteristics,
+    ) -> Option<TargetRef> {
+        for &seat in self.window.participants() {
+            let cand = TargetRef::Player(seat);
+            if !self.protected_target_in_window(cand, protection, current)
+                && self.legal_body_target_in(body, cand, actor, current)
+            {
+                return Some(cand);
+            }
+        }
+        for card in self.window.cards().iter() {
+            let cand = TargetRef::Object(card.id());
+            if !self.protected_target_in_window(cand, protection, current)
+                && self.legal_body_target_in(body, cand, actor, current)
+            {
+                return Some(cand);
+            }
+        }
+        for stack_entry in self.window.entries() {
+            let cand = TargetRef::Stack(stack_entry.id());
+            if !self.protected_target_in_window(cand, protection, current)
+                && self.legal_body_target_in(body, cand, actor, current)
+            {
+                return Some(cand);
+            }
+        }
+        None
+    }
+
+    /// Resolve mode count bounds and optional deterministic random selection for a
+    /// [`crate::program::TriggeredModes`] specification (`random` and `up_to_x`).
+    #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
+    pub(super) fn select_triggered_modes(
+        &self,
+        spec: &crate::program::TriggeredModes,
+        choices: &[CastMode],
+        chosen_x: Option<&RulesInteger>,
+        available_indices: &[u8],
+        actor: SeatId,
+        legal: impl Fn(u8, &ExecutableBody, TargetRef) -> bool,
+    ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
+        let bodies: Vec<&ExecutableBody> = spec.options.iter().collect();
+        let bounds = if spec.up_to_x {
+            let max_x = chosen_x
+                .and_then(RulesInteger::to_usize)
+                .unwrap_or_else(|| {
+                    if spec.allow_repeat {
+                        usize::from(u8::MAX)
+                    } else {
+                        bodies.len()
+                    }
+                });
+            let capped = if spec.allow_repeat {
+                max_x
+            } else {
+                max_x.min(bodies.len())
+            };
+            (0, capped)
+        } else {
+            let mut max_modes = usize::from(spec.maximum);
+            if let Some((cond, cond_max)) = &spec.conditional_maximum {
+                let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                if cond.comparison.evaluate(&lhs, &rhs) {
+                    max_modes = max_modes.max(usize::from(*cond_max));
+                }
+            }
+            (usize::from(spec.minimum), max_modes)
+        };
+        let random_choices_owned: Vec<CastMode>;
+        let effective_choices: &[CastMode] = if spec.random && !available_indices.is_empty() {
+            let want = bounds.0.max(1).min(bounds.1.max(1));
+            let picked =
+                self.pick_random_mode_indices(want, available_indices, spec.allow_repeat, actor);
+            random_choices_owned = picked
+                .into_iter()
+                .map(|mode_idx| {
+                    choices
+                        .iter()
+                        .find(|c| c.mode == mode_idx)
+                        .cloned()
+                        .unwrap_or(CastMode {
+                            mode: mode_idx,
+                            target: None,
+                            targets: Vec::new(),
+                        })
+                })
+                .collect();
+            &random_choices_owned
+        } else {
+            choices
+        };
+        self.compose_modes_with_wrap(
+            &bodies,
+            effective_choices,
+            bounds,
+            spec.allow_repeat,
+            spec.prefix.as_deref(),
+            spec.suffix.as_deref(),
+            legal,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -209,7 +550,19 @@ impl EffectWindow {
                         |clause, target| legal(choice.mode, clause, target),
                     )?;
                 instructions.extend(expanded_ops);
-                modes.extend(expanded_segments);
+                if expanded_segments.is_empty() {
+                    modes.push(SelectedMode {
+                        printed: choice.mode,
+                        reported: true,
+                        clause: None,
+                        extra_targets: Vec::new(),
+                        start: base_offset,
+                        end: instructions.len(),
+                        target: None,
+                    });
+                } else {
+                    modes.extend(expanded_segments);
+                }
                 targets.extend(expanded_targets);
                 continue;
             }
@@ -266,7 +619,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound.push((id, body.target));
+                    bound.push((id, body.target.clone()));
                 }
             }
             let mut bound = bound.into_iter();
@@ -445,7 +798,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound_ids.push((id, bound_clause.target));
+                    bound_ids.push((id, bound_clause.target.clone()));
                 }
                 let mut bound_iter = bound_ids.into_iter();
                 let first_bound = bound_iter.next();
@@ -533,8 +886,14 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
     ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
+        let mut bound_body = body.clone();
+        for op in &mut bound_body.instructions {
+            if let Instruction::FixedTargetClause(clause) = op {
+                clause.target = clause.target.clone().with_ability_source(source.object);
+            }
+        }
         let (instructions, segments, targets) = self.expand_fixed_clauses_rebased(
-            body,
+            &bound_body,
             choices,
             0,
             0,
@@ -542,7 +901,7 @@ impl EffectWindow {
             0,
             false,
             |clause, target| {
-                !Self::protected_target(
+                !self.protected_target_in_window(
                     target,
                     &super::protection::ProtectionSource::from(source).with_controller(actor),
                     current,
@@ -570,7 +929,7 @@ impl EffectWindow {
                 let mut prior = modes
                     .iter()
                     .filter(|mode| mode.end <= cursor.instruction)
-                    .filter_map(|mode| mode.target.map(|(tid, _)| tid))
+                    .filter_map(|mode| mode.target.as_ref().map(|(tid, _)| *tid))
                     .rev();
                 let second = prior.next()?;
                 let first = prior.next()?;
@@ -605,12 +964,68 @@ impl EffectWindow {
         }
     }
 
+    /// Compute the repeated extra costs required by `SpellModes::escalate_extra_costs`
+    /// for `chosen_mode_count` chosen modes (one copy of each extra cost per mode beyond the first).
+    #[must_use]
+    pub fn escalate_extra_costs_for_modes(
+        spec: &crate::program::SpellModes,
+        chosen_mode_count: usize,
+    ) -> Vec<crate::activated::ExtraActivationCost> {
+        let extra_modes = chosen_mode_count.saturating_sub(1);
+        if extra_modes == 0 || spec.escalate_extra_costs.is_empty() {
+            return Vec::new();
+        }
+        let mut out =
+            Vec::with_capacity(spec.escalate_extra_costs.len().saturating_mul(extra_modes));
+        for _ in 0..extra_modes {
+            out.extend(spec.escalate_extra_costs.iter().cloned());
+        }
+        out
+    }
+
     /// Printed indices in resolution order, including repeated chosen modes.
     pub fn chosen_spell_modes(&self, entry: StackEntryId) -> impl Iterator<Item = u8> + '_ {
         self.stack_modes(entry)
             .iter()
             .filter(|mode| mode.reported)
             .map(|mode| mode.printed)
+    }
+
+    /// If `entry` selected one or more true modes (CR 700.2), record a `ChoiceCategory::Modal`
+    /// entry in `choice_history` and return the corresponding `RulesOccurrence::ChoiceMade` so
+    /// dilemma / modal-choice triggers and per-turn counters observe it.
+    pub(super) fn record_modal_choice_if_any(
+        &mut self,
+        entry: StackEntryId,
+        chooser: SeatId,
+        source: Option<ObjectId>,
+    ) -> Option<crate::occurrence::RulesOccurrence> {
+        let option_indices: Vec<u8> = self.chosen_spell_modes(entry).collect();
+        if option_indices.is_empty() {
+            return None;
+        }
+        let chosen_count = option_indices.len();
+        let count = self
+            .characteristics
+            .modal_choices_this_turn
+            .entry(chooser)
+            .or_insert(0);
+        *count = count.saturating_add(1);
+        self.choice_history.push(crate::toolbox::ChoiceRecord {
+            turn: self.current_turn_number,
+            chooser,
+            source,
+            category: crate::toolbox::ChoiceCategory::Modal,
+            option_indices: option_indices.clone(),
+            chosen_count,
+        });
+        Some(crate::occurrence::RulesOccurrence::ChoiceMade {
+            chooser,
+            source,
+            category: crate::toolbox::ChoiceCategory::Modal,
+            option_indices,
+            chosen_count,
+        })
     }
 
     pub(super) fn mode_target_contract(
@@ -648,10 +1063,13 @@ impl EffectWindow {
     ) -> Result<&'a BoundTarget, EffectError> {
         let targets = entry.targets().targets();
         if let Some(mode) = instruction.and_then(|index| self.instruction_mode(entry.id(), index)) {
-            let (id, _) = mode.target.ok_or(EffectError::InconsistentProgram)?;
+            let (id, _) = mode
+                .target
+                .as_ref()
+                .ok_or(EffectError::InconsistentProgram)?;
             return targets
                 .iter()
-                .find(|bound| bound.choice().id == id)
+                .find(|bound| bound.choice().id == *id)
                 .ok_or(EffectError::InconsistentProgram);
         }
         let [bound] = targets else {

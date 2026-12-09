@@ -289,6 +289,7 @@ fn p04_actual_step_occurrence_retains_active_player() {
         step: crate::turn::Step::Upkeep,
         cleanup_iteration: 0,
         additional_damage: false,
+        last_strike_damage: false,
     };
     let result = state
         .triggers

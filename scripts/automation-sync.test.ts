@@ -380,8 +380,8 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     expect(isFoilFinish("galaxy")).toBe(true);
 
     // Promo-only tags & underscore aliases resolve to exact shaders.
-    expect(parseCardTreatment(null, ["textured"]).finish).toBe("gilded");
-    expect(parseCardTreatment(null, ["oil_slick"]).finish).toBe("halo");
+    expect(parseCardTreatment(null, ["textured"]).finish).toBe("textured");
+    expect(parseCardTreatment(null, ["oil_slick"]).finish).toBe("oil_slick");
     expect(parseCardTreatment(null, ["neon_ink_blue"])).toEqual({
       finish: "neon_ink",
       neonColor: "blue",

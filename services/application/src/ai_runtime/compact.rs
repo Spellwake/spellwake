@@ -6,10 +6,13 @@
 //! prompt caching, and expands compact LLM replies fail-closed into validated
 //! native `PlayerCommand` values.
 use super::{
-    affordances::PriorityAffordances, knowledge::SeatKnowledgeView, scheduler::WakeCondition,
+    affordances::{MAX_CAST_BATCH_TAPS, PriorityAffordances},
+    knowledge::SeatKnowledgeView,
+    scheduler::WakeCondition,
 };
 use crate::player_wire::{
-    PlayerAction, PlayerBasis, PlayerCharacteristics, PlayerCommand, PlayerSnapshot,
+    DecisionKind, PlayerAction, PlayerBasis, PlayerCharacteristics, PlayerCommand, PlayerDomain,
+    PlayerPromptDomain, PlayerSearchMode, PlayerSnapshot, PlayerZoneKind,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -39,11 +42,12 @@ REVEALED-CARD KNOWLEDGE (seat-scoped):\n\
 BOUNDARY RULE (CRITICAL):\n\
 - Check \"boundary\" FIRST.\n\
 - If \"boundary\" is \"required_decision\" (\"decisions\" is non-empty), you MUST return {\"kind\": \"choose\", \"decision\": \"d1\", \"response\": ...}.\n\
-- If \"boundary\" is \"priority\" (\"decisions\" is empty), NEVER return \"choose\". Return \"pass\", \"play-land\", \"cast-untargeted\", \"cast-targeted\", \"activate-ability\", \"activate-untargeted-ability\", \"activate-mana\", or \"cast-batch\".\n\
+- If \"boundary\" is \"priority\" (\"decisions\" is empty), NEVER return \"choose\". Return \"pass\", a land play (\"play-land\" / \"play-land-with-entry-color\" / \"play-land-with-entry-reveal\"), a spell cast (\"cast-untargeted\" / \"cast-targeted\" / \"cast-with-resources\" / \"cast-face-down\" / \"cast-batch\"), an activated ability, or a legal special action (\"foretell\", \"plot\", \"suspend\", \"cycle\", \"ninjutsu\", \"transmute\", \"turn-face-up\", \"discard-special-action\", etc.).\n\
 \n\
 LEGAL AFFORDANCES & AUTO-TAP:\n\
-- \"can_play_lands\" lists every land in hand you can play right now.\n\
-- \"can_cast\" lists every spell in hand verified legal to cast right now, with its \"name\", \"action\", and exact legal \"targets\" handle list (for targeted spells).\n\
+- \"can_play_lands\" lists every land in any legal zone you can play right now.\n\
+- \"can_cast\" lists every spell across ALL legal zones (hand, graveyard, exile, command, library) verified legal to cast right now, with its \"name\", \"action\", optional \"zone\", exact legal \"targets\" handle list (for targeted spells), and optional \"sample_action\" for complex casts.\n\
+- \"can_activate\" lists non-mana activated abilities across all zones, and \"can_special_actions\" lists verified legal special actions and complex activations (Foretell, Plot, Suspend, Cycle, Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, Emblems, etc.).\n\
 - NEVER cast a card NOT in \"can_cast\", NEVER pick a target handle NOT in that spell's \"targets\" list, and NEVER play a land NOT in \"can_play_lands\".\n\
 - AUTO-TAP: For \"cast-untargeted\" and \"cast-targeted\", pass \"payment\": null and the runtime automatically taps optimal lands (preferring lands over mana creatures) and pays exact mana! Use explicit \"cast-batch\" only if you need specific land tapping.\n\
 \n\
@@ -168,8 +172,15 @@ impl HandleCodec {
     }
 
     fn rewrite_value_to_short(&mut self, val: &Value) -> Value {
+        self.rewrite_value_to_short_with_key(val, None)
+    }
+
+    fn rewrite_value_to_short_with_key(&mut self, val: &Value, key_hint: Option<&str>) -> Value {
         match val {
             Value::String(s) => {
+                if is_free_text_or_meta_key(key_hint) {
+                    return Value::String(s.clone());
+                }
                 if let Some(short) = self.native_to_short.get(s) {
                     Value::String(short.clone())
                 } else if s.starts_with("n1.") {
@@ -181,18 +192,34 @@ impl HandleCodec {
             Value::Array(items) => Value::Array(
                 items
                     .iter()
-                    .map(|v| self.rewrite_value_to_short(v))
+                    .map(|v| self.rewrite_value_to_short_with_key(v, None))
                     .collect(),
             ),
             Value::Object(map) => {
                 let mut out = Map::new();
                 for (k, v) in map {
-                    out.insert(k.clone(), self.rewrite_value_to_short(v));
+                    out.insert(
+                        k.clone(),
+                        self.rewrite_value_to_short_with_key(v, Some(k.as_str())),
+                    );
                 }
                 Value::Object(out)
             }
             other => other.clone(),
         }
+    }
+
+    fn expand_target_string(&self, s: &str) -> Result<Value, CompactError> {
+        let native = self.resolve(s)?;
+        Ok(
+            if s == "you" || s.starts_with("opp") || !native.starts_with("n1.") {
+                json!({ "kind": "seat", "seatId": native })
+            } else if s.starts_with("st") {
+                json!({ "kind": "stack", "handle": native })
+            } else {
+                json!({ "kind": "object", "handle": native })
+            },
+        )
     }
 
     fn expand_value_to_native(
@@ -202,56 +229,39 @@ impl HandleCodec {
     ) -> Result<Value, CompactError> {
         match val {
             Value::String(s) => {
-                if matches!(key_hint, Some("target" | "defender")) {
-                    let native = self.resolve(s)?;
-                    return Ok(
-                        if s == "you" || s.starts_with("opp") || !native.starts_with("n1.") {
-                            json!({ "kind": "seat", "seatId": native })
-                        } else if s.starts_with("st") {
-                            json!({ "kind": "stack", "handle": native })
-                        } else {
-                            json!({ "kind": "object", "handle": native })
-                        },
-                    );
+                if is_free_text_or_meta_key(key_hint) {
+                    return Ok(Value::String(s.clone()));
                 }
-                let is_handle_field = matches!(
-                    key_hint,
-                    Some(
-                        "source"
-                            | "ability"
-                            | "handle"
-                            | "decision"
-                            | "option"
-                            | "attacker"
-                            | "blocker"
-                            | "seatId"
-                            | "conflict"
-                            | "keep"
-                            | "object"
-                            | "card"
-                            | "attempt"
-                            | "permanent"
-                            | "graveyardPermission"
-                            | "alternativeCostSource"
-                    )
-                );
-                if is_handle_field {
-                    let native = self.resolve(s)?;
-                    Ok(Value::String(native.to_owned()))
+                if matches!(key_hint, Some("target" | "defender")) {
+                    return self.expand_target_string(s);
+                }
+                if let Some(native) = self.short_to_native.get(s) {
+                    Ok(Value::String(native.clone()))
+                } else if looks_like_compact_handle(s) {
+                    Err(CompactError::UnknownHandle(s.clone()))
                 } else {
                     Ok(Value::String(s.clone()))
                 }
             }
             Value::Array(items) => {
-                let is_handle_list = matches!(
-                    key_hint,
-                    Some("objects" | "attackers" | "order" | "ordered" | "cards" | "choices")
-                );
                 let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    if is_handle_list && let Some(s) = item.as_str() {
-                        out.push(Value::String(self.resolve(s)?.to_owned()));
-                    } else {
+                if matches!(
+                    key_hint,
+                    Some("targets" | "fixedTargets" | "permanentTargets")
+                ) {
+                    for item in items {
+                        if let Some(s) = item.as_str() {
+                            out.push(self.expand_target_string(s)?);
+                        } else {
+                            out.push(self.expand_value_to_native(item, None)?);
+                        }
+                    }
+                } else if key_hint == Some("slotTargets") {
+                    for slot in items {
+                        out.push(self.expand_value_to_native(slot, Some("targets"))?);
+                    }
+                } else {
+                    for item in items {
                         out.push(self.expand_value_to_native(item, None)?);
                     }
                 }
@@ -322,10 +332,10 @@ impl HandleCodec {
             let cast_val = action_obj
                 .get("cast")
                 .ok_or_else(|| CompactError::InvalidReplyShape("cast-batch missing cast".into()))?;
-            if mana_arr.len() > 8 {
-                return Err(CompactError::InvalidReplyShape(
-                    "cast-batch supports at most 8 mana activations".into(),
-                ));
+            if mana_arr.len() > MAX_CAST_BATCH_TAPS {
+                return Err(CompactError::InvalidReplyShape(format!(
+                    "cast-batch supports at most {MAX_CAST_BATCH_TAPS} mana activations"
+                )));
             }
             let mut commands = Vec::with_capacity(mana_arr.len() + 1);
             for step in mana_arr {
@@ -375,6 +385,47 @@ impl HandleCodec {
             max_skips,
         })
     }
+}
+
+/// Free-text and metadata JSON keys whose string values must NEVER be rewritten or expanded
+/// as compact handles (e.g. card names, THS text, artist names, notes, labels, serde `kind`).
+fn is_free_text_or_meta_key(key: Option<&str>) -> bool {
+    matches!(
+        key,
+        Some(
+            "name"
+                | "value"
+                | "note"
+                | "text"
+                | "prompt"
+                | "excluded"
+                | "label"
+                | "summary"
+                | "kind"
+                | "custom"
+        )
+    )
+}
+
+/// Returns true if `s` has the exact shape of a `HandleCodec`-issued compact handle
+/// (`you`, `opp`, or `<known_prefix><digits>`). Used to fail closed when a model invents
+/// an unregistered handle like `"h99"` or `"e7"`.
+fn looks_like_compact_handle(s: &str) -> bool {
+    if s == "you" || s == "opp" {
+        return true;
+    }
+    const PREFIXES: &[&str] = &[
+        "opp", "elib", "lib", "opt", "oh", "eg", "so", "st", "h", "b", "e", "g", "m", "a", "d", "x",
+    ];
+    for prefix in PREFIXES {
+        if let Some(rest) = s.strip_prefix(prefix)
+            && !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Compile a seat-filtered `PlayerSnapshot` and verified `basic_actions` into a
@@ -465,6 +516,8 @@ pub fn compact_prompt_with_knowledge(
     let mut opp_board = Vec::new();
     let mut your_gy = Vec::new();
     let mut opp_gy = Vec::new();
+    let mut exile = Vec::new();
+    let mut command = Vec::new();
     let mut stack_objs = Vec::new();
     let mut obj_names: BTreeMap<String, String> = BTreeMap::new();
 
@@ -625,8 +678,7 @@ pub fn compact_prompt_with_knowledge(
                     entry.insert("kw".into(), Value::Array(kws.clone()));
                 }
             }
-            if is_mine
-                && zone == "battlefield"
+            if (is_mine || owner == viewer)
                 && let Some(abilities) = obj.get("abilities").and_then(Value::as_array)
                 && !abilities.is_empty()
             {
@@ -658,6 +710,8 @@ pub fn compact_prompt_with_knowledge(
                 ("battlefield", false) => opp_board.push(val),
                 ("graveyard", true) => your_gy.push(val),
                 ("graveyard", false) => opp_gy.push(val),
+                ("exile", _) => exile.push(val),
+                ("command", _) => command.push(val),
                 ("stack", _) => stack_objs.push(val),
                 _ => {}
             }
@@ -713,14 +767,23 @@ pub fn compact_prompt_with_knowledge(
             };
             let short = codec.alias(dh, "d");
             // Pre-register option handles under `opt` prefix so they read cleanly.
-            if let Some(opts) = dec
-                .get("domain")
-                .and_then(|d| d.get("options"))
-                .and_then(Value::as_array)
-            {
-                for opt in opts {
-                    if let Some(oh) = opt.get("handle").and_then(Value::as_str) {
-                        codec.alias(oh, "opt");
+            if let Some(domain) = dec.get("domain") {
+                if let Some(opts) = domain.get("options").and_then(Value::as_array) {
+                    for opt in opts {
+                        if let Some(oh) = opt.get("handle").and_then(Value::as_str) {
+                            codec.alias(oh, "opt");
+                        }
+                    }
+                }
+                if let Some(opts) = domain
+                    .get("prompt")
+                    .and_then(|p| p.get("options"))
+                    .and_then(Value::as_array)
+                {
+                    for opt in opts {
+                        if let Some(oh) = opt.get("handle").and_then(Value::as_str) {
+                            codec.alias(oh, "opt");
+                        }
                     }
                 }
             }
@@ -745,17 +808,28 @@ pub fn compact_prompt_with_knowledge(
     for action in basic_actions {
         match action {
             PlayerAction::PlayLand { source } => {
-                if let Some(s) = codec.short_of(source.as_str()) {
-                    can_play_lands.push(Value::String(s.to_owned()));
+                let short = codec
+                    .short_of(source.as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| codec.alias(source.as_str(), "x"));
+                can_play_lands.push(Value::String(short));
+            }
+            PlayerAction::PlayLandWithEntryColor { .. }
+            | PlayerAction::PlayLandWithEntryReveal { .. } => {
+                if let Ok(val) = serde_json::to_value(action) {
+                    can_play_lands.push(codec.rewrite_value_to_short(&val));
                 }
             }
             PlayerAction::ActivateMana { source, ability } => {
-                if let (Some(s), Some(a)) = (
-                    codec.short_of(source.as_str()),
-                    codec.short_of(ability.as_str()),
-                ) {
-                    can_tap_for_mana.push(json!({"source": s, "ability": a}));
-                }
+                let s = codec
+                    .short_of(source.as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| codec.alias(source.as_str(), "x"));
+                let a = codec
+                    .short_of(ability.as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| codec.alias(ability.as_str(), "m"));
+                can_tap_for_mana.push(json!({"source": s, "ability": a}));
             }
             _ => {}
         }
@@ -830,18 +904,25 @@ pub fn compact_prompt_with_knowledge(
         affordances
             .castable_spells
             .iter()
-            .filter_map(|sp| {
-                let short = codec.short_of(sp.source.as_str())?;
+            .map(|sp| {
+                let short = codec
+                    .short_of(sp.source.as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| codec.alias(sp.source.as_str(), "x"));
                 let card_name = obj_names
                     .get(sp.source.as_str())
                     .map(String::as_str)
                     .unwrap_or("");
+                let mut entry = Map::new();
+                entry.insert("source".into(), Value::String(short));
+                entry.insert("name".into(), Value::String(card_name.to_owned()));
+                if sp.zone != PlayerZoneKind::Hand
+                    && let Ok(zval) = serde_json::to_value(sp.zone)
+                {
+                    entry.insert("zone".into(), zval);
+                }
                 if sp.untargeted && sp.legal_targets.is_empty() {
-                    Some(json!({
-                        "source": short,
-                        "name": card_name,
-                        "action": "cast-untargeted"
-                    }))
+                    entry.insert("action".into(), Value::String("cast-untargeted".into()));
                 } else {
                     let targets: Vec<Value> = sp
                         .legal_targets
@@ -863,13 +944,29 @@ pub fn compact_prompt_with_knowledge(
                     } else {
                         "cast-targeted"
                     };
-                    Some(json!({
-                        "source": short,
-                        "name": card_name,
-                        "action": action_kind,
-                        "targets": targets
-                    }))
+                    entry.insert("action".into(), Value::String(action_kind.into()));
+                    entry.insert("targets".into(), Value::Array(targets));
                 }
+                if let Some(sample) = &sp.sample_action {
+                    let has_special_payment = match sample {
+                        PlayerAction::CastUntargeted { payment, .. }
+                        | PlayerAction::CastTargeted { payment, .. } => {
+                            payment.as_ref().is_some_and(|p| {
+                                p.graveyard_permission.is_some()
+                                    || p.use_granted_flashback
+                                    || p.exile_cast_type.is_some()
+                                    || p.alternative_cost_source.is_some()
+                                    || !p.from_lots.is_empty()
+                                    || !p.restricted_mana.is_empty()
+                            })
+                        }
+                        _ => true,
+                    };
+                    if has_special_payment && let Ok(sval) = serde_json::to_value(sample) {
+                        entry.insert("sample_action".into(), codec.rewrite_value_to_short(&sval));
+                    }
+                }
+                Value::Object(entry)
             })
             .collect()
     } else {
@@ -886,11 +983,28 @@ pub fn compact_prompt_with_knowledge(
     let can_activate: Vec<Value> = affordances
         .activatable_abilities
         .iter()
-        .filter_map(|(src, ab)| {
-            Some(json!({
-                "source": codec.short_of(src.as_str())?,
-                "ability": codec.short_of(ab.as_str())?,
-            }))
+        .map(|(src, ab)| {
+            let s = codec
+                .short_of(src.as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| codec.alias(src.as_str(), "x"));
+            let a = codec
+                .short_of(ab.as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| codec.alias(ab.as_str(), "a"));
+            json!({
+                "source": s,
+                "ability": a,
+            })
+        })
+        .collect();
+    let can_special_actions: Vec<Value> = affordances
+        .special_actions
+        .iter()
+        .filter_map(|act| {
+            serde_json::to_value(act)
+                .ok()
+                .map(|val| codec.rewrite_value_to_short(&val))
         })
         .collect();
     let mana_available: Map<String, Value> = affordances
@@ -1009,6 +1123,12 @@ pub fn compact_prompt_with_knowledge(
     if !can_activate.is_empty() {
         state.insert("can_activate".into(), Value::Array(can_activate));
     }
+    if !can_special_actions.is_empty() {
+        state.insert(
+            "can_special_actions".into(),
+            Value::Array(can_special_actions),
+        );
+    }
     state.insert("can_tap_for_mana".into(), Value::Array(can_tap_for_mana));
     state.insert("hand".into(), Value::Array(hand));
     if !known_opp_hand.is_empty() {
@@ -1024,6 +1144,12 @@ pub fn compact_prompt_with_knowledge(
     }
     if !opp_gy.is_empty() {
         state.insert("opp_gy".into(), Value::Array(opp_gy));
+    }
+    if !exile.is_empty() {
+        state.insert("exile".into(), Value::Array(exile));
+    }
+    if !command.is_empty() {
+        state.insert("command".into(), Value::Array(command));
     }
     state.insert("stack".into(), Value::Array(stack));
     if !stack_objs.is_empty() {
@@ -1082,35 +1208,78 @@ fn insert_card_definition(cards: &mut BTreeMap<String, Value>, ch: &PlayerCharac
 /// Select the boundary-locked (and decision-kind-locked) strict JSON schema for `snapshot`.
 ///
 /// Locks `required_decision` replies to the exact decision domain kind (`attackers`,
-/// `blockers`, `option`, `objects`, `ordering`, `combat-damage`, etc.) so models cannot
-/// emit mismatched decision response shapes (for example `option` or `ordering` during
-/// `declare-attackers`).
+/// `blockers`, `option`, `objects`, `ordering`, `combat-damage`, `scry`, `surveil`,
+/// `prompt-choice` sub-domains, etc.) so models cannot emit mismatched decision response shapes.
 pub fn compact_reply_schema_for_snapshot(snapshot: &PlayerSnapshot) -> Value {
     let Some(first_decision) = snapshot.decisions.first() else {
         return compact_priority_reply_schema();
     };
-    let domain_kind = serde_json::to_value(first_decision).ok().and_then(|v| {
-        v.get("domain")
-            .and_then(|d| d.get("kind"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    });
-    match domain_kind.as_deref() {
-        Some("options" | "option") => build_compact_reply_schema(SchemaMode::DecisionOption),
-        Some("objects") => build_compact_reply_schema(SchemaMode::DecisionObjects),
-        Some("ordering") => build_compact_reply_schema(SchemaMode::DecisionOrdering),
-        Some("number") => build_compact_reply_schema(SchemaMode::DecisionNumber),
-        Some("target") => build_compact_reply_schema(SchemaMode::DecisionTarget),
-        Some("legend") => build_compact_reply_schema(SchemaMode::DecisionLegend),
-        Some("payment" | "optional-payment") => {
-            build_compact_reply_schema(SchemaMode::DecisionPayment)
+    build_compact_reply_schema(schema_mode_for_domain(
+        &first_decision.domain,
+        first_decision.kind,
+    ))
+}
+
+fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMode {
+    match domain {
+        PlayerDomain::SplitCast { right, .. } => schema_mode_for_domain(right, kind),
+        PlayerDomain::AdventureCast { adventure, .. } => schema_mode_for_domain(adventure, kind),
+        PlayerDomain::CounterRemoval { .. } => SchemaMode::DecisionCounterRemoval,
+        PlayerDomain::TriggerModes { .. } => SchemaMode::DecisionTriggerModes,
+        PlayerDomain::MadnessCast { .. } => SchemaMode::DecisionMadnessCast,
+        PlayerDomain::ImpulseCast { .. } => SchemaMode::DecisionImpulseCast,
+        PlayerDomain::CascadeCast { .. } => SchemaMode::DecisionCascadeCast,
+        PlayerDomain::ReboundCast { .. } => SchemaMode::DecisionReboundCast,
+        PlayerDomain::SuspendedCast { .. } => SchemaMode::DecisionSuspendCast,
+        PlayerDomain::LibrarySearch { mode, .. } => match mode {
+            PlayerSearchMode::HandGraveyard => SchemaMode::DecisionSearchHandGraveyard,
+            PlayerSearchMode::BattlefieldOrHand => SchemaMode::DecisionSearchToDestination,
+            PlayerSearchMode::Single
+            | PlayerSearchMode::LookTop
+            | PlayerSearchMode::Explore
+            | PlayerSearchMode::DividePile
+            | PlayerSearchMode::BattlefieldThenHand
+            | PlayerSearchMode::BattlefieldTimestampOrder
+            | PlayerSearchMode::HandBatch
+            | PlayerSearchMode::ExileBatch => SchemaMode::DecisionLibrarySearch,
+        },
+        PlayerDomain::LibraryTop { .. } => match kind {
+            DecisionKind::Scry => SchemaMode::DecisionScry,
+            DecisionKind::Surveil => SchemaMode::DecisionSurveil,
+            _ => SchemaMode::DecisionLibraryTop,
+        },
+        PlayerDomain::Options { .. } => SchemaMode::DecisionOption,
+        PlayerDomain::Objects { .. } => SchemaMode::DecisionObjects,
+        PlayerDomain::Ordering { .. } => SchemaMode::DecisionOrdering,
+        PlayerDomain::Number { .. } => SchemaMode::DecisionNumber,
+        PlayerDomain::TargetList { .. } => SchemaMode::DecisionTargetList,
+        PlayerDomain::Targets { .. } => SchemaMode::DecisionTarget,
+        PlayerDomain::Legend { .. } => SchemaMode::DecisionLegend,
+        PlayerDomain::Payment { allow_decline, .. } => {
+            if *allow_decline {
+                SchemaMode::DecisionPaymentOptional
+            } else {
+                SchemaMode::DecisionPaymentMandatory
+            }
         }
-        Some("prevention") => build_compact_reply_schema(SchemaMode::DecisionPrevention),
-        Some("distribution") => build_compact_reply_schema(SchemaMode::DecisionDistribution),
-        Some("attackers") => build_compact_reply_schema(SchemaMode::DecisionAttackers),
-        Some("blockers") => build_compact_reply_schema(SchemaMode::DecisionBlockers),
-        Some("combat-damage") => build_compact_reply_schema(SchemaMode::DecisionCombatDamage),
-        _ => compact_decision_reply_schema(),
+        PlayerDomain::Distribution { .. } => SchemaMode::DecisionDistribution,
+        PlayerDomain::AttackCost { .. } => SchemaMode::DecisionAttackCost,
+        PlayerDomain::Attackers { .. } => SchemaMode::DecisionAttackers,
+        PlayerDomain::Blockers { .. } => SchemaMode::DecisionBlockers,
+        PlayerDomain::CombatDamage { .. } => SchemaMode::DecisionCombatDamage,
+        PlayerDomain::Prevention { .. } => SchemaMode::DecisionPrevention,
+        PlayerDomain::PromptChoice { prompt, .. } => match prompt {
+            PlayerPromptDomain::Objects { .. } => SchemaMode::DecisionPromptObjects,
+            PlayerPromptDomain::Players { .. } => SchemaMode::DecisionPromptPlayers,
+            PlayerPromptDomain::Options { .. } => SchemaMode::DecisionPromptOptions,
+            PlayerPromptDomain::Number { .. } => SchemaMode::DecisionPromptNumber,
+            PlayerPromptDomain::CardName { .. } => SchemaMode::DecisionPromptCardName,
+            PlayerPromptDomain::Partition { .. } => SchemaMode::DecisionPromptPartition,
+            PlayerPromptDomain::Distribute { .. } => SchemaMode::DecisionPromptDistribution,
+            PlayerPromptDomain::Text { .. }
+            | PlayerPromptDomain::Artist
+            | PlayerPromptDomain::ArtistExcluding { .. } => SchemaMode::DecisionPromptText,
+        },
     }
 }
 
@@ -1133,21 +1302,46 @@ pub fn compact_reply_json_schema() -> Value {
 enum SchemaMode {
     All,
     DecisionOnly,
+    DecisionCounterRemoval,
+    DecisionTriggerModes,
+    DecisionMadnessCast,
+    DecisionImpulseCast,
+    DecisionCascadeCast,
+    DecisionReboundCast,
+    DecisionSuspendCast,
+    DecisionLibrarySearch,
+    DecisionSearchHandGraveyard,
+    DecisionSearchToDestination,
+    DecisionScry,
+    DecisionSurveil,
+    DecisionLibraryTop,
     DecisionOption,
     DecisionObjects,
     DecisionOrdering,
     DecisionNumber,
+    DecisionTargetList,
     DecisionTarget,
     DecisionLegend,
-    DecisionPayment,
-    DecisionPrevention,
+    DecisionPaymentOptional,
+    DecisionPaymentMandatory,
     DecisionDistribution,
+    DecisionAttackCost,
     DecisionAttackers,
     DecisionBlockers,
     DecisionCombatDamage,
+    DecisionPrevention,
+    DecisionPromptObjects,
+    DecisionPromptPlayers,
+    DecisionPromptOptions,
+    DecisionPromptNumber,
+    DecisionPromptCardName,
+    DecisionPromptPartition,
+    DecisionPromptDistribution,
+    DecisionPromptText,
     PriorityOnly,
 }
 
+#[allow(clippy::too_many_lines)]
 fn build_compact_reply_schema(mode: SchemaMode) -> Value {
     fn strict_obj(props: Vec<(&str, Value)>) -> Value {
         let mut required = Vec::with_capacity(props.len());
@@ -1170,37 +1364,314 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
     }
 
     let s = || json!({ "type": "string" });
+    let opt_s = || json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] });
+    let b = || json!({ "type": "boolean" });
+    let u8_int = || json!({ "type": "integer", "minimum": 0, "maximum": 255 });
+    let u16_int = || json!({ "type": "integer", "minimum": 0, "maximum": 65535 });
+    let u32_int = || json!({ "type": "integer", "minimum": 0, "maximum": 4_294_967_295_u64 });
+    let u64_int = || json!({ "type": "integer", "minimum": 0 });
+    let opt_u32 = || json!({ "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] });
     let arr = |items: Value, max: u64| json!({ "type": "array", "items": items, "maxItems": max });
 
     // Plain compact target handle string ("opp", "you", "e1", "b2", "st1").
     // Avoiding nested `anyOf` here prevents structured-output decoders from getting
     // trapped in the first union branch (`seat`) when targeting creatures or stack spells.
     let target = s();
-    let payment = strict_obj(vec![(
-        "spend",
-        arr(
-            strict_obj(vec![
-                (
-                    "color",
-                    json!({
-                        "type": "string",
-                        "enum": ["white", "blue", "black", "red", "green", "colourless"]
-                    }),
-                ),
-                ("amount", s()),
-            ]),
-            6,
+    let opt_target = opt_s();
+
+    let mana_color = json!({
+        "type": "string",
+        "enum": ["white", "blue", "black", "red", "green", "colourless"]
+    });
+    let opt_mana_color = json!({ "anyOf": [mana_color.clone(), { "type": "null" }] });
+    let hybrid_side = json!({
+        "type": "string",
+        "enum": ["first", "second", "third"]
+    });
+    let face_down_kind = json!({
+        "type": "string",
+        "enum": ["manifest", "cloak", "forest", "morph", "disguise"]
+    });
+    let cast_face = json!({
+        "anyOf": [
+            {
+                "type": "string",
+                "enum": [
+                    "split-left",
+                    "split-right",
+                    "split-both",
+                    "disturb",
+                    "modal-back",
+                    "prototype",
+                    "prepare"
+                ]
+            },
+            strict_obj(vec![("split-extra", strict_obj(vec![("index", u8_int())]))])
+        ]
+    });
+    let opt_cast_face = json!({ "anyOf": [cast_face, { "type": "null" }] });
+
+    let opt_card_type = json!({
+        "anyOf": [
+            {
+                "type": "string",
+                "enum": [
+                    "battle",
+                    "planeswalker",
+                    "artifact",
+                    "creature",
+                    "enchantment",
+                    "kindred",
+                    "instant",
+                    "sorcery",
+                    "stickers",
+                    "emblem",
+                    "plane",
+                    "phenomenon",
+                    "scheme",
+                    "conspiracy",
+                    "dungeon",
+                    "helper-card"
+                ]
+            },
+            { "type": "null" }
+        ]
+    });
+    let payment = strict_obj(vec![
+        (
+            "spend",
+            arr(
+                strict_obj(vec![("color", mana_color.clone()), ("amount", s())]),
+                6,
+            ),
         ),
-    )]);
+        ("graveyardPermission", opt_s()),
+        ("useGrantedFlashback", b()),
+        ("exileCastType", opt_card_type),
+        ("alternativeCostSource", opt_s()),
+    ]);
     let opt_payment = json!({ "anyOf": [payment.clone(), { "type": "null" }] });
 
+    let cast_mode = strict_obj(vec![
+        ("mode", u8_int()),
+        ("target", opt_target.clone()),
+        ("targets", arr(target.clone(), 100)),
+    ]);
+    let additional_cost = strict_obj(vec![("index", u16_int()), ("times", s())]);
+    let cast_resource = json!({
+        "anyOf": [
+            variant("splice", vec![("source", s()), ("target", opt_target.clone())]),
+            variant("convoke", vec![("source", s()), ("color", opt_mana_color.clone())]),
+            strict_obj(vec![
+                (
+                    "kind",
+                    json!({
+                        "type": "string",
+                        "enum": [
+                            "web-slinging",
+                            "emerge",
+                            "sneak",
+                            "bargain",
+                            "improvise",
+                            "retrace",
+                            "jump-start",
+                            "escape",
+                            "discard-for-spell",
+                            "sacrifice-for-spell",
+                            "exile-graveyard-creature-for-spell",
+                            "exile-graveyard-card-for-spell",
+                            "reveal-colorless-creature",
+                            "exile-hand-for-alternative",
+                            "tap-for-alternative",
+                            "tap-for-flashback",
+                            "tap-creature-for-spell",
+                            "flashback-sacrifice",
+                            "exile-creature-for-reduction",
+                            "delve",
+                            "extra-cost"
+                        ]
+                    }),
+                ),
+                ("source", s()),
+            ])
+        ]
+    });
+    let cast_mana_activation = strict_obj(vec![
+        ("source", s()),
+        ("ability", s()),
+        ("color", opt_mana_color),
+        ("payment", opt_payment.clone()),
+        ("bundle", opt_payment.clone()),
+        ("costObjects", arr(s(), 100)),
+        ("recipientSeatId", opt_s()),
+    ]);
+    let counter_kind = json!({
+        "anyOf": [
+            { "type": "string" },
+            strict_obj(vec![(
+                "pt-delta",
+                strict_obj(vec![
+                    ("power", json!({ "type": "integer", "minimum": -128, "maximum": 127 })),
+                    ("toughness", json!({ "type": "integer", "minimum": -128, "maximum": 127 })),
+                ]),
+            )]),
+            strict_obj(vec![("custom", s())])
+        ]
+    });
+    let counter_quantity = strict_obj(vec![("kind", counter_kind), ("count", u8_int())]);
+    let search_entry_color = strict_obj(vec![("object", s()), ("color", mana_color.clone())]);
+    let search_entry_reveal = strict_obj(vec![("object", s()), ("card", opt_s())]);
+
+    // All 31 PlayerChoice variants.
+    let choice_counter_removal = variant(
+        "counter-removal",
+        vec![("counters", arr(counter_quantity, 100))],
+    );
+    let choice_trigger_modes = variant(
+        "trigger-modes",
+        vec![("modes", arr(cast_mode.clone(), 100))],
+    );
+    let choice_madness_cast = variant(
+        "madness-cast",
+        vec![
+            ("adventure", b()),
+            ("face", opt_cast_face.clone()),
+            ("chosenX", opt_s()),
+            ("target", opt_target.clone()),
+            ("payment", opt_payment.clone()),
+            ("resources", arr(cast_resource.clone(), 100)),
+            ("additional", arr(additional_cost.clone(), 100)),
+            ("manaAbilities", arr(cast_mana_activation.clone(), 32)),
+        ],
+    );
+    let choice_impulse_cast = variant(
+        "impulse-cast",
+        vec![
+            ("adventure", b()),
+            ("face", opt_cast_face.clone()),
+            ("hybridChoices", arr(hybrid_side.clone(), 32)),
+            ("fixedTargets", arr(target.clone(), 100)),
+            ("permanentTargets", arr(target.clone(), 100)),
+            ("slotTargets", arr(arr(target.clone(), 100), 32)),
+            ("targetDivision", arr(u16_int(), 100)),
+            ("chosenX", opt_s()),
+            ("modes", arr(cast_mode.clone(), 100)),
+            ("useAlternative", b()),
+            ("target", opt_target.clone()),
+            ("payment", opt_payment.clone()),
+            ("resources", arr(cast_resource.clone(), 100)),
+            ("additional", arr(additional_cost.clone(), 100)),
+            ("manaAbilities", arr(cast_mana_activation, 32)),
+        ],
+    );
+    let free_cast_fields = || {
+        vec![
+            ("adventure", b()),
+            ("face", opt_cast_face.clone()),
+            ("chosenX", opt_s()),
+            ("target", opt_target.clone()),
+            ("payment", opt_payment.clone()),
+            ("resources", arr(cast_resource.clone(), 100)),
+            ("additional", arr(additional_cost.clone(), 100)),
+        ]
+    };
+    let choice_cascade_cast = variant("cascade-cast", free_cast_fields());
+    let choice_rebound_cast = variant("rebound-cast", free_cast_fields());
+    let choice_suspend_cast = variant("suspend-cast", free_cast_fields());
     let choice_option = variant("option", vec![("option", s())]);
     let choice_objects = variant("objects", vec![("objects", arr(s(), 1000))]);
+    let choice_search_with_entry_colors = variant(
+        "search-with-entry-colors",
+        vec![
+            ("objects", arr(s(), 1000)),
+            ("colors", arr(search_entry_color.clone(), 100)),
+        ],
+    );
+    let choice_search_with_entry_choices = variant(
+        "search-with-entry-choices",
+        vec![
+            ("objects", arr(s(), 1000)),
+            ("colors", arr(search_entry_color, 100)),
+            ("reveals", arr(search_entry_reveal, 100)),
+        ],
+    );
+    let choice_search_hand_graveyard = variant(
+        "search-hand-graveyard",
+        vec![("hand", opt_s()), ("graveyard", opt_s())],
+    );
+    let choice_search_to_destination = variant(
+        "search-to-destination",
+        vec![("object", opt_s()), ("battlefield", b())],
+    );
+    let choice_scry = variant(
+        "scry",
+        vec![("top", arr(s(), 1000)), ("bottom", arr(s(), 1000))],
+    );
+    let choice_surveil = variant(
+        "surveil",
+        vec![("top", arr(s(), 1000)), ("graveyard", arr(s(), 1000))],
+    );
     let choice_ordering = variant("ordering", vec![("ordered", arr(s(), 1000))]);
     let choice_number = variant("number", vec![("value", s())]);
+
+    // All 8 PlayerPromptReply variants (covering all 10 PlayerPromptDomain sub-domains).
+    let prompt_reply_objects = variant("objects", vec![("objects", arr(s(), 1000))]);
+    let prompt_reply_players = variant("players", vec![("seats", arr(s(), 6))]);
+    let prompt_reply_options = variant("options", vec![("options", arr(s(), 1000))]);
+    let prompt_reply_number = variant("number", vec![("value", s())]);
+    let prompt_reply_card_name = variant("card-name", vec![("name", s())]);
+    let prompt_reply_partition = variant("partition", vec![("piles", arr(arr(s(), 1000), 16))]);
+    let prompt_reply_distribution = variant(
+        "distribution",
+        vec![(
+            "allocations",
+            arr(
+                json!({
+                    "type": "array",
+                    "items": { "anyOf": [{ "type": "string" }, { "type": "integer", "minimum": 0, "maximum": 65535 }] },
+                    "minItems": 2,
+                    "maxItems": 2
+                }),
+                256,
+            ),
+        )],
+    );
+    let prompt_reply_text = variant("text", vec![("value", s())]);
+    let prompt_reply_all = json!({
+        "anyOf": [
+            prompt_reply_objects.clone(),
+            prompt_reply_players.clone(),
+            prompt_reply_options.clone(),
+            prompt_reply_number.clone(),
+            prompt_reply_card_name.clone(),
+            prompt_reply_partition.clone(),
+            prompt_reply_distribution.clone(),
+            prompt_reply_text.clone(),
+        ]
+    });
+    let choice_prompt = |reply: Value| variant("prompt-choice", vec![("reply", reply)]);
+    let choice_prompt_all = choice_prompt(prompt_reply_all);
+
+    let choice_target_list = variant(
+        "target-list",
+        vec![
+            ("targets", arr(target.clone(), 1000)),
+            ("slotTargets", arr(arr(target.clone(), 1000), 32)),
+            ("targetDivision", arr(u16_int(), 1000)),
+        ],
+    );
     let choice_target = variant("target", vec![("target", target.clone())]);
     let choice_legend = variant("legend", vec![("conflict", s()), ("keep", s())]);
-    let choice_pay = variant("pay", vec![("payment", payment)]);
+    let choice_pay_attack_cost = variant(
+        "pay-attack-cost",
+        vec![("lifeSymbols", s()), ("payment", payment.clone())],
+    );
+    let choice_pay = variant("pay", vec![("payment", payment.clone())]);
+    let choice_redeclare_keeping_mana = variant("redeclare-keeping-mana", vec![]);
+    let choice_redeclare_reversing_mana = variant(
+        "redeclare-reversing-mana",
+        vec![("activations", arr(u64_int(), 1000))],
+    );
     let choice_decline = variant("decline", vec![]);
     let choice_prevention = variant(
         "prevention",
@@ -1224,7 +1695,11 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         vec![(
             "assignments",
             arr(
-                strict_obj(vec![("attacker", s()), ("defender", target.clone())]),
+                strict_obj(vec![
+                    ("band", opt_u32()),
+                    ("attacker", s()),
+                    ("defender", target.clone()),
+                ]),
                 1000,
             ),
         )],
@@ -1256,13 +1731,31 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
 
     let choice_all = json!({
         "anyOf": [
+            choice_counter_removal.clone(),
+            choice_trigger_modes.clone(),
+            choice_madness_cast.clone(),
+            choice_impulse_cast.clone(),
+            choice_cascade_cast.clone(),
+            choice_rebound_cast.clone(),
+            choice_suspend_cast.clone(),
             choice_option.clone(),
             choice_objects.clone(),
+            choice_search_with_entry_colors.clone(),
+            choice_search_with_entry_choices.clone(),
+            choice_search_hand_graveyard.clone(),
+            choice_search_to_destination.clone(),
+            choice_scry.clone(),
+            choice_surveil.clone(),
             choice_ordering.clone(),
             choice_number.clone(),
+            choice_prompt_all,
+            choice_target_list.clone(),
             choice_target.clone(),
             choice_legend.clone(),
+            choice_pay_attack_cost.clone(),
             choice_pay.clone(),
+            choice_redeclare_keeping_mana.clone(),
+            choice_redeclare_reversing_mana.clone(),
             choice_decline.clone(),
             choice_prevention.clone(),
             choice_distribution.clone(),
@@ -1273,6 +1766,8 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
     });
     let choose_with = |resp: Value| variant("choose", vec![("decision", s()), ("response", resp)]);
     let choose_variant = choose_with(choice_all);
+
+    // All 32 non-choose PlayerAction variants + cast-batch = 33 priority variants (+ choose = 34).
     let mana = variant("activate-mana", vec![("source", s()), ("ability", s())]);
     let cast_untargeted = variant(
         "cast-untargeted",
@@ -1286,49 +1781,299 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             ("payment", opt_payment.clone()),
         ],
     );
+    let cast_with_resources = variant(
+        "cast-with-resources",
+        vec![
+            ("adventure", b()),
+            ("face", opt_cast_face),
+            ("hybridChoices", arr(hybrid_side, 32)),
+            ("fixedTargets", arr(target.clone(), 100)),
+            ("permanentTargets", arr(target.clone(), 100)),
+            ("slotTargets", arr(arr(target.clone(), 100), 32)),
+            ("targetDivision", arr(u16_int(), 100)),
+            ("chosenX", opt_s()),
+            ("modes", arr(cast_mode.clone(), 100)),
+            ("useAlternative", b()),
+            ("additional", arr(additional_cost, 100)),
+            ("source", s()),
+            ("target", opt_target.clone()),
+            ("payment", opt_payment.clone()),
+            ("resources", arr(cast_resource, 100)),
+        ],
+    );
+    let cast_face_down = variant(
+        "cast-face-down",
+        vec![
+            ("source", s()),
+            ("appearance", face_down_kind),
+            ("payment", opt_payment.clone()),
+        ],
+    );
+
     let priority_variants = vec![
         variant("pass", vec![]),
         variant("play-land", vec![("source", s())]),
+        variant(
+            "play-land-with-entry-color",
+            vec![("source", s()), ("color", mana_color)],
+        ),
+        variant(
+            "play-land-with-entry-reveal",
+            vec![("source", s()), ("reveal", opt_s())],
+        ),
         mana.clone(),
+        variant(
+            "activate-mana-with-cost-objects",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("objects", arr(s(), 100)),
+            ],
+        ),
+        variant(
+            "activate-mana-for-player",
+            vec![("source", s()), ("ability", s()), ("recipientSeatId", s())],
+        ),
+        variant(
+            "activate-mana-with-payment",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("payment", payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-hybrid-mana",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("payment", payment.clone()),
+                ("bundle", payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-mana-with-bundle",
+            vec![("source", s()), ("ability", s()), ("bundle", payment)],
+        ),
         cast_untargeted.clone(),
         cast_targeted.clone(),
+        cast_with_resources.clone(),
+        cast_face_down.clone(),
+        variant(
+            "turn-face-up",
+            vec![
+                ("source", s()),
+                ("ability", u16_int()),
+                ("payment", opt_payment.clone()),
+                ("selectedObjects", arr(s(), 100)),
+            ],
+        ),
+        variant(
+            "plot",
+            vec![("source", s()), ("payment", opt_payment.clone())],
+        ),
+        variant(
+            "foretell",
+            vec![("source", s()), ("payment", opt_payment.clone())],
+        ),
+        variant(
+            "suspend",
+            vec![("source", s()), ("payment", opt_payment.clone())],
+        ),
+        variant(
+            "cycle",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "ninjutsu",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("attacker", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "transmute",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant("discard-special-action", vec![("source", s())]),
         variant(
             "activate-ability",
             vec![
                 ("source", s()),
                 ("ability", s()),
-                ("target", target),
+                ("target", target.clone()),
                 ("payment", opt_payment.clone()),
             ],
         ),
         variant(
             "activate-untargeted-ability",
-            vec![("source", s()), ("ability", s()), ("payment", opt_payment)],
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("payment", opt_payment.clone()),
+            ],
         ),
+        variant(
+            "activate-with-creatures",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("creatures", arr(s(), 100)),
+            ],
+        ),
+        variant(
+            "activate-with-cost-objects",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("target", opt_target),
+                ("objects", arr(s(), 100)),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-emblem",
+            vec![
+                ("emblemIndex", u32_int()),
+                ("creature", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-permanent-targets",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("targets", arr(target.clone(), 100)),
+                ("slotTargets", arr(arr(target.clone(), 100), 32)),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-untargeted-x",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("chosenX", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-loyalty-x",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("target", target),
+                ("chosenX", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant(
+            "activate-modal-ability",
+            vec![
+                ("source", s()),
+                ("ability", s()),
+                ("modes", arr(cast_mode, 100)),
+                ("payment", opt_payment),
+            ],
+        ),
+        variant("concede", vec![]),
         variant(
             "cast-batch",
             vec![
-                ("mana", arr(mana, 8)),
-                ("cast", json!({ "anyOf": [cast_untargeted, cast_targeted] })),
+                ("mana", arr(mana, MAX_CAST_BATCH_TAPS as u64)),
+                (
+                    "cast",
+                    json!({
+                        "anyOf": [
+                            cast_untargeted,
+                            cast_targeted,
+                            cast_with_resources,
+                            cast_face_down
+                        ]
+                    }),
+                ),
             ],
         ),
     ];
+
     let action = match mode {
         SchemaMode::DecisionOnly => choose_variant,
+        SchemaMode::DecisionCounterRemoval => choose_with(choice_counter_removal),
+        SchemaMode::DecisionTriggerModes => choose_with(choice_trigger_modes),
+        SchemaMode::DecisionMadnessCast => {
+            choose_with(json!({ "anyOf": [choice_madness_cast, choice_decline] }))
+        }
+        SchemaMode::DecisionImpulseCast => {
+            choose_with(json!({ "anyOf": [choice_impulse_cast, choice_decline] }))
+        }
+        SchemaMode::DecisionCascadeCast => {
+            choose_with(json!({ "anyOf": [choice_cascade_cast, choice_decline] }))
+        }
+        SchemaMode::DecisionReboundCast => {
+            choose_with(json!({ "anyOf": [choice_rebound_cast, choice_decline] }))
+        }
+        SchemaMode::DecisionSuspendCast => {
+            choose_with(json!({ "anyOf": [choice_suspend_cast, choice_decline] }))
+        }
+        SchemaMode::DecisionLibrarySearch => choose_with(json!({
+            "anyOf": [
+                choice_objects,
+                choice_search_with_entry_colors,
+                choice_search_with_entry_choices
+            ]
+        })),
+        SchemaMode::DecisionSearchHandGraveyard => choose_with(choice_search_hand_graveyard),
+        SchemaMode::DecisionSearchToDestination => choose_with(choice_search_to_destination),
+        SchemaMode::DecisionScry => choose_with(choice_scry),
+        SchemaMode::DecisionSurveil => choose_with(choice_surveil),
+        SchemaMode::DecisionLibraryTop => {
+            choose_with(json!({ "anyOf": [choice_scry, choice_surveil] }))
+        }
         SchemaMode::DecisionOption => choose_with(choice_option),
         SchemaMode::DecisionObjects => choose_with(choice_objects),
         SchemaMode::DecisionOrdering => choose_with(choice_ordering),
         SchemaMode::DecisionNumber => choose_with(choice_number),
+        SchemaMode::DecisionTargetList => choose_with(choice_target_list),
         SchemaMode::DecisionTarget => choose_with(choice_target),
         SchemaMode::DecisionLegend => choose_with(choice_legend),
-        SchemaMode::DecisionPayment => {
+        SchemaMode::DecisionPaymentOptional => {
             choose_with(json!({ "anyOf": [choice_pay, choice_decline] }))
         }
-        SchemaMode::DecisionPrevention => choose_with(choice_prevention),
+        SchemaMode::DecisionPaymentMandatory => choose_with(choice_pay),
         SchemaMode::DecisionDistribution => choose_with(choice_distribution),
+        SchemaMode::DecisionAttackCost => choose_with(json!({
+            "anyOf": [
+                choice_pay_attack_cost,
+                choice_decline,
+                choice_redeclare_keeping_mana,
+                choice_redeclare_reversing_mana
+            ]
+        })),
         SchemaMode::DecisionAttackers => choose_with(choice_attackers),
         SchemaMode::DecisionBlockers => choose_with(choice_blockers),
         SchemaMode::DecisionCombatDamage => choose_with(choice_combat_damage),
+        SchemaMode::DecisionPrevention => choose_with(choice_prevention),
+        SchemaMode::DecisionPromptObjects => choose_with(choice_prompt(prompt_reply_objects)),
+        SchemaMode::DecisionPromptPlayers => choose_with(choice_prompt(prompt_reply_players)),
+        SchemaMode::DecisionPromptOptions => choose_with(choice_prompt(prompt_reply_options)),
+        SchemaMode::DecisionPromptNumber => choose_with(choice_prompt(prompt_reply_number)),
+        SchemaMode::DecisionPromptCardName => choose_with(choice_prompt(prompt_reply_card_name)),
+        SchemaMode::DecisionPromptPartition => choose_with(choice_prompt(prompt_reply_partition)),
+        SchemaMode::DecisionPromptDistribution => {
+            choose_with(choice_prompt(prompt_reply_distribution))
+        }
+        SchemaMode::DecisionPromptText => choose_with(choice_prompt(prompt_reply_text)),
         SchemaMode::PriorityOnly => json!({ "anyOf": priority_variants }),
         SchemaMode::All => {
             let mut all = priority_variants;
@@ -1460,5 +2205,743 @@ mod tests {
             let serialized = serde_json::to_value(&cmd.action).unwrap();
             assert_eq!(serialized["target"]["kind"], expected_kind);
         }
+    }
+
+    fn h(id: u128) -> crate::player_wire::PlayerHandle {
+        crate::player_wire::PlayerHandle::try_from(format!("n1.{}", Uuid::from_u128(id))).unwrap()
+    }
+
+    fn rc(n: &str) -> crate::player_wire::RulesCount {
+        crate::player_wire::RulesCount::try_from(n.to_owned()).unwrap()
+    }
+
+    fn ri(n: &str) -> crate::player_wire::RulesInteger {
+        crate::player_wire::RulesInteger::try_from(n.to_owned()).unwrap()
+    }
+
+    fn empty_snapshot(viewer: Uuid, opp: Uuid) -> PlayerSnapshot {
+        use crate::player_wire::{PlayerSeatView, RulesInteger};
+        let seat_view = |seat_id: Uuid| PlayerSeatView {
+            phased_out: vec![],
+            emblems: vec![],
+            monarch: false,
+            city_blessing: false,
+            speed: 0,
+            search_reveal: None,
+            search_reveals: vec![],
+            face_down_reveals: vec![],
+            cascade_reveals: vec![],
+            seat_id,
+            life: RulesInteger::from(20),
+            poison: rc("0"),
+            counters: vec![],
+            mana_pool: vec![],
+            restricted_mana: vec![],
+            mana_lots: vec![],
+            hand_count: rc("0"),
+            library_count: rc("40"),
+            eliminated: false,
+        };
+        PlayerSnapshot {
+            basis: sample_basis(),
+            through_event_sequence: 1_u64.into(),
+            viewer_seat_id: viewer,
+            turn: None,
+            players: vec![seat_view(viewer), seat_view(opp)],
+            zones: vec![],
+            visible_objects: vec![],
+            stack: vec![],
+            decisions: vec![],
+            cast_offers: None,
+        }
+    }
+
+    #[test]
+    fn handle_codec_roundtrips_nested_exotic_fields_and_preserves_free_text() {
+        let mut codec = HandleCodec::default();
+        let h_h1 = h(501);
+        let h_h2 = h(502);
+        let h_b1 = h(503);
+        let h_b2 = h(504);
+        let h_e1 = h(505);
+        let h_a1 = h(506);
+        let h_m1 = h(507);
+        let h_st1 = h(508);
+        let h_dec = h(509);
+        let seat_you = Uuid::from_u128(510);
+        let seat_opp = Uuid::from_u128(511);
+
+        assert_eq!(codec.alias(h_h1.as_str(), "h"), "h1");
+        assert_eq!(codec.alias(h_h2.as_str(), "h"), "h2");
+        assert_eq!(codec.alias(h_b1.as_str(), "b"), "b1");
+        assert_eq!(codec.alias(h_b2.as_str(), "b"), "b2");
+        assert_eq!(codec.alias(h_e1.as_str(), "e"), "e1");
+        assert_eq!(codec.alias(h_a1.as_str(), "a"), "a1");
+        assert_eq!(codec.alias(h_m1.as_str(), "m"), "m1");
+        assert_eq!(codec.alias(h_st1.as_str(), "st"), "st1");
+        assert_eq!(codec.alias(h_dec.as_str(), "d"), "d1");
+        codec.bind_exact(&seat_you.to_string(), "you");
+        codec.bind_exact(&seat_opp.to_string(), "opp");
+
+        // 1. CastWithResources with fixedTargets, permanentTargets, slotTargets
+        let cast_res = json!({
+            "action": {
+                "kind": "cast-with-resources",
+                "source": "h1",
+                "target": null,
+                "payment": null,
+                "resources": [{"kind": "convoke", "source": "b1", "color": "green"}],
+                "fixedTargets": ["opp", "e1"],
+                "permanentTargets": ["b2"],
+                "slotTargets": [["e1"], ["opp", "st1"]]
+            },
+            "delegate_pass": false, "wake": [], "max_skips": 0
+        })
+        .to_string();
+        let exp = codec.expand_reply(&cast_res, &sample_basis()).unwrap();
+        let AiActionPlan::Single(cmd) = exp.plan else {
+            panic!("expected single");
+        };
+        let PlayerAction::CastWithResources {
+            fixed_targets,
+            permanent_targets,
+            slot_targets,
+            ..
+        } = cmd.action
+        else {
+            panic!("expected CastWithResources");
+        };
+        assert_eq!(fixed_targets.len(), 2);
+        assert_eq!(permanent_targets.len(), 1);
+        assert_eq!(slot_targets.len(), 2);
+        assert_eq!(slot_targets[1].len(), 2);
+
+        // 2. ActivateWithCreatures (creatures), TurnFaceUp (selectedObjects), ActivateManaForPlayer (recipientSeatId)
+        for reply_val in [
+            json!({
+                "kind": "activate-with-creatures",
+                "source": "b1", "ability": "a1", "creatures": ["b1", "b2"]
+            }),
+            json!({
+                "kind": "turn-face-up",
+                "source": "b1", "ability": 0, "payment": null, "selectedObjects": ["h1", "h2"]
+            }),
+            json!({
+                "kind": "activate-mana-for-player",
+                "source": "b1", "ability": "m1", "recipientSeatId": "opp"
+            }),
+            json!({
+                "kind": "play-land-with-entry-reveal",
+                "source": "h1", "reveal": "h2"
+            }),
+            json!({
+                "kind": "choose", "decision": "d1",
+                "response": { "kind": "scry", "top": ["h1"], "bottom": ["h2"] }
+            }),
+            json!({
+                "kind": "choose", "decision": "d1",
+                "response": { "kind": "surveil", "top": ["h1"], "graveyard": ["h2"] }
+            }),
+            json!({
+                "kind": "choose", "decision": "d1",
+                "response": {
+                    "kind": "prompt-choice",
+                    "reply": { "kind": "distribution", "allocations": [["b1", 2], ["b2", 1]] }
+                }
+            }),
+            json!({
+                "kind": "choose", "decision": "d1",
+                "response": {
+                    "kind": "prompt-choice",
+                    "reply": { "kind": "partition", "piles": [["h1"], ["h2"]] }
+                }
+            }),
+            json!({
+                "kind": "choose", "decision": "d1",
+                "response": {
+                    "kind": "attackers",
+                    "assignments": [{ "band": null, "attacker": "b1", "defender": "opp" }]
+                }
+            }),
+        ] {
+            let envelope = json!({
+                "action": reply_val,
+                "delegate_pass": false, "wake": [], "max_skips": 0
+            })
+            .to_string();
+            let expanded = codec.expand_reply(&envelope, &sample_basis()).unwrap();
+            let AiActionPlan::Single(cmd) = expanded.plan else {
+                panic!("expected single");
+            };
+            // Round-trip back to short handles via rewrite_value_to_short
+            let native_val = serde_json::to_value(&cmd.action).unwrap();
+            assert!(
+                !serde_json::to_string(&native_val)
+                    .unwrap()
+                    .contains("\"h1\"")
+            );
+            let short_again = codec.rewrite_value_to_short(&native_val);
+            assert!(!serde_json::to_string(&short_again).unwrap().contains("n1."));
+        }
+
+        // 3. Free-text fields (card-name `name`, text `value`, and `note`) MUST NOT be corrupted
+        // even when their string content equals a registered short handle like "h1" or "opp"!
+        let card_name_reply = json!({
+            "action": {
+                "kind": "choose", "decision": "d1",
+                "response": {
+                    "kind": "prompt-choice",
+                    "reply": { "kind": "card-name", "name": "h1" }
+                }
+            },
+            "delegate_pass": false, "wake": [], "max_skips": 0
+        })
+        .to_string();
+        let exp_cn = codec
+            .expand_reply(&card_name_reply, &sample_basis())
+            .unwrap();
+        let AiActionPlan::Single(cmd_cn) = exp_cn.plan else {
+            panic!("expected single");
+        };
+        let PlayerAction::Choose {
+            response:
+                crate::player_wire::PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::CardName { name },
+                },
+            ..
+        } = cmd_cn.action
+        else {
+            panic!("expected CardName");
+        };
+        assert_eq!(name, "h1", "card-name free text must not be expanded");
+
+        let text_reply = json!({
+            "action": {
+                "kind": "choose", "decision": "d1",
+                "response": {
+                    "kind": "prompt-choice",
+                    "reply": { "kind": "text", "value": "opp" }
+                }
+            },
+            "delegate_pass": false, "wake": [], "max_skips": 0
+        })
+        .to_string();
+        let exp_txt = codec.expand_reply(&text_reply, &sample_basis()).unwrap();
+        let AiActionPlan::Single(cmd_txt) = exp_txt.plan else {
+            panic!("expected single");
+        };
+        let PlayerAction::Choose {
+            response:
+                crate::player_wire::PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ..
+        } = cmd_txt.action
+        else {
+            panic!("expected Text");
+        };
+        assert_eq!(value, "opp", "text free text must not be expanded");
+
+        let note_val = json!({ "note": "b1", "source": "b1" });
+        let expanded_note = codec.expand_value_to_native(&note_val, None).unwrap();
+        assert_eq!(expanded_note["note"], "b1");
+        assert_eq!(expanded_note["source"], h_b1.as_str());
+    }
+
+    #[test]
+    fn compact_schema_covers_all_34_actions_and_all_31_choices() {
+        let all_schema = compact_reply_json_schema();
+        let action_variants = all_schema["properties"]["action"]["anyOf"]
+            .as_array()
+            .expect("action anyOf");
+        let action_kinds: BTreeSet<&str> = action_variants
+            .iter()
+            .filter_map(|v| v["properties"]["kind"]["enum"][0].as_str())
+            .collect();
+        let expected_actions = [
+            "cast-face-down",
+            "turn-face-up",
+            "cast-with-resources",
+            "plot",
+            "foretell",
+            "suspend",
+            "cast-untargeted",
+            "cast-targeted",
+            "activate-with-creatures",
+            "activate-with-cost-objects",
+            "activate-untargeted-ability",
+            "cycle",
+            "ninjutsu",
+            "transmute",
+            "activate-emblem",
+            "activate-permanent-targets",
+            "activate-untargeted-x",
+            "activate-loyalty-x",
+            "activate-ability",
+            "activate-modal-ability",
+            "activate-mana",
+            "activate-mana-with-cost-objects",
+            "activate-mana-for-player",
+            "activate-mana-with-payment",
+            "activate-hybrid-mana",
+            "activate-mana-with-bundle",
+            "play-land",
+            "play-land-with-entry-color",
+            "play-land-with-entry-reveal",
+            "discard-special-action",
+            "pass",
+            "choose",
+            "concede",
+            "cast-batch",
+        ];
+        assert_eq!(expected_actions.len(), 34);
+        for k in expected_actions {
+            assert!(
+                action_kinds.contains(k),
+                "missing action kind in schema: {k}"
+            );
+        }
+        assert_eq!(action_kinds.len(), 34);
+
+        let dec_schema = compact_decision_reply_schema();
+        let choice_variants = dec_schema["properties"]["action"]["properties"]["response"]["anyOf"]
+            .as_array()
+            .expect("choice anyOf");
+        let choice_kinds: BTreeSet<&str> = choice_variants
+            .iter()
+            .filter_map(|v| v["properties"]["kind"]["enum"][0].as_str())
+            .collect();
+        let expected_choices = [
+            "counter-removal",
+            "trigger-modes",
+            "madness-cast",
+            "impulse-cast",
+            "cascade-cast",
+            "rebound-cast",
+            "suspend-cast",
+            "option",
+            "objects",
+            "search-with-entry-colors",
+            "search-with-entry-choices",
+            "search-hand-graveyard",
+            "search-to-destination",
+            "scry",
+            "surveil",
+            "ordering",
+            "number",
+            "prompt-choice",
+            "target-list",
+            "target",
+            "legend",
+            "pay-attack-cost",
+            "pay",
+            "redeclare-keeping-mana",
+            "redeclare-reversing-mana",
+            "decline",
+            "prevention",
+            "distribution",
+            "attackers",
+            "blockers",
+            "combat-damage",
+        ];
+        assert_eq!(expected_choices.len(), 31);
+        for k in expected_choices {
+            assert!(
+                choice_kinds.contains(k),
+                "missing choice kind in schema: {k}"
+            );
+        }
+        assert_eq!(choice_kinds.len(), 31);
+    }
+
+    #[test]
+    fn compact_reply_schema_for_snapshot_locks_every_domain_and_prompt_subdomain() {
+        use crate::player_wire::{
+            DecisionVisibility, LegendDomain, PlayerCounterKind, PlayerCounterQuantity,
+            PlayerDecision, PlayerOption, PlayerPromptCategory, PlayerTarget,
+        };
+        let viewer = Uuid::from_u128(601);
+        let opp = Uuid::from_u128(602);
+        let opt = PlayerOption {
+            handle: h(610),
+            label: "Opt 1".into(),
+        };
+        let seat_target = PlayerTarget::Seat { seat_id: opp };
+
+        let cases: Vec<(DecisionKind, PlayerDomain, &str)> = vec![
+            (
+                DecisionKind::OptionalEffect,
+                PlayerDomain::SplitCast {
+                    left: None,
+                    right: Box::new(PlayerDomain::CascadeCast {
+                        allows_x: false,
+                        spell: h(611),
+                        target_required: false,
+                        targets: vec![],
+                    }),
+                },
+                "cascade-cast",
+            ),
+            (
+                DecisionKind::OptionalEffect,
+                PlayerDomain::AdventureCast {
+                    normal: None,
+                    adventure: Box::new(PlayerDomain::ImpulseCast {
+                        spell: h(611),
+                        hybrid_symbols: vec![],
+                        allows_x: false,
+                        allows_alternative: false,
+                        alternative_targetless: false,
+                        alternative_price: None,
+                        modes: None,
+                        permanent_targets: None,
+                        fixed_targets: None,
+                        target_slots: None,
+                        generic: rc("0"),
+                        required: vec![],
+                        target_required: false,
+                        targets: vec![],
+                    }),
+                },
+                "impulse-cast",
+            ),
+            (
+                DecisionKind::CounterRemoval,
+                PlayerDomain::CounterRemoval {
+                    permanent: h(611),
+                    maximum: 1,
+                    available: vec![PlayerCounterQuantity {
+                        kind: PlayerCounterKind::PlusOne,
+                        count: 1,
+                    }],
+                },
+                "counter-removal",
+            ),
+            (
+                DecisionKind::Modes,
+                PlayerDomain::TriggerModes {
+                    minimum: 0,
+                    maximum: 0,
+                    distinct_targets: false,
+                    allow_repeat: false,
+                    modes: vec![],
+                },
+                "trigger-modes",
+            ),
+            (
+                DecisionKind::OptionalEffect,
+                PlayerDomain::MadnessCast {
+                    allows_x: false,
+                    spell: h(611),
+                    generic: rc("0"),
+                    required: vec![],
+                    target_required: false,
+                    targets: vec![],
+                },
+                "madness-cast",
+            ),
+            (
+                DecisionKind::OptionalEffect,
+                PlayerDomain::ReboundCast {
+                    allows_x: false,
+                    spell: h(611),
+                    target_required: false,
+                    targets: vec![],
+                },
+                "rebound-cast",
+            ),
+            (
+                DecisionKind::OptionalEffect,
+                PlayerDomain::SuspendedCast {
+                    allows_x: false,
+                    spell: h(611),
+                    target_required: false,
+                    targets: vec![],
+                },
+                "suspend-cast",
+            ),
+            (
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::HandGraveyard,
+                    maximum: None,
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: false,
+                    inspected: vec![],
+                    eligible: vec![],
+                },
+                "search-hand-graveyard",
+            ),
+            (
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::BattlefieldOrHand,
+                    maximum: None,
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: false,
+                    inspected: vec![],
+                    eligible: vec![],
+                },
+                "search-to-destination",
+            ),
+            (
+                DecisionKind::Scry,
+                PlayerDomain::LibraryTop {
+                    inspected: vec![opt.clone()],
+                },
+                "scry",
+            ),
+            (
+                DecisionKind::Surveil,
+                PlayerDomain::LibraryTop {
+                    inspected: vec![opt.clone()],
+                },
+                "surveil",
+            ),
+            (
+                DecisionKind::Mulligan,
+                PlayerDomain::Options {
+                    options: vec![opt.clone()],
+                    query: None,
+                },
+                "option",
+            ),
+            (
+                DecisionKind::Discard,
+                PlayerDomain::Objects {
+                    prior_votes: vec![],
+                    prior_choices: vec![],
+                    objects: vec![h(611)],
+                    minimum: rc("1"),
+                    maximum: rc("1"),
+                },
+                "objects",
+            ),
+            (
+                DecisionKind::OrderTriggers,
+                PlayerDomain::Ordering {
+                    objects: vec![h(610)],
+                    labels: vec![opt.clone()],
+                },
+                "ordering",
+            ),
+            (
+                DecisionKind::Number,
+                PlayerDomain::Number {
+                    minimum: ri("0"),
+                    maximum: ri("5"),
+                    mana_split: None,
+                },
+                "number",
+            ),
+            (
+                DecisionKind::Proliferate,
+                PlayerDomain::TargetList {
+                    targets: vec![seat_target.clone()],
+                    minimum: rc("0"),
+                    maximum: rc("1"),
+                    secondary_targets: vec![],
+                    target_slots: None,
+                },
+                "target-list",
+            ),
+            (
+                DecisionKind::TriggerTarget,
+                PlayerDomain::Targets {
+                    targets: vec![seat_target.clone()],
+                },
+                "target",
+            ),
+            (
+                DecisionKind::KeepLegend,
+                PlayerDomain::Legend {
+                    conflicts: vec![LegendDomain {
+                        conflict: h(612),
+                        objects: vec![h(611)],
+                    }],
+                },
+                "legend",
+            ),
+            (
+                DecisionKind::ResolutionPayment,
+                PlayerDomain::Payment {
+                    minimum_spend: vec![],
+                    maximum_spend: vec![],
+                    total: rc("0"),
+                    allow_decline: true,
+                    up_to: false,
+                },
+                "pay",
+            ),
+            (
+                DecisionKind::Distribution,
+                PlayerDomain::Distribution {
+                    targets: vec![seat_target],
+                    required: rc("1"),
+                    minimum_per_target: rc("1"),
+                },
+                "distribution",
+            ),
+            (
+                DecisionKind::DeclareAttackers,
+                PlayerDomain::AttackCost {
+                    generic: rc("2"),
+                    white_phyrexian: rc("0"),
+                    activations: vec![],
+                },
+                "pay-attack-cost",
+            ),
+            (
+                DecisionKind::DeclareAttackers,
+                PlayerDomain::Attackers {
+                    capped_defenders: vec![],
+                    prices: vec![],
+                    single_attacker: false,
+                    choices: vec![],
+                    required: vec![],
+                },
+                "attackers",
+            ),
+            (
+                DecisionKind::DeclareBlockers,
+                PlayerDomain::Blockers {
+                    defending_seat_id: None,
+                    single_blocker: false,
+                    choices: vec![],
+                    required: vec![],
+                    minimum_if_blocked: vec![],
+                },
+                "blockers",
+            ),
+            (
+                DecisionKind::AssignCombatDamage,
+                PlayerDomain::CombatDamage { sources: vec![] },
+                "combat-damage",
+            ),
+            (
+                DecisionKind::AllocatePrevention,
+                PlayerDomain::Prevention {
+                    attempts: vec![],
+                    required: rc("0"),
+                },
+                "prevention",
+            ),
+            (
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::CardName { nonland_only: true },
+                },
+                "card-name",
+            ),
+            (
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::TabletopHonorSystem,
+                    prompt: PlayerPromptDomain::Text {
+                        prompt: "Say something".into(),
+                    },
+                },
+                "text",
+            ),
+            (
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::Generic,
+                    prompt: PlayerPromptDomain::Distribute {
+                        candidates: vec![h(611)],
+                        total: 2,
+                    },
+                },
+                "distribution",
+            ),
+            (
+                DecisionKind::PromptChoice,
+                PlayerDomain::PromptChoice {
+                    category: PlayerPromptCategory::PileSplit,
+                    prompt: PlayerPromptDomain::Partition {
+                        candidates: vec![h(611), h(612)],
+                        pile_count: 2,
+                        min_per_pile: 0,
+                    },
+                },
+                "partition",
+            ),
+        ];
+
+        for (kind, domain, expected_token) in cases {
+            let mut snap = empty_snapshot(viewer, opp);
+            snap.decisions.push(PlayerDecision {
+                decision: h(699),
+                subject_label: None,
+                basis: sample_basis(),
+                responding_seat_ids: vec![viewer],
+                visibility: DecisionVisibility::RespondingSeat,
+                kind,
+                domain,
+                deadline_at: None,
+            });
+            let schema = compact_reply_schema_for_snapshot(&snap);
+            let serialized = serde_json::to_string(&schema).unwrap();
+            assert!(
+                serialized.contains(&format!("\"{expected_token}\"")),
+                "expected schema to contain {expected_token} for {kind:?}, got {serialized}"
+            );
+        }
+    }
+
+    #[test]
+    fn compact_prompt_surfaces_special_actions_and_non_hand_spells() {
+        let viewer = Uuid::from_u128(701);
+        let opp = Uuid::from_u128(702);
+        let snap = empty_snapshot(viewer, opp);
+        let gy_spell = h(710);
+        let foretell_card = h(711);
+        let aff = PriorityAffordances {
+            castable_spells: vec![crate::ai_runtime::affordances::CastableSpell {
+                source: gy_spell.clone(),
+                zone: PlayerZoneKind::Graveyard,
+                untargeted: true,
+                legal_targets: vec![],
+                cost_text: "{2}{R}".into(),
+                pay_sources: vec![],
+                payment: None,
+                sample_action: Some(PlayerAction::CastWithResources {
+                    adventure: false,
+                    face: None,
+                    hybrid_choices: vec![],
+                    fixed_targets: vec![],
+                    permanent_targets: vec![],
+                    slot_targets: vec![],
+                    target_division: vec![],
+                    chosen_x: None,
+                    modes: vec![],
+                    use_alternative: false,
+                    additional: vec![],
+                    source: gy_spell,
+                    target: None,
+                    payment: None,
+                    resources: vec![],
+                }),
+            }],
+            special_actions: vec![PlayerAction::Foretell {
+                source: foretell_card,
+                payment: None,
+            }],
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        let (prompt, _codec) = compact_prompt_with_knowledge(&snap, &aff, None, &[], None).unwrap();
+        assert!(!prompt.contains("n1."), "raw handle leaked");
+        assert!(prompt.contains("\"can_special_actions\""));
+        assert!(prompt.contains("\"kind\":\"foretell\""));
+        assert!(prompt.contains("\"zone\":\"graveyard\""));
+        assert!(prompt.contains("\"sample_action\""));
     }
 }

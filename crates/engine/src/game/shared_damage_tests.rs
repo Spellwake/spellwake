@@ -23,6 +23,7 @@ fn n04_simultaneous_noncombat_player_losses_are_a_draw_after_shared_root_checks(
         },
         execution: Box::new(execution),
         search_reveal: None,
+        pending_turn_draw_queue: None,
         cascade_reveals: Vec::new(),
         face_down_reveals: Vec::new(),
         library_reveals: Vec::new(),

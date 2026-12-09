@@ -2,10 +2,18 @@ import type {
   PlayerCommand,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
+import type { DevMatchControls } from "./dev-scenarios";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
+
+export type SeatBadgeDisplay = {
+  portrait: Portrait | null;
+  sealId: PortraitSealId;
+};
 
 export type MatchActionCommand = PlayerCommand["action"];
 
@@ -90,6 +98,8 @@ export type MatchSource =
       gameId: string;
       snapshot: PlayerSnapshot;
       seatNames: ReadonlyMap<string, string>;
+      /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       artByPrintingId: ReadonlyMap<string, string>;
       /** Rendered 300-DPI card face blob URLs for revealed Open Play custom cards, keyed by revision ID. */
       customFaceByRevisionId?: ReadonlyMap<string, string>;
@@ -116,6 +126,8 @@ export type MatchSource =
         messages: readonly MatchChatEntry[];
         send: ((body: string) => Promise<boolean>) | null;
       };
+      /** Non-prod DEV scenario/deck seeder controls (absent in production builds). */
+      devControls?: DevMatchControls | undefined;
       onLeave: () => void;
     };
 

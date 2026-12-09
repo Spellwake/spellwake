@@ -1,183 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
-import type {
-  CustomCardCompileInput,
-  CustomCardFaceRules,
-  VisionImportResult,
-} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useOwnProfile } from "../../data/account";
+import { ownerBearer } from "../../data/account";
 import {
-  INITIAL_DEMO_CUSTOM_CARDS,
-  demoCompileCard,
-  demoStandardizeFaces,
-  type DemoVaultCard,
-} from "../../data/demo-custom-cards";
-import {
-  CustomCardsStudioPage,
-  type CustomCardsStudioSource,
-} from "./CustomCardsStudioPage";
+  friendlyErrorMessage,
+  friendlyFailMessage,
+} from "../../lib/friendly-errors";
+import { CustomCardBuilderPage } from "./CustomCardBuilderPage";
+import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
+import type { CustomCardsStudioSource } from "./custom-cards-types";
 
-const useIsPreview = (): boolean => useAccount().state.status === "unconfigured";
-
-function PreviewStudio(): ReactElement {
-  const [searchParams] = useSearchParams();
-  const [cards, setCards] = useState<DemoVaultCard[]>(() => INITIAL_DEMO_CUSTOM_CARDS);
-  const isPatron = searchParams.get("patron") === "1";
-
-  const source = useMemo<CustomCardsStudioSource>(
-    () => ({
-      mode: "preview",
-      apiOrigin: "",
-      bearer: null,
-      isPatron,
-      cards,
-      activeCount: cards.filter((c) => c.archivedAt === null).length,
-      activeLimit: 250,
-      isLoading: false,
-      compile: async (input: CustomCardCompileInput) => demoCompileCard(input),
-      standardize: async (faces: CustomCardFaceRules[]) => demoStandardizeFaces(faces),
-      saveCard: async (input) => {
-        const compiled = demoCompileCard({
-          layout: input.layout,
-          rarity: input.rarity,
-          faces: input.faces,
-        });
-        const cardId = input.cardId ?? crypto.randomUUID();
-        const revisionId = crypto.randomUUID();
-        const now = new Date().toISOString();
-        const frontName = input.faces[0]?.name ?? "Untitled Card";
-        const backName = input.faces[1]?.name ?? "";
-        const nextName =
-          input.faces.length === 2
-            ? `${frontName} // ${backName}`
-            : frontName;
-
-        setCards((prev) => {
-          const existing = prev.find((c) => c.id === cardId);
-          const nextRevNum = existing
-            ? String(Number(existing.currentRevision.revisionNumber) + 1)
-            : "1";
-          const demoArtUrls: Partial<Record<0 | 1, string>> = {
-            ...(existing?.demoArtUrls ?? {}),
-          };
-          for (const a of input.art) {
-            if (a.artBase64 && a.mimeType) {
-              demoArtUrls[a.faceIndex as 0 | 1] =
-                `data:${a.mimeType};base64,${a.artBase64}`;
-            }
-          }
-          const updated: DemoVaultCard = {
-            id: cardId,
-            archivedAt: existing?.archivedAt ?? null,
-            createdAt: existing?.createdAt ?? now,
-            updatedAt: now,
-            demoArtUrls,
-            currentRevision: {
-              revisionId,
-              customCardId: cardId,
-              revisionNumber: nextRevNum,
-              rulesSha256: compiled.rulesSha256,
-              name: nextName,
-              layout: input.layout,
-              rarity: input.rarity,
-              faces: input.faces,
-              visualFrameAccents: input.visualFrameAccents,
-              flavorTexts: input.flavorTexts,
-              collectorNote: input.collectorNote,
-              stage1Parsed: compiled.stage1Parsed,
-              stage2Playable: compiled.stage2Playable,
-              compilerRevision: compiled.compilerRevision,
-              createdAt: now,
-              art: input.art.map((a) => ({
-                faceIndex: a.faceIndex,
-                mimeType: a.mimeType ?? "image/webp",
-                artSha256:
-                  "0000000000000000000000000000000000000000000000000000000000000001",
-                hasArt: true,
-                cropX: a.cropX,
-                cropY: a.cropY,
-                zoom: a.zoom,
-                artist: a.artist ?? null,
-              })),
-            },
-          };
-          return existing
-            ? prev.map((c) => (c.id === cardId ? updated : c))
-            : [updated, ...prev];
-        });
-
-        return { ok: true, cardId, revisionId, compile: compiled };
-      },
-      archiveCard: async (cardId, archived) => {
-        setCards((prev) =>
-          prev.map((c) =>
-            c.id === cardId
-              ? { ...c, archivedAt: archived ? new Date().toISOString() : null }
-              : c,
-          ),
-        );
-        return true;
-      },
-      deleteCard: async (cardId) => {
-        setCards((prev) => prev.filter((c) => c.id !== cardId));
-        return "deleted";
-      },
-      importVision: async ({ fileName }): Promise<VisionImportResult> => {
-        await new Promise((r) => window.setTimeout(r, 700));
-        const faces: CustomCardFaceRules[] = [
-          {
-            name: "Stormwing Griffin",
-            manaCost: "{2}{W}{U}",
-            typeLine: "Creature \u2014 Griffin",
-            oracleText:
-              "Flying, vigilance\nWhen Stormwing Griffin enters, scry 2.",
-            power: "3",
-            toughness: "3",
-            loyalty: null,
-            defense: null,
-            colorIndicator: null,
-          },
-        ];
-        const standardized = demoStandardizeFaces(faces);
-        const compiled = demoCompileCard({
-          layout: "normal",
-          rarity: "rare",
-          faces: standardized.faces,
-        });
-        return {
-          cards: [
-            {
-              layout: "normal",
-              rarity: "rare",
-              faces: standardized.faces,
-              flavorTexts: ["Born where the gale meets the spire."],
-              collectorNote: null,
-              artist: "Imported via Preview OCR",
-              artCropBox: { x: 0.08, y: 0.11, width: 0.84, height: 0.44 },
-              standardized,
-              compiled,
-            },
-          ],
-          warnings: [`Preview Vision OCR parsed ${fileName} locally.`],
-        };
-      },
-      quickTest: async () => ({
-        ok: true,
-        roomId: "preview-quick-test",
-      }),
-    }),
-    [cards, isPatron],
-  );
-
-  return <CustomCardsStudioPage source={source} />;
-}
-
-function AccountStudio(): ReactElement {
+function useCustomCardsSource(): CustomCardsStudioSource {
   const { state, services } = useAccount();
   const queries = useQueryClient();
-  const profile = useOwnProfile();
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
 
@@ -230,7 +66,6 @@ function AccountStudio(): ReactElement {
       mode: "connected",
       apiOrigin: services?.api.origin ?? "",
       bearer,
-      isPatron: profile.data?.supporter ?? false,
       cards: vaultQuery.data?.items ?? [],
       activeCount: vaultQuery.data?.activeCount ?? 0,
       activeLimit: vaultQuery.data?.activeLimit ?? 250,
@@ -244,17 +79,51 @@ function AccountStudio(): ReactElement {
           return null;
         }
       },
-      standardize: async (faces) => {
-        if (!services) return null;
+      standardize: async (input) => {
+        if (!services) {
+          return {
+            ok: false,
+            message: "Spellwake is unavailable right now. Try again in a moment.",
+          };
+        }
         try {
-          const res = await services.api.standardizeCustomCard(await getToken(), faces);
-          return res.status === "success" ? res.data : null;
+          const res = await services.api.standardizeCustomCard(
+            await getToken(),
+            input,
+          );
+          if (res.status === "success") {
+            return { ok: true, data: res.data };
+          }
+          if (res.status === "fail" && res.data.rate === "limited") {
+            return {
+              ok: false,
+              message: "Too many phrasing requests. Try again in a moment.",
+            };
+          }
+          return {
+            ok: false,
+            message:
+              res.status === "error"
+                ? friendlyErrorMessage(
+                    res.message,
+                    "Couldn’t rewrite phrasing right now.",
+                  )
+                : "Couldn’t rewrite phrasing right now.",
+          };
         } catch {
-          return null;
+          return {
+            ok: false,
+            message: "Card phrasing assistant isn’t available right now.",
+          };
         }
       },
       saveCard: async (input) => {
-        if (!services) return { ok: false, message: "Application API unavailable." };
+        if (!services) {
+          return {
+            ok: false,
+            message: "Spellwake is unavailable right now. Try again in a moment.",
+          };
+        }
         try {
           const token = await getToken();
           const req = {
@@ -267,6 +136,7 @@ function AccountStudio(): ReactElement {
             flavorTexts: input.flavorTexts,
             collectorNote: input.collectorNote,
             art: input.art,
+            ...(input.setPlugin ? { setPlugin: input.setPlugin } : {}),
           };
           const res = input.cardId
             ? await services.api.saveCustomCardRevision(token, input.cardId, req)
@@ -282,11 +152,14 @@ function AccountStudio(): ReactElement {
           }
           const msg =
             res.status === "fail"
-              ? Object.values(res.data)[0] ?? "Could not save custom card."
-              : res.message;
+              ? friendlyFailMessage(res.data, "Couldn’t save custom card.")
+              : friendlyErrorMessage(res.message, "Couldn’t save custom card.");
           return { ok: false, message: msg };
         } catch {
-          return { ok: false, message: "Could not reach Spellwake to save this card." };
+          return {
+            ok: false,
+            message: "Couldn’t connect. Check your connection and try again.",
+          };
         }
       },
       archiveCard: async (cardId, archived) => {
@@ -323,42 +196,65 @@ function AccountStudio(): ReactElement {
         }
       },
       importVision: async ({ sourceKind, imageDataUrl }) => {
-        if (!services) return null;
+        if (!services) {
+          return { ok: false, message: "Sign in to scan a card image." };
+        }
         try {
           const res = await services.api.importCustomCardVision(await getToken(), {
             sourceKind,
             imageDataUrl,
           });
-          return res.status === "success" ? res.data : null;
-        } catch {
-          return null;
-        }
-      },
-      quickTest: async (revisionId, aiPlaysCustomCard) => {
-        if (!services) return { ok: false, message: "Application API unavailable." };
-        try {
-          const res = await services.api.quickTestCustomCard(await getToken(), {
-            requestId: crypto.randomUUID(),
-            customCardRevisionId: revisionId,
-            aiPlaysCustomCard,
-          });
           if (res.status === "success") {
-            return { ok: true, roomId: res.data.roomId };
+            return { ok: true, data: res.data };
           }
-          const msg =
-            res.status === "fail"
-              ? Object.values(res.data)[0] ?? "Could not start Quick Test."
-              : res.message;
-          return { ok: false, message: msg };
-        } catch {
-          return { ok: false, message: "Could not start Quick Test room." };
+          if (res.status === "fail") {
+            const firstKey = Object.keys(res.data)[0];
+            const reason = firstKey ? res.data[firstKey] : undefined;
+            if (firstKey === "rate" || reason === "limited") {
+              return {
+                ok: false,
+                message: "Too many imports right now. Wait a moment and try again.",
+              };
+            }
+            if (reason === "could_not_extract_card") {
+              return {
+                ok: false,
+                message:
+                  "Couldn’t read card fields from this image. Try a sharper crop or enter the card manually.",
+              };
+            }
+            if (firstKey === "image") {
+              return {
+                ok: false,
+                message: "This image format or size isn’t supported.",
+              };
+            }
+            return {
+              ok: false,
+              message: "Couldn’t import this image. Try again or enter the card manually.",
+            };
+          }
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              res.message,
+              "Card scanning is unavailable right now.",
+            ),
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              err instanceof Error ? err.message : null,
+              "Card scanning is unavailable right now.",
+            ),
+          };
         }
       },
     }),
     [
       services,
       bearer,
-      profile.data?.supporter,
       vaultQuery.data,
       vaultQuery.isLoading,
       getToken,
@@ -366,9 +262,29 @@ function AccountStudio(): ReactElement {
     ],
   );
 
-  return <CustomCardsStudioPage source={source} />;
+  return source;
 }
 
 export function CustomCardsStudioRoute(): ReactElement {
-  return useIsPreview() ? <PreviewStudio /> : <AccountStudio />;
+  const source = useCustomCardsSource();
+  return <CustomCardsGalleryPage source={source} />;
+}
+
+export function CustomCardBuilderRoute(): ReactElement {
+  const { cardId } = useParams<{ cardId?: string }>();
+  const source = useCustomCardsSource();
+  const existingCard = useMemo(
+    () =>
+      cardId && cardId !== "new"
+        ? (source.cards.find((c) => c.id === cardId) ?? null)
+        : null,
+    [cardId, source.cards],
+  );
+  return (
+    <CustomCardBuilderPage
+      key={existingCard?.id ?? cardId ?? "new"}
+      source={source}
+      existingCard={existingCard}
+    />
+  );
 }

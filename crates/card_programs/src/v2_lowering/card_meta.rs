@@ -20,8 +20,8 @@ use spellwake_engine::{
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     program::{
         ArtifactSubtype, BodyTarget, CardType, EnchantmentSubtype, ExecutableBody,
-        PermanentDefinition, PlaneswalkerSubtype, Program, ProgramKind, SpellDefinition,
-        SpellSubtype, Supertype,
+        PermanentDefinition, PlanarSubtype, PlaneswalkerSubtype, Program, ProgramKind,
+        SpellDefinition, SpellSubtype, Supertype, SupplementalSubtype,
     },
 };
 
@@ -31,6 +31,9 @@ use crate::v2_lowering::error::{LowerResult, LoweringError};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct FaceMetaOptions {
     pub printed_loyalty: Option<u16>,
+    pub loyalty_is_x: bool,
+    pub loyalty_is_star: bool,
+    pub allow_missing_loyalty: bool,
     pub printed_defense: Option<u16>,
     pub color_indicator: Option<Vec<String>>,
     pub allow_empty_mana_cost: bool,
@@ -47,6 +50,8 @@ pub(crate) struct ParsedTypeLine {
     pub enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
     pub spell_subtypes: BTreeSet<SpellSubtype>,
     pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
+    pub planar_subtypes: BTreeSet<PlanarSubtype>,
+    pub supplemental_subtypes: BTreeSet<SupplementalSubtype>,
     pub is_aura: bool,
     pub is_equipment: bool,
     pub is_fortification: bool,
@@ -74,42 +79,43 @@ pub(crate) fn build_base_program(
 
     let types = parse_type_line(type_line, vocab)?;
     let is_spell = (types.card_types.contains(&CardType::Instant)
-        || types.card_types.contains(&CardType::Sorcery))
+        || types.card_types.contains(&CardType::Sorcery)
+        || types.card_types.contains(&CardType::Event))
         && !types.card_types.iter().any(|t| t.is_permanent());
-    let is_land = types.card_types.contains(&CardType::Land);
     let is_creature = types.card_types.contains(&CardType::Creature);
     let is_planeswalker = types.card_types.contains(&CardType::Planeswalker);
     let is_battle = types.card_types.contains(&CardType::Battle);
 
-    if is_planeswalker && opts.printed_loyalty.is_none() {
+    if is_planeswalker
+        && opts.printed_loyalty.is_none()
+        && !opts.loyalty_is_x
+        && !opts.loyalty_is_star
+        && !opts.allow_missing_loyalty
+    {
         return Err(LoweringError::InvalidMetadata("v2:meta:missing-loyalty"));
     }
     if is_battle && (!types.is_siege || opts.printed_defense.is_none()) {
         return Err(LoweringError::InvalidMetadata("v2:meta:unsupported-battle"));
     }
 
-    let (casting_cost, x_symbols, hybrid_symbols, snow_mana_count) = if is_land {
-        if face
-            .mana_cost
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
-        {
-            return Err(LoweringError::InvalidMetadata(
-                "v2:meta:land-with-mana-cost",
-            ));
-        }
-        (None, 0u8, Vec::new(), 0u8)
-    } else {
+    let (casting_cost, x_symbols, y_symbols, z_symbols, hybrid_symbols, extra_mana_costs) = {
         let raw_cost = face.mana_cost.as_deref().unwrap_or("").trim();
         if raw_cost.is_empty() {
-            // CR 118.6: Non-land faces with no printed mana cost (e.g. Suspend spells, transform
-            // back faces, flip backs) are legal with `casting_cost: None` or
+            // CR 118.6: Lands and non-land faces with no printed mana cost (e.g. Suspend spells,
+            // transform back faces, flip backs) are legal with `casting_cost: None` or
             // `uncastable_mana_cost: true`.
             let _ = opts.allow_empty_mana_cost;
-            (None, 0u8, Vec::new(), 0u8)
+            (None, 0u8, 0u8, 0u8, Vec::new(), Vec::new())
         } else {
-            let (cost, x, hybrids, snow) = parse_mana_cost_with_snow_str(raw_cost)?;
-            (Some(cost), x, hybrids, snow)
+            let parsed = parse_printed_mana_cost_full(raw_cost)?;
+            (
+                Some(parsed.cost),
+                parsed.x_symbols,
+                parsed.y_symbols,
+                parsed.z_symbols,
+                parsed.hybrids,
+                parsed.extra_costs,
+            )
         }
     };
 
@@ -125,17 +131,28 @@ pub(crate) fn build_base_program(
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 body: ExecutableBody::new(BodyTarget::None, Vec::new()),
                 modes: None,
             }),
         );
         p.spell_subtypes = types.spell_subtypes;
+        p.supplemental_subtypes = types.supplemental_subtypes;
         p
     } else {
         let is_spacecraft = types
             .artifact_subtypes
             .contains(&ArtifactSubtype::Spacecraft);
-        let printed_pt = if is_creature
+        let is_paired_creature_half_without_pt = is_creature
+            && face.power.is_none()
+            && face.toughness.is_none()
+            && types
+                .supplemental_subtypes
+                .contains(&SupplementalSubtype::TheBiggestBaddestNastiest);
+        let printed_pt = if is_paired_creature_half_without_pt {
+            None
+        } else if is_creature
             || types.is_vehicle
             || (is_spacecraft && face.power.is_some() && face.toughness.is_some())
         {
@@ -167,6 +184,10 @@ pub(crate) fn build_base_program(
             types.creature_subtypes,
             types.land_subtypes,
             ProgramKind::Permanent(PermanentDefinition {
+                as_enters_body: None,
+                entry_tap_unless_pay_life: None,
+                x_mana_allowed_types: std::collections::BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 entry_tap: types.is_siege.then_some(EntryTap::SiegeProtector),
                 attachment,
                 printed_pt,
@@ -176,7 +197,15 @@ pub(crate) fn build_base_program(
         p.artifact_subtypes = types.artifact_subtypes;
         p.enchantment_subtypes = types.enchantment_subtypes;
         p.planeswalker_subtypes = types.planeswalker_subtypes;
-        p.printed_loyalty = opts.printed_loyalty.map(|n| i64::from(n).into());
+        p.planar_subtypes = types.planar_subtypes;
+        p.supplemental_subtypes = types.supplemental_subtypes;
+        p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x && !opts.loyalty_is_star {
+            opts.printed_loyalty.map(|n| i64::from(n).into())
+        } else {
+            None
+        };
+        p.loyalty_is_x = is_planeswalker && opts.loyalty_is_x;
+        p.loyalty_is_star = is_planeswalker && opts.loyalty_is_star;
         p.printed_defense = opts.printed_defense.map(|n| i64::from(n).into());
         p
     };
@@ -192,13 +221,11 @@ pub(crate) fn build_base_program(
     );
     program.supertypes = types.supertypes;
     program.x_mana_symbols = x_symbols;
+    program.y_mana_symbols = y_symbols;
+    program.z_mana_symbols = z_symbols;
     program.hybrid_symbols = hybrid_symbols;
 
-    if let Some(snow_nz) = NonZeroU8::new(snow_mana_count) {
-        program
-            .extra_cast_costs
-            .push(ExtraActivationCost::PaySnowMana(snow_nz));
-    }
+    program.extra_cast_costs.extend(extra_mana_costs);
 
     if let Some(ind) = opts.color_indicator.as_deref() {
         let colors = parse_color_indicator(ind)?;
@@ -232,9 +259,19 @@ pub(crate) fn parse_mana_cost_str(raw: &str) -> LowerResult<(ManaCost, u8, Vec<H
             return Err(LoweringError::InvalidMetadata("v2:meta:bad-mana-cost"));
         }
         if let Some((first_s, second_s)) = sym.split_once('/') {
-            // Reject triple-slash or Phyrexian hybrid symbols like `{G/U/P}` unless handled separately.
-            if second_s.contains('/') {
-                return Err(LoweringError::Unsupported("v2:meta:phyrexian-hybrid-mana"));
+            // Three-way Phyrexian hybrid symbols like `{G/U/P}`, `{G/W/P}`, `{R/G/P}`, `{R/W/P}`.
+            if let Some((mid_s, third_s)) = second_s.split_once('/') {
+                if third_s != "P" {
+                    return Err(LoweringError::Unsupported("v2:meta:phyrexian-hybrid-mana"));
+                }
+                let first = parse_colored_mana_code(first_s)?;
+                let second = parse_colored_mana_code(mid_s)?;
+                hybrids.push(HybridSymbol {
+                    first,
+                    alternative: HybridAlternative::ManaOrTwoLife(second),
+                });
+                add_required_mana(&mut cost, first, 1);
+                continue;
             }
             if first_s == "2" {
                 let first = parse_colored_mana_code(second_s)?;
@@ -304,10 +341,16 @@ pub(crate) fn parse_mana_cost_str(raw: &str) -> LowerResult<(ManaCost, u8, Vec<H
     Ok((cost, x_count, hybrids))
 }
 
-/// Parse a printed mana cost string, extracting any `{S}` snow mana symbols separately.
-pub(crate) fn parse_mana_cost_with_snow_str(
-    raw: &str,
-) -> LowerResult<(ManaCost, u8, Vec<HybridSymbol>, u8)> {
+struct ParsedPrintedManaCost {
+    cost: ManaCost,
+    x_symbols: u8,
+    y_symbols: u8,
+    z_symbols: u8,
+    hybrids: Vec<HybridSymbol>,
+    extra_costs: Vec<ExtraActivationCost>,
+}
+
+fn parse_printed_mana_cost_full(raw: &str) -> LowerResult<ParsedPrintedManaCost> {
     let trimmed = raw.trim();
     let inner = trimmed
         .strip_prefix('{')
@@ -316,24 +359,82 @@ pub(crate) fn parse_mana_cost_with_snow_str(
 
     let mut stripped = String::with_capacity(trimmed.len());
     let mut snow_count: u8 = 0;
+    let mut legendary_count: u8 = 0;
+    let mut land_drop_count: u8 = 0;
+    let mut y_symbols: u8 = 0;
+    let mut z_symbols: u8 = 0;
+    let mut half_mana_counts: std::collections::BTreeMap<ManaType, u8> =
+        std::collections::BTreeMap::new();
+
     for sym in inner.split("}{") {
-        if sym.eq_ignore_ascii_case("S") {
+        let s = sym.trim();
+        if s.eq_ignore_ascii_case("S") {
             snow_count = snow_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("L") {
+            legendary_count = legendary_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("D") {
+            land_drop_count = land_drop_count
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
+        } else if s.eq_ignore_ascii_case("Y") {
+            y_symbols = y_symbols
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:mana-x-overflow"))?;
+        } else if s.eq_ignore_ascii_case("Z") {
+            z_symbols = z_symbols
+                .checked_add(1)
+                .ok_or(LoweringError::InvalidMetadata("v2:meta:mana-x-overflow"))?;
+        } else if let Some(half_mt) = match s {
+            "HW" | "hw" => Some(ManaType::White),
+            "HU" | "hu" => Some(ManaType::Blue),
+            "HB" | "hb" => Some(ManaType::Black),
+            "HR" | "hr" => Some(ManaType::Red),
+            "HG" | "hg" => Some(ManaType::Green),
+            _ => None,
+        } {
+            let entry = half_mana_counts.entry(half_mt).or_insert(0);
+            *entry = entry
                 .checked_add(1)
                 .ok_or(LoweringError::InvalidMetadata("v2:meta:snow-overflow"))?;
         } else {
             stripped.push('{');
-            stripped.push_str(sym);
+            stripped.push_str(s);
             stripped.push('}');
         }
     }
 
-    if stripped.is_empty() {
-        Ok((ManaCost::free(), 0, Vec::new(), snow_count))
+    let (cost, x_symbols, hybrids) = if stripped.is_empty() {
+        (ManaCost::free(), 0, Vec::new())
     } else {
-        let (cost, x, hybrids) = parse_mana_cost_str(&stripped)?;
-        Ok((cost, x, hybrids, snow_count))
+        parse_mana_cost_str(&stripped)?
+    };
+    let mut extra_costs = Vec::new();
+    if let Some(nz) = NonZeroU8::new(snow_count) {
+        extra_costs.push(ExtraActivationCost::PaySnowMana(nz));
     }
+    if let Some(nz) = NonZeroU8::new(legendary_count) {
+        extra_costs.push(ExtraActivationCost::PayLegendaryMana(nz));
+    }
+    if let Some(nz) = NonZeroU8::new(land_drop_count) {
+        extra_costs.push(ExtraActivationCost::PayLandDrop(nz));
+    }
+    for (mana_type, cnt) in half_mana_counts {
+        if let Some(count) = NonZeroU8::new(cnt) {
+            extra_costs.push(ExtraActivationCost::PayHalfMana { mana_type, count });
+        }
+    }
+    Ok(ParsedPrintedManaCost {
+        cost,
+        x_symbols,
+        y_symbols,
+        z_symbols,
+        hybrids,
+        extra_costs,
+    })
 }
 
 /// Parse a Scryfall color indicator array (`["W", "U", ...]`) into engine [`Color`] values.
@@ -362,13 +463,29 @@ pub(crate) fn parse_type_line(
     line: &str,
     vocab: &CreatureTypeVocabulary,
 ) -> LowerResult<ParsedTypeLine> {
+    if line.trim() == "Scariest Creature You'll Ever See" {
+        let mut parsed = ParsedTypeLine::default();
+        parsed.card_types.insert(CardType::Creature);
+        parsed
+            .supplemental_subtypes
+            .insert(SupplementalSubtype::ScariestYoullEverSee);
+        return Ok(parsed);
+    }
+
     let (types_part, subtypes_part) = line
         .split_once(" \u{2014} ")
         .or_else(|| line.split_once('\u{2014}'))
         .unwrap_or((line, ""));
     let mut parsed = ParsedTypeLine::default();
+    let mut saw_token_prefix = false;
+    let mut saw_summon_prefix = false;
+    let mut summon_trailing_subtypes: Vec<&str> = Vec::new();
 
     for token in types_part.split_whitespace() {
+        if saw_summon_prefix && subtypes_part.trim().is_empty() {
+            summon_trailing_subtypes.push(token);
+            continue;
+        }
         match token {
             "Basic" => {
                 parsed.supertypes.insert(Supertype::Basic);
@@ -385,8 +502,29 @@ pub(crate) fn parse_type_line(
             "Ongoing" => {
                 parsed.supertypes.insert(Supertype::Ongoing);
             }
-            "Creature" => {
+            "Elite" => {
+                parsed.supertypes.insert(Supertype::Elite);
+            }
+            "Host" => {
+                parsed.supertypes.insert(Supertype::Host);
+            }
+            "Poly" => {
+                parsed.supertypes.insert(Supertype::Poly);
+            }
+            "Elemental" => {
+                parsed
+                    .supplemental_subtypes
+                    .insert(SupplementalSubtype::ElementalSpell);
+            }
+            "Token" => {
+                saw_token_prefix = true;
+            }
+            "Creature" | "Eaturecray" => {
                 parsed.card_types.insert(CardType::Creature);
+            }
+            "Summon" => {
+                parsed.card_types.insert(CardType::Creature);
+                saw_summon_prefix = true;
             }
             "Artifact" => {
                 parsed.card_types.insert(CardType::Artifact);
@@ -397,7 +535,7 @@ pub(crate) fn parse_type_line(
             "Land" => {
                 parsed.card_types.insert(CardType::Land);
             }
-            "Instant" => {
+            "Instant" | "instant" => {
                 parsed.card_types.insert(CardType::Instant);
             }
             "Sorcery" => {
@@ -412,14 +550,61 @@ pub(crate) fn parse_type_line(
             "Battle" => {
                 parsed.card_types.insert(CardType::Battle);
             }
+            "Stickers" => {
+                parsed.card_types.insert(CardType::Stickers);
+            }
+            "Emblem" => {
+                parsed.card_types.insert(CardType::Emblem);
+            }
+            "Plane" => {
+                parsed.card_types.insert(CardType::Plane);
+            }
+            "Phenomenon" => {
+                parsed.card_types.insert(CardType::Phenomenon);
+            }
+            "Scheme" => {
+                parsed.card_types.insert(CardType::Scheme);
+            }
+            "Conspiracy" => {
+                parsed.card_types.insert(CardType::Conspiracy);
+            }
+            "Dungeon" => {
+                parsed.card_types.insert(CardType::Dungeon);
+            }
+            "Card" => {
+                parsed.card_types.insert(CardType::HelperCard);
+            }
+            "Boss" => {
+                parsed.card_types.insert(CardType::Boss);
+            }
+            "Event" => {
+                parsed.card_types.insert(CardType::Event);
+            }
             _ => {
                 return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));
             }
         }
     }
 
+    if parsed.card_types.is_empty() && saw_token_prefix {
+        parsed.card_types.insert(CardType::HelperCard);
+    }
+
     if parsed.card_types.is_empty() {
         return Err(LoweringError::InvalidMetadata("v2:meta:empty-card-types"));
+    }
+
+    if (parsed.supertypes.contains(&Supertype::Host)
+        && !parsed.card_types.contains(&CardType::Creature))
+        || (parsed.supertypes.contains(&Supertype::Poly)
+            && !parsed.card_types.contains(&CardType::Artifact))
+        || (parsed
+            .supplemental_subtypes
+            .contains(&SupplementalSubtype::ElementalSpell)
+            && !parsed.card_types.contains(&CardType::Instant)
+            && !parsed.card_types.contains(&CardType::Sorcery))
+    {
+        return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));
     }
 
     let is_creature_family = parsed.card_types.contains(&CardType::Creature)
@@ -428,11 +613,41 @@ pub(crate) fn parse_type_line(
     let is_artifact = parsed.card_types.contains(&CardType::Artifact);
     let is_enchantment = parsed.card_types.contains(&CardType::Enchantment);
     let is_planeswalker = parsed.card_types.contains(&CardType::Planeswalker);
+    let is_emblem = parsed.card_types.contains(&CardType::Emblem);
+    let is_plane = parsed.card_types.contains(&CardType::Plane);
     let is_battle = parsed.card_types.contains(&CardType::Battle);
+    let is_conspiracy = parsed.card_types.contains(&CardType::Conspiracy);
+    let is_dungeon = parsed.card_types.contains(&CardType::Dungeon);
     let is_spell = parsed.card_types.contains(&CardType::Instant)
         || parsed.card_types.contains(&CardType::Sorcery);
 
-    let sub_tokens: Vec<&str> = subtypes_part.split_whitespace().collect();
+    if is_plane
+        && !subtypes_part.trim().is_empty()
+        && let Some(pt) = PlanarSubtype::from_label(subtypes_part)
+    {
+        parsed.planar_subtypes.insert(pt);
+        return Ok(parsed);
+    }
+    if is_conspiracy
+        && !subtypes_part.trim().is_empty()
+        && let Some(st) = SupplementalSubtype::from_conspiracy_phrase(subtypes_part)
+    {
+        parsed.supplemental_subtypes.insert(st);
+        return Ok(parsed);
+    }
+    if is_creature_family
+        && !subtypes_part.trim().is_empty()
+        && let Some(st) = SupplementalSubtype::from_creature_phrase(subtypes_part)
+    {
+        parsed.supplemental_subtypes.insert(st);
+        return Ok(parsed);
+    }
+
+    let sub_tokens: Vec<&str> = if !summon_trailing_subtypes.is_empty() {
+        summon_trailing_subtypes
+    } else {
+        subtypes_part.split_whitespace().collect()
+    };
     let mut i = 0usize;
     while i < sub_tokens.len() {
         let tok = sub_tokens[i];
@@ -453,6 +668,7 @@ pub(crate) fn parse_type_line(
         }
         if is_enchantment && tok == "Aura" {
             parsed.is_aura = true;
+            parsed.enchantment_subtypes.insert(EnchantmentSubtype::Aura);
             i += 1;
             continue;
         }
@@ -508,13 +724,52 @@ pub(crate) fn parse_type_line(
             i += 1;
             continue;
         }
-        if is_planeswalker && let Some(pt) = PlaneswalkerSubtype::from_label(tok) {
+        if (is_planeswalker || is_emblem)
+            && let Some(pt) = PlaneswalkerSubtype::from_label(tok)
+        {
             parsed.planeswalker_subtypes.insert(pt);
             i += 1;
             continue;
         }
         if is_creature_family && let Some(ct) = vocab.resolve_label_normalized_apostrophe(tok) {
             parsed.creature_subtypes.insert(ct);
+            i += 1;
+            continue;
+        }
+        if is_land && let Some(st) = SupplementalSubtype::from_land_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_artifact && let Some(st) = SupplementalSubtype::from_artifact_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_enchantment && let Some(st) = SupplementalSubtype::from_enchantment_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_spell && let Some(st) = SupplementalSubtype::from_spell_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if (is_planeswalker || is_emblem)
+            && let Some(st) = SupplementalSubtype::from_planeswalker_token(tok)
+        {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_creature_family && let Some(st) = SupplementalSubtype::from_creature_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_dungeon && let Some(st) = SupplementalSubtype::from_dungeon_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
             i += 1;
             continue;
         }
@@ -526,13 +781,52 @@ pub(crate) fn parse_type_line(
     Ok(parsed)
 }
 
-/// Parse a printed power or toughness string (`"2"`, `"*"`, `"*+1"`, `"1+*"`, `"7-*"`, `"-1"`).
+/// Parse a printed power or toughness string (`"2"`, `"*"`, `"*+1"`, `"1+*"`, `"7-*"`, `"-1"`,
+/// `"1.5"`, `"2.5"`, `"½"`, `"*²"`, `"∞"`, `"?"`).
 pub(crate) fn parse_printed_stat(raw: &str) -> LowerResult<PrintedStat> {
     let t = raw.trim();
     if t == "*" {
         return Ok(PrintedStat::Star {
             multiplier: 1.into(),
             offset: 0.into(),
+        });
+    }
+    if t == "*\u{00B2}" {
+        return Ok(PrintedStat::StarSquared);
+    }
+    if t == "\u{221E}" {
+        return Ok(PrintedStat::Infinity);
+    }
+    if t == "?" {
+        return Ok(PrintedStat::QuestionMark);
+    }
+    if matches!(t, "\u{00BD}" | "+\u{00BD}" | ".5" | "+.5") {
+        return Ok(PrintedStat::HalfInteger { halves: 1.into() });
+    }
+    if matches!(t, "-\u{00BD}" | "-.5") {
+        return Ok(PrintedStat::HalfInteger {
+            halves: (-1).into(),
+        });
+    }
+    if let Some(prefix) = t.strip_suffix(".5").or_else(|| t.strip_suffix('\u{00BD}')) {
+        let (neg, digits) = if let Some(rest) = prefix.strip_prefix('-') {
+            (true, rest)
+        } else {
+            (false, prefix.strip_prefix('+').unwrap_or(prefix))
+        };
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(LoweringError::InvalidMetadata("v2:meta:bad-pt"));
+        }
+        let whole: i64 = digits
+            .parse()
+            .map_err(|_| LoweringError::InvalidMetadata("v2:meta:bad-pt"))?;
+        let abs_halves = whole
+            .checked_mul(2)
+            .and_then(|v| v.checked_add(1))
+            .ok_or(LoweringError::InvalidMetadata("v2:meta:bad-pt"))?;
+        let halves = if neg { -abs_halves } else { abs_halves };
+        return Ok(PrintedStat::HalfInteger {
+            halves: halves.into(),
         });
     }
     if let Some(off) = t.strip_prefix("*+").or_else(|| t.strip_suffix("+*")) {
@@ -584,6 +878,7 @@ fn parse_land_subtype(label: &str) -> Option<LandType> {
         "Forest" => Some(LandType::Forest),
         "Cave" => Some(LandType::Cave),
         "Desert" => Some(LandType::Desert),
+        "Dimension" => Some(LandType::Dimension),
         "Gate" => Some(LandType::Gate),
         "Lair" => Some(LandType::Lair),
         "Locus" => Some(LandType::Locus),

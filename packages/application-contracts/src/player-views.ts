@@ -50,6 +50,9 @@ export const playerZoneKindSchema = z.enum([
   "stack",
   "exile",
   "command",
+  "outside-the-game",
+  "ante",
+  "absolutely-removed",
 ]);
 export { playerCardTypeSchema } from "./player-primitives.ts";
 export const playerSupertypeSchema = z.enum([
@@ -475,7 +478,7 @@ export const playerSnapshotSchema = z.strictObject({
   players: z.array(playerSeatViewSchema).min(1).max(6),
   turn: playerTurnSchema.nullable(),
   visibleObjects: z.array(playerObjectSchema).max(PLAYER_ITEMS),
-  zones: z.array(playerZoneSchema).max(22),
+  zones: z.array(playerZoneSchema).max(30),
   stack: z.array(playerStackEntrySchema).max(PLAYER_ITEMS),
   decisions: z.array(playerDecisionSchema).max(PLAYER_ITEMS),
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
@@ -532,7 +535,7 @@ function zoneCount(zone: PlayerZone): bigint {
   );
 }
 const personal = (kind: PlayerZone["zoneType"]): boolean =>
-  kind === "hand" || kind === "library" || kind === "graveyard";
+  kind === "hand" || kind === "library" || kind === "graveyard" || kind === "outside-the-game";
 function sortedHandles(values: readonly string[]): boolean {
   return values.every((value, index) => {
     const previous = values[index - 1];
@@ -602,7 +605,8 @@ export function validPlayerSnapshot(
   )
     return false;
   if (
-    v.zones.length !== 3 * f.roster.length + 4 ||
+    v.zones.length < 3 * f.roster.length + 4 ||
+    v.zones.length > 4 * f.roster.length + 6 ||
     !uniquePlayerValues(f.visibleObjects, (x) => x) ||
     !uniquePlayerValues(f.knownIdentities, (x) => x) ||
     !uniquePlayerValues(f.orderedZones, (x) => x)

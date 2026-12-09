@@ -1,10 +1,81 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { ImageOff } from "lucide-react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+} from "react";
+import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
+import { loadFoilCardStage } from "@spellwake/booster-pack";
+import {
+  parseCardTreatment,
+  type CardBorderColor,
+  type NeonInkColor,
+  type PatternFoilKind,
+} from "../../cosmetics/card-foils";
 import * as s from "./cards.css";
+
+const FoilCardCanvas = lazy(() =>
+  import("./FoilCardCanvas").then((mod) => ({ default: mod.FoilCardCanvas })),
+);
+
+/** Cards flagged with `content_warning: true` by Scryfall, blurred until the viewer explicitly clicks Show. */
+const CONTENT_WARNING_CARDS = new Set<string>([
+  "invoke prejudice",
+  "cleanse",
+  "stone-throwing devils",
+  "pradesh gypsies",
+  "jihad",
+  "imprison",
+  "crusade",
+]);
+const revealedContentWarningCards = new Set<string>();
+const contentWarningListeners = new Set<() => void>();
+let contentWarningVersion = 0;
+
+function normalizeCardName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function subscribeContentWarning(listener: () => void): () => void {
+  contentWarningListeners.add(listener);
+  return () => {
+    contentWarningListeners.delete(listener);
+  };
+}
+
+function getContentWarningSnapshot(): number {
+  return contentWarningVersion;
+}
+
+function revealContentWarningCard(normalizedName: string): void {
+  if (revealedContentWarningCards.has(normalizedName)) return;
+  revealedContentWarningCards.add(normalizedName);
+  contentWarningVersion += 1;
+  for (const listener of contentWarningListeners) listener();
+}
 
 /** Total tries at loading one face, the first included. */
 const ART_ATTEMPTS = 3;
+
+/** Synchronous mirror of rendered WebGL2 foil stills so right-hand previews show foil on frame 0. */
+const FOIL_STILL_CACHE = new Map<string, string>();
+const MAX_FOIL_STILL_CACHE = 120;
+
+function rememberFoilStill(key: string, dataUrl: string): void {
+  if (FOIL_STILL_CACHE.has(key)) FOIL_STILL_CACHE.delete(key);
+  FOIL_STILL_CACHE.set(key, dataUrl);
+  if (FOIL_STILL_CACHE.size > MAX_FOIL_STILL_CACHE) {
+    const oldest = FOIL_STILL_CACHE.keys().next().value;
+    if (oldest !== undefined) FOIL_STILL_CACHE.delete(oldest);
+  }
+}
 
 export type ArtState = "none" | "loading" | "loaded" | "failed";
 
@@ -16,12 +87,41 @@ export type ArtState = "none" | "loading" | "loaded" | "failed";
 export function CardFace({
   url,
   name,
+  finish,
+  promoTypes,
+  neonColor,
+  patternKind,
+  serialNumber,
+  borderColor,
+  squareCorners = false,
+  contentWarning = false,
+  interactiveFoil = false,
   reportStatus = false,
   onStateChange,
   loading = "lazy",
 }: {
   url: string | null;
   name: string;
+  /** Optional card finish label covering all 18 WebGL2 foil treatments. */
+  finish?: string | null | undefined;
+  /** Optional Scryfall/MTGJSON promoTypes (neonink*, stepandcompleat, manafoil, serialized, etc.). */
+  promoTypes?: readonly string[] | null | undefined;
+  /** Optional explicit Neon Ink color override. */
+  neonColor?: NeonInkColor | undefined;
+  /** Optional explicit Pattern Foil lattice kind override. */
+  patternKind?: PatternFoilKind | undefined;
+  /** Optional serialized plaque stamp (e.g. "042 / 500"). */
+  serialNumber?: string | null | undefined;
+  /** Optional card border color ("black", "white", "silver", "gold", "borderless"). */
+  borderColor?: CardBorderColor | null | undefined;
+  /** Square-corner geometry for Collector's Edition (CED/CEI). */
+  squareCorners?: boolean | undefined;
+  /** Dynamic Scryfall `content_warning` flag (also matched automatically for the 7 canonical cards). */
+  contentWarning?: boolean | undefined;
+  /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
+  interactiveFoil?: boolean;
+  /** Suppresses the small corner finish tag when the host renders its own stage badge. */
+  hideFinishTag?: boolean;
   /** Says "Loading artwork…" over the frame while the face loads, as the inspector does. */
   reportStatus?: boolean;
   onStateChange?: (state: ArtState) => void;
@@ -29,38 +129,270 @@ export function CardFace({
 }): ReactElement {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ArtState>(url ? "loading" : "none");
+  const [stageReady, setStageReady] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [hoverContainer, setHoverContainer] = useState<HTMLElement | null>(null);
+  const [stillUrl, setStillUrl] = useState<string | null>(null);
+  const faceRef = useRef<HTMLSpanElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const retryTimerRef = useRef<number | null>(null);
+  const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
+  const foilId = treatment.finish;
+  const resolvedNeon = neonColor ?? treatment.neonColor;
+  const resolvedPattern = patternKind ?? treatment.patternKind;
+  const isFoil = foilId !== "nonfoil";
+  useSyncExternalStore(
+    subscribeContentWarning,
+    getContentWarningSnapshot,
+    getContentWarningSnapshot,
+  );
+  const normalizedName = normalizeCardName(name);
+  const isContentWarningBlurred =
+    (contentWarning || CONTENT_WARNING_CARDS.has(normalizedName)) &&
+    !revealedContentWarningCards.has(normalizedName);
+  const handleRevealContentWarning = (
+    event: MouseEvent<HTMLSpanElement> | KeyboardEvent<HTMLSpanElement>,
+  ) => {
+    event.stopPropagation();
+    event.preventDefault();
+    revealContentWarningCard(normalizedName);
+  };
+  const handleContentWarningKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      handleRevealContentWarning(event);
+    }
+  };
+  const stopContentWarningPointer = (event: PointerEvent<HTMLSpanElement>) => {
+    event.stopPropagation();
+  };
+  const resolvedSerial = treatment.serialNumber ?? serialNumber ?? null;
+  // Mount the interactive 3D WebGL2 stage for ALL cards when interactiveFoil is enabled
+  // (foil finishes AND nonfoil cardstock/holo-stamp), unless blurred behind a content warning.
+  const wantsInteractiveStage = interactiveFoil && !isContentWarningBlurred;
+  const wantsHoverFoilStage =
+    !interactiveFoil && isFoil && isHovered && !isContentWarningBlurred;
+  const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
+
+  const stageReadyRef = useRef(false);
+  stageReadyRef.current = stageReady;
+
+  const prevUrlRef = useRef(url);
+
   useEffect(() => {
+    const urlChanged = prevUrlRef.current !== url;
+    prevUrlRef.current = url;
+    if (!urlChanged) {
+      if (!wantsInteractiveStage) setStageReady(false);
+      return;
+    }
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     setAttempt(0);
-    setState(url ? "loading" : "none");
-  }, [url]);
+    if (!url) {
+      setState("none");
+      setStageReady(false);
+    } else if (wantsInteractiveStage && stageReadyRef.current) {
+      // Keep the live WebGL2 FoilCardCanvas mounted so texture updates swap
+      // in-place with zero flash or remount flicker.
+      setState("loaded");
+    } else {
+      setState("loading");
+      setStageReady(false);
+    }
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [url, wantsInteractiveStage]);
   useEffect(() => {
     onStateChange?.(state);
   }, [state, onStateChange]);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (
+      state === "loading" &&
+      img &&
+      img.complete &&
+      img.naturalWidth > 0
+    ) {
+      setState("loaded");
+    }
+  }, [state, url, attempt]);
   const isLocalBlobOrData =
     url !== null && (url.startsWith("blob:") || url.startsWith("data:"));
   const source =
     url && attempt > 0 && !isLocalBlobOrData
       ? `${url}${url.includes("?") ? "&" : "?"}try=${attempt}`
       : url;
+
+  const stillKey =
+    source && isFoil
+      ? `${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
+      : null;
+  const cachedStill = stillKey ? (FOIL_STILL_CACHE.get(stillKey) ?? null) : null;
+  const activeStill =
+    stillUrl && stillKey && FOIL_STILL_CACHE.get(stillKey) === stillUrl
+      ? stillUrl
+      : cachedStill;
+
+  useEffect(() => {
+    if (!source || !isFoil || !stillKey) {
+      setStillUrl(null);
+      return;
+    }
+    const existing = FOIL_STILL_CACHE.get(stillKey);
+    if (existing) {
+      setStillUrl(existing);
+      return;
+    }
+    if (state !== "loaded" || wantsInteractiveStage) {
+      setStillUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void loadFoilCardStage()
+      .then((mod) =>
+        mod.renderFoilCardStill({
+          url: source,
+          finish: foilId,
+          ...(resolvedNeon ? { neonColor: resolvedNeon } : {}),
+          ...(resolvedPattern ? { patternKind: resolvedPattern } : {}),
+          ...(resolvedSerial ? { serialNumber: resolvedSerial } : {}),
+          ...(borderColor ? { borderColor } : {}),
+          ...(squareCorners ? { squareCorners } : {}),
+        }),
+      )
+      .then((rendered) => {
+        if (rendered) rememberFoilStill(stillKey, rendered);
+        if (!cancelled) setStillUrl(rendered);
+      })
+      .catch(() => {
+        if (!cancelled) setStillUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    source,
+    stillKey,
+    isFoil,
+    state,
+    wantsInteractiveStage,
+    foilId,
+    resolvedNeon,
+    resolvedPattern,
+    resolvedSerial,
+    borderColor,
+    squareCorners,
+  ]);
+  useEffect(() => {
+    if (wantsInteractiveStage || !isFoil) {
+      setHoverContainer(null);
+      setIsHovered(false);
+      return;
+    }
+    const face = faceRef.current;
+    if (!face) return;
+    const container =
+      face.closest<HTMLElement>("button, a, [data-card-tile]") ?? face;
+    setHoverContainer(container);
+    const onEnter = () => setIsHovered(true);
+    const onLeave = () => {
+      setIsHovered(false);
+      setStageReady(false);
+    };
+    container.addEventListener("pointerenter", onEnter);
+    container.addEventListener("pointerleave", onLeave);
+    return () => {
+      container.removeEventListener("pointerenter", onEnter);
+      container.removeEventListener("pointerleave", onLeave);
+    };
+  }, [wantsInteractiveStage, isFoil]);
+
   return (
-    <span className={s.face} data-card-face="">
+    <span
+      ref={faceRef}
+      className={s.face}
+      data-card-face=""
+      data-foil={foilId}
+      data-border={borderColor ?? undefined}
+      data-square-corners={squareCorners ? "true" : undefined}
+      data-interactive-stage={
+        stageReady && wantsInteractiveStage ? "true" : undefined
+      }
+    >
       {source && state !== "failed" && (
         <img
-          key={source}
-          className={s.faceImage}
+          ref={imgRef}
+          className={
+            isContentWarningBlurred
+              ? `${s.faceImage} ${s.faceImageBlurred}`
+              : s.faceImage
+          }
+          style={stageReady && mountLiveStage ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
+          crossOrigin={isLocalBlobOrData ? undefined : "anonymous"}
           loading={loading}
           decoding="async"
           draggable={false}
           onLoad={() => setState("loaded")}
           onError={() => {
-            if (attempt + 1 < ART_ATTEMPTS)
-              window.setTimeout(() => setAttempt((n) => n + 1), 400);
-            else setState("failed");
+            if (attempt + 1 < ART_ATTEMPTS) {
+              if (retryTimerRef.current !== null) {
+                window.clearTimeout(retryTimerRef.current);
+              }
+              retryTimerRef.current = window.setTimeout(() => {
+                retryTimerRef.current = null;
+                setAttempt((n) => n + 1);
+              }, 400);
+            } else {
+              setState("failed");
+            }
           }}
         />
       )}
+      {activeStill && !(mountLiveStage && stageReady) && (
+        <img
+          className={
+            isContentWarningBlurred
+              ? `${s.foilStillImage} ${s.faceImageBlurred}`
+              : s.foilStillImage
+          }
+          src={activeStill}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+        />
+      )}
+      {source && state === "loaded" && mountLiveStage && (
+        <Suspense fallback={null}>
+          <FoilCardCanvas
+            url={source}
+            finish={foilId}
+            {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
+            {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
+            {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
+            {...(borderColor ? { borderColor } : {})}
+            {...(squareCorners ? { squareCorners } : {})}
+            {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
+            onReady={() => setStageReady(true)}
+          />
+        </Suspense>
+      )}
+      {source &&
+        resolvedSerial &&
+        state === "loaded" &&
+        !wantsInteractiveStage &&
+        !stillUrl && (
+          <span className={s.serialBadge} aria-hidden="true">
+            {resolvedSerial}
+          </span>
+        )}
       {(state === "none" || state === "failed") && (
         <span className={s.placeholder} role="img" aria-label={name}>
           {state === "failed" ? (
@@ -75,6 +407,30 @@ export function CardFace({
         <span className={s.artStatus} role="status">
           <span className={s.smallSpinner} aria-hidden="true" />
           Loading artwork…
+        </span>
+      )}
+      {isContentWarningBlurred && source && state !== "failed" && (
+        <span
+          className={s.contentWarningOverlay}
+          onPointerDown={stopContentWarningPointer}
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+          }}
+        >
+          <span className={s.contentWarningText}>
+            Removed by Wizards for culturally offensive art.
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            className={s.contentWarningButton}
+            aria-label={`Show artwork for ${name}`}
+            onClick={handleRevealContentWarning}
+            onKeyDown={handleContentWarningKeyDown}
+          >
+            Show
+          </span>
         </span>
       )}
     </span>

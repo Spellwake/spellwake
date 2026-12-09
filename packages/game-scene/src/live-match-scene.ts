@@ -6,6 +6,10 @@
  * screenshot capture without permanent `preserveDrawingBuffer` GPU overhead.
  */
 import * as THREE from "three";
+import {
+  cleanCardCornerWedges,
+  cleanThreeTextureCorners,
+} from "@spellwake/stage-3d";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -25,6 +29,11 @@ import { createSceneLifecycle } from "spellwake-renderer-benchmark/scene-lifecyc
 import {
   createPlaymatThreeTexture,
   resolvePlaymat,
+  resolvePlaymatPbrProfile,
+  type PlaymatPbrEdgeFamily,
+  type PlaymatPbrProfile,
+  type PlaymatPbrSurfaceFamily,
+  type PlaymatSpec,
 } from "spellwake-renderer-benchmark/playmats";
 import type { PlaymatEffectSelection } from "spellwake-renderer-benchmark/playmat-effects";
 import {
@@ -59,6 +68,9 @@ import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
 import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
+  PATREON_SLEEVE_CONFIGS,
+  PREMIUM_SLEEVE_CONFIGS,
+  isPatreonTierSlug,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
@@ -309,6 +321,8 @@ export type LiveMatchSceneHandle = {
   triggerEffect(event: SceneEffectEvent): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
+  /** Roll any die from the player's equipped 3D polyhedral set (d4, d6, d8, d10, d12, d20). */
+  rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number;
   /** Flip the real 3D milled d2 coin seated beside the viewer's playmat. */
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails";
   /** Inspect current camera framing state (used by DEV camera inspector). */
@@ -348,20 +362,139 @@ function createApprovedSeatPlaymat(
   playmatAssetBaseUrl: string | undefined,
   playmatEffect: PlaymatEffectSelection | undefined,
   onReady?: () => void,
-): { texture: THREE.Texture; cancel: () => void } {
+): {
+  spec: PlaymatSpec;
+  texture: THREE.Texture;
+  metallicTexture?: THREE.CanvasTexture;
+  cancel: () => void;
+} {
   const fallbackSlug =
     APPROVED_SEAT_PLAYMAT_SLUGS[
       Math.abs(seatIndex) % APPROVED_SEAT_PLAYMAT_SLUGS.length
     ]!;
   const spec =
     (isViewer && equippedViewerPlaymat) || resolvePlaymat(fallbackSlug)!;
-  return createPlaymatThreeTexture(spec, {
+  const built = createPlaymatThreeTexture(spec, {
     ...(playmatAssetBaseUrl ? { assetBaseUrl: playmatAssetBaseUrl } : {}),
     ...(isViewer && playmatEffect && playmatEffect.id !== "clean"
       ? { effect: playmatEffect }
       : {}),
     ...(onReady ? { onReady } : {}),
   });
+  return { spec, ...built };
+}
+
+/**
+ * Inject live metallic gold/silver/copper foil glints onto Brand playmats and
+ * Obsidian & Gold Marble (driven by `metalnessFactor` and shared playmat clock).
+ */
+function patchPlaymatFoilGlintShader(
+  material: THREE.MeshPhysicalMaterial,
+  tint: readonly [number, number, number],
+  sharedTime: { value: number },
+  cacheKey: string,
+): void {
+  const tintVec = new THREE.Vector3(tint[0], tint[1], tint[2]);
+  material.customProgramCacheKey = () => `spellwake-playmat-glint-${cacheKey}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = sharedTime;
+    shader.uniforms.uPmGlintTint = { value: tintVec };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec2 vPmUv;
+varying vec3 vPmWorldPos;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+vPmUv = uv;
+vPmWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uTime;
+uniform vec3 uPmGlintTint;
+varying vec2 vPmUv;
+varying vec3 vPmWorldPos;
+float pmHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+      )
+      .replace(
+        "#include <dithering_fragment>",
+        `vec3 Vp = normalize(cameraPosition - vPmWorldPos);
+vec3 Np = normalize(vNormal);
+float ndv = clamp(abs(dot(Np, Vp)), 0.0, 1.0);
+float foil = smoothstep(0.45, 0.85, metalnessFactor);
+float sweep = pow(max(0.0, sin(vPmUv.x * 7.5 + vPmUv.y * 4.5 - uTime * 1.4 + ndv * 6.0)), 4.0);
+vec2 gc = floor(vPmUv * vec2(260.0, 150.0));
+float h = pmHash(gc);
+float gl = smoothstep(0.955, 0.998, h) * pow(max(0.0, sin(h * 45.0 + uTime * 2.5 + ndv * 10.0)), 5.0);
+gl_FragColor.rgb += foil * uPmGlintTint * (0.28 * sweep + 1.15 * gl);
+#include <dithering_fragment>`,
+      );
+  };
+}
+
+/**
+ * Composite a universal playmat surface map (normal, roughness, or AO) with a
+ * merrowed or saddle-stitched border overlay map into a single cached CanvasTexture.
+ */
+function compositePlaymatEdgeCanvas(
+  surfaceImg: HTMLImageElement,
+  edgeImg: HTMLImageElement,
+  edgeNormalImg: HTMLImageElement,
+  channel: "normal" | "roughness" | "ao",
+): HTMLCanvasElement {
+  const w = surfaceImg.naturalWidth || 1280;
+  const h = surfaceImg.naturalHeight || 750;
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext("2d")!;
+  ctx.drawImage(surfaceImg, 0, 0, w, h);
+  const surfData = ctx.getImageData(0, 0, w, h);
+
+  const tmp = document.createElement("canvas");
+  tmp.width = w;
+  tmp.height = h;
+  const tctx = tmp.getContext("2d")!;
+  tctx.drawImage(edgeImg, 0, 0, w, h);
+  const edgeData = tctx.getImageData(0, 0, w, h);
+
+  let maskData = edgeData;
+  if (channel !== "normal") {
+    tctx.clearRect(0, 0, w, h);
+    tctx.drawImage(edgeNormalImg, 0, 0, w, h);
+    maskData = tctx.getImageData(0, 0, w, h);
+  }
+
+  const sd = surfData.data;
+  const ed = edgeData.data;
+  const md = maskData.data;
+  for (let i = 0; i < sd.length; i += 4) {
+    if (channel === "ao") {
+      // Multiply crevice AO from both surface and border.
+      sd[i] = Math.round((sd[i]! * ed[i]!) / 255);
+      sd[i + 1] = Math.round((sd[i + 1]! * ed[i + 1]!) / 255);
+      sd[i + 2] = Math.round((sd[i + 2]! * ed[i + 2]!) / 255);
+      continue;
+    }
+    const dev =
+      Math.abs(md[i]! - 127) +
+      Math.abs(md[i + 1]! - 127) +
+      Math.abs(md[i + 2]! - 255);
+    if (dev > 6) {
+      const alpha = Math.min(1, (dev - 6) / 18);
+      sd[i] = Math.round(sd[i]! * (1 - alpha) + ed[i]! * alpha);
+      sd[i + 1] = Math.round(sd[i + 1]! * (1 - alpha) + ed[i + 1]! * alpha);
+      sd[i + 2] = Math.round(sd[i + 2]! * (1 - alpha) + ed[i + 2]! * alpha);
+    }
+  }
+  ctx.putImageData(surfData, 0, 0);
+  return out;
 }
 
 const RIM_COLORS: Record<LiveCardRim, number> = {
@@ -884,15 +1017,18 @@ export function mountLiveMatchScene(
       case "charcoal-default-matte":
       case "charcoal-default-gloss":
         return 0x171a21;
-      case "ruby-mirror-gloss":
-        return 0x6b0c16;
-      case "emerald-dual-matte":
-        return 0x103624;
-      case "gunmetal-brass":
-        return 0x2b3038;
-      case "prismatic-holo":
-      case "gilded-foil-obsidian":
-        return 0x11141d;
+      case "premium-pbr":
+        return spec.premiumSlug
+          ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
+          : 0x11141d;
+      case "patreon-procedural":
+        return spec.patreonTier
+          ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
+          : 0x171d2c;
+      case "bare-card":
+        return isPatreonTierSlug(spec.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle].stockHex
+          : 0x182233;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1083,6 +1219,13 @@ export function mountLiveMatchScene(
   const seatMatTopGeo = ownGeo(
     createMappedFaceGeometry(seatMatShape, PLAYMAT_UNIT_W, PLAYMAT_UNIT_H),
   );
+  const seatMatUv = seatMatTopGeo.getAttribute("uv");
+  if (seatMatUv) {
+    seatMatTopGeo.setAttribute(
+      "uv2",
+      new THREE.BufferAttribute(new Float32Array(seatMatUv.array), 2),
+    );
+  }
   const seatMatBaseGeo = ownGeo(
     new THREE.ExtrudeGeometry(seatMatShape, {
       depth: 0.06,
@@ -1100,14 +1243,141 @@ export function mountLiveMatchScene(
       metalness: 0.02,
       normalMap: microDetail.neopreneRubberNormal,
       normalScale: new THREE.Vector2(0.32, 0.32),
+      polygonOffset: true,
+      polygonOffsetFactor: 4,
+      polygonOffsetUnits: 4,
     }),
   );
+  const playmatGlintTime = { value: 0 };
+  const playmatPbrLoader = new THREE.TextureLoader();
+  playmatPbrLoader.setCrossOrigin("anonymous");
+  const playmatRawImgCache = new Map<string, Promise<HTMLImageElement | null>>();
+  const playmatPbrTexCache = new Map<string, THREE.Texture>();
+  const playmatCompositeCache = new Map<
+    string,
+    Promise<{
+      normalMap: THREE.Texture | null;
+      roughnessMap: THREE.Texture | null;
+      aoMap: THREE.Texture | null;
+    }>
+  >();
+
+  const loadPlaymatImage = (url: string): Promise<HTMLImageElement | null> => {
+    const existing = playmatRawImgCache.get(url);
+    if (existing) return existing;
+    const p = new Promise<HTMLImageElement | null>((resolve) => {
+      if (typeof Image === "undefined") {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    playmatRawImgCache.set(url, p);
+    return p;
+  };
+
+  const loadPlaymatDirectTex = (url: string, isColor: boolean): THREE.Texture => {
+    const key = `${url}|${isColor ? "c" : "l"}`;
+    const cached = playmatPbrTexCache.get(key);
+    if (cached) return cached;
+    const tex = ownTex(
+      playmatPbrLoader.load(url, () => {
+        if (!lifetime.disposed) scheduleRender();
+      }),
+    );
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = Math.min(8, maxAnisotropy);
+    playmatPbrTexCache.set(key, tex);
+    return tex;
+  };
+
+  const resolvePlaymatPbrMaps = (
+    surface: PlaymatPbrSurfaceFamily,
+    edge: PlaymatPbrEdgeFamily | null,
+    baseUrl: string,
+  ): Promise<{
+    normalMap: THREE.Texture | null;
+    roughnessMap: THREE.Texture | null;
+    aoMap: THREE.Texture | null;
+  }> => {
+    const key = `${baseUrl}|${surface}|${edge ?? "none"}`;
+    const existing = playmatCompositeCache.get(key);
+    if (existing) return existing;
+    const p = (async () => {
+      if (!edge) {
+        return {
+          normalMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_normal.png`,
+            false,
+          ),
+          roughnessMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_roughness.png`,
+            false,
+          ),
+          aoMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_ao.png`,
+            false,
+          ),
+        };
+      }
+      const [sNorm, sRough, sAo, eNorm, eRough, eAo] = await Promise.all([
+        loadPlaymatImage(`${baseUrl}materials/playmats/${surface}_normal.png`),
+        loadPlaymatImage(`${baseUrl}materials/playmats/${surface}_roughness.png`),
+        loadPlaymatImage(`${baseUrl}materials/playmats/${surface}_ao.png`),
+        loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_normal.png`),
+        loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_roughness.png`),
+        loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_ao.png`),
+      ]);
+      if (lifetime.disposed || !sNorm || !sRough || !sAo || !eNorm || !eRough || !eAo) {
+        return {
+          normalMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_normal.png`,
+            false,
+          ),
+          roughnessMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_roughness.png`,
+            false,
+          ),
+          aoMap: loadPlaymatDirectTex(
+            `${baseUrl}materials/playmats/${surface}_ao.png`,
+            false,
+          ),
+        };
+      }
+      const makeLinearCanvasTex = (c: HTMLCanvasElement): THREE.Texture => {
+        const t = ownTex(new THREE.CanvasTexture(c));
+        t.colorSpace = THREE.NoColorSpace;
+        t.anisotropy = Math.min(8, maxAnisotropy);
+        t.needsUpdate = true;
+        return t;
+      };
+      return {
+        normalMap: makeLinearCanvasTex(
+          compositePlaymatEdgeCanvas(sNorm, eNorm, eNorm, "normal"),
+        ),
+        roughnessMap: makeLinearCanvasTex(
+          compositePlaymatEdgeCanvas(sRough, eRough, eNorm, "roughness"),
+        ),
+        aoMap: makeLinearCanvasTex(
+          compositePlaymatEdgeCanvas(sAo, eAo, eNorm, "ao"),
+        ),
+      };
+    })();
+    playmatCompositeCache.set(key, p);
+    return p;
+  };
+
   const seatPlaymats = new Map<
     string,
     {
       group: THREE.Group;
-      mat: THREE.MeshStandardMaterial;
+      mat: THREE.MeshPhysicalMaterial;
       tex: THREE.Texture;
+      metallicTex?: THREE.Texture;
       cancel: () => void;
       seatIndex: number;
       isViewer: boolean;
@@ -1199,15 +1469,18 @@ export function mountLiveMatchScene(
       case "charcoal-default-matte":
       case "charcoal-default-gloss":
         return 0x171a21;
-      case "ruby-mirror-gloss":
-        return 0x6b0c16;
-      case "emerald-dual-matte":
-        return 0x103624;
-      case "gunmetal-brass":
-        return 0x2b3038;
-      case "prismatic-holo":
-      case "gilded-foil-obsidian":
-        return 0x11141d;
+      case "premium-pbr":
+        return spec.premiumSlug
+          ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
+          : 0x11141d;
+      case "patreon-procedural":
+        return spec.patreonTier
+          ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
+          : 0x171d2c;
+      case "bare-card":
+        return isPatreonTierSlug(spec.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle].stockHex
+          : 0x182233;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1243,12 +1516,30 @@ export function mountLiveMatchScene(
     sleeveSeamMat.needsUpdate = true;
 
     const allowMatteBack = !sleeveWearUniforms && isMatte;
-    const isHolo = fk === "prismatic-holo";
+    const premiumCfg =
+      fk === "premium-pbr" && spec?.premiumSlug
+        ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
+        : null;
+    const patreonCfg =
+      fk === "patreon-procedural" && spec?.patreonTier
+        ? PATREON_SLEEVE_CONFIGS[spec.patreonTier]
+        : fk === "bare-card" && isPatreonTierSlug(spec?.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle]
+          : null;
+    const isHolo =
+      spec?.premiumSlug === "prismatic_holo" ||
+      spec?.premiumSlug === "opaline_nacre" ||
+      spec?.premiumSlug === "cathedral_stained" ||
+      Boolean(patreonCfg?.isHolo);
     const isMetallic =
-      fk === "gunmetal-brass" ||
-      fk === "gilded-foil-obsidian" ||
-      spec?.defaultBackStyle === "spellwake-gilded-store";
-    const isGloss = !isMatte || fk === "ruby-mirror-gloss";
+      fk === "premium-pbr" ||
+      fk === "patreon-procedural" ||
+      spec?.defaultBackStyle === "spellwake-gilded-store" ||
+      isPatreonTierSlug(spec?.defaultBackStyle);
+    const isGloss =
+      !isMatte ||
+      (premiumCfg !== null && !premiumCfg.isMatte) ||
+      (patreonCfg !== null && !patreonCfg.isMatte);
     const isToploader = fk === "clear-rigid-toploader";
 
     sleeveBackMat.roughness = sleeveWearUniforms
@@ -1334,9 +1625,10 @@ export function mountLiveMatchScene(
         const svgCanvas = document.createElement("canvas");
         svgCanvas.width = 600;
         svgCanvas.height = 840;
-        const ctx = svgCanvas.getContext("2d");
+        const ctx = svgCanvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return;
         ctx.drawImage(sleeveImg, 0, 0, svgCanvas.width, svgCanvas.height);
+        cleanCardCornerWedges(ctx, svgCanvas.width, svgCanvas.height);
         const tex = ownTex(new THREE.CanvasTexture(svgCanvas));
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = maxAnisotropy;
@@ -1395,11 +1687,12 @@ export function mountLiveMatchScene(
     if (!promise) {
       promise = textureLoader
         .loadAsync(url)
-        .then((tex) => {
+        .then((rawTex) => {
           if (lifetime.disposed) {
-            tex.dispose();
+            rawTex.dispose();
             return null;
           }
+          const tex = cleanThreeTextureCorners(rawTex);
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAnisotropy;
           ownTex(tex);
@@ -1974,6 +2267,10 @@ export function mountLiveMatchScene(
           entry.mat.dispose();
           ownedTextures.delete(entry.tex);
           entry.tex.dispose();
+          if (entry.metallicTex) {
+            ownedTextures.delete(entry.metallicTex);
+            entry.metallicTex.dispose();
+          }
         }
         let settled = false;
         pendingPlaymatLoads += 1;
@@ -1988,7 +2285,12 @@ export function mountLiveMatchScene(
             options.onPlaymatsReady?.();
           }
         };
-        const { texture: rawTex, cancel: cancelArt } = createApprovedSeatPlaymat(
+        const {
+          spec: resolvedSpec,
+          texture: rawTex,
+          metallicTexture: rawMetallicTex,
+          cancel: cancelArt,
+        } = createApprovedSeatPlaymat(
           matSpec.seatIndex,
           matSpec.isViewer,
           equippedPlaymat,
@@ -1996,22 +2298,94 @@ export function mountLiveMatchScene(
           activePlaymatEffect,
           () => finishPlaymatLoad(true),
         );
+        let pbrCancelled = false;
         const cancel = (): void => {
+          pbrCancelled = true;
           cancelArt();
           finishPlaymatLoad(false);
         };
         const tex = ownTex(rawTex);
         tex.anisotropy = Math.min(8, maxAnisotropy);
+        const metallicTex = rawMetallicTex ? ownTex(rawMetallicTex) : undefined;
+        if (metallicTex) {
+          metallicTex.anisotropy = Math.min(8, maxAnisotropy);
+        }
+        const pbrProfile: PlaymatPbrProfile =
+          resolvePlaymatPbrProfile(resolvedSpec);
+        const assetBase = (activePlaymatAssetBaseUrl ?? "/").endsWith("/")
+          ? (activePlaymatAssetBaseUrl ?? "/")
+          : `${activePlaymatAssetBaseUrl}/`;
+
+        const isHeroMarble = pbrProfile.heroSlug === "obsidian_and_gold_marble";
         const mat = ownMat(
-          new THREE.MeshStandardMaterial({
-            map: tex,
-            roughness: 0.88,
-            metalness: 0.0,
+          new THREE.MeshPhysicalMaterial({
+            map: isHeroMarble
+              ? loadPlaymatDirectTex(
+                  `${assetBase}materials/playmats/obsidian_and_gold_marble_albedo.png`,
+                  true,
+                )
+              : tex,
+            normalScale: new THREE.Vector2(
+              pbrProfile.normalScale,
+              pbrProfile.normalScale,
+            ),
+            roughness: 1.0,
+            metalness: isHeroMarble || metallicTex ? 1.0 : 0.0,
+            ...(isHeroMarble
+              ? {
+                  normalMap: loadPlaymatDirectTex(
+                    `${assetBase}materials/playmats/obsidian_and_gold_marble_normal.png`,
+                    false,
+                  ),
+                  metalnessMap: loadPlaymatDirectTex(
+                    `${assetBase}materials/playmats/obsidian_and_gold_marble_metallic.png`,
+                    false,
+                  ),
+                  roughnessMap: loadPlaymatDirectTex(
+                    `${assetBase}materials/playmats/obsidian_and_gold_marble_roughness.png`,
+                    false,
+                  ),
+                  aoMap: loadPlaymatDirectTex(
+                    `${assetBase}materials/playmats/obsidian_and_gold_marble_ao.png`,
+                    false,
+                  ),
+                }
+              : metallicTex
+                ? { metalnessMap: metallicTex }
+                : {}),
+            aoMapIntensity: pbrProfile.aoMapIntensity,
+            clearcoat: pbrProfile.clearcoat,
+            clearcoatRoughness: pbrProfile.clearcoatRoughness,
+            sheen: pbrProfile.sheen,
+            sheenRoughness: 0.45,
+            sheenColor: new THREE.Color(pbrProfile.sheenColor),
             polygonOffset: true,
             polygonOffsetFactor: 2,
             polygonOffsetUnits: 2,
           }),
         );
+        if (pbrProfile.hasFoilGlint) {
+          patchPlaymatFoilGlintShader(
+            mat,
+            pbrProfile.foilGlintTint,
+            playmatGlintTime,
+            resolvedSpec.slug,
+          );
+        }
+        if (!isHeroMarble) {
+          void resolvePlaymatPbrMaps(
+            pbrProfile.surface,
+            pbrProfile.edge,
+            assetBase,
+          ).then((maps) => {
+            if (pbrCancelled || lifetime.disposed) return;
+            mat.normalMap = maps.normalMap;
+            mat.roughnessMap = maps.roughnessMap;
+            mat.aoMap = maps.aoMap;
+            mat.needsUpdate = true;
+            scheduleRender();
+          });
+        }
         // True physical 3D rounded-corner neoprene playmat: beveled rubber base + UV-mapped rounded top.
         const group = new THREE.Group();
         const baseMesh = new THREE.Mesh(seatMatBaseGeo, seatMatBaseMat);
@@ -2029,6 +2403,7 @@ export function mountLiveMatchScene(
           group,
           mat,
           tex,
+          ...(metallicTex ? { metallicTex } : {}),
           cancel,
           seatIndex: matSpec.seatIndex,
           isViewer: matSpec.isViewer,
@@ -2401,6 +2776,7 @@ export function mountLiveMatchScene(
     if (lifetime.disposed) return;
 
     const frameCpuStart = performance.now();
+    playmatGlintTime.value = now * 0.001;
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
     lastTick = now;
     const dampSpeed = fastMode ? 21 : 10.5;
@@ -3167,6 +3543,13 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
+      const pos = tabletopProps.getDiceWorldPosition();
+      vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
+      scheduleRender();
+      return value;
+    },
+    rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
+      const value = tabletopProps.rollDie(sides, seedValue);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();

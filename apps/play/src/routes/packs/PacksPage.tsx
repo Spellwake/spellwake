@@ -1,62 +1,198 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { parseAsString, useQueryState } from "nuqs";
-import { motion, useReducedMotion } from "motion/react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
+import { useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { Play } from "lucide-react";
+import { Play } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
-  FeedbackMessages,
+  NotificationDot,
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import {
+  BrowseTile,
+  InspectorStage,
+  SealedPreviewStage,
+  stageStyles,
+} from "../../components/stage";
+import {
+  PRODUCT_CATEGORIES,
+  ProductTypeSelector,
+} from "../../components/ProductTypeSelector";
+import { SetBadge } from "../../components/SetBadge";
+import { stripLeadingSetName } from "../../data/sealed-product-name";
+import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
+import type { ProductCategory } from "../../market/supply-sources";
 import { packsLabel, type PacksSource } from "../../collection/pack-sources";
-import { motionLanguage as m } from "../../lib/motion";
+import { useNewCollectionItems } from "../../collection/use-new-collection-items";
+import { useShellLayout } from "../../lib/display-scale";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
-import { PackWrapper } from "./PackWrapper";
+import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+} from "@spellwake/sealed-products";
+import { SealedProductStill } from "./SealedProductStill";
+import { useSetShowcaseArt } from "./pack-assets";
 import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
 const ALL_SETS = "All sets";
-const STAGGERED_TILES = 8;
-const LOADING_TILES = 4;
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to see your packs",
-    description: "Your packs are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start collecting.",
-  },
+  "signed-out": { title: "Sign in to see your packs" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
+const PACK_SORTS = [
+  "name-asc",
+  "name-desc",
+  "set-asc",
+  "set-desc",
+  "owned-desc",
+  "owned-asc",
+] as const;
+type PackSort = (typeof PACK_SORTS)[number];
+
+const PACK_SORT_LABELS: Record<PackSort, string> = {
+  "name-asc": "Name A–Z",
+  "name-desc": "Name Z–A",
+  "set-asc": "Set A–Z",
+  "set-desc": "Set Z–A",
+  "owned-desc": "Owned most–least",
+  "owned-asc": "Owned least–most",
+};
+
+function classifyOwnedPack(product: string): Exclude<ProductCategory, "all"> {
+  const lower = product.toLowerCase();
+  if (
+    lower.includes("box") ||
+    lower.includes("display") ||
+    lower.includes("carton") ||
+    lower.includes("case")
+  ) {
+    if (lower.includes("box set")) return "special";
+    return "boxes";
+  }
+  if (
+    lower.includes("bundle") ||
+    lower.includes("prerelease") ||
+    lower.includes("fat pack") ||
+    lower.includes("gift edition")
+  ) {
+    return "bundles";
+  }
+  if (
+    lower.includes("commander") ||
+    lower.includes("precon") ||
+    lower.includes("starter") ||
+    lower.includes("challenger") ||
+    lower.includes("deck")
+  ) {
+    return "precons";
+  }
+  if (
+    lower.includes("secret lair") ||
+    lower.includes("from the vault") ||
+    lower.includes("spellbook") ||
+    lower.includes("anthology") ||
+    lower.includes("collector's edition")
+  ) {
+    return "special";
+  }
+  return "boosters";
+}
+
 /**
- * Collection Packs: the owned packs, searched and narrowed by set, each with
- * Open pack. Opening starts at once, one pack at a time, on a stage over the
- * library that stays until the opening is resolved.
+ * Collection Packs: all owned sealed products, searched and narrowed by
+ * product type and set, with sorting and borderless pack opening.
  */
 export function PacksPage({ source }: { source: PacksSource }): ReactElement {
+  const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   const [setName, setSetName] = useQueryState("set", parseAsString);
+  const [category, setCategory] = useQueryState(
+    "category",
+    parseAsStringLiteral(PRODUCT_CATEGORIES).withDefault("all"),
+  );
+  const [sort, setSort] = useQueryState(
+    "sort",
+    parseAsStringLiteral(PACK_SORTS).withDefault("name-asc"),
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const isCompact = useShellLayout() === "compact";
   const searchRegion = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  useScrollTopOnChange(
+    scrollRef,
+    `${query}|${setName ?? ""}|${category}|${sort}`,
+  );
   const ready = source.status === "ready" ? source : null;
   // Only packs that can be opened now: those in a trade or listed are not counted.
-  const packs = (ready?.packs ?? []).filter((pack) => pack.available > 0);
+  const packs = useMemo(
+    () => (ready?.packs ?? []).filter((pack) => pack.available > 0),
+    [ready?.packs],
+  );
   // The set menu lists the sets owned, and stays the same while searching.
-  const sets = [...new Set(packs.map((pack) => pack.setName))];
+  const sets = useMemo(
+    () => [...new Set(packs.map((pack) => pack.setName))],
+    [packs],
+  );
   const chosenSet = setName && sets.includes(setName) ? setName : null;
   const needle = query.trim().toLowerCase();
-  const visible = packs.filter(
-    (pack) =>
-      (chosenSet === null || pack.setName === chosenSet) &&
-      [pack.setName, pack.product, pack.setCode ?? ""].some((text) =>
-        text.toLowerCase().includes(needle),
-      ),
+  const visible = useMemo(() => {
+    const filtered = packs.filter(
+      (pack) =>
+        (chosenSet === null || pack.setName === chosenSet) &&
+        (category === "all" || classifyOwnedPack(pack.product) === category) &&
+        [pack.setName, pack.product, pack.setCode ?? ""].some((text) =>
+          text.toLowerCase().includes(needle),
+        ),
+    );
+    return [...filtered].sort((a, b) => {
+      if (sort === "name-desc") return b.product.localeCompare(a.product);
+      if (sort === "set-asc")
+        return (
+          a.setName.localeCompare(b.setName) ||
+          a.product.localeCompare(b.product)
+        );
+      if (sort === "set-desc")
+        return (
+          b.setName.localeCompare(a.setName) ||
+          a.product.localeCompare(b.product)
+        );
+      if (sort === "owned-desc")
+        return b.available - a.available || a.product.localeCompare(b.product);
+      if (sort === "owned-asc")
+        return a.available - b.available || a.product.localeCompare(b.product);
+      return a.product.localeCompare(b.product);
+    });
+  }, [packs, chosenSet, category, needle, sort]);
+  const selected =
+    visible.find((pack) => pack.id === selectedId) ?? visible[0] ?? null;
+  const selectedShowcase = useSetShowcaseArt(
+    selected?.setCode ?? null,
+    Boolean(selected),
   );
-  const isFiltered = needle !== "" || chosenSet !== null;
+  const isFiltered = needle !== "" || chosenSet !== null || category !== "all";
   const opening = ready?.opening ?? null;
+  const packInventoryEntries = useMemo(
+    () => packs.map((pack) => ({ id: pack.id, count: pack.available })),
+    [packs],
+  );
+  const { newIds: newPackIds, dismissItem: dismissNewPack } =
+    useNewCollectionItems("packs", packInventoryEntries, !!ready && !ready.isUnread);
   // Fetch the 3D opening once the library has settled, so Open pack starts at once.
   const reduce = useReducedMotion() ?? false;
   const canOpen = !!ready?.canOpen && packs.some((pack) => pack.available > 0);
@@ -70,11 +206,28 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   function clearFilters(): void {
     void setQuery(null);
     void setSetName(null);
+    void setCategory(null);
     searchRegion.current?.querySelector("input")?.focus();
   }
 
+  const showDesktopInspector = !isCompact && Boolean(selected);
+
+  useToastFeedback(
+    ready?.notice
+      ? [
+          {
+            id: "packs-notice",
+            text: ready.notice,
+            onDismiss: ready.dismissNotice,
+          },
+        ]
+      : source.status === "unavailable"
+        ? [{ id: "packs-unavailable", text: "Couldn’t load packs." }]
+        : [],
+  );
+
   return (
-    <section className={s.page} aria-labelledby="packs-heading">
+    <section className={stageStyles.page} aria-labelledby="packs-heading">
       <h1
         id="packs-heading"
         className={s.srOnly}
@@ -87,146 +240,264 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         <div className={s.search} ref={searchRegion}>
           <TextField
             type="search"
-            label="Search packs"
-            placeholder="Search packs…"
+            label="Search sets and products"
+            placeholder="Search sets and products…"
             value={query}
             onValueChange={(value) => void setQuery(value || null)}
             hideLabel
             treatment="compact-form"
           />
         </div>
-        <SelectMenu
-          label="Set"
-          value={chosenSet ?? ALL_SETS}
-          options={[ALL_SETS, ...sets].map((value) => ({
-            value,
-            label: value,
-          }))}
-          onValueChange={(value) =>
-            void setSetName(value === ALL_SETS ? null : value)
-          }
-          disabled={!ready}
-        />
+        <div className={s.filterControls}>
+          <div className={s.filterSelect}>
+            <ProductTypeSelector
+              value={category}
+              onValueChange={(value) =>
+                void setCategory(value === "all" ? null : value)
+              }
+              disabled={!ready}
+            />
+          </div>
+          <div className={s.filterSelect}>
+            <SelectMenu
+              label="Set"
+              variant="toolbar"
+              value={chosenSet ?? ALL_SETS}
+              options={[ALL_SETS, ...sets].map((value) => ({
+                value,
+                label: value,
+              }))}
+              onValueChange={(value) =>
+                void setSetName(value === ALL_SETS ? null : value)
+              }
+              disabled={!ready}
+            />
+          </div>
+          <div className={cards.sortWrap}>
+            <SortSelector
+              value={sort}
+              options={PACK_SORTS.map((value) => ({
+                value,
+                label: PACK_SORT_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                void setSort(value === "name-asc" ? null : value)
+              }
+              disabled={!ready}
+            />
+          </div>
+        </div>
       </div>
 
-      {source.status === "loading" ? (
-        <div className={s.scroll} role="status" aria-label="Loading packs">
-          <ul className={s.grid} aria-hidden="true">
-            {Array.from({ length: LOADING_TILES }, (_, index) => (
-              <li key={index} className={s.tile}>
-                <span className={s.wrapperSlot}>
-                  <span className={s.blank} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : visible.length > 0 ? (
-        <div
-          className={s.scroll}
-          role="region"
-          aria-label="Pack library"
-          tabIndex={-1}
-        >
-          <ul className={s.grid}>
-            {visible.map((pack, index) => {
-              return (
-                <motion.li
-                  key={pack.id}
-                  className={s.tile}
-                  initial={{ opacity: 0, y: m.travel }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: m.duration.hero,
-                    ease: m.ease.arrive,
-                    delay:
-                      m.duration.settle +
-                      Math.min(index, STAGGERED_TILES) * m.stagger,
-                  }}
-                >
-                  <span className={s.wrapperSlot}>
-                    <PackWrapper
-                      setName={pack.setName}
-                      product={pack.product}
-                      setCode={pack.setCode}
-                      keyArtUrl={pack.keyArtUrl ?? null}
-                    />
-                    {/* The same count badge the Cards screen puts on a card. */}
-                    <span className={cards.count} aria-hidden="true">
-                      ×{pack.available}
-                    </span>
-                  </span>
-                  <h2 className={s.setName}>{pack.setName}</h2>
-                  <p className={s.srOnly}>{packsLabel(pack.available)}</p>
-                  <span className={s.openButton}>
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Play fill="currentColor" />}
-                      aria-label={`Open a ${pack.product}`}
-                      disabled={
-                        !ready?.canOpen || pack.available < 1 || !!opening
-                      }
+      <div
+        className={
+          showDesktopInspector
+            ? stageStyles.splitGrid
+            : stageStyles.splitGridSolo
+        }
+      >
+        {source.status === "loading" ? (
+          <StageEmpty>
+            <EmblemLoader label="Loading packs" />
+          </StageEmpty>
+        ) : visible.length > 0 ? (
+          <div
+            ref={scrollRef}
+            className={stageStyles.scroll}
+            role="region"
+            aria-label="Pack library"
+            tabIndex={-1}
+          >
+            <ul className={stageStyles.grid}>
+              {visible.map((pack, index) => {
+                const isSelected = selected?.id === pack.id;
+                return (
+                  <li key={pack.id} className={s.tile}>
+                    <BrowseTile
+                      selected={isSelected}
+                      onPointerEnter={() => dismissNewPack(pack.id)}
                       onClick={(event) => {
-                        opener.current = event.currentTarget;
-                        ready?.open(pack.id);
+                        dismissNewPack(pack.id);
+                        setSelectedId(pack.id);
+                        if (
+                          isCompact &&
+                          ready?.canOpen &&
+                          pack.available >= 1 &&
+                          !opening
+                        ) {
+                          opener.current = event.currentTarget;
+                          ready.open(pack.id);
+                        }
                       }}
+                      artOverlay={
+                        newPackIds.has(pack.id) ? (
+                          <NotificationDot
+                            placement="corner"
+                            size="lg"
+                            className={s.newPackDot}
+                          />
+                        ) : undefined
+                      }
+                      art={(() => {
+                        const productLine =
+                          pack.productLine ??
+                          classifyMtgjsonProductLine(
+                            undefined,
+                            undefined,
+                            pack.product,
+                          );
+                        const modelKind =
+                          pack.modelKind ?? productLineToModelKind(productLine);
+                        return (
+                          <SealedProductStill
+                            setCode={pack.setCode ?? "MTG"}
+                            setName={pack.setName}
+                            title={pack.product}
+                            productLine={productLine}
+                            modelKind={modelKind}
+                            artUrl={pack.keyArtUrl ?? null}
+                            packCount={pack.packCount ?? null}
+                            eager={index < 12}
+                          />
+                        );
+                      })()}
                     >
-                      Open pack
-                    </ActionButton>
+                      <span className={s.tileFooterRow}>
+                        <span className={stageStyles.tileBody}>
+                          <span className={stageStyles.tileTitle}>
+                            {pack.setName}
+                          </span>
+                          <span className={stageStyles.tileMeta}>
+                            {stripLeadingSetName(pack.setName, pack.product)}
+                          </span>
+                        </span>
+                        <span className={s.packQtyBadge} aria-hidden="true">
+                          ×{pack.available}
+                        </span>
+                      </span>
+                      <span className={s.srOnly}>
+                        {packsLabel(pack.available)}
+                      </span>
+                    </BrowseTile>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : (
+          <StageEmpty>
+            {source.status === "signed-out" ||
+            source.status === "unregistered" ? (
+              <EmptyState {...GAP_COPY[source.status]} />
+            ) : source.status === "unavailable" ||
+              ready?.isUnread ? null : isFiltered && packs.length > 0 ? (
+              <EmptyState
+                title="No matching packs"
+                action={
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </ActionButton>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No packs yet"
+                action={
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={() => void navigate("/market/supply")}
+                  >
+                    Go to Supply
+                  </ActionButton>
+                }
+              />
+            )}
+          </StageEmpty>
+        )}
+
+        {showDesktopInspector && selected && (
+          <InspectorStage
+            label="Pack details"
+            backdropArtUrl={selected.keyArtUrl ?? selectedShowcase.artUrl}
+            selectionKey={selected.id}
+          >
+            <div className={stageStyles.inspectorBody}>
+              {(() => {
+                const productLine =
+                  selected.productLine ??
+                  classifyMtgjsonProductLine(
+                    undefined,
+                    undefined,
+                    selected.product,
+                  );
+                const modelKind =
+                  selected.modelKind ?? productLineToModelKind(productLine);
+                return (
+                  <SealedPreviewStage
+                    setCode={selected.setCode ?? "MTG"}
+                    setName={selected.setName}
+                    title={selected.product}
+                    productLine={productLine}
+                    modelKind={modelKind}
+                    artUrl={selected.keyArtUrl ?? null}
+                    packCount={selected.packCount ?? null}
+                  />
+                );
+              })()}
+              <header className={stageStyles.inspectorHeader}>
+                <p className={stageStyles.inspectorEyebrow}>
+                  <SetBadge
+                    setCode={selected.setCode}
+                    setName={selected.setName}
+                    variant="full"
+                    size="sm"
+                  />
+                </p>
+                <div className={s.inspectorTitleRow}>
+                  <h2 className={stageStyles.inspectorTitle}>
+                    {stripLeadingSetName(selected.setName, selected.product)}
+                  </h2>
+                  <span
+                    className={s.packQtyBadge}
+                    aria-label={packsLabel(selected.available)}
+                  >
+                    ×{selected.available}
                   </span>
-                </motion.li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : (
-        <div className={s.center}>
-          {source.status === "signed-out" ||
-          source.status === "unregistered" ? (
-            <EmptyState {...GAP_COPY[source.status]} />
-          ) : source.status === "unavailable" ||
-            ready?.isUnread ? null : isFiltered && packs.length > 0 ? (
-            <div>
-              <p className={s.quietTitle}>No matching packs</p>
+                </div>
+              </header>
               <button
                 type="button"
-                className={s.textLink}
-                onClick={clearFilters}
+                className={stageStyles.primaryPillAction}
+                aria-label={`Open a ${selected.product}`}
+                disabled={
+                  !ready?.canOpen || selected.available < 1 || !!opening
+                }
+                onClick={(event) => {
+                  opener.current = event.currentTarget;
+                  ready?.open(selected.id);
+                }}
               >
-                Clear filters
+                <Play
+                  size={15}
+                  fill="currentColor"
+                  aria-hidden="true"
+                  style={{ display: "block", flexShrink: 0, transform: "translateY(-0.5px)" }}
+                />
+                <span>Open pack</span>
               </button>
             </div>
-          ) : (
-            <EmptyState
-              title="No packs yet"
-              description="Packs you own will appear here."
-            />
-          )}
-        </div>
-      )}
-
-      <FeedbackMessages
-        label="Packs messages"
-        presentation="toast"
-        items={
-          ready?.notice
-            ? [
-                {
-                  id: "notice",
-                  text: ready.notice,
-                  onDismiss: ready.dismissNotice,
-                },
-              ]
-            : source.status === "unavailable"
-              ? [{ id: "unavailable", text: "Couldn’t load packs." }]
-              : []
-        }
-      />
+          </InspectorStage>
+        )}
+      </div>
       {opening && ready && (
         <PackOpening
           opening={opening}
           setName={openingPack?.setName}
           setCode={openingPack?.setCode ?? null}
+          artUrl={openingPack?.keyArtUrl ?? null}
           canOpenAnother={
             !!openingPack && openingPack.available > 0 && ready.canOpen
           }

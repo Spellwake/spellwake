@@ -17,8 +17,13 @@ interface CacheEntry {
   refCount: number;
 }
 
+interface InflightEntry {
+  promise: Promise<string | null>;
+  waiters: number;
+}
+
 const entries = new Map<string, CacheEntry>();
-const inflight = new Map<string, Promise<string | null>>();
+const inflight = new Map<string, InflightEntry>();
 
 export function acquireCustomArtUrl(
   apiOrigin: string,
@@ -37,15 +42,14 @@ export function acquireCustomArtUrl(
   }
   const pending = inflight.get(key);
   if (pending) {
-    return pending.then((url) => {
-      if (url) {
-        const entry = entries.get(key);
-        if (entry) entry.refCount += 1;
-      }
-      return url;
-    });
+    pending.waiters += 1;
+    return pending.promise;
   }
 
+  const inflightEntry: InflightEntry = {
+    promise: Promise.resolve(null),
+    waiters: 1,
+  };
   const task = fetch(key, {
     method: "GET",
     headers: { Authorization: `Bearer ${bearer}` },
@@ -54,7 +58,7 @@ export function acquireCustomArtUrl(
       if (!resp.ok) return null;
       const blob = await resp.blob();
       const blobUrl = URL.createObjectURL(blob);
-      entries.set(key, { blobUrl, refCount: 1 });
+      entries.set(key, { blobUrl, refCount: inflightEntry.waiters });
       return blobUrl;
     })
     .catch(() => null)
@@ -62,7 +66,8 @@ export function acquireCustomArtUrl(
       inflight.delete(key);
     });
 
-  inflight.set(key, task);
+  inflightEntry.promise = task;
+  inflight.set(key, inflightEntry);
   return task;
 }
 

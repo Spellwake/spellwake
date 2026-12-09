@@ -2,31 +2,51 @@
 //! replaceable destinations, owner ordering, and pre-entry occurrence cut.
 use super::*;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::effects) struct DevourSpec {
+    pub(in crate::effects) filter: Option<crate::program::ObjectFilter>,
+    pub(in crate::effects) multiplier: Option<u8>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::effects) struct Devour {
-    pub(super) rules: BTreeMap<EntryCopySubject, (SeatId, u8)>,
+    pub(super) rules: BTreeMap<EntryCopySubject, (SeatId, Vec<DevourSpec>)>,
     fodder: BTreeMap<ObjectId, GameObject>,
-    done: BTreeSet<EntryCopySubject>,
-    selected: BTreeMap<ObjectId, EntryCopySubject>,
+    done: BTreeSet<(EntryCopySubject, usize)>,
+    selected: BTreeMap<ObjectId, (EntryCopySubject, usize)>,
     ordered: BTreeMap<SeatId, Vec<ObjectId>>,
     pub(super) replies: Vec<(usize, ZoneReplacementReply)>,
 }
 
-pub(in crate::effects) fn multiplier(program: &Program) -> Option<u8> {
+pub(in crate::effects) fn multipliers(program: &Program) -> Vec<DevourSpec> {
     program
         .entry_counter_abilities
         .iter()
-        .find_map(|rule| match rule {
-            crate::program::EntryCounterAbility::Devour(n) => Some(*n),
+        .filter_map(|rule| match rule {
+            crate::program::EntryCounterAbility::Devour(n) => Some(DevourSpec {
+                filter: None,
+                multiplier: Some(*n),
+            }),
+            crate::program::EntryCounterAbility::DevourFiltered { filter, multiplier } => {
+                Some(DevourSpec {
+                    filter: Some(**filter),
+                    multiplier: *multiplier,
+                })
+            }
             _ => None,
         })
+        .collect()
+}
+
+pub(in crate::effects) fn multiplier(program: &Program) -> Option<DevourSpec> {
+    multipliers(program).into_iter().next()
 }
 
 impl ZoneReplacementBatch {
     pub(in crate::effects) fn enable_devour(
         &mut self,
         window: &EffectWindow,
-        rules: BTreeMap<EntryCopySubject, (SeatId, u8)>,
+        rules: BTreeMap<EntryCopySubject, (SeatId, Vec<DevourSpec>)>,
     ) {
         self.devour.rules = rules;
         self.devour.fodder = window
@@ -36,7 +56,7 @@ impl ZoneReplacementBatch {
             .filter(|card| {
                 self.evaluated
                     .get(card.id())
-                    .is_some_and(|obj| obj.zone == ObjectZone::Battlefield && obj.is_creature())
+                    .is_some_and(|obj| obj.zone == ObjectZone::Battlefield)
                     && !self.evaluated.sacrifice_prohibited(card.id())
             })
             .map(|card| (card.id(), card.clone()))
@@ -44,35 +64,56 @@ impl ZoneReplacementBatch {
     }
 
     pub(super) fn devour_choice(&self) -> Option<(SeatId, ZoneReplacementRequest)> {
+        self.devour_choice_with_instance()
+            .map(|(player, _, req)| (player, req))
+    }
+
+    fn devour_choice_with_instance(&self) -> Option<(SeatId, usize, ZoneReplacementRequest)> {
         for &player in &self.apnap {
-            for (&entrant, &(controller, _)) in &self.devour.rules {
+            for (&entrant, (controller, specs)) in &self.devour.rules {
                 let controller = match entrant {
                     EntryCopySubject::Card(id) => {
                         if self.destination(id) != Ok(PublicZoneDestination::Battlefield) {
                             continue;
                         }
-                        self.entry_controller(id).unwrap_or(controller)
+                        self.entry_controller(id).unwrap_or(*controller)
                     }
-                    EntryCopySubject::Token(_) => controller,
+                    EntryCopySubject::Token(_) => *controller,
                 };
-                if controller != player || self.devour.done.contains(&entrant) {
+                if controller != player {
                     continue;
                 }
-                let choices: Vec<_> = self
-                    .devour
-                    .fodder
-                    .keys()
-                    .copied()
-                    .filter(|id| {
-                        !self.devour.selected.contains_key(id)
-                            && self
-                                .evaluated
-                                .get(*id)
-                                .is_some_and(|obj| obj.controller == Some(player))
-                    })
-                    .collect();
-                if !choices.is_empty() {
-                    return Some((player, ZoneReplacementRequest::Devour { entrant, choices }));
+                for (instance_idx, spec) in specs.iter().enumerate() {
+                    if self.devour.done.contains(&(entrant, instance_idx)) {
+                        continue;
+                    }
+                    let choices: Vec<_> = self
+                        .devour
+                        .fodder
+                        .keys()
+                        .copied()
+                        .filter(|id| {
+                            !self.devour.selected.contains_key(id)
+                                && self.evaluated.get(*id).is_some_and(|obj| {
+                                    obj.controller == Some(player)
+                                        && match &spec.filter {
+                                            None => obj.is_creature(),
+                                            Some(flt) => (*flt).matches_static_characteristics(
+                                                obj,
+                                                &BTreeSet::new(),
+                                                || Some(obj.defined.mana_value.clone()),
+                                            ),
+                                        }
+                                })
+                        })
+                        .collect();
+                    if !choices.is_empty() {
+                        return Some((
+                            player,
+                            instance_idx,
+                            ZoneReplacementRequest::Devour { entrant, choices },
+                        ));
+                    }
                 }
             }
         }
@@ -95,6 +136,7 @@ impl ZoneReplacementBatch {
             if choices.len() > 1 {
                 return Some((
                     owner,
+                    0,
                     ZoneReplacementRequest::DevourGraveyardOrder { choices },
                 ));
             }
@@ -103,8 +145,8 @@ impl ZoneReplacementBatch {
     }
 
     pub(super) fn select_devour(&mut self, reply: ZoneReplacementReply) -> Result<(), EffectError> {
-        let (actor, request) = self
-            .devour_choice()
+        let (actor, instance_idx, request) = self
+            .devour_choice_with_instance()
             .ok_or(ZoneReplacementError::WrongFrame)?;
         match (request, &reply) {
             (
@@ -144,13 +186,13 @@ impl ZoneReplacementBatch {
                 if self.candidates.insert(key, candidate).is_some() {
                     return Err(ZoneReplacementError::InconsistentBatch.into());
                 }
-                self.devour.selected.insert(*id, entrant);
+                self.devour.selected.insert(*id, (entrant, instance_idx));
             }
             (
                 ZoneReplacementRequest::Devour { entrant, .. },
                 ZoneReplacementReply::Devour(None),
             ) => {
-                self.devour.done.insert(entrant);
+                self.devour.done.insert((entrant, instance_idx));
             }
             (
                 ZoneReplacementRequest::DevourGraveyardOrder { choices },
@@ -166,14 +208,23 @@ impl ZoneReplacementBatch {
     }
 
     pub(in crate::effects) fn devour_counters(&self, entrant: EntryCopySubject) -> usize {
-        self.devour.rules.get(&entrant).map_or(0, |(_, factor)| {
-            usize::from(*factor)
-                * self
-                    .devour
-                    .selected
-                    .values()
-                    .filter(|&&key| key == entrant)
-                    .count()
+        self.devour.rules.get(&entrant).map_or(0, |(_, specs)| {
+            specs
+                .iter()
+                .enumerate()
+                .map(|(instance_idx, spec)| {
+                    let count = self
+                        .devour
+                        .selected
+                        .values()
+                        .filter(|&&(key, idx)| key == entrant && idx == instance_idx)
+                        .count();
+                    match spec.multiplier {
+                        Some(factor) => usize::from(factor).saturating_mul(count),
+                        None => count.saturating_mul(count),
+                    }
+                })
+                .fold(0usize, usize::saturating_add)
         })
     }
 

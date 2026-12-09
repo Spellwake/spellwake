@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy feedback component — migrate remaining callers to Sonner toast and delete this component.
 import {
   useEffect,
   useId,
@@ -8,7 +9,8 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { CircleCheck, CircleAlert, X } from "lucide-react";
+import { CircleCheck, CircleAlert, X } from "../icons";
+import { toast as sonnerToast } from "sonner";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./feedback.css";
@@ -83,7 +85,7 @@ function Message({
     </motion.div>
   );
 }
-/** Controlled notices. The caller owns each notice's identity, lifetime, and dismissal. */
+/** Controlled notices. Toast notices route through Sonner; inline notices render in flow. */
 export function FeedbackMessages({
   label,
   items,
@@ -93,13 +95,55 @@ export function FeedbackMessages({
   const host = useRef<HTMLDivElement>(null),
     region = useRef<HTMLDivElement>(null);
   const anchor = "--feedback-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const toast = presentation === "toast";
+  const isToast = presentation === "toast";
   const [announcement, setAnnouncement] = useState("");
   const announced = useRef(new Map<string, string>());
+  const activeToastIds = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    if (!isToast) return;
+    const nextIds = new Set(items.map((item) => item.id));
+    for (const [id] of activeToastIds.current) {
+      if (!nextIds.has(id)) {
+        sonnerToast.dismiss(id);
+        activeToastIds.current.delete(id);
+      }
+    }
+    for (const item of items) {
+      const prevText = activeToastIds.current.get(item.id);
+      if (prevText === item.text) continue;
+      activeToastIds.current.set(item.id, item.text);
+      const opts = {
+        id: item.id,
+        onDismiss: () => {
+          activeToastIds.current.delete(item.id);
+          item.onDismiss?.();
+        },
+        onAutoClose: () => {
+          activeToastIds.current.delete(item.id);
+          item.onDismiss?.();
+        },
+      };
+      if (item.tone === "success") sonnerToast.success(item.text, opts);
+      else if (item.tone === "warning") sonnerToast.warning(item.text, opts);
+      else sonnerToast(item.text, opts);
+    }
+  }, [items, isToast]);
+
+  useEffect(() => {
+    if (!isToast) return;
+    return () => {
+      for (const id of activeToastIds.current.keys()) {
+        sonnerToast.dismiss(id);
+      }
+      activeToastIds.current.clear();
+    };
+  }, [isToast]);
+
   useLayoutEffect(() => {
     const el = region.current;
     if (
-      !toast ||
+      isToast ||
       !el ||
       !("showPopover" in el) ||
       !CSS.supports("anchor-name", "--test") ||
@@ -112,8 +156,10 @@ export function FeedbackMessages({
       el.hidePopover();
       el.removeAttribute("popover");
     };
-  }, [toast]);
+  }, [isToast]);
+
   useEffect(() => {
+    if (isToast) return;
     const fresh = items.filter(
       (item) => announced.current.get(item.id) !== item.text,
     );
@@ -123,23 +169,13 @@ export function FeedbackMessages({
       if (items.length === 0) setAnnouncement("");
       return;
     }
-    // A dialog opened after this host sits above it and would hide a new notice
-    // behind its backdrop. Showing the host again lifts it back to the top.
-    // Focus inside a notice is left alone, since hiding would move it.
-    const el = region.current;
-    if (
-      toast &&
-      el?.matches(":popover-open") &&
-      document.querySelector("dialog:modal") &&
-      !el.contains(document.activeElement)
-    ) {
-      el.hidePopover();
-      el.showPopover();
-    }
     const doc = document as Document & { ariaNotify?: (text: string) => void };
     if (doc.ariaNotify) doc.ariaNotify(text);
     else setAnnouncement(text);
-  }, [items, toast]);
+  }, [items, isToast]);
+
+  if (isToast) return null;
+
   function dismiss(item: FeedbackItem, button: HTMLButtonElement) {
     if (button === document.activeElement) {
       const buttons = Array.from(
@@ -167,7 +203,7 @@ export function FeedbackMessages({
         role="region"
         aria-label={label}
         ref={region}
-        className={[s.group, toast ? s.floating : ""].join(" ")}
+        className={s.group}
         style={{ positionAnchor: anchor } as CSSProperties}
       >
         <AnimatePresence>

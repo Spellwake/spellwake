@@ -26,6 +26,15 @@ impl ActivationOriginPath {
             origin,
         }
     }
+
+    /// Return the static granting permanent (e.g. an Equipment or Aura) that granted this
+    /// activated ability, if any.
+    pub(crate) fn granting_object(&self) -> Option<ObjectId> {
+        match self.origin {
+            Some(EffectInstanceKey::Static { source, .. }) => Some(source),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +42,9 @@ pub struct ActivationTerms {
     pub restriction: Option<ActivationRestriction>,
     pub loyalty: Option<i32>,
     pub variable_loyalty: bool,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+    pub cost_reduction: Option<crate::program::ValueExpr>,
     pub(crate) origin: ActivationOriginPath,
 }
 
@@ -41,6 +53,8 @@ pub struct ActivationTerms {
 pub struct InheritedAbilities {
     pub activated: BTreeMap<EffectInstanceKey, (ActivatedAbility, ActivationTerms)>,
     pub mana: BTreeMap<EffectInstanceKey, ManaOutput>,
+    pub triggered: Vec<crate::program::TriggeredAbility>,
+    pub keywords: BTreeSet<KeywordAbility>,
 }
 
 pub(super) fn countered_creature_abilities(
@@ -125,13 +139,50 @@ impl ObjectCharacteristics {
                 restriction,
                 loyalty: None,
                 variable_loyalty: false,
+                extra_costs: Vec::new(),
+                hybrid_symbols: Vec::new(),
+                cost_reduction: None,
                 origin: ActivationOriginPath::direct(id, grant),
             };
         }
         ActivationTerms {
-            restriction: self.printed_text.activation_restrictions.get(&id).cloned(),
-            loyalty: self.printed_text.loyalty_costs.get(&id).copied(),
-            variable_loyalty: self.printed_text.variable_loyalty_costs.contains(&id),
+            restriction: self
+                .printed_text
+                .activation_tables
+                .restrictions
+                .get(&id)
+                .cloned(),
+            loyalty: self
+                .printed_text
+                .activation_tables
+                .loyalty_costs
+                .get(&id)
+                .copied(),
+            variable_loyalty: self
+                .printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&id),
+            extra_costs: self
+                .printed_text
+                .activation_tables
+                .extra_costs
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
+            hybrid_symbols: self
+                .printed_text
+                .activation_tables
+                .hybrid_symbols
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
+            cost_reduction: self
+                .printed_text
+                .activation_tables
+                .cost_reductions
+                .get(&id)
+                .cloned(),
             origin: ActivationOriginPath::direct(id, None),
         }
     }
@@ -167,6 +218,7 @@ impl ObjectCharacteristics {
                 }))
             }
             ManaAbilityRef::Inherited(key) => self.inherited_mana.get(&key).map(Cow::Borrowed),
+            ManaAbilityRef::PayLifeRule(_) | ManaAbilityRef::Emblem(_, _) => None,
             _ => None,
         }
     }

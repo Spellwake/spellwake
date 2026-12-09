@@ -19,7 +19,7 @@ impl EffectWindow {
     ) -> Result<RulesInteger, EffectError> {
         self.resolve_value_expr_with_source(controller, expr, cursor, None)
     }
-    fn read_live_object_stat(
+    pub(super) fn read_live_object_stat(
         &self,
         id: ObjectId,
         live: &crate::characteristics::ObjectCharacteristics,
@@ -35,6 +35,14 @@ impl EffectWindow {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::BasePower => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.power.clone()),
+            ObjectStatKind::BaseToughness => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.toughness.clone()),
             ObjectStatKind::ManaValue => {
                 let mv = if live.zone == ObjectZone::Battlefield {
                     self.permanent_mana_value(id)
@@ -45,6 +53,89 @@ impl EffectWindow {
             }
             ObjectStatKind::Loyalty => Some(self.counters_of_kind(id, CounterKind::Loyalty)),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(live.current_colors.len())),
+            ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
+                self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
+            )),
+            ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics.times_attacked_this_turn(id),
+            ))),
+            ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
+                self.characteristics.entry_chosen_number(id).unwrap_or(0),
+            ))),
+            ObjectStatKind::ColoredManaSymbols => Some(
+                live.defined
+                    .colored_mana_symbols
+                    .values()
+                    .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+            ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                live.defined
+                    .colored_mana_symbols
+                    .get(&color)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics.regenerated_this_turn(id),
+            ))),
+            ObjectStatKind::TotalToxic => {
+                Some(live.toxic_value.clone().unwrap_or_else(|| 0.into()))
+            }
+            ObjectStatKind::ModesChosen => Some(RulesInteger::from_usize(
+                self.characteristics
+                    .spell_chosen_mode_counts
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(0),
+            )),
+            ObjectStatKind::HasNonKeywordAbilities => Some(RulesInteger::from(i64::from(
+                live.has_non_keyword_abilities(),
+            ))),
+            ObjectStatKind::WordsInName => Some(RulesInteger::from_usize(
+                crate::program::count_words_in_names(&live.current_names),
+            )),
+            ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
+                crate::program::count_unique_vowels_in_names(&live.current_names),
+            )),
+            ObjectStatKind::MarkedDamage => Some(
+                self.battlefield_marked_damage(id)
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            other @ (ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)) => {
+                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                    id,
+                    self.window.cards(),
+                    &self.programs,
+                );
+                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                    other,
+                    id,
+                    meta,
+                    &self.characteristics,
+                )
+            }
+            ObjectStatKind::ChosenLetterCountInName(_)
+            | ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
         }
     }
 
@@ -62,6 +153,13 @@ impl EffectWindow {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::BasePower => {
+                lki.power_toughness.as_ref().map(|pt| pt.base.power.clone())
+            }
+            ObjectStatKind::BaseToughness => lki
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.toughness.clone()),
             ObjectStatKind::ManaValue => Some(lki.defined.mana_value.clone()),
             ObjectStatKind::Loyalty => Some(
                 lki.defined
@@ -70,6 +168,58 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(lki.current_colors.len())),
+            ObjectStatKind::ColoredManaSymbols => Some(
+                lki.defined
+                    .colored_mana_symbols
+                    .values()
+                    .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+            ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                lki.defined
+                    .colored_mana_symbols
+                    .get(&color)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::HasNonKeywordAbilities => Some(RulesInteger::from(i64::from(
+                lki.has_non_keyword_abilities(),
+            ))),
+            ObjectStatKind::WordsInName => Some(RulesInteger::from_usize(
+                crate::program::count_words_in_names(&lki.current_names),
+            )),
+            ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
+                crate::program::count_unique_vowels_in_names(&lki.current_names),
+            )),
+            ObjectStatKind::MutatedCount
+            | ObjectStatKind::TimesAttackedThisTurn
+            | ObjectStatKind::EntryChosenNumber
+            | ObjectStatKind::TimesRegeneratedThisTurn
+            | ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution
+            | ObjectStatKind::MarkedDamage
+            | ObjectStatKind::ChosenLetterCountInName(_)
+            | ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)
+            | ObjectStatKind::ModesChosen => Some(0.into()),
+            ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
 
@@ -124,11 +274,11 @@ impl EffectWindow {
     ) -> Option<RulesInteger> {
         use crate::program::ObjectStatKind;
         match stat {
-            ObjectStatKind::Power => app
+            ObjectStatKind::Power | ObjectStatKind::BasePower => app
                 .current_power_toughness
                 .as_ref()
                 .map(|pt| pt.power.clone()),
-            ObjectStatKind::Toughness => app
+            ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => app
                 .current_power_toughness
                 .as_ref()
                 .map(|pt| pt.toughness.clone()),
@@ -158,6 +308,91 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(app.colors.len())),
+            ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
+                self.window
+                    .cards()
+                    .get(app.object.id())
+                    .map_or(0, |c| c.times_mutated()),
+            )),
+            ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics
+                    .times_attacked_this_turn(app.object.id()),
+            ))),
+            ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
+                self.characteristics
+                    .entry_chosen_number(app.object.id())
+                    .unwrap_or(0),
+            ))),
+            ObjectStatKind::ColoredManaSymbols => Some(
+                self.copiable_program(app.object.id())
+                    .map(|prog| {
+                        prog.colored_mana_symbols()
+                            .into_values()
+                            .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
+                    })
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                self.copiable_program(app.object.id())
+                    .and_then(|prog| prog.colored_mana_symbols().remove(&color))
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics.regenerated_this_turn(app.object.id()),
+            ))),
+            ObjectStatKind::ModesChosen => Some(RulesInteger::from_usize(
+                self.characteristics
+                    .spell_chosen_mode_counts
+                    .get(&app.object.id())
+                    .copied()
+                    .unwrap_or(0),
+            )),
+            ObjectStatKind::HasNonKeywordAbilities => {
+                Some(RulesInteger::from(i64::from(app.has_non_keyword_abilities)))
+            }
+            ObjectStatKind::WordsInName => Some(RulesInteger::from_usize(
+                crate::program::count_words_in_names(&app.current_names),
+            )),
+            ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
+                crate::program::count_unique_vowels_in_names(&app.current_names),
+            )),
+            other @ (ObjectStatKind::LinesOfRulesText
+            | ObjectStatKind::LinesOfFlavorText
+            | ObjectStatKind::CapitalLettersInRulesText
+            | ObjectStatKind::PunctuationMarksInTextBox
+            | ObjectStatKind::MaxNumberInTextBox
+            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
+            | ObjectStatKind::HasHat
+            | ObjectStatKind::HeldAboveBattlefield
+            | ObjectStatKind::HandsTouchingCount
+            | ObjectStatKind::DiceInStack
+            | ObjectStatKind::ArtCracksCovered
+            | ObjectStatKind::SignaturesCount
+            | ObjectStatKind::UntouchedItemsInArtCount
+            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
+            | ObjectStatKind::BingoRowsCompleted
+            | ObjectStatKind::HasRarityMask(_)) => {
+                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                    app.object.id(),
+                    self.window.cards(),
+                    &self.programs,
+                );
+                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                    other,
+                    app.object.id(),
+                    meta,
+                    &self.characteristics,
+                )
+            }
+            ObjectStatKind::ChosenLetterCountInName(_)
+            | ObjectStatKind::TotalToxic
+            | ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution
+            | ObjectStatKind::MarkedDamage => Some(0.into()),
         }
     }
 
@@ -180,7 +415,8 @@ impl EffectWindow {
                 let Some(c) = cur else {
                     return 0;
                 };
-                let objs = c.env.objects(slot);
+                let objs_owned = c.env.target_objects(slot);
+                let objs = objs_owned.as_slice();
                 let snaps = c.env.snapshots(slot);
                 if !objs.is_empty() {
                     objs.iter()
@@ -407,7 +643,8 @@ impl EffectWindow {
                 let Some(c) = cur else {
                     return out;
                 };
-                let objs = c.env.objects(slot);
+                let objs_owned = c.env.target_objects(slot);
+                let objs = objs_owned.as_slice();
                 let snaps = c.env.snapshots(slot);
                 if !objs.is_empty() {
                     for (idx, &id) in objs.iter().enumerate() {
@@ -694,6 +931,7 @@ impl EffectWindow {
             trigger_subject: None,
             related_player: None,
             defending_player: None,
+            mana: Some(&self.mana),
         };
         Ok(crate::characteristics::eval_world_value_expr(&ctx, expr))
     }
@@ -764,11 +1002,7 @@ impl EffectWindow {
                     step_override,
                 )?
                 .times(factor)),
-            ValueExpr::DivConst {
-                expr,
-                divisor,
-                round_up,
-            } => {
+            ValueExpr::UnaryMath { expr, op } => {
                 let value = self.resolve_value_expr_with_source_and_step(
                     controller,
                     expr,
@@ -776,19 +1010,7 @@ impl EffectWindow {
                     explicit_source,
                     step_override,
                 )?;
-                let d = usize::from(divisor.get());
-                if d == 2 {
-                    Ok(if *round_up {
-                        value.nonnegative_half_rounded_up()
-                    } else {
-                        value.nonnegative_half_rounded_down()
-                    })
-                } else if let Some(n) = value.to_usize() {
-                    let result = if *round_up { n.div_ceil(d) } else { n / d };
-                    Ok(RulesInteger::from_usize(result))
-                } else {
-                    Err(EffectError::InconsistentProgram)
-                }
+                op.evaluate(value).ok_or(EffectError::InconsistentProgram)
             }
             ValueExpr::Add(a, b) => {
                 let lhs = self.resolve_value_expr_with_source_and_step(
@@ -807,6 +1029,23 @@ impl EffectWindow {
                 )?;
                 Ok(lhs.plus(&rhs))
             }
+            ValueExpr::Mul(a, b) => {
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    a,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    b,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                Ok(lhs.times(&rhs))
+            }
             ValueExpr::Sub(a, b) => {
                 let lhs = self.resolve_value_expr_with_source_and_step(
                     controller,
@@ -824,13 +1063,70 @@ impl EffectWindow {
                 )?;
                 Ok(lhs.minus(&rhs))
             }
-            ValueExpr::DomainCount
-            | ValueExpr::OpponentsCount
+            ValueExpr::DomainCount(player) => {
+                let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(*player, cursor)?
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let mut basic_types = BTreeSet::new();
+                for p in evaluated.objects.values() {
+                    if p.zone == ObjectZone::Battlefield
+                        && p.controller == Some(seat)
+                        && p.has_type(CardType::Land)
+                    {
+                        for sub in &p.current_land_subtypes {
+                            if let Some(basic) = sub.basic() {
+                                basic_types.insert(basic);
+                            }
+                        }
+                    }
+                }
+                Ok(RulesInteger::from_usize(basic_types.len()))
+            }
+            ValueExpr::OpponentsCount
             | ValueExpr::Devotion(_)
             | ValueExpr::PartyCount(_)
             | ValueExpr::DistinctColors { .. }
             | ValueExpr::CountAttackingController => {
                 self.eval_via_world_at(controller, expr, resolve_ability_source(), step_override)
+            }
+            ValueExpr::DevotionToChosenColor => {
+                let mask = cursor
+                    .and_then(|c| c.chosen_effect_color)
+                    .and_then(crate::characteristics::Color::from_mana)
+                    .map(crate::program::ColorMask::from_color)
+                    .or_else(|| {
+                        resolve_ability_source()
+                            .map(|src| self.characteristics.entry_chosen_color_mask(src))
+                            .filter(|m| !m.is_empty())
+                    });
+                let Some(mask) = mask else {
+                    return Ok(RulesInteger::from(0));
+                };
+                self.eval_via_world_at(
+                    controller,
+                    &ValueExpr::Devotion(mask),
+                    resolve_ability_source(),
+                    step_override,
+                )
+            }
+            ValueExpr::CommanderStat { player, stat } => {
+                let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(*player, cursor)?
+                };
+                self.eval_via_world_at(
+                    seat,
+                    &ValueExpr::CommanderStat {
+                        player: crate::program::ResolvingPlayer::Controller,
+                        stat: *stat,
+                    },
+                    resolve_ability_source(),
+                    step_override,
+                )
             }
             ValueExpr::OpponentMaxCount { zone, filter }
             | ValueExpr::OpponentMinCount { zone, filter } => {
@@ -890,13 +1186,17 @@ impl EffectWindow {
                     .count();
                 Ok(RulesInteger::from_usize(count))
             }
+            ValueExpr::TurnEvent(query) => {
+                self.resolve_turn_event_query(controller, query, cursor, resolve_ability_source())
+            }
             ValueExpr::BoundInt(_)
             | ValueExpr::BoundCount { .. }
             | ValueExpr::BoundStat { .. }
             | ValueExpr::QueryCount(_)
             | ValueExpr::QueryAggregate { .. }
             | ValueExpr::StateTrackInt(_)
-            | ValueExpr::ChoiceHistoryCount { .. } => {
+            | ValueExpr::ChoiceHistoryCount { .. }
+            | ValueExpr::LastCountersPlaced { .. } => {
                 unreachable!("handled by resolve_toolbox_value_expr")
             }
             ValueExpr::Conditional {
@@ -1007,14 +1307,14 @@ impl EffectWindow {
                     SourceStateExpr::ManaSpentToCast
                     | SourceStateExpr::ColorsSpentToCast
                     | SourceStateExpr::ManaTypeSpentToCast(_)
-                    | SourceStateExpr::SnowManaSpentToCast
-                    | SourceStateExpr::TreasureManaSpentToCast
-                    | SourceStateExpr::CreatureManaSpentToCast
+                    | SourceStateExpr::ManaSpentFromTrait(_)
                     | SourceStateExpr::CastFromOutsideHand
                     | SourceStateExpr::CastFromExile
                     | SourceStateExpr::CastFromGraveyard
                     | SourceStateExpr::CastDuringMainPhase
                     | SourceStateExpr::Bargained
+                    | SourceStateExpr::PaidEmergeCost
+                    | SourceStateExpr::EscapeExiledCreatureHadKeyword(_)
                     | SourceStateExpr::GiftPromised
                     | SourceStateExpr::Cleaved
                     | SourceStateExpr::EvidenceCollected => {
@@ -1042,15 +1342,10 @@ impl EffectWindow {
                                 .and_then(|s| s.mana_by_type.get(mt))
                                 .cloned()
                                 .unwrap_or_else(|| 0.into()),
-                            SourceStateExpr::SnowManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                            }
-                            SourceStateExpr::TreasureManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                            }
-                            SourceStateExpr::CreatureManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
-                            }
+                            SourceStateExpr::ManaSpentFromTrait(trait_kind) => summary.map_or_else(
+                                || 0.into(),
+                                |s| s.mana_spent_from_for_source(*trait_kind, Some(source_id)),
+                            ),
                             SourceStateExpr::CastFromOutsideHand => {
                                 i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
                             }
@@ -1066,6 +1361,19 @@ impl EffectWindow {
                             SourceStateExpr::Bargained => {
                                 i64::from(summary.is_some_and(|s| s.bargained)).into()
                             }
+                            SourceStateExpr::PaidEmergeCost => i64::from(
+                                self.characteristics
+                                    .emerge_sacrificed_pt
+                                    .contains_key(&source_id),
+                            )
+                            .into(),
+                            SourceStateExpr::EscapeExiledCreatureHadKeyword(kw) => i64::from(
+                                self.characteristics
+                                    .escape_exiled_creature_keywords
+                                    .get(&source_id)
+                                    .is_some_and(|kws| kws.contains(kw)),
+                            )
+                            .into(),
                             SourceStateExpr::GiftPromised => {
                                 i64::from(summary.is_some_and(|s| s.gift_promised)).into()
                             }
@@ -1345,6 +1653,28 @@ impl EffectWindow {
                             .count();
                         Ok(RulesInteger::from_usize(count))
                     }
+                    ValueZone::OpponentsGraveyards => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                matches!(card.zone, ObjectZone::Graveyard(s) if opponents.contains(&s))
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
                     ValueZone::Exile(owner_role) => {
                         let req_owner = match owner_role {
                             None => None,
@@ -1357,6 +1687,55 @@ impl EffectWindow {
                             .values()
                             .filter(|card| {
                                 card.zone == ObjectZone::Exile
+                                    && req_owner.is_none_or(|seat| {
+                                        self.window
+                                            .cards()
+                                            .get(card.object)
+                                            .is_some_and(|obj| obj.owner() == seat)
+                                    })
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
+                    ValueZone::Stack => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                card.zone == ObjectZone::Stack
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
+                    ValueZone::Command(owner_role) => {
+                        let req_owner = match owner_role {
+                            None => None,
+                            Some(crate::program::ResolvingPlayer::Controller) => Some(controller),
+                            Some(role) => Some(self.resolving_player_at(role, cursor)?),
+                        };
+                        let evaluated = self.evaluated_characteristics()?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                card.zone == ObjectZone::Command
                                     && req_owner.is_none_or(|seat| {
                                         self.window
                                             .cards()
@@ -1424,11 +1803,7 @@ impl EffectWindow {
                                             .ability_donors_in_exile
                                             .get(&src)
                                             .is_some_and(|list| list.contains(&card.object))
-                                        || self
-                                            .characteristics
-                                            .linked_exiles
-                                            .get(&src)
-                                            .is_some_and(|list| list.contains(&card.object)))
+                                        || self.is_linked_exile_of(src, card.object))
                                     && self.matches_object_filter(
                                         bound_filter,
                                         card,
@@ -1478,25 +1853,42 @@ impl EffectWindow {
                     {
                         return None;
                     }
-                    match stat {
-                        ObjectStatKind::Power => object
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone()),
-                        ObjectStatKind::Toughness => object
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.toughness.clone()),
-                        ObjectStatKind::ManaValue => self.permanent_mana_value(object.object),
-                        ObjectStatKind::Loyalty => {
-                            Some(self.counters_of_kind(object.object, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Some(RulesInteger::from_usize(object.current_colors.len()))
-                        }
-                    }
+                    self.read_live_object_stat(object.object, object, *stat)
                 });
                 Ok(op.evaluate(values))
+            }
+            ValueExpr::StickerStatTotal { filter, toughness } => {
+                let ability_source = if filter.excludes_ability_source() {
+                    let source =
+                        resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
+                    Some(source)
+                } else {
+                    resolve_ability_source()
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let excluded = BTreeSet::new();
+                let mut total: i64 = 0;
+                for object in evaluated.objects.values() {
+                    if object.zone != ObjectZone::Battlefield
+                        || !self.matches_object_filter(
+                            **filter,
+                            object,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            &evaluated,
+                        )
+                    {
+                        continue;
+                    }
+                    if let Some(rows) = self.characteristics.pt_stickers.get(&object.object) {
+                        for (_, pt) in rows {
+                            let v = if *toughness { pt.toughness } else { pt.power };
+                            total = total.saturating_add(i64::from(v));
+                        }
+                    }
+                }
+                Ok(RulesInteger::from(total))
             }
             ValueExpr::ZoneAggregate {
                 zone,
@@ -1570,13 +1962,23 @@ impl EffectWindow {
                         .into_iter()
                         .map(ObjectZone::Hand)
                         .collect(),
+                    ValueZone::OpponentsGraveyards => self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?
+                        .into_iter()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Stack => vec![ObjectZone::Stack],
+                    ValueZone::Command(_) => vec![ObjectZone::Command],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         unreachable!("handled above")
                     }
                 };
                 let owner_filter = match *zone {
-                    ValueZone::Exile(Some(rp)) => Some(resolve_rp(rp)?),
+                    ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                        Some(resolve_rp(rp)?)
+                    }
                     _ => None,
                 };
                 let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -1628,29 +2030,138 @@ impl EffectWindow {
                 (ValueObjectRef::AbilitySource, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(source_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(source_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .permanent_mana_value(source_id)
-                            .or_else(|| self.copiable_program(source_id).map(Program::mana_value))
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(source_id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(source_id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(source_id)?
+                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat))
+                        .unwrap_or_else(|| match stat {
+                            ObjectStatKind::ManaValue => self
+                                .permanent_mana_value(source_id)
+                                .or_else(|| {
+                                    self.copiable_program(source_id).map(Program::mana_value)
+                                })
+                                .unwrap_or_else(|| 0.into()),
+                            ObjectStatKind::Loyalty => {
+                                self.counters_of_kind(source_id, CounterKind::Loyalty)
+                            }
+                            ObjectStatKind::MutatedCount => RulesInteger::from_usize(
+                                self.window
+                                    .cards()
+                                    .get(source_id)
+                                    .map_or(0, |c| c.times_mutated()),
+                            ),
+                            ObjectStatKind::ModesChosen => RulesInteger::from_usize(
+                                self.characteristics
+                                    .spell_chosen_mode_counts
+                                    .get(&source_id)
+                                    .copied()
+                                    .unwrap_or(0),
+                            ),
+                            ObjectStatKind::HasNonKeywordAbilities => {
+                                let evaluated = self.evaluated_characteristics().ok();
+                                RulesInteger::from(i64::from(
+                                    evaluated
+                                        .as_ref()
+                                        .and_then(|e| e.objects.get(&source_id))
+                                        .is_some_and(crate::characteristics::ObjectCharacteristics::has_non_keyword_abilities),
+                                ))
+                            }
+                            ObjectStatKind::WordsInName => {
+                                let evaluated = self.evaluated_characteristics().ok();
+                                RulesInteger::from_usize(
+                                    evaluated
+                                        .as_ref()
+                                        .and_then(|e| e.objects.get(&source_id))
+                                        .map_or(0, |o| crate::program::count_words_in_names(&o.current_names)),
+                                )
+                            }
+                            ObjectStatKind::UniqueVowelsInName => {
+                                let evaluated = self.evaluated_characteristics().ok();
+                                RulesInteger::from_usize(
+                                    evaluated
+                                        .as_ref()
+                                        .and_then(|e| e.objects.get(&source_id))
+                                        .map_or(0, |o| crate::program::count_unique_vowels_in_names(&o.current_names)),
+                                )
+                            }
+                            other @ (ObjectStatKind::LinesOfRulesText
+                            | ObjectStatKind::LinesOfFlavorText
+                            | ObjectStatKind::CapitalLettersInRulesText
+                            | ObjectStatKind::PunctuationMarksInTextBox
+                            | ObjectStatKind::MaxNumberInTextBox
+                            | ObjectStatKind::RefersToAnyCounter
+            | ObjectStatKind::ChecklistAllMarked
+            | ObjectStatKind::TriggeredAbilityCount
+                            | ObjectStatKind::HasHat
+                            | ObjectStatKind::HeldAboveBattlefield
+                            | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
+                            | ObjectStatKind::ArtCracksCovered
+                            | ObjectStatKind::SignaturesCount
+                            | ObjectStatKind::UntouchedItemsInArtCount
+                            | ObjectStatKind::StoredDieResultsCount
+            | ObjectStatKind::StoredDieResultAt(_)
+                            | ObjectStatKind::BingoRowsCompleted
+                            | ObjectStatKind::HasRarityMask(_)) => {
+                                let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                    source_id,
+                                    self.window.cards(),
+                                    &self.programs,
+                                );
+                                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                    *other,
+                                    source_id,
+                                    meta,
+                                    &self.characteristics,
+                                )
+                                .unwrap_or_else(|| 0.into())
+                            }
+                            ObjectStatKind::ChosenLetterCountInName(slot) => {
+                                let letter = slot
+                                    .and_then(|s| cursor.and_then(|c| c.env.int(s)))
+                                    .or_else(|| {
+                                        self.characteristics
+                                            .object_state_track_ints
+                                            .get(&(source_id, "chosen_letter".to_string()))
+                                    })
+                                    .and_then(RulesInteger::to_usize)
+                                    .and_then(crate::program::decode_chosen_letter);
+                                let evaluated = self.evaluated_characteristics().ok();
+                                RulesInteger::from_usize(
+                                    letter
+                                        .zip(evaluated.as_ref().and_then(|e| e.objects.get(&source_id)))
+                                        .map_or(0, |(ch, o)| {
+                                            crate::program::count_letter_occurrences_in_names(
+                                                &o.current_names,
+                                                ch,
+                                            )
+                                        }),
+                                )
+                            }
+                            ObjectStatKind::TimesAttackedThisTurn => RulesInteger::from(i64::from(
+                                self.characteristics.times_attacked_this_turn(source_id),
+                            )),
+                            ObjectStatKind::EntryChosenNumber => RulesInteger::from(i64::from(
+                                self.characteristics
+                                    .entry_chosen_number(source_id)
+                                    .unwrap_or(0),
+                            )),
+                            ObjectStatKind::ColoredManaSymbols => self
+                                .copiable_program(source_id)
+                                .map(|prog| {
+                                    prog.colored_mana_symbols()
+                                        .into_values()
+                                        .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
+                                })
+                                .unwrap_or_else(|| 0.into()),
+                            ObjectStatKind::ManaSymbolsOfColor(color) => self
+                                .copiable_program(source_id)
+                                .and_then(|prog| prog.colored_mana_symbols().remove(color))
+                                .unwrap_or_else(|| 0.into()),
+                            ObjectStatKind::TimesRegeneratedThisTurn => RulesInteger::from(
+                                i64::from(self.characteristics.regenerated_this_turn(source_id)),
+                            ),
+                            _ => 0.into(),
+                        }))
                 }
                 (ValueObjectRef::AttachedHost, stat) => {
                     let source_id =
@@ -1658,29 +2169,10 @@ impl EffectWindow {
                     let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(host_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(host_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .permanent_mana_value(host_id)
-                            .or_else(|| self.copiable_program(host_id).map(Program::mana_value))
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(host_id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(host_id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(host_id)?
+                        .and_then(|v| self.read_live_object_stat(host_id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::RevealedTop, stat) => {
                     let Some(id) = cursor
@@ -1689,29 +2181,10 @@ impl EffectWindow {
                     else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(id)?
+                        .and_then(|v| self.read_live_object_stat(id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::LastAmassedArmy, stat) => {
                     let Some(id) = cursor
@@ -1720,29 +2193,10 @@ impl EffectWindow {
                     else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(id)?
+                        .and_then(|v| self.read_live_object_stat(id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::LastMoved, stat) => {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
@@ -1781,12 +2235,47 @@ impl EffectWindow {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
                         return Ok(0.into());
                     };
-                    let id = cur.env.objects(*slot).first().copied();
+                    let id = cur.env.target_objects(*slot).into_iter().next();
                     let snap = cur.env.snapshots(*slot).first();
                     let evaluated = self.evaluated_characteristics()?;
                     Ok(self
                         .read_object_or_lki_stat(id, snap, None, *stat, false, &evaluated)
                         .unwrap_or_else(|| 0.into()))
+                }
+                (
+                    ValueObjectRef::TriggerSubject | ValueObjectRef::TriggeringSpell,
+                    ObjectStatKind::SharedColorsWithSourceChosen,
+                ) => {
+                    let binding = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let chosen_mask = self
+                        .characteristics
+                        .entry_chosen_color_mask(binding.source.object.id());
+                    let Some(member) = binding.causes.members().first() else {
+                        return Ok(0.into());
+                    };
+                    if let crate::occurrence::TriggerRelated::SpellCast(spell) = &member.related {
+                        let shared = spell
+                            .spell()
+                            .colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
+                    if let Some(id) = member.subject_object_id()
+                        && let Some(v) = self.current_characteristics(id)?
+                    {
+                        let shared = v
+                            .current_colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
+                    Ok(0.into())
                 }
                 (ValueObjectRef::TriggerSubject, stat) => {
                     let binding = cursor
@@ -1799,16 +2288,15 @@ impl EffectWindow {
                     let Some(id) = member.subject_object_id() else {
                         return Ok(0.into());
                     };
+                    if let Some(v) = self.current_characteristics(id)?
+                        && let Some(val) = self.read_live_object_stat(id, &v, *stat)
+                    {
+                        return Ok(val);
+                    }
                     match stat {
-                        ObjectStatKind::Power => {
-                            if let Some(pt) = self
-                                .current_characteristics(id)?
-                                .and_then(|v| v.power_toughness)
-                            {
-                                Ok(pt.derived.power)
-                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before,
-                                ..
+                        ObjectStatKind::Power | ObjectStatKind::BasePower => {
+                            if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before, ..
                             } = &member.related
                             {
                                 Ok(before
@@ -1819,15 +2307,9 @@ impl EffectWindow {
                                 Ok(0.into())
                             }
                         }
-                        ObjectStatKind::Toughness => {
-                            if let Some(pt) = self
-                                .current_characteristics(id)?
-                                .and_then(|v| v.power_toughness)
-                            {
-                                Ok(pt.derived.toughness)
-                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before,
-                                ..
+                        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => {
+                            if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before, ..
                             } = &member.related
                             {
                                 Ok(before
@@ -1846,9 +2328,7 @@ impl EffectWindow {
                             Ok(self.counters_of_kind(id, CounterKind::Loyalty))
                         }
                         ObjectStatKind::ColorCount => {
-                            if let Some(v) = self.current_characteristics(id)? {
-                                Ok(RulesInteger::from_usize(v.current_colors.len()))
-                            } else if let crate::occurrence::TriggerRelated::SpellCast(spell) =
+                            if let crate::occurrence::TriggerRelated::SpellCast(spell) =
                                 &member.related
                             {
                                 Ok(RulesInteger::from_usize(spell.spell().colors.len()))
@@ -1856,6 +2336,146 @@ impl EffectWindow {
                                 Ok(0.into())
                             }
                         }
+                        ObjectStatKind::MutatedCount => Ok(RulesInteger::from_usize(
+                            self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
+                        )),
+                        ObjectStatKind::TimesAttackedThisTurn => Ok(RulesInteger::from(i64::from(
+                            self.characteristics.times_attacked_this_turn(id),
+                        ))),
+                        ObjectStatKind::EntryChosenNumber => Ok(RulesInteger::from(i64::from(
+                            self.characteristics.entry_chosen_number(id).unwrap_or(0),
+                        ))),
+                        ObjectStatKind::ColoredManaSymbols => Ok(self
+                            .copiable_program(id)
+                            .map(|prog| {
+                                prog.colored_mana_symbols()
+                                    .into_values()
+                                    .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
+                            })
+                            .unwrap_or_else(|| 0.into())),
+                        ObjectStatKind::ManaSymbolsOfColor(color) => Ok(self
+                            .copiable_program(id)
+                            .and_then(|prog| prog.colored_mana_symbols().remove(color))
+                            .unwrap_or_else(|| 0.into())),
+                        ObjectStatKind::TimesRegeneratedThisTurn => Ok(RulesInteger::from(
+                            i64::from(self.characteristics.regenerated_this_turn(id)),
+                        )),
+                        ObjectStatKind::ModesChosen => Ok(RulesInteger::from_usize(
+                            self.characteristics
+                                .spell_chosen_mode_counts
+                                .get(&id)
+                                .copied()
+                                .unwrap_or(0),
+                        )),
+                        ObjectStatKind::HasNonKeywordAbilities => {
+                            let evaluated = self.evaluated_characteristics()?;
+                            Ok(RulesInteger::from(i64::from(
+                                evaluated
+                                    .objects
+                                    .get(&id)
+                                    .is_some_and(crate::characteristics::ObjectCharacteristics::has_non_keyword_abilities),
+                            )))
+                        }
+                        ObjectStatKind::WordsInName => {
+                            let evaluated = self.evaluated_characteristics()?;
+                            Ok(RulesInteger::from_usize(
+                                evaluated.objects.get(&id).map_or(0, |o| {
+                                    crate::program::count_words_in_names(&o.current_names)
+                                }),
+                            ))
+                        }
+                        ObjectStatKind::UniqueVowelsInName => {
+                            let evaluated = self.evaluated_characteristics()?;
+                            Ok(RulesInteger::from_usize(
+                                evaluated.objects.get(&id).map_or(0, |o| {
+                                    crate::program::count_unique_vowels_in_names(&o.current_names)
+                                }),
+                            ))
+                        }
+                        other @ (ObjectStatKind::LinesOfRulesText
+                        | ObjectStatKind::LinesOfFlavorText
+                        | ObjectStatKind::CapitalLettersInRulesText
+                        | ObjectStatKind::PunctuationMarksInTextBox
+                        | ObjectStatKind::MaxNumberInTextBox
+                        | ObjectStatKind::RefersToAnyCounter
+                        | ObjectStatKind::ChecklistAllMarked
+                        | ObjectStatKind::TriggeredAbilityCount
+                        | ObjectStatKind::HasHat
+                        | ObjectStatKind::HeldAboveBattlefield
+                        | ObjectStatKind::HandsTouchingCount
+                        | ObjectStatKind::DiceInStack
+                        | ObjectStatKind::ArtCracksCovered
+                        | ObjectStatKind::SignaturesCount
+                        | ObjectStatKind::UntouchedItemsInArtCount
+                        | ObjectStatKind::StoredDieResultsCount
+                        | ObjectStatKind::StoredDieResultAt(_)
+                        | ObjectStatKind::BingoRowsCompleted
+                        | ObjectStatKind::HasRarityMask(_)) => {
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            Ok(
+                                crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                    *other,
+                                    id,
+                                    meta,
+                                    &self.characteristics,
+                                )
+                                .unwrap_or_else(|| 0.into()),
+                            )
+                        }
+                        ObjectStatKind::ChosenLetterCountInName(slot) => {
+                            let letter = slot
+                                .and_then(|s| {
+                                    cursor
+                                        .or_else(|| self.resolution_cursor())
+                                        .and_then(|c| c.env.int(s))
+                                })
+                                .or_else(|| {
+                                    cursor
+                                        .and_then(|c| {
+                                            self.window
+                                                .entries()
+                                                .iter()
+                                                .find(|e| e.id() == c.entry)
+                                                .and_then(|e| match e.kind() {
+                                                    StackKind::CardSpell(obj) => Some(*obj),
+                                                    StackKind::ActivatedAbility {
+                                                        source, ..
+                                                    }
+                                                    | StackKind::TriggeredAbility {
+                                                        source, ..
+                                                    } => Some(source.id()),
+                                                    _ => None,
+                                                })
+                                        })
+                                        .and_then(|src_id| {
+                                            self.characteristics
+                                                .object_state_track_ints
+                                                .get(&(src_id, "chosen_letter".to_string()))
+                                        })
+                                })
+                                .and_then(RulesInteger::to_usize)
+                                .and_then(crate::program::decode_chosen_letter);
+                            let evaluated = self.evaluated_characteristics()?;
+                            Ok(RulesInteger::from_usize(
+                                letter.zip(evaluated.objects.get(&id)).map_or(0, |(ch, o)| {
+                                    crate::program::count_letter_occurrences_in_names(
+                                        &o.current_names,
+                                        ch,
+                                    )
+                                }),
+                            ))
+                        }
+                        ObjectStatKind::MarkedDamage => Ok(self
+                            .battlefield_marked_damage(id)
+                            .unwrap_or_else(|| 0.into())),
+                        ObjectStatKind::TotalToxic
+                        | ObjectStatKind::SharedCardTypesWithSourceExiled
+                        | ObjectStatKind::SharedColorsWithSourceChosen
+                        | ObjectStatKind::ExcessDamageDealtThisResolution => Ok(0.into()),
                     }
                 }
                 (ValueObjectRef::TriggerSource, stat) => {
@@ -1878,6 +2498,11 @@ impl EffectWindow {
                             || 0.into(),
                             |v| RulesInteger::from_usize(v.current_colors.len()),
                         ));
+                    }
+                    if *stat == ObjectStatKind::MarkedDamage {
+                        return Ok(self
+                            .battlefield_marked_damage(id)
+                            .unwrap_or_else(|| 0.into()));
                     }
                     let current = self.evaluated_characteristics()?;
                     let value = if let Some(live) = current
@@ -1945,6 +2570,23 @@ impl EffectWindow {
                     } else {
                         Err(EffectError::InconsistentProgram)
                     }
+                }
+                (ValueObjectRef::TargetObject, ObjectStatKind::MarkedDamage) => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let bound = match self.instruction_target(entry) {
+                        Ok(bound) => bound,
+                        Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
+                        Err(err) => return Err(err),
+                    };
+                    let TargetRef::Object(id) = bound.choice().target else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    Ok(self
+                        .battlefield_marked_damage(id)
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::TargetObject, ObjectStatKind::ManaValue) => {
                     let entry = self
@@ -2023,6 +2665,127 @@ impl EffectWindow {
                     }
                 }
                 (
+                    ValueObjectRef::TargetObject,
+                    ObjectStatKind::HasNonKeywordAbilities
+                    | ObjectStatKind::WordsInName
+                    | ObjectStatKind::UniqueVowelsInName
+                    | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::DiceInStack
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_),
+                ) => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let bound = match self.instruction_target(entry) {
+                        Ok(bound) => bound,
+                        Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
+                        Err(err) => return Err(err),
+                    };
+                    let target_id = match bound.choice().target {
+                        TargetRef::Object(id) => id,
+                        TargetRef::Stack(sid) => self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|e| e.id() == sid)
+                            .and_then(|e| match e.kind() {
+                                StackKind::CardSpell(id) => Some(*id),
+                                _ => None,
+                            })
+                            .ok_or(EffectError::InconsistentProgram)?,
+                        TargetRef::Player(_) => return Err(EffectError::InconsistentProgram),
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let live = evaluated.objects.get(&target_id);
+                    let lki = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| c.results.target_lki.get(&target_id));
+                    let fallback_names = self
+                        .window
+                        .cards()
+                        .get(target_id)
+                        .and_then(GameObject::card_id)
+                        .and_then(|cid| self.programs.get(&cid))
+                        .map(|p| &p.names);
+                    let names = live
+                        .map(|o| &o.current_names)
+                        .or_else(|| lki.and_then(|l| l.names.as_ref()))
+                        .or(fallback_names);
+                    match stat {
+                        ObjectStatKind::HasNonKeywordAbilities => Ok(RulesInteger::from(i64::from(
+                            live.map_or_else(
+                                || lki.is_some_and(|l| l.has_non_keyword_abilities),
+                                crate::characteristics::ObjectCharacteristics::has_non_keyword_abilities,
+                            ),
+                        ))),
+                        ObjectStatKind::WordsInName => Ok(RulesInteger::from_usize(
+                            names.map_or(0, crate::program::count_words_in_names),
+                        )),
+                        ObjectStatKind::UniqueVowelsInName => Ok(RulesInteger::from_usize(
+                            names.map_or(0, crate::program::count_unique_vowels_in_names),
+                        )),
+                        ObjectStatKind::ChosenLetterCountInName(slot) => {
+                            let letter = slot
+                                .and_then(|s| {
+                                    cursor
+                                        .or_else(|| self.resolution_cursor())
+                                        .and_then(|c| c.env.int(s))
+                                })
+                                .or_else(|| {
+                                    let src_id = match entry.kind() {
+                                        StackKind::CardSpell(obj) => Some(*obj),
+                                        StackKind::ActivatedAbility { source, .. }
+                                        | StackKind::TriggeredAbility { source, .. } => {
+                                            Some(source.id())
+                                        }
+                                        _ => None,
+                                    }?;
+                                    self.characteristics
+                                        .object_state_track_ints
+                                        .get(&(src_id, "chosen_letter".to_string()))
+                                })
+                                .and_then(RulesInteger::to_usize)
+                                .and_then(crate::program::decode_chosen_letter);
+                            Ok(RulesInteger::from_usize(letter.zip(names).map_or(
+                                0,
+                                |(ch, n)| crate::program::count_letter_occurrences_in_names(n, ch),
+                            )))
+                        }
+                        other => {
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                target_id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *other,
+                                target_id,
+                                meta,
+                                &self.characteristics,
+                            )
+                            .ok_or(EffectError::InconsistentProgram)
+                        }
+                    }
+                }
+                (
                     ValueObjectRef::DyingSource | ValueObjectRef::DyingCreature,
                     ObjectStatKind::Power | ObjectStatKind::Toughness,
                 ) => {
@@ -2082,6 +2845,11 @@ impl EffectWindow {
                             |v| RulesInteger::from_usize(v.current_colors.len()),
                         ));
                     }
+                    if *stat == ObjectStatKind::MarkedDamage {
+                        return Ok(self
+                            .battlefield_marked_damage(id)
+                            .unwrap_or_else(|| 0.into()));
+                    }
                     let evaluated = self.evaluated_characteristics()?;
                     let raw = evaluated
                         .get(id)
@@ -2134,29 +2902,76 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    let fallback_emerge = explicit_source
+                        .or_else(|| {
+                            self.window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == entry)
+                                .and_then(|e| match e.kind() {
+                                    StackKind::TriggeredAbility { source }
+                                    | StackKind::ActivatedAbility { source } => Some(source.id()),
+                                    StackKind::CardSpell(id) => Some(*id),
+                                    _ => None,
+                                })
+                        })
+                        .and_then(|src| self.characteristics.emerge_sacrificed_pt.get(&src));
                     let value = if *stat == ObjectStatKind::Power {
-                        &payload.sacrificed_creature_power
+                        payload
+                            .sacrificed_creature_power
+                            .as_ref()
+                            .or_else(|| fallback_emerge.map(|(p, _)| p))
                     } else {
-                        &payload.sacrificed_creature_toughness
+                        payload
+                            .sacrificed_creature_toughness
+                            .as_ref()
+                            .or_else(|| fallback_emerge.map(|(_, t)| t))
                     };
-                    Ok(value
-                        .as_ref()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .clone()
-                        .max(0.into()))
+                    if let Some(v) = value {
+                        Ok(v.clone().max(0.into()))
+                    } else if let Some(lki) = payload.sacrificed_lki.as_deref() {
+                        Ok(Self::read_lki_chars_stat(lki, *stat)
+                            .unwrap_or_else(|| 0.into())
+                            .max(0.into()))
+                    } else {
+                        Err(EffectError::InconsistentProgram)
+                    }
                 }
-                (ValueObjectRef::SacrificedPermanent, ObjectStatKind::ManaValue) => {
+                (
+                    ValueObjectRef::SacrificedPermanent | ValueObjectRef::SacrificedCreature,
+                    stat,
+                ) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
                     let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
-                    Ok(payload
-                        .sacrificed_permanent_mana_value
-                        .as_ref()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .clone()
-                        .max(0.into()))
+                    if *stat == ObjectStatKind::ManaValue
+                        && let Some(mv) = payload.sacrificed_permanent_mana_value.as_ref()
+                    {
+                        return Ok(mv.clone().max(0.into()));
+                    }
+                    if let Some(lki) = payload.sacrificed_lki.as_deref() {
+                        let meta = crate::characteristics::world_eval::printing_metadata_for(
+                            lki.object,
+                            self.window.cards(),
+                            &self.programs,
+                        );
+                        if let Some(val) =
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *stat,
+                                lki.object,
+                                meta,
+                                &self.characteristics,
+                            )
+                        {
+                            return Ok(val);
+                        }
+                        if let Some(val) = Self::read_lki_chars_stat(lki, *stat) {
+                            return Ok(val);
+                        }
+                    }
+                    Err(EffectError::InconsistentProgram)
                 }
                 (ValueObjectRef::ExiledCostCreature, ObjectStatKind::Power) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
@@ -2211,6 +3026,44 @@ impl EffectWindow {
                     };
                     Ok(cost.mana_value.clone().max(0.into()))
                 }
+                (ValueObjectRef::DiscardedCostCard, stat) => {
+                    let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
+                    let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
+                    else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let Some((mana_value, lki)) = &payload.discarded_cost_card else {
+                        return Ok(0.into());
+                    };
+                    let value = match stat {
+                        ObjectStatKind::ManaValue => mana_value.clone(),
+                        ObjectStatKind::Power => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.derived.power.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::Toughness => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.derived.toughness.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::BasePower => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.base.power.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::BaseToughness => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.base.toughness.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::ColorCount => {
+                            RulesInteger::from_usize(lki.current_colors.len())
+                        }
+                        _ => 0.into(),
+                    };
+                    Ok(value.max(0.into()))
+                }
                 (ValueObjectRef::TriggeringSpell, ObjectStatKind::ManaValue) => {
                     let binding = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
@@ -2236,6 +3089,85 @@ impl EffectWindow {
                         return Err(EffectError::InconsistentProgram);
                     };
                     Ok(RulesInteger::from_usize(spell.spell().colors.len()))
+                }
+                (
+                    ValueObjectRef::TriggeringSpell,
+                    ObjectStatKind::WordsInName
+                    | ObjectStatKind::UniqueVowelsInName
+                    | ObjectStatKind::ChosenLetterCountInName(_)
+                    | ObjectStatKind::LinesOfRulesText
+                    | ObjectStatKind::LinesOfFlavorText
+                    | ObjectStatKind::CapitalLettersInRulesText
+                    | ObjectStatKind::PunctuationMarksInTextBox
+                    | ObjectStatKind::MaxNumberInTextBox
+                    | ObjectStatKind::RefersToAnyCounter
+                    | ObjectStatKind::ChecklistAllMarked
+                    | ObjectStatKind::TriggeredAbilityCount
+                    | ObjectStatKind::HasHat
+                    | ObjectStatKind::HeldAboveBattlefield
+                    | ObjectStatKind::HandsTouchingCount
+                    | ObjectStatKind::DiceInStack
+                    | ObjectStatKind::ArtCracksCovered
+                    | ObjectStatKind::SignaturesCount
+                    | ObjectStatKind::UntouchedItemsInArtCount
+                    | ObjectStatKind::StoredDieResultsCount
+                    | ObjectStatKind::StoredDieResultAt(_)
+                    | ObjectStatKind::BingoRowsCompleted
+                    | ObjectStatKind::HasRarityMask(_),
+                ) => {
+                    let binding = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let [cause] = binding.causes.members() else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let crate::occurrence::TriggerRelated::SpellCast(spell) = &cause.related else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let names = &spell.spell().current_names;
+                    match stat {
+                        ObjectStatKind::WordsInName => Ok(RulesInteger::from_usize(
+                            crate::program::count_words_in_names(names),
+                        )),
+                        ObjectStatKind::UniqueVowelsInName => Ok(RulesInteger::from_usize(
+                            crate::program::count_unique_vowels_in_names(names),
+                        )),
+                        ObjectStatKind::ChosenLetterCountInName(slot) => {
+                            let letter = slot
+                                .and_then(|s| {
+                                    cursor
+                                        .or_else(|| self.resolution_cursor())
+                                        .and_then(|c| c.env.int(s))
+                                })
+                                .or_else(|| {
+                                    self.characteristics.object_state_track_ints.get(&(
+                                        binding.source.object.id(),
+                                        "chosen_letter".to_string(),
+                                    ))
+                                })
+                                .and_then(RulesInteger::to_usize)
+                                .and_then(crate::program::decode_chosen_letter);
+                            Ok(RulesInteger::from_usize(letter.map_or(0, |ch| {
+                                crate::program::count_letter_occurrences_in_names(names, ch)
+                            })))
+                        }
+                        other => {
+                            let spell_id = spell.spell().object.id();
+                            let meta = crate::characteristics::world_eval::printing_metadata_for(
+                                spell_id,
+                                self.window.cards(),
+                                &self.programs,
+                            );
+                            crate::characteristics::world_eval::eval_printing_or_tabletop_stat(
+                                *other,
+                                spell_id,
+                                meta,
+                                &self.characteristics,
+                            )
+                            .ok_or(EffectError::InconsistentProgram)
+                        }
+                    }
                 }
                 (ValueObjectRef::FinalSaga, ObjectStatKind::ManaValue) => {
                     let binding = cursor
@@ -2270,6 +3202,7 @@ impl EffectWindow {
                         Some(k) => self.source_counter_value_at_resolution(entry, *k),
                         None => {
                             let source_id = match entry.kind() {
+                                StackKind::CardSpell(source) => *source,
                                 StackKind::ActivatedAbility { source }
                                 | StackKind::TriggeredAbility { source } => source.id(),
                                 _ => return Err(EffectError::InconsistentProgram),
@@ -2287,6 +3220,23 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    let on_battlefield = self
+                        .evaluated_characteristics()?
+                        .get(id)
+                        .is_some_and(|object| object.zone == ObjectZone::Battlefield);
+                    if !on_battlefield
+                        && let Some(snap) = cursor.and_then(|c| {
+                            c.results.last_destroyed_lki.iter().find(|s| s.object == id)
+                        })
+                    {
+                        return Ok(match kind {
+                            Some(k) => snap.counters.get(k).cloned().unwrap_or_else(|| 0.into()),
+                            None => snap
+                                .counters
+                                .values()
+                                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+                        });
+                    }
                     Ok(match kind {
                         Some(k) => self.counters_of_kind(id, *k),
                         None => self.characteristics.total_permanent_counters(id),
@@ -2317,11 +3267,16 @@ impl EffectWindow {
                             .battlefield_counters
                             .as_ref()
                             .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                        Some(other) => appearance
+                            .battlefield_all_counters
+                            .as_ref()
+                            .and_then(|map| map.get(other))
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()),
                         None => appearance
                             .battlefield_total_counters
                             .clone()
                             .unwrap_or_else(|| 0.into()),
-                        _ => 0.into(),
                     })
                 }
                 CounterSubjectRef::DyingSource => {
@@ -2343,7 +3298,12 @@ impl EffectWindow {
                                         .battlefield_counters
                                         .as_ref()
                                         .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
-                                    _ => 0.into(),
+                                    Some(other) => before
+                                        .battlefield_all_counters
+                                        .as_ref()
+                                        .and_then(|map| map.get(other))
+                                        .cloned()
+                                        .unwrap_or_else(|| 0.into()),
                                 })
                             }
                             _ => Err(EffectError::InconsistentProgram),
@@ -2367,14 +3327,38 @@ impl EffectWindow {
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let Some(id) = binding
-                        .causes
-                        .members()
-                        .first()
-                        .and_then(|m| m.subject_object_id())
-                    else {
+                    let Some(member) = binding.causes.members().first() else {
                         return Ok(0.into());
                     };
+                    let Some(id) = member.subject_object_id() else {
+                        return Ok(0.into());
+                    };
+                    let on_battlefield = self
+                        .evaluated_characteristics()?
+                        .get(id)
+                        .is_some_and(|object| object.zone == ObjectZone::Battlefield);
+                    if !on_battlefield
+                        && let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
+                            &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                    {
+                        return Ok(match kind {
+                            Some(CounterKind::PlusOne) => before
+                                .battlefield_counters
+                                .as_ref()
+                                .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                            Some(other) => before
+                                .battlefield_all_counters
+                                .as_ref()
+                                .and_then(|map| map.get(other))
+                                .cloned()
+                                .unwrap_or_else(|| 0.into()),
+                            None => before
+                                .battlefield_total_counters
+                                .clone()
+                                .unwrap_or_else(|| 0.into()),
+                        });
+                    }
                     Ok(match kind {
                         Some(k) => self.counters_of_kind(id, *k),
                         None => self.characteristics.total_permanent_counters(id),
@@ -2445,6 +3429,50 @@ impl EffectWindow {
                         .count();
                     Ok(RulesInteger::from_usize(count))
                 }
+                AttachedCountKind::MatchingOnHost {
+                    host,
+                    filter,
+                    exclude_source,
+                } => {
+                    let source_id = resolve_ability_source();
+                    let host_id = match host {
+                        ValueObjectRef::AbilitySource => source_id,
+                        ValueObjectRef::AttachedHost => {
+                            source_id.and_then(|sid| match self.attached_to(sid) {
+                                Some(TargetRef::Object(hid)) => Some(hid),
+                                _ => None,
+                            })
+                        }
+                        ValueObjectRef::TriggerSubject => cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| m.subject_object_id()),
+                        _ => None,
+                    };
+                    let Some(hid) = host_id else {
+                        return Ok(0.into());
+                    };
+                    let world = self.evaluated_characteristics()?;
+                    let mut count = 0usize;
+                    for (&oid, object) in &world.objects {
+                        if object.zone == ObjectZone::Battlefield
+                            && object.attached_to == Some(TargetRef::Object(hid))
+                            && (!*exclude_source || Some(oid) != source_id)
+                            && self.matches_object_filter(
+                                **filter,
+                                object,
+                                controller,
+                                source_id,
+                                &BTreeSet::new(),
+                                &world,
+                            )
+                        {
+                            count += 1;
+                        }
+                    }
+                    Ok(RulesInteger::from_usize(count))
+                }
             },
             ValueExpr::PlayerStat(stat) => match stat {
                 PlayerStatExpr::ControllerLife => self
@@ -2462,6 +3490,111 @@ impl EffectWindow {
                         .get(seat)
                         .cloned()
                         .ok_or(EffectError::InconsistentProgram)
+                }
+                PlayerStatExpr::CrimesCommittedThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .crimes_committed_this_turn
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::LandsCanProduceColor { player, color } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let mut players = BTreeSet::new();
+                    players.insert(seat);
+                    let mana_type = match color {
+                        crate::characteristics::Color::White => ManaType::White,
+                        crate::characteristics::Color::Blue => ManaType::Blue,
+                        crate::characteristics::Color::Black => ManaType::Black,
+                        crate::characteristics::Color::Red => ManaType::Red,
+                        crate::characteristics::Color::Green => ManaType::Green,
+                    };
+                    let producible = self.land_colors_for_players(&players)?;
+                    Ok(i64::from(producible.contains(&mana_type)).into())
+                }
+                PlayerStatExpr::PlayerSpeed(players) => {
+                    let seats: Vec<SeatId> = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
+                        crate::program::AffectedPlayers::One(role) => {
+                            let seat = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            vec![seat]
+                        }
+                        crate::program::AffectedPlayers::EachPlayer => {
+                            self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| p != controller)
+                            .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
+                    };
+                    let max_speed = seats
+                        .into_iter()
+                        .map(|seat| self.characteristics.speed.get(&seat).copied().unwrap_or(0))
+                        .max()
+                        .unwrap_or(0);
+                    Ok(i64::from(max_speed).into())
                 }
                 PlayerStatExpr::PlayerHandSize(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -2545,11 +3678,102 @@ impl EffectWindow {
                     };
                     Ok(i64::from(self.window.active_player() == seat).into())
                 }
-                PlayerStatExpr::ControllerStartingLife => self
-                    .life
-                    .starting_total(controller)
-                    .cloned()
-                    .ok_or(EffectError::InvalidResolvingPlayer),
+                PlayerStatExpr::LastCoinFlipOutcome(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let val = cursor
+                        .and_then(|c| c.results.last_coin_flip_by_player.get(&seat).copied())
+                        .map_or(-1_i64, i64::from);
+                    Ok(val.into())
+                }
+                PlayerStatExpr::DiscardedSharedCardTypeWithController(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let shared = cursor.is_some_and(|c| {
+                        let Some(ctrl_types) = c.results.discarded_types_by_player.get(&controller)
+                        else {
+                            return false;
+                        };
+                        let Some(seat_types) = c.results.discarded_types_by_player.get(&seat)
+                        else {
+                            return false;
+                        };
+                        seat_types.iter().any(|t| ctrl_types.contains(t))
+                    });
+                    Ok(i64::from(shared).into())
+                }
+                PlayerStatExpr::AttackedBySourceLastCombat(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let source_id = self
+                        .window
+                        .resolving()
+                        .and_then(|entry| match entry.kind() {
+                            crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                            crate::stack_window::StackKind::ActivatedAbility { source }
+                            | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                                Some(source.id())
+                            }
+                            crate::stack_window::StackKind::Speed
+                            | crate::stack_window::StackKind::Monarch
+                            | crate::stack_window::StackKind::DelayedCopy { .. }
+                            | crate::stack_window::StackKind::Emblem { .. }
+                            | crate::stack_window::StackKind::SpellCopy { .. } => None,
+                        });
+                    let attacked = source_id.is_some_and(|src| {
+                        self.characteristics
+                            .last_combat_attacked_player_by_controller
+                            .get(&controller)
+                            .and_then(|map| map.get(&src))
+                            == Some(&seat)
+                    });
+                    Ok(i64::from(attacked).into())
+                }
+                PlayerStatExpr::StartingLife(role) => {
+                    let seat = self.resolving_player_at(*role, cursor)?;
+                    self.life
+                        .starting_total(seat)
+                        .cloned()
+                        .ok_or(EffectError::InvalidResolvingPlayer)
+                }
+                PlayerStatExpr::TrackedStat(role, stat) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let evaluated_names = matches!(
+                        stat,
+                        crate::program::TrackedPlayerStat::SpellsCastWithSourceNameThisGame
+                    )
+                    .then(|| {
+                        let src = resolve_ability_source()?;
+                        let eval = self.evaluated_characteristics().ok()?;
+                        eval.get(src).map(|o| o.current_names.clone())
+                    })
+                    .flatten();
+                    Ok(
+                        crate::characteristics::world_eval::eval_tracked_player_stat(
+                            &self.characteristics,
+                            self.window.cards(),
+                            self.window.participants(),
+                            controller,
+                            seat,
+                            evaluated_names.as_ref(),
+                            *stat,
+                            Some(&self.mana),
+                        ),
+                    )
+                }
                 PlayerStatExpr::CreaturesDiedThisTurn => Ok(self.creatures_died_this_turn.clone()),
                 PlayerStatExpr::LandsEnteredThisTurn(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -2585,6 +3809,9 @@ impl EffectWindow {
                     from_zone,
                 } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -2602,9 +3829,47 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| p != controller)
                             .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let mut count = 0usize;
                     for seat in seats {
@@ -2612,7 +3877,14 @@ impl EffectWindow {
                         {
                             count += records
                                 .iter()
-                                .filter(|rec| matches_cast_spell_record(**filter, rec, *from_zone))
+                                .filter(|rec| {
+                                    matches_cast_spell_record(
+                                        **filter,
+                                        rec,
+                                        *from_zone,
+                                        resolve_ability_source(),
+                                    )
+                                })
                                 .count();
                         }
                     }
@@ -2643,6 +3915,78 @@ impl EffectWindow {
                         .get(&seat)
                         .cloned()
                         .unwrap_or_else(|| 0.into()))
+                }
+                PlayerStatExpr::CardsDrawnLastTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .cards_drawn_last_turn
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::CastSpellSinceControllerLastTurnEnded(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let cast = self
+                        .characteristics
+                        .spells_cast_since_last_turn_ended
+                        .get(&controller)
+                        .is_some_and(|casters| casters.contains(&seat));
+                    Ok(i64::from(cast).into())
+                }
+                PlayerStatExpr::AnyOpponentCastSpellSinceControllerLastTurnEnded => {
+                    let teams = self.seat_teams();
+                    let cast = self
+                        .characteristics
+                        .spells_cast_since_last_turn_ended
+                        .get(&controller)
+                        .is_some_and(|casters| {
+                            self.window.participants().iter().any(|&p| {
+                                p != controller
+                                    && !crate::variants::are_teammates(teams, controller, p)
+                                    && casters.contains(&p)
+                            })
+                        });
+                    Ok(i64::from(cast).into())
+                }
+                PlayerStatExpr::OpponentMinLife => {
+                    let teams = self.seat_teams();
+                    let min_life = self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&p| {
+                            p != controller && !crate::variants::are_teammates(teams, controller, p)
+                        })
+                        .filter_map(|p| self.life.get(p))
+                        .min()
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    Ok(min_life)
+                }
+                PlayerStatExpr::PlaneswalkedToSourceThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let walked = resolve_ability_source().is_some_and(|source_id| {
+                        self.characteristics
+                            .planeswalked_to_this_turn
+                            .contains(&(seat, source_id))
+                    });
+                    Ok(i64::from(walked).into())
                 }
                 PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
                     filter,
@@ -2677,8 +4021,331 @@ impl EffectWindow {
                         .count();
                     Ok(RulesInteger::from_usize(count))
                 }
+                PlayerStatExpr::ActivePlayerCount => {
+                    Ok(RulesInteger::from_usize(self.window.participants().len()))
+                }
+                PlayerStatExpr::EmblemCount(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let count = self
+                        .characteristics
+                        .emblems
+                        .values()
+                        .filter(|e| e.controller == seat)
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::HasMaxHandSizeOtherThan { player, size } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let effective = self.effective_max_hand_size(seat)?;
+                    Ok(RulesInteger::from(i64::from(
+                        effective != Some(usize::from(*size)),
+                    )))
+                }
+                PlayerStatExpr::ControlsAllAlphabetLetters(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut mask = 0u32;
+                    for o in evaluated.objects.values() {
+                        if o.zone == ObjectZone::Battlefield && o.controller == Some(seat) {
+                            mask |= crate::program::alphabet_letter_mask(&o.current_names);
+                            if mask == (1u32 << 26) - 1 {
+                                return Ok(1.into());
+                            }
+                        }
+                    }
+                    Ok(RulesInteger::from(i64::from(mask == (1u32 << 26) - 1)))
+                }
+                PlayerStatExpr::MaxSimultaneousDistinctStackSourcesThisTurn => {
+                    Ok(RulesInteger::from(i64::from(
+                        self.window.max_distinct_stack_sources_this_turn(),
+                    )))
+                }
+                PlayerStatExpr::TurnsTakenThisGame(players) => {
+                    let seats: BTreeSet<SeatId> = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).iter().copied().collect())
+                            .unwrap_or_default(),
+                        crate::program::AffectedPlayers::One(role) => {
+                            let seat = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            [seat].into_iter().collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayer => {
+                            self.window.participants().iter().copied().collect()
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| p != controller)
+                            .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .collect(),
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                                .into_iter()
+                                .collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
+                    };
+                    let total: u64 = seats
+                        .into_iter()
+                        .map(|seat| {
+                            u64::from(
+                                self.characteristics
+                                    .turns_started_by_seat
+                                    .get(&seat)
+                                    .copied()
+                                    .unwrap_or(0),
+                            )
+                        })
+                        .sum();
+                    Ok(i64::try_from(total).unwrap_or(i64::MAX).into())
+                }
+                PlayerStatExpr::DistinctNonCreatureSubtypesInZone(zone) => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let target_zones: Vec<ObjectZone> = match *zone {
+                        ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                        ValueZone::Graveyard(rp) => {
+                            let s = if rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(rp, cursor)?
+                            };
+                            vec![ObjectZone::Graveyard(s)]
+                        }
+                        ValueZone::Hand(rp) => {
+                            let s = if rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(rp, cursor)?
+                            };
+                            vec![ObjectZone::Hand(s)]
+                        }
+                        ValueZone::Library(rp) => {
+                            let s = if rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(rp, cursor)?
+                            };
+                            vec![ObjectZone::Library(s)]
+                        }
+                        ValueZone::AllGraveyards => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
+                        ValueZone::AllHands => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .map(ObjectZone::Hand)
+                            .collect(),
+                        ValueZone::OpponentsHands => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Hand)
+                            .collect(),
+                        ValueZone::OpponentsGraveyards => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
+                        ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            Vec::new()
+                        }
+                    };
+                    let owner_filter = match *zone {
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                            Some(if rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(rp, cursor)?
+                            })
+                        }
+                        _ => None,
+                    };
+                    let linked_source = if matches!(zone, ValueZone::LinkedExile) {
+                        self.window.resolving().and_then(|e| match e.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            StackKind::CardSpell(id) => Some(*id),
+                            _ => None,
+                        })
+                    } else {
+                        None
+                    };
+                    let mut distinct = BTreeSet::new();
+                    for o in evaluated.objects.values() {
+                        if !target_zones.contains(&o.zone) {
+                            continue;
+                        }
+                        if let Some(req_owner) = owner_filter
+                            && o.owner != req_owner
+                        {
+                            continue;
+                        }
+                        if matches!(zone, ValueZone::LinkedExile)
+                            && !linked_source.is_some_and(|src| {
+                                self.characteristics
+                                    .linked_exiles
+                                    .get(&src)
+                                    .is_some_and(|ids| ids.contains(&o.object))
+                            })
+                        {
+                            continue;
+                        }
+                        crate::characteristics::world_eval::collect_non_creature_subtypes(
+                            o,
+                            &mut distinct,
+                        );
+                    }
+                    Ok(RulesInteger::from_usize(distinct.len()))
+                }
+                PlayerStatExpr::GraveyardDistinctCardTypes(players) => {
+                    let seats: BTreeSet<SeatId> = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).iter().copied().collect())
+                            .unwrap_or_default(),
+                        crate::program::AffectedPlayers::One(role) => {
+                            let seat = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            [seat].into_iter().collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayer => {
+                            self.window.participants().iter().copied().collect()
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| p != controller)
+                            .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .collect(),
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                                .into_iter()
+                                .collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut types = BTreeSet::new();
+                    for obj in evaluated.objects.values().filter(|o| {
+                        matches!(o.zone, ObjectZone::Graveyard(owner) if seats.contains(&owner))
+                    }) {
+                        types.extend(obj.current_types.iter().copied());
+                    }
+                    Ok(RulesInteger::from_usize(types.len()))
+                }
                 PlayerStatExpr::SacrificedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -2696,9 +4363,47 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| p != controller)
                             .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let opp_vec = self
                         .combat_rules
@@ -2897,12 +4602,12 @@ impl EffectWindow {
                         return Ok(0.into());
                     };
                     if *excess_only {
-                        Ok(i64::from(
-                            self.characteristics
-                                .excess_damage_received_this_turn
-                                .contains(&id),
-                        )
-                        .into())
+                        Ok(self
+                            .characteristics
+                            .excess_damage_received_this_turn
+                            .get(&id)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()))
                     } else {
                         Ok(self
                             .characteristics
@@ -2940,23 +4645,7 @@ impl EffectWindow {
                         {
                             continue;
                         }
-                        let val = match stat {
-                            ObjectStatKind::Power => object
-                                .power_toughness
-                                .as_ref()
-                                .map(|pt| pt.derived.power.clone()),
-                            ObjectStatKind::Toughness => object
-                                .power_toughness
-                                .as_ref()
-                                .map(|pt| pt.derived.toughness.clone()),
-                            ObjectStatKind::ManaValue => self.permanent_mana_value(object.object),
-                            ObjectStatKind::Loyalty => {
-                                Some(self.counters_of_kind(object.object, CounterKind::Loyalty))
-                            }
-                            ObjectStatKind::ColorCount => {
-                                Some(RulesInteger::from_usize(object.current_colors.len()))
-                            }
-                        };
+                        let val = self.read_live_object_stat(object.object, object, *stat);
                         let Some(val) = val else {
                             continue;
                         };
@@ -3098,6 +4787,37 @@ impl EffectWindow {
                                         )
                                 })
                                 .count(),
+                            ValueZone::Stack => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Stack
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
+                            ValueZone::Command(_) => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Command
+                                        && o.owner == target_seat
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
                             ValueZone::AllGraveyards => evaluated
                                 .objects
                                 .values()
@@ -3133,6 +4853,21 @@ impl EffectWindow {
                                 .values()
                                 .filter(|o| {
                                     matches!(o.zone, ObjectZone::Hand(s) if s != seat)
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
+                            ValueZone::OpponentsGraveyards => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    matches!(o.zone, ObjectZone::Graveyard(s) if s != seat)
                                         && self.matches_object_filter(
                                             **filter,
                                             o,
@@ -3254,8 +4989,711 @@ impl EffectWindow {
                     };
                     Ok(i64::from(phase_ok && player_ok).into())
                 }
+                PlayerStatExpr::IsStartingPlayer(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let is_starting = self.characteristics.starting_player_seat == Some(seat);
+                    Ok(i64::from(is_starting).into())
+                }
+                PlayerStatExpr::DraftNotedMaxNumber { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .highest_noted_number(seat, card_name),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::DraftRemovedCardCount { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(RulesInteger::from_usize(
+                        self.characteristics
+                            .draft_notes
+                            .removed_from_draft_count(seat, card_name),
+                    ))
+                }
+                PlayerStatExpr::DraftGuessedCorrectly { player, card_name } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .guessed_correctly(seat, card_name),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::DraftRemovedWithKeyword {
+                    player,
+                    card_name,
+                    keyword,
+                    creature_only,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(i64::from(
+                        self.characteristics
+                            .draft_notes
+                            .removed_from_draft_with_keyword(
+                                seat,
+                                card_name,
+                                *keyword,
+                                *creature_only,
+                            ),
+                    )
+                    .into())
+                }
+                PlayerStatExpr::AllPoolCardsInLibraryOrCommand(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let ok = !self
+                        .characteristics
+                        .draft_notes
+                        .pool_has_excluded_cards(seat)
+                        && !self.window.cards().iter().any(|card| {
+                            card.zone() == crate::object_identity::ObjectZone::OutsideTheGame(seat)
+                        });
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::PhysicalFlipTurnedOver => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let ok = self
+                        .characteristics
+                        .last_physical_flip_turned_over
+                        .get(&src)
+                        .copied()
+                        .unwrap_or(false);
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::CardsRevealedThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(i64::from(self.cards_revealed_this_turn(seat)).into())
+                }
+                PlayerStatExpr::TappedPermanentThisTurn {
+                    player,
+                    nonland_only,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let tapped = if *nonland_only {
+                        self.characteristics
+                            .tapped_nonland_this_turn
+                            .contains(&seat)
+                    } else {
+                        self.characteristics
+                            .tapped_permanent_this_turn
+                            .contains(&seat)
+                    };
+                    Ok(i64::from(tapped).into())
+                }
+                PlayerStatExpr::SinglePlayerWonMostGamesToday => Ok(i64::from(
+                    crate::characteristics::world_eval::eval_single_player_won_most_games_today(
+                        self.window.participants(),
+                        &self.characteristics,
+                    ),
+                )
+                .into()),
+                PlayerStatExpr::CurrentSeasonIs(season) => Ok(i64::from(
+                    self.characteristics.tabletop.current_season == Some(*season),
+                )
+                .into()),
+                PlayerStatExpr::CurrentHourTwelveHour => Ok(i64::from(
+                    self.characteristics
+                        .tabletop
+                        .current_hour_twelve
+                        .unwrap_or(12),
+                )
+                .into()),
+                PlayerStatExpr::DarkOutdoors => {
+                    Ok(i64::from(self.characteristics.tabletop.dark_outdoors).into())
+                }
+                PlayerStatExpr::TabletopPlayerFlag {
+                    player,
+                    flag,
+                    negated,
+                } => {
+                    let ok = match player {
+                        Some(rp) => {
+                            let seat = if *rp == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*rp, cursor)?
+                            };
+                            crate::characteristics::world_eval::eval_tabletop_flag(
+                                *flag,
+                                seat,
+                                &self.characteristics,
+                            ) ^ *negated
+                        }
+                        None => self.window.participants().iter().any(|&seat| {
+                            seat != controller
+                                && (crate::characteristics::world_eval::eval_tabletop_flag(
+                                    *flag,
+                                    seat,
+                                    &self.characteristics,
+                                ) ^ *negated)
+                        }),
+                    };
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::TabletopPlayerHeightComparison {
+                    player,
+                    other,
+                    taller,
+                } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let other_seat = match other {
+                        Some(o) if *o == crate::program::ResolvingPlayer::Controller => {
+                            Some(controller)
+                        }
+                        Some(o) => Some(self.resolving_player_at(*o, cursor)?),
+                        None => None,
+                    };
+                    Ok(
+                        i64::from(crate::characteristics::world_eval::eval_height_comparison(
+                            seat,
+                            other_seat,
+                            self.window.participants(),
+                            *taller,
+                            &self.characteristics,
+                        ))
+                        .into(),
+                    )
+                }
+                PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                    let v = if *viewer == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*viewer, cursor)?
+                    };
+                    let t = if *target == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*target, cursor)?
+                    };
+                    Ok(
+                        i64::from(self.characteristics.tabletop.can_see_seat.contains(&(v, t)))
+                            .into(),
+                    )
+                }
+                PlayerStatExpr::TabletopPlayerCount { player, metric } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    Ok(crate::characteristics::world_eval::eval_tabletop_metric(
+                        *metric,
+                        seat,
+                        &self.characteristics,
+                    )
+                    .into())
+                }
+                PlayerStatExpr::FoldsOnNamedPermanent(name) => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let total: u32 = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.current_names
+                                    .iter()
+                                    .any(|n| n.as_str().eq_ignore_ascii_case(name))
+                        })
+                        .map(|o| {
+                            self.characteristics
+                                .permanent_fold_counts
+                                .get(&o.object)
+                                .copied()
+                                .unwrap_or(0)
+                        })
+                        .sum();
+                    Ok(i64::from(total).into())
+                }
+                PlayerStatExpr::DeckChoiceSlotCount(slot) => {
+                    if let Some(chosen_expr) = self
+                        .characteristics
+                        .ext
+                        .deck_choice_slot_values
+                        .get(&(controller, *slot))
+                        .cloned()
+                        && !matches!(
+                            chosen_expr,
+                            ValueExpr::PlayerStat(PlayerStatExpr::DeckChoiceSlotCount(_))
+                        )
+                    {
+                        self.resolve_value_expr(controller, &chosen_expr)
+                    } else {
+                        Ok(0.into())
+                    }
+                }
+                PlayerStatExpr::DieRollResultNotStoredOnSource => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let rolled = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| c.results.last_die_roll.as_ref())
+                        .and_then(RulesInteger::to_usize)
+                        .or_else(|| {
+                            self.characteristics
+                                .ext
+                                .last_die_roll_result
+                                .map(usize::from)
+                        });
+                    let not_stored = rolled.is_some_and(|val| {
+                        !self
+                            .characteristics
+                            .stored_die_results(src)
+                            .iter()
+                            .any(|&(_, stored)| usize::from(stored) == val)
+                    });
+                    Ok(i64::from(not_stored).into())
+                }
+                PlayerStatExpr::NotedLetterNotAlreadyNoted(slot) => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let letter = slot
+                        .and_then(|s| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.env.option_index(s))
+                        })
+                        .and_then(|idx| {
+                            crate::toolbox::choice::ALL_LETTER_LABELS
+                                .get(usize::from(idx))
+                                .and_then(|l| l.as_bytes().first().copied())
+                        });
+                    let not_yet = letter.is_some_and(|ch| {
+                        !self
+                            .characteristics
+                            .ext
+                            .noted_letters
+                            .get(&src)
+                            .is_some_and(|set| set.contains(&ch.to_ascii_uppercase()))
+                    });
+                    Ok(i64::from(not_yet).into())
+                }
+                PlayerStatExpr::SharesManaValueWithUncrossedDigit => {
+                    let entry = self.window.resolving();
+                    let src = entry
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let mv = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|cause| match &cause.related {
+                            crate::occurrence::TriggerRelated::SpellCast(spell) => {
+                                spell.mana_value().to_usize()
+                            }
+                            _ => Some(0),
+                        });
+                    let matched =
+                        mv.is_some_and(|v| {
+                            v <= 9
+                                && self.characteristics.chosen_digits.get(&src).is_some_and(
+                                    |digits| {
+                                        digits
+                                            .iter()
+                                            .any(|&(d, crossed)| !crossed && usize::from(d) == v)
+                                    },
+                                )
+                        });
+                    Ok(i64::from(matched).into())
+                }
+                PlayerStatExpr::AllChosenDigitsCrossedOut { count } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let all_crossed =
+                        self.characteristics
+                            .chosen_digits
+                            .get(&src)
+                            .is_some_and(|digits| {
+                                digits.len() >= *count as usize
+                                    && !digits.is_empty()
+                                    && digits.iter().all(|&(_, crossed)| crossed)
+                            });
+                    Ok(i64::from(all_crossed).into())
+                }
+                PlayerStatExpr::TriggerSubjectCreatureTypeOnBuddyList => {
+                    let subj_id = self
+                        .window
+                        .resolving()
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|c| c.subject_object_id());
+                    let on_list = if let Some(oid) = subj_id {
+                        let evaluated = self.evaluated_characteristics()?;
+                        evaluated.objects.get(&oid).is_some_and(|obj| {
+                            obj.current_creature_subtypes
+                                .iter()
+                                .any(|&ct| self.is_on_buddy_list(controller, ct))
+                        })
+                    } else {
+                        false
+                    };
+                    Ok(i64::from(on_list).into())
+                }
+                PlayerStatExpr::ObjectVisibleToOpponents => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let visible = !self
+                        .characteristics
+                        .ext
+                        .tabletop_hidden_objects
+                        .contains(&src);
+                    Ok(i64::from(visible).into())
+                }
+                PlayerStatExpr::PlayerNameStartsWithSameLetterAsBound(player, slot) => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        Some(controller)
+                    } else {
+                        self.resolving_player_at(*player, cursor).ok()
+                    };
+                    let player_first = seat
+                        .and_then(|s| {
+                            let skip = usize::from(
+                                self.characteristics
+                                    .ext
+                                    .player_deleted_first_letter_counts
+                                    .get(&s)
+                                    .copied()
+                                    .unwrap_or(0),
+                            );
+                            self.characteristics
+                                .ext
+                                .player_names
+                                .get(&s)
+                                .and_then(|n| n.trim().chars().nth(skip))
+                        })
+                        .map(|c| c.to_ascii_uppercase());
+                    let bound_obj = slot
+                        .and_then(|s| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.env.objects(s).first().copied())
+                        })
+                        .or_else(|| {
+                            cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.results.last_moved_objects.first().copied())
+                        });
+                    let obj_first = if let Some(oid) = bound_obj {
+                        let evaluated = self.evaluated_characteristics()?;
+                        evaluated
+                            .objects
+                            .get(&oid)
+                            .and_then(|o| o.current_names.iter().next())
+                            .and_then(|n| n.as_str().trim().chars().next())
+                            .map(|c| c.to_ascii_uppercase())
+                    } else {
+                        None
+                    };
+                    let matches =
+                        player_first.is_some() && obj_first.is_some() && player_first == obj_first;
+                    Ok(i64::from(matches).into())
+                }
+                PlayerStatExpr::ObjectPrintingPredicate { subject, predicate } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let evaluated = self.evaluated_characteristics()?;
+                    let subject_id: Option<ObjectId> = match subject {
+                        ValueObjectRef::AbilitySource | ValueObjectRef::TriggerSource => Some(src),
+                        ValueObjectRef::AttachedHost => {
+                            evaluated
+                                .objects
+                                .get(&src)
+                                .and_then(|o| match o.attached_to {
+                                    Some(TargetRef::Object(id)) => Some(id),
+                                    _ => None,
+                                })
+                        }
+                        ValueObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|b| match b.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|e| e.id() == sid)
+                                    .and_then(|e| match e.kind() {
+                                        StackKind::CardSpell(id) => Some(*id),
+                                        _ => None,
+                                    }),
+                                TargetRef::Player(_) => None,
+                            }),
+                        ValueObjectRef::TriggeringSpell => cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|c| match &c.related {
+                                crate::occurrence::TriggerRelated::SpellCast(spell) => {
+                                    Some(spell.spell().object.id())
+                                }
+                                _ => None,
+                            }),
+                        ValueObjectRef::LastMoved => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| c.results.last_moved_objects.first().copied()),
+                        _ => None,
+                    };
+                    let ok = subject_id.is_some_and(|oid| {
+                        crate::characteristics::world_eval::eval_printing_predicate_on_object(
+                            oid,
+                            src,
+                            controller,
+                            predicate,
+                            self.window.cards(),
+                            &self.programs,
+                            &self.characteristics,
+                            &evaluated.objects,
+                        )
+                    });
+                    Ok(i64::from(ok).into())
+                }
+                PlayerStatExpr::CountWatermarkAmongControlled { watermark } => {
+                    let src = self
+                        .window
+                        .resolving()
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        })
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let target_wm = watermark
+                        .as_deref()
+                        .or_else(|| self.characteristics.entry_chosen_text(src));
+                    let evaluated = self.evaluated_characteristics()?;
+                    let count = target_wm.map_or(0usize, |want| {
+                        evaluated
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(controller)
+                                    && crate::characteristics::world_eval::printing_metadata_for(
+                                        o.object,
+                                        self.window.cards(),
+                                        &self.programs,
+                                    )
+                                    .and_then(|m| m.watermark.as_deref())
+                                    .is_some_and(|have| have.eq_ignore_ascii_case(want))
+                            })
+                            .count()
+                    });
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::ControlDistinctCreatureTypesFromList { player, subtypes } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut seen_types = BTreeSet::new();
+                    let mut matching_creatures: usize = 0;
+                    for obj in evaluated.objects.values() {
+                        if obj.zone == ObjectZone::Battlefield
+                            && obj.controller == Some(seat)
+                            && obj.current_types.contains(&CardType::Creature)
+                        {
+                            let mut matched = false;
+                            for &st in subtypes {
+                                if obj.current_creature_subtypes.contains(&st) {
+                                    seen_types.insert(st);
+                                    matched = true;
+                                }
+                            }
+                            if matched {
+                                matching_creatures += 1;
+                            }
+                        }
+                    }
+                    Ok(RulesInteger::from_usize(
+                        seen_types.len().min(matching_creatures),
+                    ))
+                }
+                PlayerStatExpr::BoundObjectsOverlap(a, b) => {
+                    let cur = cursor.or_else(|| self.resolution_cursor());
+                    let overlap = cur.is_some_and(|c| {
+                        let objs_a = c.env.objects(*a);
+                        let objs_b = c.env.objects(*b);
+                        objs_a.iter().any(|id| objs_b.contains(id))
+                    });
+                    Ok(i64::from(overlap).into())
+                }
+                PlayerStatExpr::StartingLibraryOverMinimum { player, excess } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let lib = self
+                        .characteristics
+                        .starting_library_sizes
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0);
+                    let over = lib
+                        >= self
+                            .characteristics
+                            .minimum_deck_size
+                            .saturating_add(usize::from(*excess));
+                    Ok(i64::from(over).into())
+                }
+                PlayerStatExpr::HasLostGameThisMatch(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let lost = self
+                        .characteristics
+                        .match_games_lost
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0)
+                        > 0;
+                    Ok(i64::from(lost).into())
+                }
+                PlayerStatExpr::IsWayBehind(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let behind = if self.characteristics.way_behind_this_turn.contains(&seat) {
+                        true
+                    } else {
+                        let evaluated = self.evaluated_characteristics()?;
+                        crate::characteristics::world_eval::is_seat_currently_way_behind(
+                            seat,
+                            self.window.participants(),
+                            Some(&self.life),
+                            &evaluated.objects,
+                            self.window.cards(),
+                            &self.seat_teams,
+                        )
+                    };
+                    Ok(i64::from(behind).into())
+                }
+                PlayerStatExpr::IsAfraidOf {
+                    player,
+                    source_player,
+                } => {
+                    let victim = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let scary = if *source_player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*source_player, cursor)?
+                    };
+                    let afraid = !crate::variants::are_teammates(&self.seat_teams, victim, scary)
+                        && self
+                            .characteristics
+                            .players_afraid_of_this_turn
+                            .contains(&(victim, scary));
+                    Ok(i64::from(afraid).into())
+                }
                 PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -3273,9 +5711,47 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| p != controller)
                             .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let opp_vec = self
                         .combat_rules
@@ -3484,13 +5960,23 @@ impl EffectWindow {
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
+                        ValueZone::OpponentsGraveyards => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             unreachable!("handled above")
                         }
                     };
                     let owner_filter = match zone {
-                        ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                            Some(resolve_rp(*rp)?)
+                        }
                         _ => None,
                     };
                     let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -3553,7 +6039,8 @@ impl EffectWindow {
                         match *zone {
                             ValueZone::Bound(slot) => {
                                 if let Some(c) = cur {
-                                    let objs = c.env.objects(slot);
+                                    let objs_owned = c.env.target_objects(slot);
+                                    let objs = objs_owned.as_slice();
                                     let snaps = c.env.snapshots(slot);
                                     if !objs.is_empty() {
                                         for (idx, &id) in objs.iter().enumerate() {
@@ -3848,13 +6335,23 @@ impl EffectWindow {
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
+                        ValueZone::OpponentsGraveyards => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Stack => vec![ObjectZone::Stack],
+                        ValueZone::Command(_) => vec![ObjectZone::Command],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             unreachable!("handled above")
                         }
                     };
                     let owner_filter = match zone {
-                        ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
+                        ValueZone::Exile(Some(rp)) | ValueZone::Command(Some(rp)) => {
+                            Some(resolve_rp(*rp)?)
+                        }
                         _ => None,
                     };
                     let linked_only = matches!(zone, ValueZone::LinkedExile);
@@ -3904,6 +6401,9 @@ impl EffectWindow {
                 }
                 PlayerStatExpr::PlayerCounterTotal { players, kind } => {
                     let seats: Vec<SeatId> = match players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(*slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
@@ -3917,6 +6417,22 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| p != controller)
                             .collect(),
+                        crate::program::AffectedPlayers::YourTeam => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| {
+                                crate::variants::are_teammates(self.seat_teams(), controller, p)
+                            })
+                            .collect(),
+                        crate::program::AffectedPlayers::StonedPlayers => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| self.is_player_stoned(p))
+                            .collect(),
                         crate::program::AffectedPlayers::One(role) => {
                             let seat = if *role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -3925,10 +6441,36 @@ impl EffectWindow {
                             };
                             vec![seat]
                         }
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if *role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if *role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let mut total = RulesInteger::from(0);
                     for seat in seats {
-                        total = total.plus(&self.player_counters_of_kind(seat, *kind));
+                        let count = match kind {
+                            Some(k) => self.player_counters_of_kind(seat, *k),
+                            None => self.player_total_counters(seat),
+                        };
+                        total = total.plus(&count);
                     }
                     Ok(total)
                 }
@@ -3951,6 +6493,29 @@ impl EffectWindow {
                         .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
                     Ok(i64::from(total.saturating_sub(own_mv)).into())
                 }
+                PlayerStatExpr::OpponentsDealtDamageThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        match self.resolving_player_identity_at(*role, cursor) {
+                            Ok(seat) => seat,
+                            Err(_) => return Ok(0.into()),
+                        }
+                    };
+                    let count = self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&p| p != seat)
+                        .filter(|opp| {
+                            self.characteristics
+                                .players_dealt_damage_this_turn
+                                .contains(opp)
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
                 _ => self.eval_via_world_at(
                     controller,
                     expr,
@@ -3961,12 +6526,36 @@ impl EffectWindow {
             ValueExpr::ObjectMatches { subject, filter } => {
                 let (clause_a, _) = filter.clauses();
                 let matched = match subject {
-                    MatchObjectRef::RevealedTop => cursor.is_some_and(|c| {
-                        !c.results.revealed_top_types.is_empty()
-                            && filter.any_clause(|cl| {
-                                cl.any_types.matches_any(&c.results.revealed_top_types)
+                    MatchObjectRef::RevealedTop => {
+                        if let Some(card_id) = cursor.and_then(|c| c.results.revealed_top_card) {
+                            let evaluated = self.evaluated_characteristics()?;
+                            if let Some(view) = evaluated.get(card_id) {
+                                let excluded = BTreeSet::new();
+                                self.matches_object_filter(
+                                    **filter,
+                                    view,
+                                    controller,
+                                    resolve_ability_source(),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            } else {
+                                cursor.is_some_and(|c| {
+                                    !c.results.revealed_top_types.is_empty()
+                                        && filter.any_clause(|cl| {
+                                            cl.any_types.matches_any(&c.results.revealed_top_types)
+                                        })
+                                })
+                            }
+                        } else {
+                            cursor.is_some_and(|c| {
+                                !c.results.revealed_top_types.is_empty()
+                                    && filter.any_clause(|cl| {
+                                        cl.any_types.matches_any(&c.results.revealed_top_types)
+                                    })
                             })
-                    }),
+                        }
+                    }
                     MatchObjectRef::DiscardedCard => cursor.is_some_and(|c| {
                         !c.results.discarded_types.is_empty()
                             && filter.any_clause(|cl| {
@@ -4055,18 +6644,70 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .ok_or(EffectError::WrongResolutionFrame)?;
-                        let TargetRef::Object(object) =
-                            self.instruction_target(entry)?.choice().target
-                        else {
-                            return Err(EffectError::InconsistentProgram);
-                        };
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        evaluated.get(object).is_some_and(|permanent| {
-                            self.matches_object_filter(
-                                **filter, permanent, controller, None, &excluded, &evaluated,
-                            )
-                        })
+                        match self.instruction_target(entry)?.choice().target {
+                            TargetRef::Object(object) => {
+                                evaluated.get(object).is_some_and(|permanent| {
+                                    self.matches_object_filter(
+                                        **filter, permanent, controller, None, &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            }
+                            TargetRef::Stack(sid) => {
+                                if let Some(se) =
+                                    self.window.entries().iter().find(|se| se.id() == sid)
+                                {
+                                    filter.any_clause(|c| {
+                                        if let Some(req) = c.target_requirement
+                                            && !self.stack_entry_matches_target_requirement(
+                                                se, req, controller, &evaluated,
+                                            )
+                                        {
+                                            return false;
+                                        }
+                                        let single = crate::program::ObjectFilter::Clause(*c);
+                                        match se.kind() {
+                                            crate::stack_window::StackKind::CardSpell(card_id) => {
+                                                self.object_passes_filter(
+                                                    *card_id, single, controller, None, &evaluated,
+                                                )
+                                            }
+                                            crate::stack_window::StackKind::SpellCopy {
+                                                ..
+                                            } => self.stack_copiable_traits(sid).is_some_and(
+                                                |traits| {
+                                                    single
+                                                        .matches_card_types_only(traits.card_types)
+                                                },
+                                            ),
+                                            _ => false,
+                                        }
+                                    })
+                                } else {
+                                    // LKI fallback for spells countered earlier in this resolution
+                                    // (e.g. "Counter up to one target spell. If a spell is countered
+                                    // this way, ...").
+                                    self.resolution_cursor().is_some_and(|cursor| {
+                                        cursor.results.last_action_succeeded
+                                            && cursor.results.counter_target_entry == Some(sid)
+                                            && (filter.any_clause(|c| {
+                                                *c == crate::program::ObjectClause::any()
+                                            }) || cursor
+                                                .results
+                                                .counter_target_card
+                                                .is_some_and(|card_id| {
+                                                    self.object_passes_filter(
+                                                        card_id, **filter, controller, None,
+                                                        &evaluated,
+                                                    )
+                                                }))
+                                    })
+                                }
+                            }
+                            _ => return Err(EffectError::InconsistentProgram),
+                        }
                     }
                     MatchObjectRef::TriggerSubject => {
                         let binding = cursor
@@ -4149,13 +6790,18 @@ impl EffectWindow {
                             })
                         })
                     }
-                    MatchObjectRef::LibraryTop(role) => {
+                    MatchObjectRef::LibraryTop(role) | MatchObjectRef::GraveyardTop(role) => {
                         let seat = if *role == crate::program::ResolvingPlayer::Controller {
                             controller
                         } else {
                             self.resolving_player_at(*role, cursor)?
                         };
-                        let Some(&top_id) = self.window.cards().library(seat).first() else {
+                        let top_id = if matches!(subject, MatchObjectRef::GraveyardTop(_)) {
+                            self.window.cards().graveyard(seat).first().copied()
+                        } else {
+                            self.window.cards().library(seat).first().copied()
+                        };
+                        let Some(top_id) = top_id else {
                             return Ok(0.into());
                         };
                         let evaluated = self.evaluated_characteristics()?;
@@ -4171,12 +6817,59 @@ impl EffectWindow {
                 Ok(i64::from(matched).into())
             }
             ValueExpr::EventValue(kind) => match kind {
+                EventValueKind::AttackGroupCount => {
+                    let trigger = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref());
+                    let count = trigger.map_or(0usize, |t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .map(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::AttackGroup {
+                                    creatures,
+                                    ..
+                                } => creatures.len(),
+                                _ => 0,
+                            })
+                            .sum()
+                    });
+                    Ok(RulesInteger::from_usize(count))
+                }
+                EventValueKind::ManaPaidForTax => {
+                    let amount = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .fold(RulesInteger::from(0), |acc, m| {
+                                    if let crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                                        chosen_x: Some(paid),
+                                        ..
+                                    } = &m.related
+                                    {
+                                        acc.plus(paid)
+                                    } else {
+                                        acc
+                                    }
+                                })
+                        })
+                        .unwrap_or_else(|| 0.into());
+                    Ok(amount)
+                }
                 EventValueKind::ChosenX => {
-                    let entry = self
+                    let Some(entry) = self
                         .window
                         .resolving()
                         .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
-                        .ok_or(EffectError::InconsistentProgram)?;
+                    else {
+                        return Ok(explicit_source
+                            .and_then(|id| self.characteristics.cast_summaries.get(&id))
+                            .and_then(|s| s.chosen_x.clone())
+                            .unwrap_or_else(|| 0.into()));
+                    };
                     if let Some(x) = entry.chosen_x() {
                         return Ok(x.clone());
                     }
@@ -4211,8 +6904,24 @@ impl EffectWindow {
                             }
                             crate::occurrence::TriggerRelated::ReflexiveTrigger {
                                 chosen_x: Some(x),
+                                ..
                             } => {
                                 return Ok(x.clone());
+                            }
+                            crate::occurrence::TriggerRelated::StatusChange(sc) => {
+                                if let Some(x) = self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&sc.after.id())
+                                    .and_then(|s| s.chosen_x.clone())
+                                {
+                                    return Ok(x);
+                                }
+                            }
+                            crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
+                                if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                    return Ok(x.clone());
+                                }
                             }
                             _ => {}
                         }
@@ -4253,35 +6962,65 @@ impl EffectWindow {
                         .cloned()
                         .unwrap_or_else(|| 0.into()))
                 }
-                EventValueKind::KickerCount(index) => Ok(self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::InconsistentProgram)?
-                    .kicker_choices()
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into())),
-                EventValueKind::PaidAlternative => Ok(i64::from(
-                    self.window
+                EventValueKind::KickerCount(index) => {
+                    if let Some(entry) = self.window.resolving() {
+                        Ok(entry
+                            .kicker_choices()
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()))
+                    } else if let Some(src_id) = explicit_source {
+                        Ok(self
+                            .characteristics
+                            .kicker_counts
+                            .get(&src_id)
+                            .and_then(|m| m.get(index))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                if *index == 0 && self.characteristics.kicked.contains(&src_id) {
+                                    1.into()
+                                } else {
+                                    0.into()
+                                }
+                            }))
+                    } else {
+                        Ok(0.into())
+                    }
+                }
+                EventValueKind::PaidAlternative => {
+                    let src_id = explicit_source.or_else(|| {
+                        self.window.resolving().and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source, .. }
+                            | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
+                            _ => None,
+                        })
+                    });
+                    let paid = self.window.resolving().is_some_and(|entry| {
+                        entry.paid_conditional_cost() || entry.cast_summary().paid_alternative
+                    }) || src_id.is_some_and(|id| {
+                        self.characteristics.paid_alternative_objects.contains(&id)
+                            || self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.paid_alternative)
+                    });
+                    Ok(i64::from(paid).into())
+                }
+                EventValueKind::Bargained => {
+                    let bargained = self
+                        .window
                         .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .paid_conditional_cost(),
-                )
-                .into()),
-                EventValueKind::Bargained => Ok(i64::from(
-                    self.window
-                        .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .bargained(),
-                )
-                .into()),
-                EventValueKind::CastDuringOwnMain => Ok(i64::from(
-                    self.window
-                        .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .controller_cast_during_own_main(),
-                )
-                .into()),
+                        .is_some_and(crate::stack_window::StackEntry::bargained);
+                    Ok(i64::from(bargained).into())
+                }
+                EventValueKind::CastDuringOwnMain => {
+                    let during_main = self.window.resolving().is_some_and(
+                        crate::stack_window::StackEntry::controller_cast_during_own_main,
+                    );
+                    Ok(i64::from(during_main).into())
+                }
                 EventValueKind::CastFromGraveyard => {
                     let entry = self
                         .window
@@ -4304,9 +7043,10 @@ impl EffectWindow {
                 EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -4338,14 +7078,25 @@ impl EffectWindow {
                             .and_then(|s| s.mana_by_type.get(mt))
                             .cloned()
                             .unwrap_or_else(|| 0.into()),
-                        EventValueKind::SnowManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                        }
-                        EventValueKind::TreasureManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                        }
-                        EventValueKind::CreatureManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
+                        EventValueKind::ManaSpentFromTrait {
+                            source,
+                            triggering_spell: false,
+                        } => {
+                            let ability_source =
+                                self.window
+                                    .resolving()
+                                    .and_then(|entry| match entry.kind() {
+                                        StackKind::ActivatedAbility { source }
+                                        | StackKind::TriggeredAbility { source } => {
+                                            Some(source.id())
+                                        }
+                                        StackKind::CardSpell(s) => Some(*s),
+                                        _ => None,
+                                    });
+                            summary.map_or_else(
+                                || 0.into(),
+                                |s| s.mana_spent_from_for_source(*source, ability_source),
+                            )
                         }
                         EventValueKind::CastFromOutsideHand => {
                             i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
@@ -4430,9 +7181,10 @@ impl EffectWindow {
                         .unwrap_or_else(|| 0.into());
                     Ok(total)
                 }
-                EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent => {
+                EventValueKind::ManaSpentFromTrait {
+                    source,
+                    triggering_spell: true,
+                } => {
                     let summary = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
@@ -4451,19 +7203,19 @@ impl EffectWindow {
                                 }),
                             _ => None,
                         });
-                    let val = match kind {
-                        EventValueKind::TriggeringSpellTreasureManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                        }
-                        EventValueKind::TriggeringSpellSnowManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                        }
-                        EventValueKind::TriggeringSpellCreatureManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
-                        }
-                        _ => 0.into(),
-                    };
-                    Ok(val)
+                    let ability_source =
+                        self.window
+                            .resolving()
+                            .and_then(|entry| match entry.kind() {
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => Some(source.id()),
+                                StackKind::CardSpell(s) => Some(*s),
+                                _ => None,
+                            });
+                    Ok(summary.map_or_else(
+                        || 0.into(),
+                        |s| s.mana_spent_from_for_source(*source, ability_source),
+                    ))
                 }
                 EventValueKind::MatchedOccurrences => {
                     self.resolution_trigger_count_at(controller, cursor)
@@ -4673,9 +7425,26 @@ impl EffectWindow {
                 }
                 EventValueKind::LastDieRoll => Ok(cursor
                     .and_then(|c| c.results.last_die_roll.clone())
+                    .or_else(|| {
+                        cursor.and_then(|c| {
+                            self.payloads.get(&c.entry).and_then(|p| match p {
+                                StackPayload::Instructions(v) => v.cost_die_roll_result.clone(),
+                                _ => None,
+                            })
+                        })
+                    })
+                    .or_else(|| {
+                        self.characteristics
+                            .ext
+                            .last_die_roll_result
+                            .map(|v| RulesInteger::from(i64::from(v)))
+                    })
                     .unwrap_or_else(|| 0.into())),
                 EventValueKind::CoinFlipsWon => Ok(cursor
                     .and_then(|c| c.results.last_coin_flips_won.clone())
+                    .unwrap_or_else(|| 0.into())),
+                EventValueKind::CoinFlipsLost => Ok(cursor
+                    .and_then(|c| c.results.last_coin_flips_lost.clone())
                     .unwrap_or_else(|| 0.into())),
                 EventValueKind::LastCoinFlipWon => Ok(i64::from(
                     cursor.is_some_and(|c| c.results.last_coin_flip_won == Some(true)),
@@ -4686,7 +7455,7 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into())),
                 EventValueKind::ChosenOptionIndex => Ok(cursor
                     .and_then(|c| c.results.chosen_option_index)
-                    .map_or_else(|| 0.into(), |idx| i64::from(idx).into())),
+                    .map_or_else(|| (-1).into(), |idx| i64::from(idx).into())),
                 EventValueKind::VoteCount(idx) => Ok(cursor
                     .and_then(|c| c.results.vote_counts.get(usize::from(*idx)).copied())
                     .map_or_else(|| 0.into(), |count| i64::from(count).into())),
@@ -4748,8 +7517,23 @@ impl EffectWindow {
                     }
                     Ok(RulesInteger::from_usize(types.len()))
                 }
-                EventValueKind::DealtDamageThisWay { combat_only } => {
-                    let dealt = if *combat_only {
+                EventValueKind::DealtDamageThisWay {
+                    combat_only,
+                    player_only,
+                    opponent_only,
+                } => {
+                    let dealt = if *opponent_only {
+                        cursor.is_some_and(|c| {
+                            c.results
+                                .players_dealt_damage_this_resolution
+                                .iter()
+                                .any(|&p| p != controller)
+                        })
+                    } else if *player_only {
+                        cursor.is_some_and(|c| {
+                            !c.results.players_dealt_damage_this_resolution.is_empty()
+                        })
+                    } else if *combat_only {
                         cursor
                             .and_then(|c| self.execution_bindings(c.entry))
                             .and_then(|b| b.trigger.as_ref())
@@ -4864,13 +7648,18 @@ impl EffectWindow {
                                 subject_types.extend(c.results.moved_library_types.iter().copied());
                             }
                         }
-                        MatchObjectRef::LibraryTop(role) => {
+                        MatchObjectRef::LibraryTop(role) | MatchObjectRef::GraveyardTop(role) => {
                             let seat = if *role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(*role, cursor)?
                             };
-                            if let Some(&top_id) = self.window.cards().library(seat).first()
+                            let top_id = if matches!(subject, MatchObjectRef::GraveyardTop(_)) {
+                                self.window.cards().graveyard(seat).first().copied()
+                            } else {
+                                self.window.cards().library(seat).first().copied()
+                            };
+                            if let Some(top_id) = top_id
                                 && let Some(card) = evaluated.get(top_id)
                             {
                                 subject_types.extend(card.current_types.iter().copied());
@@ -4907,5 +7696,1139 @@ impl EffectWindow {
                 }
             },
         }
+    }
+}
+
+impl EffectWindow {
+    fn resolve_turn_event_query(
+        &self,
+        controller: SeatId,
+        query: &crate::program::TurnEventQuery,
+        cursor: Option<&ResolutionCursor>,
+        ability_source: Option<ObjectId>,
+    ) -> Result<RulesInteger, EffectError> {
+        use crate::characteristics::world_eval::{
+            aggregate_turn_event_values, matches_cast_spell_record, matches_turn_damage_record,
+            matches_zone_move_record, object_satisfies_entry_provenance,
+        };
+        use crate::program::{
+            AffectedPlayers, MatchObjectRef, ResolvingPlayer, SourceZoneFilter, TurnEventMetric,
+            ValueObjectRef,
+        };
+
+        let seats: Vec<SeatId> = match query.players {
+            AffectedPlayers::BoundSlot(slot) => cursor
+                .map(|c| c.env.players(slot).to_vec())
+                .unwrap_or_default(),
+            AffectedPlayers::One(role) => {
+                vec![if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                }]
+            }
+            AffectedPlayers::EachPlayer => self.window.participants().to_vec(),
+            AffectedPlayers::EachOtherPlayer => self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&p| p != controller)
+                .collect(),
+            AffectedPlayers::YourTeam => self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&p| crate::variants::are_teammates(self.seat_teams(), controller, p))
+                .collect(),
+            AffectedPlayers::StonedPlayers => self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&p| self.is_player_stoned(p))
+                .collect(),
+            AffectedPlayers::EachOpponent => self
+                .combat_rules
+                .opponents(self.window.participants(), controller)?,
+            AffectedPlayers::OpponentsOf(role) => {
+                let base = if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                };
+                self.combat_rules
+                    .opponents(self.window.participants(), base)?
+            }
+            AffectedPlayers::EachPlayerExcept(role) => {
+                let base = if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                };
+                self.window
+                    .participants()
+                    .iter()
+                    .copied()
+                    .filter(|&p| p != base)
+                    .collect()
+            }
+        };
+
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), controller)?;
+        let evaluated = match &query.metric {
+            TurnEventMetric::CountersPlaced {
+                filter: Some(_), ..
+            }
+            | TurnEventMetric::CountersRemoved {
+                filter: Some(_), ..
+            }
+            | TurnEventMetric::DamageDealtToPlayer {
+                source_filter: Some(_),
+                ..
+            }
+            | TurnEventMetric::DamageDealtToObject { .. }
+            | TurnEventMetric::DamageDealtBySource {
+                source_filter: Some(_),
+                ..
+            }
+            | TurnEventMetric::ObjectEntryProvenance {
+                subject: MatchObjectRef::AttachedHost,
+                ..
+            }
+            | TurnEventMetric::ControlsMatching { .. }
+            | TurnEventMetric::AttackedByFilter { .. }
+            | TurnEventMetric::ObjectCrewedBy { .. }
+            | TurnEventMetric::ObjectInZone { .. }
+            | TurnEventMetric::ObjectTargets { .. }
+            | TurnEventMetric::LeastStatTieCount { .. } => Some(self.evaluated_characteristics()?),
+            _ => None,
+        };
+
+        let mut per_seat_values = Vec::with_capacity(seats.len());
+        for seat in seats {
+            let val: RulesInteger = match &query.metric {
+                TurnEventMetric::LifeLost => self
+                    .characteristics
+                    .life_lost_this_turn
+                    .get(&seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                TurnEventMetric::LifeGained => self
+                    .characteristics
+                    .life_gained_this_turn
+                    .get(&seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                TurnEventMetric::CardsDrawn => self
+                    .characteristics
+                    .cards_drawn_this_turn_counts
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CardsDiscarded => self
+                    .characteristics
+                    .cards_discarded_this_turn
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CardsCycled => self
+                    .characteristics
+                    .cards_cycled_this_turn
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CompletedNamedDungeon(dungeon) => {
+                    let done = self
+                        .characteristics
+                        .dungeons
+                        .get(&seat)
+                        .is_some_and(|p| (p.completed_mask & dungeon.completed_bit()) != 0);
+                    i64::from(done).into()
+                }
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only,
+                    noncombat_only,
+                    source_filter,
+                    any_recipient,
+                } => {
+                    if !*any_recipient
+                        && !*combat_only
+                        && !*noncombat_only
+                        && source_filter.is_none()
+                    {
+                        let dmg = self
+                            .characteristics
+                            .damage_dealt_to_player_this_turn
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0);
+                        RulesInteger::from(i64::from(dmg))
+                    } else {
+                        let sum: u64 = self
+                            .characteristics
+                            .turn_damage_records
+                            .iter()
+                            .filter(|rec| {
+                                (*any_recipient || rec.target_player == Some(seat))
+                                    && (!*combat_only || rec.combat)
+                                    && (!*noncombat_only || !rec.combat)
+                                    && matches_turn_damage_record(
+                                        rec,
+                                        source_filter.as_deref(),
+                                        seat,
+                                        ability_source,
+                                        &opponents,
+                                        evaluated
+                                            .as_ref()
+                                            .and_then(|ev| ev.get(rec.source))
+                                            .map(|o| &o.current_names),
+                                    )
+                            })
+                            .map(|rec| u64::from(rec.amount))
+                            .sum();
+                        RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                    }
+                }
+                TurnEventMetric::DamageDealtToObject {
+                    subject,
+                    combat_only,
+                    noncombat_only,
+                    source_filter,
+                } => {
+                    let target_id: Option<ObjectId> = match subject {
+                        ValueObjectRef::AbilitySource => ability_source,
+                        ValueObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                _ => None,
+                            }),
+                        ValueObjectRef::AttachedHost => ability_source.and_then(|src| {
+                            evaluated.as_ref().and_then(|ev| ev.get(src)).and_then(|o| {
+                                match o.attached_to {
+                                    Some(TargetRef::Object(id)) => Some(id),
+                                    _ => None,
+                                }
+                            })
+                        }),
+                        ValueObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| m.subject_object_id()),
+                        _ => None,
+                    };
+                    if let Some(target_id) = target_id {
+                        let sum: u64 = self
+                            .characteristics
+                            .turn_damage_records
+                            .iter()
+                            .filter(|rec| {
+                                rec.target_object == Some(target_id)
+                                    && (!*combat_only || rec.combat)
+                                    && (!*noncombat_only || !rec.combat)
+                                    && matches_turn_damage_record(
+                                        rec,
+                                        source_filter.as_deref(),
+                                        seat,
+                                        ability_source,
+                                        &opponents,
+                                        evaluated
+                                            .as_ref()
+                                            .and_then(|ev| ev.get(rec.source))
+                                            .map(|o| &o.current_names),
+                                    )
+                            })
+                            .map(|rec| u64::from(rec.amount))
+                            .sum();
+                        RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::DamageDealtBySource {
+                    source_filter,
+                    bound_source,
+                } => {
+                    let bound_ids: Option<&[ObjectId]> = bound_source.map(|binding| {
+                        cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| match c.env.get(binding) {
+                                Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                                    Some(ids.as_slice())
+                                }
+                                _ => None,
+                            })
+                            .unwrap_or(&[])
+                    });
+                    let sum: u64 = self
+                        .characteristics
+                        .turn_damage_records
+                        .iter()
+                        .filter(|rec| {
+                            if let Some(ids) = bound_ids {
+                                ids.contains(&rec.source)
+                            } else {
+                                rec.source_controller == Some(seat)
+                                    && matches_turn_damage_record(
+                                        rec,
+                                        source_filter.as_deref(),
+                                        seat,
+                                        ability_source,
+                                        &opponents,
+                                        evaluated
+                                            .as_ref()
+                                            .and_then(|ev| ev.get(rec.source))
+                                            .map(|o| &o.current_names),
+                                    )
+                            }
+                        })
+                        .map(|rec| u64::from(rec.amount))
+                        .sum();
+                    RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::SpellsCast { filter, from_zone } => {
+                    if let Some(records) = self.characteristics.cast_spells_this_turn.get(&seat) {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().map_or_else(
+                                    || {
+                                        from_zone.is_none_or(|z| match z {
+                                            SourceZoneFilter::Graveyard => rec.from_graveyard,
+                                            SourceZoneFilter::Exile => rec.from_exile,
+                                            SourceZoneFilter::Hand => rec.from_hand,
+                                            _ => true,
+                                        })
+                                    },
+                                    |flt| {
+                                        matches_cast_spell_record(
+                                            *flt,
+                                            rec,
+                                            *from_zone,
+                                            ability_source,
+                                        )
+                                    },
+                                )
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::GraveyardArrivals { filter, from_zones } => {
+                    let count = self
+                        .characteristics
+                        .cards_put_into_graveyard_this_turn
+                        .iter()
+                        .filter(|rec| {
+                            rec.owner == seat
+                                && (from_zones.is_empty()
+                                    || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
+                                && filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                        })
+                        .count();
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::GraveyardDepartures { filter } => {
+                    let count = self
+                        .characteristics
+                        .cards_left_graveyard_records_this_turn
+                        .iter()
+                        .filter(|rec| {
+                            rec.owner == seat
+                                && filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                        })
+                        .count();
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::CountersPlaced { kind, filter } => {
+                    let excluded = BTreeSet::new();
+                    let mut total: u64 = 0;
+                    for (&(obj_id, placer, ck), &amt) in
+                        &self.characteristics.counters_put_by_controller_this_turn
+                    {
+                        if placer != seat {
+                            continue;
+                        }
+                        if kind.is_some_and(|want| want != ck) {
+                            continue;
+                        }
+                        if let Some(flt) = filter.as_deref()
+                            && let Some(ev) = evaluated.as_ref()
+                            && let Some(perm) = ev.get(obj_id)
+                            && !self.matches_object_filter(
+                                *flt,
+                                perm,
+                                seat,
+                                ability_source,
+                                &excluded,
+                                ev,
+                            )
+                        {
+                            continue;
+                        }
+                        total = total.saturating_add(u64::from(amt));
+                    }
+                    RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::CountersRemoved { kind, filter } => {
+                    let excluded = BTreeSet::new();
+                    let mut total: u64 = 0;
+                    for (&(obj_id, ctrl, ck), &amt) in &self
+                        .characteristics
+                        .counters_removed_by_controller_this_turn
+                    {
+                        if ctrl != seat {
+                            continue;
+                        }
+                        if kind.is_some_and(|want| want != ck) {
+                            continue;
+                        }
+                        if let Some(flt) = filter.as_deref()
+                            && let Some(ev) = evaluated.as_ref()
+                            && let Some(perm) = ev.get(obj_id)
+                            && !self.matches_object_filter(
+                                *flt,
+                                perm,
+                                seat,
+                                ability_source,
+                                &excluded,
+                                ev,
+                            )
+                        {
+                            continue;
+                        }
+                        total = total.saturating_add(u64::from(amt));
+                    }
+                    RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::SpellCounteredByOpponent { filter } => {
+                    if let Some(records) = self
+                        .characteristics
+                        .spells_countered_by_opponent_records_this_turn
+                        .get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                matches_zone_move_record(*filter.as_ref(), rec, seat, &opponents)
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::TokensCreated { filter } => {
+                    if let Some(records) = self
+                        .characteristics
+                        .tokens_created_records_this_turn
+                        .get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::PermanentsSacrificed { filter } => {
+                    if let Some(records) = self.characteristics.sacrificed_this_turn.get(&seat) {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::AttackedWith { filter } => {
+                    if let Some(records) =
+                        self.characteristics.attacked_records_this_turn.get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::Surveilled => i64::from(
+                    self.characteristics
+                        .surveilled_players_this_turn
+                        .contains(&seat),
+                )
+                .into(),
+                TurnEventMetric::AttractionsVisited => RulesInteger::from(i64::from(
+                    self.characteristics
+                        .attractions_visited_this_turn
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0),
+                )),
+                TurnEventMetric::PlayedFromExile => i64::from(
+                    self.characteristics
+                        .played_from_exile_this_turn
+                        .contains(&seat),
+                )
+                .into(),
+                TurnEventMetric::ObjectEntryProvenance { subject, kind } => {
+                    let ids: Vec<ObjectId> = match subject {
+                        MatchObjectRef::AbilitySource => ability_source.into_iter().collect(),
+                        MatchObjectRef::AttachedHost => ability_source
+                            .and_then(|src| {
+                                evaluated
+                                    .as_ref()
+                                    .and_then(|ev| ev.get(src))
+                                    .and_then(|o| match o.attached_to {
+                                        Some(TargetRef::Object(id)) => Some(id),
+                                        _ => None,
+                                    })
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|se| se.id() == sid)
+                                    .and_then(|se| match se.kind() {
+                                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                                        crate::stack_window::StackKind::ActivatedAbility {
+                                            source,
+                                        }
+                                        | crate::stack_window::StackKind::TriggeredAbility {
+                                            source,
+                                        } => Some(source.id()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| {
+                                t.causes
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| m.subject_object_id())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let matched_count = ids
+                        .into_iter()
+                        .filter(|&oid| {
+                            let evaluated = self.evaluated_characteristics().ok();
+                            object_satisfies_entry_provenance(
+                                &self.characteristics,
+                                evaluated.as_ref().map(|e| &e.objects),
+                                oid,
+                                *kind,
+                            )
+                        })
+                        .count();
+                    RulesInteger::from_usize(matched_count)
+                }
+                TurnEventMetric::IsMonarch => {
+                    i64::from(self.characteristics.monarch == Some(seat)).into()
+                }
+                TurnEventMetric::SamePlayer { other } => {
+                    let target_seat = if *other == crate::program::ResolvingPlayer::Controller {
+                        Ok(controller)
+                    } else {
+                        self.resolving_player_at(*other, cursor)
+                    };
+                    i64::from(target_seat.ok() == Some(seat)).into()
+                }
+                TurnEventMetric::ControlsMatching { filter } => {
+                    let empty_excl = BTreeSet::new();
+                    let matched = evaluated.as_ref().is_some_and(|ev| {
+                        ev.objects.values().any(|obj| {
+                            obj.zone == ObjectZone::Battlefield
+                                && obj.controller == Some(seat)
+                                && self.matches_object_filter(
+                                    **filter,
+                                    obj,
+                                    controller,
+                                    ability_source,
+                                    &empty_excl,
+                                    ev,
+                                )
+                        })
+                    });
+                    i64::from(matched).into()
+                }
+                TurnEventMetric::AttackedByFilter { filter } => {
+                    let count = self
+                        .characteristics
+                        .attacked_by_objects_this_turn
+                        .get(&seat)
+                        .zip(evaluated.as_ref())
+                        .map_or(0, |(attackers, ev)| {
+                            attackers
+                                .iter()
+                                .filter(|&&oid| {
+                                    ev.get(oid).is_some_and(|obj| {
+                                        self.matches_object_filter(
+                                            **filter,
+                                            obj,
+                                            controller,
+                                            ability_source,
+                                            &BTreeSet::new(),
+                                            ev,
+                                        )
+                                    })
+                                })
+                                .count()
+                        });
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::ObjectCrewedBy { subject, filter } => {
+                    let ids: Vec<ObjectId> = match subject {
+                        MatchObjectRef::AbilitySource => ability_source.into_iter().collect(),
+                        MatchObjectRef::AttachedHost => ability_source
+                            .and_then(|src| {
+                                evaluated
+                                    .as_ref()
+                                    .and_then(|ev| ev.get(src))
+                                    .and_then(|o| match o.attached_to {
+                                        Some(TargetRef::Object(id)) => Some(id),
+                                        _ => None,
+                                    })
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                _ => None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| {
+                                t.causes
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| m.subject_object_id())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let mut crewers = BTreeSet::new();
+                    for oid in ids {
+                        if let Some(set) = self.characteristics.crewed_by_this_turn.get(&oid) {
+                            crewers.extend(set.iter().copied());
+                        }
+                    }
+                    let count = crewers
+                        .into_iter()
+                        .filter(|&cid| {
+                            filter.as_deref().is_none_or(|flt| {
+                                evaluated.as_ref().is_some_and(|ev| {
+                                    ev.get(cid).is_some_and(|obj| {
+                                        self.matches_object_filter(
+                                            *flt,
+                                            obj,
+                                            controller,
+                                            ability_source,
+                                            &BTreeSet::new(),
+                                            ev,
+                                        )
+                                    })
+                                })
+                            })
+                        })
+                        .count();
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::ObjectInZone { subject, zone } => {
+                    use crate::program::SourceZoneKind;
+                    let ids: Vec<ObjectId> = match subject {
+                        MatchObjectRef::AbilitySource => ability_source.into_iter().collect(),
+                        MatchObjectRef::AttachedHost => ability_source
+                            .and_then(|src| {
+                                evaluated
+                                    .as_ref()
+                                    .and_then(|ev| ev.get(src))
+                                    .and_then(|o| match o.attached_to {
+                                        Some(TargetRef::Object(id)) => Some(id),
+                                        _ => None,
+                                    })
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|se| se.id() == sid)
+                                    .and_then(|se| match se.kind() {
+                                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                                        crate::stack_window::StackKind::ActivatedAbility {
+                                            source,
+                                        }
+                                        | crate::stack_window::StackKind::TriggeredAbility {
+                                            source,
+                                        } => Some(source.id()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| {
+                                t.causes
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| m.subject_object_id())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        MatchObjectRef::LastAffected
+                        | MatchObjectRef::LastMovedToGraveyard
+                        | MatchObjectRef::LastMovedToExile
+                        | MatchObjectRef::LastMovedToHand
+                        | MatchObjectRef::LastMovedToBattlefield => cursor
+                            .map(|c| c.results.last_moved_objects.clone())
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let ok = evaluated.as_ref().is_some_and(|ev| {
+                        ids.iter().any(|&oid| {
+                            ev.get(oid).is_some_and(|o| {
+                                matches!(
+                                    (o.zone, zone),
+                                    (ObjectZone::Battlefield, SourceZoneKind::Battlefield)
+                                        | (ObjectZone::Graveyard(_), SourceZoneKind::Graveyard)
+                                        | (ObjectZone::Hand(_), SourceZoneKind::Hand)
+                                        | (ObjectZone::Exile, SourceZoneKind::Exile)
+                                        | (ObjectZone::Command, SourceZoneKind::Command)
+                                        | (ObjectZone::Stack, SourceZoneKind::Stack)
+                                        | (ObjectZone::Library(_), SourceZoneKind::Library)
+                                )
+                            })
+                        })
+                    });
+                    i64::from(ok).into()
+                }
+                TurnEventMetric::ObjectOnTopOfLibrary { subject } => {
+                    let ids: Vec<ObjectId> = match subject {
+                        MatchObjectRef::AbilitySource => ability_source.into_iter().collect(),
+                        MatchObjectRef::AttachedHost => ability_source
+                            .and_then(|src| {
+                                evaluated
+                                    .as_ref()
+                                    .and_then(|ev| ev.get(src))
+                                    .and_then(|o| match o.attached_to {
+                                        Some(TargetRef::Object(id)) => Some(id),
+                                        _ => None,
+                                    })
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|se| se.id() == sid)
+                                    .and_then(|se| match se.kind() {
+                                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                                        crate::stack_window::StackKind::ActivatedAbility {
+                                            source,
+                                        }
+                                        | crate::stack_window::StackKind::TriggeredAbility {
+                                            source,
+                                        } => Some(source.id()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::RevealedTop => cursor
+                            .and_then(|c| c.results.revealed_top_card)
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| {
+                                t.causes
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| m.subject_object_id())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        MatchObjectRef::LastAffected
+                        | MatchObjectRef::LastMovedToGraveyard
+                        | MatchObjectRef::LastMovedToExile
+                        | MatchObjectRef::LastMovedToHand
+                        | MatchObjectRef::LastMovedToBattlefield => cursor
+                            .map(|c| c.results.last_moved_objects.clone())
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let ok = ids.iter().any(|&oid| {
+                        self.window.cards().get(oid).is_some_and(|card| {
+                            card.zone() == ObjectZone::Library(seat)
+                                && self.window.cards().library(seat).first() == Some(&oid)
+                        })
+                    });
+                    i64::from(ok).into()
+                }
+                TurnEventMetric::ObjectTargets { subject, filter } => {
+                    let stack_entry = match subject {
+                        MatchObjectRef::AbilitySource => self.window.resolving(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::SpellCast(spell) => {
+                                    let oid = spell.spell().object.id();
+                                    self.window.entries().iter().find(|se| {
+                                        matches!(
+                                            se.kind(),
+                                            crate::stack_window::StackKind::CardSpell(id) if *id == oid
+                                        )
+                                    })
+                                }
+                                _ => m.subject_object_id().and_then(|oid| {
+                                    self.window.entries().iter().find(|se| {
+                                        matches!(
+                                            se.kind(),
+                                            crate::stack_window::StackKind::CardSpell(id) if *id == oid
+                                        )
+                                    })
+                                }),
+                            }),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Stack(sid) => {
+                                    self.window.entries().iter().find(|se| se.id() == sid)
+                                }
+                                TargetRef::Object(oid) => self.window.entries().iter().find(|se| {
+                                    matches!(
+                                        se.kind(),
+                                        crate::stack_window::StackKind::CardSpell(id) if *id == oid
+                                    )
+                                }),
+                                _ => None,
+                            }),
+                        _ => None,
+                    };
+                    let ok = stack_entry.is_some_and(|se| {
+                        se.targets()
+                            .targets()
+                            .iter()
+                            .any(|row| match row.choice().target {
+                                TargetRef::Player(_) => filter.is_none(),
+                                TargetRef::Object(tid) => filter.as_deref().is_some_and(|flt| {
+                                    evaluated.as_ref().is_some_and(|ev| {
+                                        ev.get(tid).is_some_and(|obj| {
+                                            self.matches_object_filter(
+                                                *flt,
+                                                obj,
+                                                controller,
+                                                ability_source,
+                                                &BTreeSet::new(),
+                                                ev,
+                                            )
+                                        })
+                                    })
+                                }),
+                                TargetRef::Stack(_) => false,
+                            })
+                    });
+                    i64::from(ok).into()
+                }
+                TurnEventMetric::LastCoinFlipsMatch { heads, min_count } => {
+                    let flips = &self.characteristics.last_coin_flip_results;
+                    let ok = (flips.len() >= usize::from(*min_count)
+                        && flips.iter().all(|&won| won == *heads))
+                        || cursor.is_some_and(|c| {
+                            c.results.last_coin_flip_by_player.len() >= usize::from(*min_count)
+                                && c.results
+                                    .last_coin_flip_by_player
+                                    .values()
+                                    .all(|&won| won == *heads)
+                        });
+                    i64::from(ok).into()
+                }
+                TurnEventMetric::DestroyedByControllerThisTurn => i64::from(
+                    self.characteristics
+                        .destroyed_by_controller_this_turn
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0),
+                )
+                .into(),
+                TurnEventMetric::HasAnotherUnattackedOpponent => {
+                    let attacked: BTreeSet<SeatId> = self
+                        .combat
+                        .as_ref()
+                        .map(|c| {
+                            c.attackers()
+                                .map(crate::combat::AttackingCreature::defender)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let has_unattacked = self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .any(|p| p != seat && !attacked.contains(&p));
+                    i64::from(has_unattacked).into()
+                }
+                TurnEventMetric::LeastStatTieCount { filter, stat } => {
+                    let empty_excl = BTreeSet::new();
+                    let vals: Vec<RulesInteger> = evaluated
+                        .as_ref()
+                        .map(|ev| {
+                            ev.objects
+                                .values()
+                                .filter(|obj| {
+                                    obj.zone == ObjectZone::Battlefield
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            obj,
+                                            controller,
+                                            ability_source,
+                                            &empty_excl,
+                                            ev,
+                                        )
+                                })
+                                .filter_map(|obj| {
+                                    self.read_live_object_stat(obj.object, obj, *stat)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if let Some(min_val) = vals.iter().min() {
+                        RulesInteger::from_usize(vals.iter().filter(|&v| v == min_val).count())
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::TappedLandForMana => {
+                    let tapped = self
+                        .characteristics
+                        .tapped_land_for_mana_this_turn
+                        .iter()
+                        .any(|oid| {
+                            evaluated
+                                .as_ref()
+                                .and_then(|ev| ev.get(*oid))
+                                .is_some_and(|o| o.controller.unwrap_or(o.owner) == seat)
+                        });
+                    i64::from(tapped).into()
+                }
+                TurnEventMetric::StepCountThisTurn(step) => {
+                    i64::from(self.characteristics.step_count_this_turn(*step)).into()
+                }
+                TurnEventMetric::SpellsOrAbilitiesCausedGuessOrPile => RulesInteger::from_usize(
+                    self.characteristics.guess_or_pile_entry_count_this_turn(),
+                ),
+                TurnEventMetric::VotedRelativeToController { same_choice } => {
+                    let latest_vote_turn = self
+                        .choice_history
+                        .iter()
+                        .rev()
+                        .find(|r| r.category == crate::toolbox::ChoiceCategory::Vote)
+                        .map(|r| r.turn);
+                    let your_vote = latest_vote_turn.and_then(|turn| {
+                        self.choice_history
+                            .iter()
+                            .rev()
+                            .find(|r| {
+                                r.turn == turn
+                                    && r.category == crate::toolbox::ChoiceCategory::Vote
+                                    && r.chooser == controller
+                            })
+                            .map(|r| &r.option_indices)
+                    });
+                    let their_vote = latest_vote_turn.and_then(|turn| {
+                        self.choice_history
+                            .iter()
+                            .rev()
+                            .find(|r| {
+                                r.turn == turn
+                                    && r.category == crate::toolbox::ChoiceCategory::Vote
+                                    && r.chooser == seat
+                            })
+                            .map(|r| &r.option_indices)
+                    });
+                    let matched = your_vote.is_some_and(|yv| {
+                        their_vote.is_some_and(|tv| if *same_choice { tv == yv } else { tv != yv })
+                    });
+                    i64::from(matched).into()
+                }
+                TurnEventMetric::LastActionPairShares {
+                    property,
+                    nonland_only,
+                } => {
+                    use crate::program::SharedObjectProperty;
+                    let ok = cursor.is_some_and(|c| {
+                        let items: Vec<&crate::characteristics::ObjectCharacteristics> = c
+                            .results
+                            .last_action_lki
+                            .iter()
+                            .filter(|o| {
+                                !*nonland_only || !o.current_types.contains(&CardType::Land)
+                            })
+                            .collect();
+                        for i in 0..items.len() {
+                            for j in (i + 1)..items.len() {
+                                let (a, b) = (items[i], items[j]);
+                                let shares = match property {
+                                    SharedObjectProperty::Color => {
+                                        !a.current_colors.is_disjoint(&b.current_colors)
+                                    }
+                                    SharedObjectProperty::ExactColorSet => {
+                                        a.current_colors == b.current_colors
+                                    }
+                                    SharedObjectProperty::CardType => {
+                                        !a.current_types.is_disjoint(&b.current_types)
+                                    }
+                                    SharedObjectProperty::PermanentType => {
+                                        a.current_types.iter().any(|t| {
+                                            matches!(
+                                                t,
+                                                CardType::Artifact
+                                                    | CardType::Battle
+                                                    | CardType::Creature
+                                                    | CardType::Enchantment
+                                                    | CardType::Land
+                                                    | CardType::Planeswalker
+                                            ) && b.current_types.contains(t)
+                                        })
+                                    }
+                                    SharedObjectProperty::CreatureType => !a
+                                        .current_creature_subtypes
+                                        .is_disjoint(&b.current_creature_subtypes),
+                                    SharedObjectProperty::LandType => !a
+                                        .current_land_subtypes
+                                        .is_disjoint(&b.current_land_subtypes),
+                                    SharedObjectProperty::Name => a
+                                        .current_names
+                                        .iter()
+                                        .any(|n| b.current_names.iter().any(|m| m == n)),
+                                    SharedObjectProperty::ManaValue => {
+                                        a.defined.mana_value == b.defined.mana_value
+                                    }
+                                    SharedObjectProperty::Controller => {
+                                        a.controller.is_some() && a.controller == b.controller
+                                    }
+                                    SharedObjectProperty::PairedWith => {
+                                        a.paired_with == Some(b.object)
+                                    }
+                                    SharedObjectProperty::Artist => a
+                                        .printing_metadata
+                                        .as_deref()
+                                        .and_then(|m| m.artist.as_deref())
+                                        .zip(
+                                            b.printing_metadata
+                                                .as_deref()
+                                                .and_then(|m| m.artist.as_deref()),
+                                        )
+                                        .is_some_and(|(x, y)| {
+                                            !x.trim().is_empty()
+                                                && x.trim().eq_ignore_ascii_case(y.trim())
+                                        }),
+                                    SharedObjectProperty::CanEnchant
+                                    | SharedObjectProperty::CanBeEnchantedBy
+                                    | SharedObjectProperty::AttackedTarget
+                                    | SharedObjectProperty::AttachedBy
+                                    | SharedObjectProperty::PutOntoBattlefieldWith
+                                    | SharedObjectProperty::SoleBlockerThisCombat => false,
+                                };
+                                if shares {
+                                    return true;
+                                }
+                            }
+                        }
+                        false
+                    });
+                    i64::from(ok).into()
+                }
+            };
+            per_seat_values.push(val);
+        }
+        Ok(aggregate_turn_event_values(
+            per_seat_values,
+            query.aggregate,
+        ))
     }
 }

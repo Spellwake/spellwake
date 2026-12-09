@@ -34,15 +34,15 @@ export function useInventoryGap():
  * all of it. A failed page is tried again, up to three tries in all, and then
  * left: what was read stays, and nothing claims the rest is empty.
  */
-export function useWholeInventory(): WholeInventory {
-  const inventory = useEconomicInventory();
+export function useWholeInventory(enabled = true): WholeInventory {
+  const inventory = useEconomicInventory(enabled);
   const [failures, setFailures] = useState(0);
   const { data, isError, isFetching, hasNextPage, fetchNextPage, refetch } =
     inventory;
   const hasData = data !== undefined;
   const isExhausted = isError && !isFetching && failures >= READ_ATTEMPTS - 1;
   useEffect(() => {
-    if (isFetching) return;
+    if (!enabled || isFetching) return;
     if (isError) {
       if (failures >= READ_ATTEMPTS - 1) return;
       const timer = window.setTimeout(
@@ -58,6 +58,7 @@ export function useWholeInventory(): WholeInventory {
     if (hasNextPage) void fetchNextPage();
     return undefined;
   }, [
+    enabled,
     isFetching,
     isError,
     failures,

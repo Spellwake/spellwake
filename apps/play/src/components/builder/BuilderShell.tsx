@@ -1,0 +1,375 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { useBlocker, useLocation, useNavigate } from "react-router-dom";
+import {
+  Copy,
+  MoreVertical,
+  Palette,
+  Trash2,
+  Upload,
+} from "@spellwake/ui/icons";
+import {
+  ActionButton,
+  ActionMenu,
+  ConfirmationDialog,
+  Tooltip,
+} from "@spellwake/ui";
+
+type BuilderMenuCommand = ComponentProps<typeof ActionMenu>["commands"][number];
+import type {
+  AppearanceOptions,
+  DefaultSelection,
+} from "../../cosmetics/cosmetic-sources";
+import { AppearanceDialog } from "../../routes/cosmetics/CosmeticsDialog";
+import { succeeded } from "../../decks/deck-sources";
+import { TaskHeader } from "../shell/TaskHeader";
+import { UnsavedChangesDialog } from "../UnsavedChangesDialog";
+import { useShellLayout } from "../../lib/display-scale";
+import { BuilderExportDialog } from "./BuilderExportDialog";
+import * as s from "../../routes/builder/builder.css";
+
+export type BuilderPane = "deck" | "search" | "inspector";
+
+export const EMPTY_BUILDER_APPEARANCE: DefaultSelection = {
+  sleeve: null,
+  back: null,
+  dice: null,
+  playmat: null,
+  card_effect: null,
+  sleeve_effect: null,
+  playmat_effect: null,
+  pet: null,
+};
+
+export type BuilderShellProps = {
+  /** Entity kind for labels, copy, and dialogs. */
+  kind: "deck" | "cube";
+  /** True when editing an unsaved `/new` draft (hides Duplicate & Delete). */
+  isNew: boolean;
+  /** Back link label ("Decks" | "Cubes"). */
+  backLabel: string;
+  /** Fallback route when leaving directly without browser history. */
+  shelfPath: string;
+  /** Current editable title. */
+  name: string;
+  onRename: (next: string) => void;
+  /** True when draft differs from last saved snapshot. */
+  isDirty: boolean;
+  /** True when the deck or cube has zero cards (auto-removes on Back). */
+  isEmpty: boolean;
+  isSaving: boolean;
+  onSave: () => Promise<boolean>;
+  /** Called to remove a saved empty item on Back or when Delete is confirmed. */
+  onRemove?: (() => Promise<{ ok: true } | { ok: false; message: string }>) | null;
+  /** Called when Duplicate is clicked in the overflow menu. */
+  onDuplicate?: (() => Promise<void>) | null;
+  /** Header status pills (issues, Canlander points, Commander bracket). */
+  headerPills?: ReactNode;
+  /** Domain-specific controls inside the wide-only header cluster (Format selector, Draft rules). */
+  wideHeaderControls?: ReactNode;
+  /** Extra compact-only commands to mirror wideHeaderControls inside the overflow menu. */
+  compactMenuCommands?: readonly BuilderMenuCommand[];
+  onCompactMenuCommand?: (id: string) => void;
+  /** Current appearance selection and available cosmetic options. */
+  appearance: DefaultSelection | null;
+  appearanceOptions: AppearanceOptions | null;
+  onAppearanceChange?: (next: DefaultSelection) => void;
+  /** Optional showcase/face card front art URL for the Appearance preview. */
+  showcaseCardFaceUrl?: string | null;
+  /** Plain-text list for the shared Export dialog. Computed only when export opens. */
+  getExportText: () => string;
+  /** Current active mobile pane. */
+  pane: BuilderPane;
+  onPaneChange: (next: BuilderPane) => void;
+  /** Three builder panes rendered inside `.panes`. */
+  children: ReactNode;
+  /** Domain-specific extra dialogs (e.g. Cube Draft rules modal). */
+  extraDialogs?: ReactNode;
+  /** Optional external dialog open flag so callers can know if any modal is open. */
+  onModalOpenChange?: (isOpen: boolean) => void;
+};
+
+/**
+ * Shared 3-pane workbench shell for Deck Builder and Cube Builder:
+ * TaskHeader, Appearance button + dialog, Save, overflow ActionMenu (hiding
+ * Duplicate/Delete on new drafts), unsaved-changes blocker with safe delete/empty
+ * exit guard, Export dialog, Delete confirmation, and narrow-viewport pane switcher.
+ */
+export function BuilderShell({
+  kind,
+  isNew,
+  backLabel,
+  shelfPath,
+  name,
+  onRename,
+  isDirty,
+  isEmpty,
+  isSaving,
+  onSave,
+  onRemove,
+  onDuplicate,
+  headerPills,
+  wideHeaderControls,
+  compactMenuCommands,
+  onCompactMenuCommand,
+  appearance,
+  appearanceOptions,
+  onAppearanceChange,
+  showcaseCardFaceUrl,
+  getExportText,
+  pane,
+  onPaneChange,
+  children,
+  extraDialogs,
+  onModalOpenChange,
+}: BuilderShellProps): ReactElement {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isCompact = useShellLayout() === "compact";
+  const isLeaving = useRef(false);
+
+  const [dialog, setDialog] = useState<
+    "export" | "delete" | "appearance" | null
+  >(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    onModalOpenChange?.(dialog !== null);
+  }, [dialog, onModalOpenChange]);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      isDirty &&
+      !isLeaving.current &&
+      currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent): void => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  const entityLabel = kind === "deck" ? "Deck" : "Cube";
+  const paneLabel = kind === "deck" ? "Deck" : "Cube";
+
+  const leave = (): void => {
+    // Never keep an empty saved deck/cube around when navigating back to the shelf.
+    if (isEmpty) {
+      isLeaving.current = true;
+      if (!isNew && onRemove) {
+        void onRemove();
+      }
+      void navigate(shelfPath, { replace: true });
+      return;
+    }
+    if (location.key === "default") void navigate(shelfPath);
+    else void navigate(-1);
+  };
+
+  const canDuplicate = !isNew && Boolean(onDuplicate);
+  const canDelete = !isNew && Boolean(onRemove);
+
+  const menuCommands: BuilderMenuCommand[] = [
+    ...(canDuplicate
+      ? [{ id: "duplicate", label: "Duplicate", leading: <Copy /> }]
+      : []),
+    ...(isCompact && compactMenuCommands ? compactMenuCommands : []),
+    ...(isCompact && appearanceOptions && onAppearanceChange
+      ? [{ id: "appearance", label: "Appearance", leading: <Palette /> }]
+      : []),
+    {
+      id: "export",
+      label: "Export",
+      leading: <Upload />,
+      disabled: isEmpty,
+    },
+    ...(canDelete
+      ? [
+          {
+            id: "delete",
+            label: "Delete",
+            leading: <Trash2 />,
+            danger: true,
+            dividerBefore: true,
+          },
+        ]
+      : []),
+  ];
+
+  const exportText = dialog === "export" ? getExportText() : "";
+
+  return (
+    <section className={s.page} aria-label={`${entityLabel} builder`}>
+      <TaskHeader
+        back={{ label: backLabel, onActivate: leave }}
+        title={name}
+        onRename={onRename}
+      >
+        {headerPills}
+
+        <span className={s.wideOnly}>
+          {wideHeaderControls}
+          {appearanceOptions && onAppearanceChange ? (
+            <ActionButton
+              treatment="compact-form"
+              icon={<Palette />}
+              onClick={() => setDialog("appearance")}
+            >
+              Appearance
+            </ActionButton>
+          ) : (
+            <Tooltip
+              text={`This ${kind}’s appearance can’t be changed here`}
+              placement="bottom"
+              aria-disabled="true"
+              className={s.pendingAction}
+            >
+              <Palette aria-hidden="true" /> Appearance
+            </Tooltip>
+          )}
+        </span>
+
+        <ActionButton
+          treatment="compact-form"
+          emphasis="primary"
+          pending={isSaving}
+          pendingPlacement="center"
+          disabled={!isDirty || isSaving}
+          onClick={() => void onSave()}
+        >
+          Save
+        </ActionButton>
+
+        <ActionMenu
+          label={`${entityLabel} actions`}
+          commands={menuCommands}
+          onCommand={(command) => {
+            if (command === "appearance") {
+              setDialog("appearance");
+              return;
+            }
+            if (command === "export" || command === "delete") {
+              setDialog(command);
+              return;
+            }
+            if (command === "duplicate") {
+              void onDuplicate?.();
+              return;
+            }
+            onCompactMenuCommand?.(command);
+          }}
+          trigger={
+            <ActionButton
+              treatment="compact-form"
+              className={s.iconOnly}
+              aria-label={`${entityLabel} actions`}
+              icon={<MoreVertical />}
+            />
+          }
+        />
+      </TaskHeader>
+
+      <div className={s.workbench}>
+        <div className={s.panes} data-pane={pane}>
+          {children}
+        </div>
+      </div>
+
+      <div
+        className={s.paneSwitch}
+        role="group"
+        aria-label="Builder panes"
+        data-frame="pane-switch"
+      >
+        {(
+          [
+            { id: "deck", label: paneLabel },
+            { id: "search", label: "Search" },
+            { id: "inspector", label: "Card" },
+          ] as const
+        ).map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            className={s.paneChoice}
+            aria-pressed={choice.id === pane}
+            onClick={() => onPaneChange(choice.id)}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+
+      <UnsavedChangesDialog
+        open={blocker.state === "blocked"}
+        itemName={name.trim() || "Untitled"}
+        isSaving={isSaving}
+        onClose={() => blocker.reset?.()}
+        onDiscard={() => blocker.proceed?.()}
+        onSave={() =>
+          void onSave().then((isSaved) =>
+            isSaved ? blocker.proceed?.() : blocker.reset?.(),
+          )
+        }
+      />
+
+      <BuilderExportDialog
+        open={dialog === "export"}
+        kind={kind}
+        itemName={name}
+        exportText={exportText}
+        onClose={() => setDialog(null)}
+      />
+
+      {dialog === "appearance" && appearanceOptions && onAppearanceChange && (
+        <AppearanceDialog
+          initial={appearance ?? EMPTY_BUILDER_APPEARANCE}
+          optional={appearanceOptions.optional}
+          {...(showcaseCardFaceUrl !== undefined ? { showcaseCardFaceUrl } : {})}
+          onConfirm={(next) => {
+            onAppearanceChange(next);
+            return Promise.resolve(succeeded(undefined));
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      <ConfirmationDialog
+        open={dialog === "delete"}
+        appearance="lobby"
+        tone="danger"
+        title={`Delete ${kind}?`}
+        description={`Delete ${name}? This cannot be undone.`}
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        onCancel={() => {
+          if (!isDeleting) setDialog(null);
+        }}
+        onConfirm={() => {
+          if (!onRemove || isDeleting) return;
+          setIsDeleting(true);
+          void onRemove()
+            .then((result) => {
+              if (!result.ok) {
+                setDialog(null);
+                return;
+              }
+              isLeaving.current = true;
+              void navigate(shelfPath, { replace: true });
+            })
+            .finally(() => setIsDeleting(false));
+        }}
+      />
+
+      {extraDialogs}
+    </section>
+  );
+}

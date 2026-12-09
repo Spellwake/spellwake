@@ -14,7 +14,10 @@ use spellwake_content::{
         diff_refresh_states,
     },
 };
-use spellwake_contracts::creature_types::{CreatureTypeVocabulary, CreatureVocabularyId};
+use spellwake_contracts::{
+    creature_types::{CreatureTypeVocabulary, CreatureVocabularyId},
+    digital_tabletop_errata,
+};
 use spellwake_oracle_compiler::{
     CardInput, FaceInput, Vocabulary as OracleVocabulary, v2::compile_card_v2,
 };
@@ -123,15 +126,26 @@ pub struct CatalogSupportReport {
 
 #[inline(never)]
 fn eval_stage1_ast(card: &InventoryCard, vocab: &OracleVocabulary) -> bool {
-    let faces: Vec<FaceInput<'_>> = card
-        .faces
-        .iter()
-        .map(|face| FaceInput {
-            name: &face.name,
-            type_line: face.type_line.as_deref().unwrap_or(""),
-            oracle_text: face.oracle_text.as_deref().unwrap_or(""),
-        })
-        .collect();
+    let errata = card
+        .oracle_id
+        .as_deref()
+        .and_then(digital_tabletop_errata::lookup_by_oracle_id);
+    let faces: Vec<FaceInput<'_>> = if let Some(override_card) = errata {
+        vec![FaceInput {
+            name: &card.name,
+            type_line: override_card.type_line,
+            oracle_text: override_card.oracle_text,
+        }]
+    } else {
+        card.faces
+            .iter()
+            .map(|face| FaceInput {
+                name: &face.name,
+                type_line: face.type_line.as_deref().unwrap_or(""),
+                oracle_text: face.oracle_text.as_deref().unwrap_or(""),
+            })
+            .collect()
+    };
     let input = CardInput {
         oracle_id: card.oracle_id.as_deref().unwrap_or(""),
         name: &card.name,
@@ -353,6 +367,43 @@ pub fn evaluate_catalog_support(
     Ok((report, current_state, next_cache))
 }
 
+/// Stage 1 + Stage 2 support verdict for a single card during dynamic Scryfall sync.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingleCardSupportVerdict {
+    pub stage1_parsed: bool,
+    pub stage2_playable: bool,
+    pub compiler_revision: String,
+    pub blocker_reason: Option<String>,
+}
+
+/// Evaluate a single card through Stage 1 (`spellwake-oracle-compiler` v2) and
+/// Stage 2 (`compile_current_card_for_refresh` / `v2_lowering` + `Program::validate`).
+///
+/// Never panics on unsupported or malformed card text; returns `stage2_playable: false`
+/// with the blocker reason so callers can silently exclude unsupported cards.
+#[must_use]
+pub fn evaluate_single_card_support(
+    card: &InventoryCard,
+    inventory: &Inventory,
+    vocabulary: &CreatureTypeVocabulary,
+    oracle_vocab: &OracleVocabulary,
+    nonland_names: &mut Option<std::sync::Arc<spellwake_engine::land::NonlandCardNames>>,
+) -> SingleCardSupportVerdict {
+    let stage1_parsed = eval_stage1_ast(card, oracle_vocab);
+    let (stage2_playable, blocker_reason) =
+        match compile_current_card_for_refresh(card, inventory, vocabulary, nonland_names) {
+            Ok(()) => (true, None),
+            Err(reason) => (false, Some(reason)),
+        };
+    SingleCardSupportVerdict {
+        stage1_parsed,
+        stage2_playable,
+        compiler_revision: SUPPORT_COMPILER_REVISION.to_owned(),
+        blocker_reason,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,7 +438,7 @@ mod tests {
         // `cargo test --locked --workspace` passes without requiring `RUST_MIN_STACK`.
         let handle = std::thread::Builder::new()
             .name("catalog-support-test".into())
-            .stack_size(16 * 1024 * 1024)
+            .stack_size(32 * 1024 * 1024)
             .spawn(run_incremental_evaluation_test)
             .unwrap();
         handle.join().unwrap();

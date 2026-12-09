@@ -58,6 +58,7 @@ pub(super) fn compile(
     SplitCard {
         left,
         right,
+        extra_faces: Vec::new(),
         aftermath,
         fuse,
     }

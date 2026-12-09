@@ -15,6 +15,8 @@ use uuid::Uuid;
 mod artifacts;
 mod cast_activity;
 pub(crate) use cast_activity::NativeCastFact;
+pub mod milestone_activity;
+pub use milestone_activity::{MilestoneFact, MilestoneGameTracker, WinnerTerminalContext};
 mod cast_batch;
 pub use cast_batch::{NativeCastBatchError, PreparedNativeCastBatch};
 mod checkpoint;
@@ -26,6 +28,7 @@ pub use events::PreparedNativeEvent;
 mod handles;
 mod initial_source;
 mod input_codec;
+pub mod legal_surface;
 pub mod preparation_source;
 mod projection;
 mod results;
@@ -151,8 +154,7 @@ impl From<crate::player_wire::PlayerCounterKind> for spellwake_engine::effects::
             Wire::Shield => Self::Shield,
             Wire::Finality => Self::Finality,
             Wire::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
-            Wire::Custom(label) => spellwake_engine::effects::CustomCounterKey::from_label(&label)
-                .map_or(Self::Charge, Self::Custom),
+            Wire::Custom(label) => Self::from_oracle_label(&label).unwrap_or(Self::Charge),
         }
     }
 }
@@ -272,7 +274,14 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Stun => Self::Stun,
             Native::Shield => Self::Shield,
             Native::Finality => Self::Finality,
+            Native::Decayed => Self::Custom("decayed".to_owned()),
+            Native::Defender => Self::Custom("defender".to_owned()),
+            Native::Shroud => Self::Custom("shroud".to_owned()),
+            Native::Flash => Self::Custom("flash".to_owned()),
             Native::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
+            Native::BasePower(value) => Self::Custom(format!("base-power-{value}")),
+            Native::BaseToughness(value) => Self::Custom(format!("base-toughness-{value}")),
+            Native::Acorn => Self::Custom("acorn".to_owned()),
             Native::Custom(key) => Self::Custom(key.as_str().to_owned()),
             Native::Poison | Native::Experience | Native::Energy | Native::Rad => {
                 return Err(NativeBridgeError::WrongReferenceKind);
@@ -320,10 +329,10 @@ pub use source_reader::{
     NativeHostInputKind, NativeHostOriginalFields, NativeHostOwner, NativeHumanAccess,
     NativeHumanAccessOutcome, NativeHumanCommit, NativeHumanHistory, NativeHumanPresentation,
     NativeOpeningArtifacts, NativeOpeningOriginalFields, NativeOpeningSource,
-    NativePresentationOutcome, NativeSourceError, NativeSourceRepository, NativeSystemAck,
-    NativeSystemDisposition, NativeSystemOriginal, NativeTransitionSources, NativeViewOutcome,
-    RecoveredNativeGame, ReleaseOpeningWorker, open_commander_game_from_env,
-    open_qualified_game_from_env,
+    NativePresentationOutcome, NativeProbeOutcome, NativeSourceError, NativeSourceRepository,
+    NativeSystemAck, NativeSystemDisposition, NativeSystemOriginal, NativeTransitionSources,
+    NativeViewOutcome, RecoveredNativeGame, ReleaseOpeningWorker, open_commander_game_from_env,
+    open_qualified_game_from_env, probe_candidates_on_scope,
 };
 
 /// One accepted application seat mapped to its actual local native participant.

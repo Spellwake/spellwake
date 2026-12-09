@@ -139,6 +139,138 @@ impl EffectWindow {
                 }
             }
         }
+        // CR 701.7 / 614.1: Generalized `ReplaceableEvent::Destroy` replacements.
+        let destroy_saves: Vec<_> = batch.destroy_replacement_saves().collect();
+        for (object, source, ability, controller, temp_rule_id, is_regenerate) in destroy_saves {
+            if is_regenerate {
+                let removed = self.damage.remove(&object).unwrap_or_else(|| 0.into());
+                self.deathtouch_damage.remove(&object);
+                let in_combat = self.combat.as_ref().is_some_and(|combat| {
+                    combat.attacker(object).is_some() || combat.blocker(object).is_some()
+                });
+                if in_combat && let Some(combat) = &mut self.combat {
+                    combat.reconcile(|combatant, _| combatant.object() != object);
+                }
+                let before = self
+                    .window
+                    .cards()
+                    .get(object)
+                    .filter(|o| o.zone() == ObjectZone::Battlefield)
+                    .cloned()
+                    .ok_or(EffectError::InconsistentProgram)?;
+                if before.tapped() == Some(false) {
+                    let after = self.window.enter_tapped(object)?;
+                    occurrences.push(RulesOccurrence::StatusChange {
+                        change: crate::object_identity::ObjectStatusChange { before, after },
+                        reason: StatusReason::Regeneration,
+                    });
+                }
+                occurrences.push(RulesOccurrence::PermanentRegenerated {
+                    object,
+                    entry: StackEntryId::entry_replacement_creator(),
+                    instruction: 0,
+                    removed_damage: removed,
+                    removed_from_combat: in_combat,
+                });
+                if let Some(rule_id) = temp_rule_id
+                    && let Some(active) = self.temporary_rules.iter_mut().find(|a| a.id == rule_id)
+                    && matches!(
+                        &active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryStatic { one_shot: true, .. }
+                    )
+                {
+                    active.consumed = true;
+                }
+                continue;
+            }
+            let body_opt: Option<crate::program::ExecutableBody> = if let Some(rule_id) =
+                temp_rule_id
+            {
+                let mut found = None;
+                for active in &mut self.temporary_rules {
+                    if active.id == rule_id
+                        && let crate::program::TemporaryRuleKind::TemporaryStatic {
+                            ability: ab,
+                            one_shot,
+                            ..
+                        } = &active.rule
+                        && let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                            action:
+                                crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                    body,
+                                    ..
+                                },
+                            ..
+                        } = ab.as_ref()
+                    {
+                        found = Some((**body).clone());
+                        if *one_shot {
+                            active.consumed = true;
+                        }
+                        break;
+                    }
+                }
+                found
+            } else if let Some(src_id) = source {
+                let evaluated = self.evaluated_characteristics()?;
+                evaluated.get(src_id).and_then(|p| {
+                    p.printed_text
+                        .continuous
+                        .iter()
+                        .chain(&p.printed_text.additional_battlefield_abilities)
+                        .find_map(|ab| match ab {
+                            crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                id,
+                                action:
+                                    crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                        body,
+                                        ..
+                                    },
+                                ..
+                            } if *id == ability => Some((**body).clone()),
+                            _ => None,
+                        })
+                })
+            } else {
+                None
+            };
+            if let Some(body) = body_opt {
+                let affected_player = self
+                    .evaluated_characteristics()?
+                    .get(object)
+                    .and_then(|p| p.controller)
+                    .unwrap_or(controller);
+                let rep = super::event_replacement::EventBodyReplacement {
+                    source,
+                    ability,
+                    controller,
+                    affected_player,
+                    optional: false,
+                    body,
+                };
+                let mut inline_journal = RulesJournal::default();
+                self.execute_inline_replacement_body_with_subject(
+                    &rep,
+                    Some(object),
+                    None,
+                    EventCause::Instruction {
+                        entry: StackEntryId::entry_replacement_creator(),
+                        instruction: 0,
+                    },
+                    &mut inline_journal,
+                )?;
+                occurrences.extend(inline_journal.records.into_iter().flat_map(|rec| {
+                    match rec {
+                        crate::occurrence::RulesRecord::Event(ev) => ev
+                            .occurrences
+                            .into_iter()
+                            .map(|o| o.value)
+                            .collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    }
+                }));
+            }
+        }
         Ok(occurrences)
     }
 }

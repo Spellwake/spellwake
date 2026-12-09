@@ -10,7 +10,9 @@ import { shellTokens } from "../../components/shell/shell.css";
  */
 const ivory = "#f4ead2";
 const gold = "#e7cf9f";
-const copper = "#ee9a63";
+// Unified luminous Spellwake teal-blue across both spell targeting and combat arrows.
+const combatTeal = "#5ec7c4";
+const blockTeal = "#9cd8d4";
 const teal = "#7fe9e0";
 
 export const stage = style({
@@ -21,8 +23,32 @@ export const stage = style({
   isolation: "isolate",
   // Clipped, not hidden: focusing a held card must never scroll the table.
   overflow: "clip",
-  background: "#283329",
+  background: "#0c0d11",
   userSelect: "none",
+});
+export const loadingVeil = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 20,
+  display: "grid",
+  placeItems: "center",
+  background:
+    "radial-gradient(circle at 50% 45%, #151821 0%, #0c0d11 72%, #08090c 100%)",
+  opacity: 1,
+  transition: "opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    '&[data-ready="true"]': {
+      opacity: 0,
+      pointerEvents: "none",
+    },
+  },
+});
+export const loadingVeilLabel = style({
+  color: ivory,
+  font: `500 15px/1.3 ${shellTokens.serif}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  opacity: 0.76,
 });
 export const canvas = style({
   position: "absolute",
@@ -93,6 +119,162 @@ export const seatLabel = style({
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
+/**
+ * Lightweight interactive overlay aligned directly over each seat's native 3D
+ * Portrait Seal in the WebGL scene: zero 2D image duplication, compact
+ * life badge cleanly below the seal rim, crisp name, and icon-only counter badges.
+ */
+export const seatCrest = style({
+  appearance: "none",
+  position: "absolute",
+  // Centers the circular hitbox dead-center over the native 3D seal's projected center
+  transform: "translate(-50%, -50%)",
+  display: "inline-flex",
+  flexDirection: "column",
+  alignItems: "center",
+  padding: 0,
+  margin: 0,
+  border: 0,
+  background: "transparent",
+  color: ivory,
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+  zIndex: 600,
+  userSelect: "none",
+  selectors: {
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "4px",
+      borderRadius: "50%",
+    },
+  },
+});
+
+export const seatCrestHitbox = style({
+  display: "block",
+  borderRadius: "50%",
+  pointerEvents: "auto",
+  cursor: "pointer",
+  transition: "box-shadow 160ms ease",
+  selectors: {
+    [`${seatCrest}[data-inert="true"] &`]: {
+      cursor: "default",
+      pointerEvents: "none",
+    },
+    [`${seatCrest}[data-targetable="true"]:hover &`]: {
+      boxShadow: `0 0 0 2px ${blockTeal}, 0 0 18px rgba(127, 233, 224, 0.55)`,
+    },
+  },
+});
+
+/** Compact life badge anchored cleanly BELOW the 3D seal's bottom rim so it never covers the portrait. */
+export const seatCrestLifeBadge = style({
+  position: "absolute",
+  left: "50%",
+  top: "calc(100% + 2px)",
+  transform: "translateX(-50%)",
+  minWidth: "34px",
+  padding: "2px 9px",
+  borderRadius: "999px",
+  background: "rgba(11, 14, 21, 0.9)",
+  border: "1.5px solid rgba(215, 183, 124, 0.72)",
+  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.72)",
+  color: "#fff5dc",
+  font: `700 14px/1.15 ${shellTokens.serif}`,
+  fontVariantNumeric: "tabular-nums",
+  textAlign: "center",
+  pointerEvents: "auto",
+  cursor: "pointer",
+  transition: "border-color 160ms ease, box-shadow 160ms ease",
+  selectors: {
+    [`${seatCrest}[data-inert="true"] &`]: {
+      cursor: "default",
+      pointerEvents: "none",
+    },
+    [`${seatCrest}[data-size="compact"] &`]: {
+      minWidth: "28px",
+      padding: "1px 7px",
+      fontSize: "12px",
+    },
+    [`${seatCrest}[data-targetable="true"] &`]: {
+      borderColor: combatTeal,
+      boxShadow: `0 0 10px rgba(94, 199, 196, 0.65), 0 4px 12px rgba(0, 0, 0, 0.72)`,
+    },
+    [`${seatCrest}[data-targeted="true"] &`]: {
+      borderColor: blockTeal,
+      boxShadow: `0 0 14px rgba(127, 233, 224, 0.8), 0 4px 12px rgba(0, 0, 0, 0.72)`,
+    },
+  },
+});
+
+/** Clean, understated serif name sitting directly below the life badge (no heavy chrome). */
+export const seatCrestName = style({
+  position: "absolute",
+  left: "50%",
+  top: "calc(100% + 28px)",
+  transform: "translateX(-50%)",
+  color: ivory,
+  font: `600 12.5px/1.1 ${shellTokens.serif}`,
+  letterSpacing: "0.02em",
+  textShadow: "0 1px 6px rgba(0, 0, 0, 0.96), 0 0 2px rgba(0, 0, 0, 0.9)",
+  pointerEvents: "none",
+  selectors: {
+    [`${seatCrest}[data-size="compact"] &`]: {
+      top: "calc(100% + 23px)",
+      fontSize: "11px",
+    },
+  },
+});
+
+/** Compact icon-only counter badges flanking cleanly beside the 3D seal. */
+export const seatCrestCounters = style({
+  position: "absolute",
+  left: "calc(100% + 6px)",
+  top: "50%",
+  transform: "translateY(-50%)",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  pointerEvents: "none",
+});
+
+export const seatCrestCounterChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  padding: "2px 6px",
+  borderRadius: "999px",
+  border: "1px solid rgba(215, 183, 124, 0.45)",
+  background: "rgba(11, 14, 21, 0.9)",
+  boxShadow: "0 3px 8px rgba(0, 0, 0, 0.65)",
+  color: "#ece5d5",
+  font: `700 11px/1 ${shellTokens.sans}`,
+  fontVariantNumeric: "tabular-nums",
+  pointerEvents: "auto",
+  selectors: {
+    '&[data-tone="poison"]': {
+      borderColor: "rgba(128, 214, 134, 0.72)",
+      color: "#9ef0a3",
+    },
+    '&[data-tone="energy"]': {
+      borderColor: "rgba(235, 191, 98, 0.72)",
+      color: "#fbd680",
+    },
+    '&[data-tone="experience"]': {
+      borderColor: "rgba(147, 190, 240, 0.72)",
+      color: "#a7d0ff",
+    },
+    '&[data-tone="rad"]': {
+      borderColor: "rgba(176, 224, 92, 0.72)",
+      color: "#cbf278",
+    },
+  },
+});
+
+export const seatCrestCounterCount = style({
+  color: ivory,
+  fontWeight: 700,
+});
 export const srOnly = style({
   position: "absolute",
   width: "1PX",
@@ -113,18 +295,18 @@ export const lines = style({
 });
 export const line = style({
   fill: "none",
-  strokeWidth: "2.2PX",
+  strokeWidth: "2.4PX",
   strokeLinecap: "round",
-  filter: "drop-shadow(0 1PX 3PX #000a)",
+  filter: "drop-shadow(0 0 6PX rgba(94, 199, 196, 0.55))",
   selectors: {
-    '&[data-tone="copper"]': { stroke: copper },
-    '&[data-tone="ivory"]': { stroke: ivory },
+    '&[data-tone="copper"]': { stroke: combatTeal },
+    '&[data-tone="ivory"]': { stroke: blockTeal },
   },
 });
 export const lineHead = style({
   selectors: {
-    '&[data-tone="copper"]': { fill: copper },
-    '&[data-tone="ivory"]': { fill: ivory },
+    '&[data-tone="copper"]': { fill: combatTeal },
+    '&[data-tone="ivory"]': { fill: blockTeal },
   },
 });
 /** A player offered as a defender, or chosen as one. */
@@ -134,16 +316,15 @@ export const seatAnchor = style({
   borderRadius: "999PX",
   selectors: {
     '&[data-recipient="offered"]': {
-      boxShadow: `0 0 0 2PX ${copper}cc`,
+      boxShadow: `0 0 0 2PX ${combatTeal}cc`,
     },
     '&[data-recipient="assigned"]': {
-      boxShadow: `0 0 0 3PX ${copper}, 0 0 18PX ${copper}99`,
+      boxShadow: `0 0 0 2.5PX ${combatTeal}, 0 0 16PX ${combatTeal}99`,
     },
-    // A player who may be dealt the damage being assigned, or a spell's target.
     // A player who is out of the game stays in their seat, muted.
-    "&[data-out]": { opacity: 0.58 },
+    "&[data-out]": { opacity: 0.54 },
     '&[data-recipient="marked"]': {
-      boxShadow: `0 0 0 2PX ${ivory}, 0 0 14PX ${ivory}66`,
+      boxShadow: `0 0 0 2PX ${gold}, 0 0 14PX ${gold}88`,
     },
   },
 });
@@ -153,12 +334,13 @@ const coarse = "(pointer: coarse)";
 export const pillLayer = style({
   position: "absolute",
   inset: 0,
+  zIndex: 12,
   pointerEvents: "none",
 });
 export const leader = style({
   fill: "none",
-  stroke: `${ivory}d9`,
-  strokeWidth: "1.5PX",
+  stroke: `${gold}d9`,
+  strokeWidth: "1.4PX",
   strokeLinecap: "round",
 });
 export const pill = style({
@@ -169,12 +351,13 @@ export const pill = style({
   gridTemplateColumns: "var(--pill-step) minmax(0, 1fr) var(--pill-step)",
   alignItems: "center",
   width: "112PX",
-  height: "38PX",
+  height: "36PX",
   boxSizing: "border-box",
-  borderRadius: "999PX",
-  border: `1.5PX solid ${ivory}`,
-  background: "#232a22f2",
-  boxShadow: "0 6PX 16PX #0009",
+  borderRadius: "7PX",
+  border: `1PX solid ${gold}`,
+  background: "rgba(12, 16, 23, 0.88)",
+  backdropFilter: "blur(12px)",
+  boxShadow: "0 8PX 20PX rgba(0, 0, 0, 0.56)",
   color: ivory,
   pointerEvents: "auto",
   vars: { "--pill-step": "36PX" },
@@ -234,7 +417,10 @@ export const pileHost = style({
   left: 0,
   top: 0,
   transformOrigin: "0 0",
+  userSelect: "none",
 });
+// Hide the floating corner controller-initial ("Y") medallion over stack cards.
+globalStyle(`${pileHost} [role="option"] > span`, { display: "none" });
 
 /**
  * While a spell waits for its target, a player is chosen by their portrait:
@@ -244,19 +430,15 @@ export const pileHost = style({
 export const seatTarget = style({
   appearance: "none",
   position: "absolute",
-  left: 0,
-  top: 0,
-  bottom: 0,
-  aspectRatio: "1",
-  minWidth: "44PX",
+  inset: "-2PX",
   padding: 0,
   border: 0,
   borderRadius: "999PX",
-  background: `${teal}22`,
-  boxShadow: `inset 0 0 0 2PX ${teal}`,
+  background: `${teal}20`,
+  boxShadow: `inset 0 0 0 2PX ${teal}, 0 0 12PX ${teal}66`,
   cursor: "pointer",
   selectors: {
-    "&:hover": { background: `${teal}44` },
+    "&:hover": { background: `${teal}3d` },
     "&:focus-visible": {
       outline: `3PX solid ${ivory}`,
       outlineOffset: "2PX",
@@ -313,6 +495,7 @@ export const modeDialog = style({
   background: "#0b100ccc",
   color: ivory,
   overflow: "hidden",
+  userSelect: "none",
   selectors: { "&::backdrop": { background: "transparent" } },
 });
 export const modeScreen = style({
@@ -321,34 +504,12 @@ export const modeScreen = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "22PX",
-  padding: "18PX 20PX 28PX",
+  justifyContent: "center",
+  gap: "24PX",
+  padding: "24PX 20PX 28PX",
   "@media": {
     // A phone on its side: everything draws closer so Cancel stays in view.
     "(max-height: 480px)": { gap: "8PX", padding: "8PX 16PX 10PX" },
-  },
-});
-export const modeTop = style({
-  alignSelf: "stretch",
-  display: "flex",
-  justifyContent: "flex-end",
-});
-export const modePeek = style({
-  appearance: "none",
-  minHeight: "44PX",
-  padding: "6PX 24PX",
-  borderRadius: "999PX",
-  border: `1.5PX solid ${ivory}`,
-  background: "#161c17e6",
-  color: ivory,
-  font: `22PX/1.1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { background: "#232b24" },
-    "&:focus-visible": {
-      outline: `3PX solid ${t.color.focus}`,
-      outlineOffset: "3PX",
-    },
   },
 });
 export const modeHeading = style({
@@ -377,11 +538,13 @@ export const modeFaces = style({
   padding: "4PX 0 6PX",
   margin: "-4PX 0 -6PX",
 });
+// Keep unavailable modes dimmed/disabled without noisy "No legal targets" caption clutter.
+globalStyle(`${modeFaces} span[id]`, { display: "none" });
 export const modeFooter = style({
   display: "flex",
   justifyContent: "center",
   gap: "16PX",
-  minWidth: "min(270PX, 80vw)",
+  minWidth: "min(220PX, 70vw)",
 });
 globalStyle(`${modeFooter} > button`, { flex: 1 });
 /** Next, once enough modes are marked: the one gold action (MM-03). */
@@ -404,7 +567,9 @@ globalStyle(`${modeFooter} > button${modeNext}:enabled:hover`, {
 export const sourceLayer = style({
   position: "absolute",
   inset: 0,
+  zIndex: 4,
   pointerEvents: "none",
+  userSelect: "none",
 });
 export const sourceFace = style({
   position: "absolute",
@@ -431,4 +596,105 @@ export const sourceLineEnd = style({
   fill: "#1a211b",
   stroke: ivory,
   strokeWidth: 2,
+});
+
+/**
+ * Pending targeted spell hovering cleanly in front of your hand with a live
+ * luminous teal-blue targeting arrow pointing directly to the cursor.
+ */
+export const pendingCastLayer = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 5,
+  pointerEvents: "none",
+  overflow: "visible",
+  userSelect: "none",
+});
+
+export const pendingCastCard = style({
+  position: "absolute",
+  left: 0,
+  right: 0,
+  marginInline: "auto",
+  bottom: "clamp(140px, 20vh, 215px)",
+  width: "clamp(165px, 20vh, 238px)",
+  aspectRatio: "63 / 88",
+  borderRadius: "11px",
+  overflow: "hidden",
+  border: `2px solid ${combatTeal}`,
+  boxShadow: `0 18px 44px rgba(0, 0, 0, 0.68), 0 0 26px rgba(94, 199, 196, 0.42)`,
+  background: "#12161d",
+  selectors: {
+    '&[data-placement="side"]': {
+      left: "auto",
+      right: "24px",
+      marginInline: 0,
+      bottom: "clamp(150px, 21vh, 225px)",
+    },
+  },
+  "@media": {
+    "(max-height: 700px)": {
+      bottom: "132px",
+      width: "152px",
+      selectors: {
+        '&[data-placement="side"]': {
+          bottom: "144px",
+        },
+      },
+    },
+  },
+});
+
+export const pendingCastImg = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+});
+
+export const pendingCastFallback = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+  padding: "12px",
+  height: "100%",
+  boxSizing: "border-box",
+  color: ivory,
+  font: `500 14px/1.25 ${shellTokens.serif}`,
+  background: "linear-gradient(160deg, #1b2230, #0d1118)",
+});
+
+export const pendingCastArrowSvg = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  overflow: "visible",
+  pointerEvents: "none",
+});
+
+export const pendingCastArrowGlow = style({
+  fill: "none",
+  stroke: "rgba(94, 199, 196, 0.34)",
+  strokeWidth: "8px",
+  strokeLinecap: "round",
+});
+
+export const pendingCastArrowPath = style({
+  fill: "none",
+  stroke: combatTeal,
+  strokeWidth: "3px",
+  strokeLinecap: "round",
+  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.65))",
+});
+
+export const pendingCastArrowHead = style({
+  fill: combatTeal,
+  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.72))",
+});
+
+export const pendingCastReticle = style({
+  fill: "rgba(94, 199, 196, 0.14)",
+  stroke: blockTeal,
+  strokeWidth: "1.8px",
 });

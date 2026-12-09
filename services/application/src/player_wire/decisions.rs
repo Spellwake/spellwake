@@ -297,6 +297,20 @@ pub struct PlayerImpulsePermanentTargets {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub division_total: Option<u16>,
 }
+/// One expanded target slot domain for a `BodyTarget::MultiTarget` cast/trigger/impulse decision.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerTargetSlotDomain {
+    pub slot_index: u8,
+    pub minimum: u16,
+    pub maximum: u16,
+    #[serde(deserialize_with = "crate::provider_json::objects")]
+    pub targets: Vec<PlayerTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_player_seat_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub division_total: Option<u16>,
+}
 /// Cardinality and per-mode target domains for a modal impulse cast.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -309,11 +323,14 @@ pub struct PlayerImpulseModes {
     pub modes: Vec<PlayerImpulseMode>,
 }
 /// First color is already counted in the base cost. A null alternate color costs two life.
+/// When `phyrexian` is true alongside an `alternate_color`, a third side pays two life (`{A/B/P}`).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerHybridSymbol {
     pub first: ManaColor,
     pub alternate_color: Option<ManaColor>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phyrexian: bool,
 }
 
 /// Finite public choice structures.
@@ -381,6 +398,8 @@ pub enum PlayerDomain {
         permanent_targets: Option<PlayerImpulsePermanentTargets>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fixed_targets: Option<Vec<Vec<PlayerTarget>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
         generic: RulesCount,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         required: Vec<ManaSpend>,
@@ -480,6 +499,8 @@ pub enum PlayerDomain {
         maximum: RulesCount,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         secondary_targets: Vec<PlayerSecondaryTargets>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
     },
     Targets {
         #[serde(deserialize_with = "crate::provider_json::objects")]
@@ -663,6 +684,7 @@ impl PlayerDomain {
                 modes,
                 permanent_targets,
                 fixed_targets,
+                target_slots,
                 alternative_targetless,
                 alternative_price,
                 allows_alternative,
@@ -674,6 +696,7 @@ impl PlayerDomain {
                             && s.alternate_color.is_none_or(|color| {
                                 color != ManaColor::Colourless && color != s.first
                             })
+                            && (!s.phyrexian || s.alternate_color.is_some())
                     })
                     && targets(xs)
                     && ((!*target_required && xs.is_empty())
@@ -692,6 +715,20 @@ impl PlayerDomain {
                             && xs.is_empty()
                             && list(clauses)
                             && clauses.iter().all(|values| targets(values))
+                    })
+                    && target_slots.as_ref().is_none_or(|slots| {
+                        modes.is_none()
+                            && permanent_targets.is_none()
+                            && fixed_targets.is_none()
+                            && !*target_required
+                            && xs.is_empty()
+                            && !slots.is_empty()
+                            && list(slots)
+                            && slots.iter().all(|slot| {
+                                slot.minimum <= slot.maximum
+                                    && targets(&slot.targets)
+                                    && unique(slot.targets.iter())
+                            })
                     })
                     && modes.as_ref().is_none_or(|spec| {
                         !*target_required
@@ -806,10 +843,22 @@ impl PlayerDomain {
                 minimum,
                 maximum,
                 secondary_targets,
+                target_slots,
             } => {
                 targets(xs)
                     && minimum.as_rules_integer() <= maximum.as_rules_integer()
-                    && if secondary_targets.is_empty() {
+                    && target_slots.as_ref().is_none_or(|slots| {
+                        !slots.is_empty()
+                            && list(slots)
+                            && slots.iter().all(|slot| {
+                                slot.minimum <= slot.maximum
+                                    && targets(&slot.targets)
+                                    && unique(slot.targets.iter())
+                            })
+                    })
+                    && if target_slots.is_some() {
+                        secondary_targets.is_empty()
+                    } else if secondary_targets.is_empty() {
                         maximum.as_rules_integer() <= &count(xs.len())
                     } else {
                         minimum.as_rules_integer() == &1.into()
@@ -1109,6 +1158,7 @@ impl PlayerDomain {
                     modes: domain,
                     permanent_targets: permanent_domain,
                     fixed_targets: fixed_domain,
+                    target_slots: slot_domains,
                     alternative_targetless,
                     ..
                 },
@@ -1121,14 +1171,38 @@ impl PlayerDomain {
                     permanent_targets,
                     target_division,
                     fixed_targets,
+                    slot_targets,
                     additional,
                     ..
                 },
             ) => {
+                let slot_div_len_and_total = slot_domains.as_ref().and_then(|slots| {
+                    slots
+                        .iter()
+                        .zip(slot_targets.iter())
+                        .find_map(|(slot, chosen)| {
+                            slot.division_total.map(|total| (chosen.len(), total))
+                        })
+                });
                 let division_total = permanent_domain
                     .as_ref()
                     .and_then(|domain| domain.division_total);
-                if let Some(total) = division_total {
+                if let Some((div_len, total)) = slot_div_len_and_total {
+                    if div_len == 0 {
+                        if !target_division.is_empty() {
+                            return false;
+                        }
+                    } else if target_division.len() != div_len
+                        || target_division.contains(&0)
+                        || target_division
+                            .iter()
+                            .map(|share| u64::from(*share))
+                            .sum::<u64>()
+                            != u64::from(total)
+                    {
+                        return false;
+                    }
+                } else if let Some(total) = division_total {
                     if target_division.len() != permanent_targets.len()
                         || target_division.contains(&0)
                         || target_division
@@ -1143,7 +1217,14 @@ impl PlayerDomain {
                     return false;
                 }
                 if !hybrid_choices.is_empty()
-                    && (*use_alternative || hybrid_choices.len() != hybrid_symbols.len())
+                    && (*use_alternative
+                        || hybrid_choices.len() != hybrid_symbols.len()
+                        || hybrid_choices
+                            .iter()
+                            .zip(hybrid_symbols)
+                            .any(|(choice, sym)| {
+                                *choice == PlayerHybridSide::Third && !sym.phyrexian
+                            }))
                 {
                     return false;
                 }
@@ -1154,7 +1235,24 @@ impl PlayerDomain {
                     return target.is_none()
                         && modes.is_empty()
                         && permanent_targets.is_empty()
-                        && fixed_targets.is_empty();
+                        && fixed_targets.is_empty()
+                        && slot_targets.is_empty();
+                }
+                if let Some(slots) = slot_domains {
+                    return target.is_none()
+                        && modes.is_empty()
+                        && permanent_targets.is_empty()
+                        && fixed_targets.is_empty()
+                        && slot_targets.len() == slots.len()
+                        && slot_targets.iter().zip(slots).all(|(chosen, domain)| {
+                            chosen.len() >= usize::from(domain.minimum)
+                                && chosen.len() <= usize::from(domain.maximum)
+                                && unique(chosen.iter())
+                                && chosen.iter().all(|t| domain.targets.contains(t))
+                        });
+                }
+                if !slot_targets.is_empty() {
+                    return false;
                 }
                 if let Some(clauses) = fixed_domain {
                     return target.is_none()
@@ -1452,25 +1550,43 @@ impl PlayerDomain {
                     minimum,
                     maximum,
                     secondary_targets,
+                    target_slots,
                 },
-                PlayerChoice::TargetList { targets: selected },
+                PlayerChoice::TargetList {
+                    targets: selected,
+                    slot_targets,
+                    ..
+                },
             ) => {
-                within(selected.len(), minimum, maximum)
-                    && if secondary_targets.is_empty() {
-                        unique(selected.iter())
-                            && selected.iter().all(|value| targets.contains(value))
-                    } else {
-                        selected.split_first().is_some_and(|(first, rest)| {
-                            targets.contains(first)
-                                && (rest.is_empty()
-                                    || secondary_targets.iter().any(|group| {
-                                        &group.primary == first
-                                            && rest
-                                                .iter()
-                                                .all(|target| group.targets.contains(target))
-                                    }))
+                if let Some(slots) = target_slots {
+                    selected.is_empty()
+                        && slot_targets.len() == slots.len()
+                        && slot_targets.iter().zip(slots).all(|(chosen, domain)| {
+                            chosen.len() >= usize::from(domain.minimum)
+                                && chosen.len() <= usize::from(domain.maximum)
+                                && unique(chosen.iter())
+                                && chosen.iter().all(|t| domain.targets.contains(t))
                         })
-                    }
+                } else if !slot_targets.is_empty() {
+                    false
+                } else {
+                    within(selected.len(), minimum, maximum)
+                        && if secondary_targets.is_empty() {
+                            unique(selected.iter())
+                                && selected.iter().all(|value| targets.contains(value))
+                        } else {
+                            selected.split_first().is_some_and(|(first, rest)| {
+                                targets.contains(first)
+                                    && (rest.is_empty()
+                                        || secondary_targets.iter().any(|group| {
+                                            &group.primary == first
+                                                && rest
+                                                    .iter()
+                                                    .all(|target| group.targets.contains(target))
+                                        }))
+                            })
+                        }
+                }
             }
             (Self::Targets { targets }, PlayerChoice::Target { target }) => {
                 targets.contains(target)
@@ -1800,6 +1916,7 @@ impl PlayerDecision {
                 modes,
                 permanent_targets,
                 fixed_targets,
+                target_slots,
                 ..
             } => {
                 objects.contains(spell)
@@ -1813,6 +1930,9 @@ impl PlayerDecision {
                     && permanent_targets
                         .as_ref()
                         .is_none_or(|spec| spec.targets.iter().all(check))
+                    && target_slots
+                        .as_ref()
+                        .is_none_or(|slots| slots.iter().all(|slot| slot.targets.iter().all(check)))
             }
             PlayerDomain::SuspendedCast { spell, targets, .. }
             | PlayerDomain::MadnessCast { spell, targets, .. }
@@ -1826,12 +1946,16 @@ impl PlayerDecision {
             PlayerDomain::TargetList {
                 targets: xs,
                 secondary_targets,
+                target_slots,
                 ..
             } => {
                 xs.iter().all(check)
                     && secondary_targets
                         .iter()
                         .all(|group| check(&group.primary) && group.targets.iter().all(check))
+                    && target_slots
+                        .as_ref()
+                        .is_none_or(|slots| slots.iter().all(|slot| slot.targets.iter().all(check)))
             }
             PlayerDomain::Objects {
                 objects: xs,
@@ -1883,7 +2007,8 @@ impl PlayerDecision {
                 PlayerPromptDomain::Objects {
                     candidates, hidden, ..
                 } => *hidden || candidates.iter().all(|h| objects.contains(h)),
-                PlayerPromptDomain::Partition { candidates, .. } => {
+                PlayerPromptDomain::Partition { candidates, .. }
+                | PlayerPromptDomain::Distribute { candidates, .. } => {
                     candidates.iter().all(|h| objects.contains(h))
                 }
                 PlayerPromptDomain::Players { seats, .. } => {
@@ -1891,7 +2016,10 @@ impl PlayerDecision {
                 }
                 PlayerPromptDomain::Options { .. }
                 | PlayerPromptDomain::Number { .. }
-                | PlayerPromptDomain::CardName { .. } => true,
+                | PlayerPromptDomain::CardName { .. }
+                | PlayerPromptDomain::Text { .. }
+                | PlayerPromptDomain::Artist
+                | PlayerPromptDomain::ArtistExcluding { .. } => true,
             },
             PlayerDomain::CombatDamage { sources } => sources
                 .iter()
@@ -2047,6 +2175,9 @@ pub enum PlayerPromptCategory {
     Search,
     Tribute,
     Clash,
+    TabletopHonorSystem,
+    Subgame,
+    PhysicalFlip,
     Custom,
 }
 /// Single generic domain payload for universal toolbox `PromptChoice`.
@@ -2088,6 +2219,17 @@ pub enum PlayerPromptDomain {
         #[serde(rename = "minPerPile")]
         min_per_pile: u8,
     },
+    Distribute {
+        candidates: Vec<PlayerHandle>,
+        total: u16,
+    },
+    Text {
+        prompt: String,
+    },
+    Artist,
+    ArtistExcluding {
+        excluded: String,
+    },
 }
 impl PlayerPromptDomain {
     fn valid(&self) -> bool {
@@ -2125,6 +2267,12 @@ impl PlayerPromptDomain {
                 pile_count,
                 ..
             } => list(candidates) && unique(candidates.iter()) && (2..=16).contains(pile_count),
+            Self::Distribute { candidates, .. } => list(candidates) && unique(candidates.iter()),
+            Self::Text { prompt } => !prompt.is_empty() && display_text(prompt, 1024),
+            Self::Artist => true,
+            Self::ArtistExcluding { excluded } => {
+                !excluded.trim().is_empty() && display_text(excluded, 256)
+            }
         }
     }
     fn allows(&self, reply: &PlayerPromptReply) -> bool {
@@ -2173,6 +2321,13 @@ impl PlayerPromptDomain {
             (Self::CardName { .. }, PlayerPromptReply::CardName { name }) => {
                 !name.trim().is_empty()
             }
+            (Self::Text { .. } | Self::Artist, PlayerPromptReply::Text { value }) => {
+                !value.trim().is_empty()
+            }
+            (Self::ArtistExcluding { excluded }, PlayerPromptReply::Text { value }) => {
+                let trimmed = value.trim();
+                !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(excluded.trim())
+            }
             (
                 Self::Partition {
                     candidates,
@@ -2189,6 +2344,20 @@ impl PlayerPromptDomain {
                             && unique(flat.iter().copied())
                             && flat.iter().all(|h| candidates.contains(h))
                     }
+            }
+            (
+                Self::Distribute { candidates, total },
+                PlayerPromptReply::Distribution { allocations },
+            ) => {
+                let mut sum: u32 = 0;
+                let mut seen = std::collections::BTreeSet::new();
+                for (handle, share) in allocations {
+                    if !candidates.contains(handle) || !seen.insert(handle) {
+                        return false;
+                    }
+                    sum = sum.saturating_add(u32::from(*share));
+                }
+                sum == u32::from(*total)
             }
             _ => false,
         }

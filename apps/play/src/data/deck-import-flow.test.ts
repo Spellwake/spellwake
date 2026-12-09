@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { ApplicationApi } from "./application-api";
-import { importEntries } from "./deck-import-flow";
+import {
+  importEntries,
+  reconcileCollectionImportEntries,
+} from "./deck-import-flow";
 
 const id = (n: number) =>
   `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -81,6 +84,9 @@ test("found cards are kept, unknown and unreadable lines are left out", async ()
   );
   expect(result).toEqual({
     status: "found",
+    importedCount: 7,
+    missingCount: 2,
+    totalCount: 9,
     entries: [
       {
         definitionId: id(1),
@@ -106,6 +112,9 @@ test("a card whose named printing is unknown is kept without a printing", async 
   );
   expect(result).toEqual({
     status: "found",
+    importedCount: 1,
+    missingCount: 0,
+    totalCount: 1,
     entries: [
       { definitionId: id(2), printingId: null, quantity: "1", section: "main" },
     ],
@@ -122,8 +131,63 @@ test("a lookup that fails is retried, and still failing fails the import", async
 });
 
 test("a list with no known cards imports as an empty deck", async () => {
-  expect(await importEntries(catalogue(), "owner", "1 Nothing Here")).toEqual({
+  expect(
+    await importEntries(catalogue(), "owner", "1 Nothing Here"),
+  ).toMatchObject({
     status: "found",
     entries: [],
   });
+});
+
+test("reconcileCollectionImportEntries enforces exact requested printings, fills agnostic cards from owned printings, and never fails unlimited basics including Wastes", () => {
+  const boltDef = id(1);
+  const boltP1 = id(101);
+  const boltP2 = id(102);
+  const forestDef = id(2);
+  const forestCollectible = id(201);
+  const forestUnlimited = id(202);
+  const wastesDef = id(3);
+  const wastesUnlimited = id(301);
+
+  const result = reconcileCollectionImportEntries(
+    [
+      // Specific printing requested, only 1 owned (1 missing — must NOT substitute boltP1)
+      { definitionId: boltDef, printingId: boltP2, quantity: "2", section: "main" },
+      // Printing-agnostic card: fills 3 from owned boltP1
+      { definitionId: boltDef, printingId: null, quantity: "3", section: "main" },
+      // Printing-agnostic Forest: fills 2 from owned collectible, then 10 from unlimited FDN 281
+      { definitionId: forestDef, printingId: null, quantity: "12", section: "main" },
+      // Printing-agnostic Wastes: 0 collectible owned, fills all 8 from unlimited OGW 183a
+      { definitionId: wastesDef, printingId: null, quantity: "8", section: "main" },
+    ],
+    {
+      ownedPrintingsByDef: new Map([
+        [
+          boltDef,
+          [
+            { printingId: boltP1, available: 3 },
+            { printingId: boltP2, available: 1 },
+          ],
+        ],
+        [forestDef, [{ printingId: forestCollectible, available: 2 }]],
+      ]),
+      unlimitedBasicPrintingByDef: new Map([
+        [forestDef, forestUnlimited],
+        [wastesDef, wastesUnlimited],
+      ]),
+    },
+    25,
+  );
+
+  expect(result.importedCount).toBe(24);
+  expect(result.missingCount).toBe(1);
+  expect(result.entries).toEqual(
+    expect.arrayContaining([
+      { definitionId: boltDef, printingId: boltP2, quantity: "1", section: "main" },
+      { definitionId: boltDef, printingId: boltP1, quantity: "3", section: "main" },
+      { definitionId: forestDef, printingId: forestCollectible, quantity: "2", section: "main" },
+      { definitionId: forestDef, printingId: forestUnlimited, quantity: "10", section: "main" },
+      { definitionId: wastesDef, printingId: wastesUnlimited, quantity: "8", section: "main" },
+    ]),
+  );
 });

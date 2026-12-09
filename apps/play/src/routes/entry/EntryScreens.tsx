@@ -1,13 +1,13 @@
 import {
   useEffect,
   useRef,
+  useState,
   type FormEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
 } from "react";
-import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Info, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmailCodeEntry,
@@ -15,7 +15,12 @@ import {
   TextField,
 } from "@spellwake/ui";
 import type { SignInProvider } from "../../auth/oauth";
-import { motionLanguage as m } from "../../lib/motion";
+import { TurnstileWidget } from "../../auth/TurnstileWidget";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
+import {
+  PolicyCommitmentDialog,
+  type PolicySection,
+} from "../policy/PolicyCommitmentDialog";
 import * as s from "./entry.css";
 
 /**
@@ -47,32 +52,6 @@ const PROVIDERS: readonly {
   },
 ];
 
-/** A passive line of status. `tone` picks its mark: a ring while working, a tick when done. */
-export type EntryNotice = { text: string; tone: "working" | "done" | "info" };
-
-function Notice({ notice }: { notice: EntryNotice | null }): ReactElement {
-  const Icon =
-    notice?.tone === "working"
-      ? LoaderCircle
-      : notice?.tone === "done"
-        ? Check
-        : Info;
-  return (
-    // The region is always present so a screen reader hears each new status.
-    <div role="status">
-      {notice && (
-        <p className={s.notice}>
-          <Icon
-            aria-hidden="true"
-            className={`${s.noticeIcon} ${notice.tone === "working" ? s.spinner : ""}`}
-          />
-          {notice.text}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /**
  * Moves focus to a card's first text field when `signal` changes, and once on
  * arrival when `onArrival` is set. A field is refocused after a refused entry
@@ -99,6 +78,7 @@ function EntryCard({
   below,
   cardRef,
   focusHeading = true,
+  loadingMark = false,
 }: {
   title: string;
   lede?: ReactNode;
@@ -107,27 +87,34 @@ function EntryCard({
   cardRef?: Ref<HTMLDivElement>;
   /** False where the screen sends focus to its field on arrival. */
   focusHeading?: boolean;
+  /** Replaces the static mark with the animated Spellwake emblem loader. */
+  loadingMark?: boolean;
 }): ReactElement {
   const heading = useRef<HTMLHeadingElement>(null);
   // Each step is a new screen: move focus to its heading so it is announced.
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
   }, [title, focusHeading]);
+  const titleClass = !lede && !children
+    ? `${s.title} ${s.titleSolo}`
+    : lede
+      ? `${s.title} ${s.titleWithLede}`
+      : s.title;
   return (
     <section className={s.scene} aria-label="Account entry">
-      <motion.div
-        key={title}
-        className={s.stack}
-        initial={{ opacity: 0, y: m.travel / 2 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: m.duration.scene, ease: m.ease.arrive }}
-      >
+      <div key={title} className={s.stack}>
         <div className={s.card} ref={cardRef} data-entry-card>
-          <img className={s.mark} src={asset("logo.svg")} alt="" />
+          {loadingMark ? (
+            <span className={s.markLoader} aria-hidden="true">
+              <SpellwakeLogo active mode="loader" />
+            </span>
+          ) : (
+            <img className={s.mark} src={asset("logo.svg")} alt="" />
+          )}
           <h1
             ref={heading}
             tabIndex={-1}
-            className={lede ? `${s.title} ${s.titleWithLede}` : s.title}
+            className={titleClass}
           >
             {title}
           </h1>
@@ -135,7 +122,7 @@ function EntryCard({
           {children}
         </div>
         {below}
-      </motion.div>
+      </div>
     </section>
   );
 }
@@ -147,9 +134,16 @@ export type SignInScreenProps = {
   error: string | null;
   /** True while a code is being sent or a provider is opening. Choices lock; labels stay. */
   isBusy: boolean;
-  notice: EntryNotice | null;
+  /** True while sending the email OTP code (renders spinner inside submit button). */
+  isSendingEmail?: boolean;
+  /** Provider currently opening (renders spinner inside that provider button). */
+  pendingProvider?: SignInProvider | null;
   /** Change this to send focus to the email field, as after a refused address. */
   focusField: number;
+  /** Optional Cloudflare Turnstile site key; omitted in local dev. */
+  turnstileSiteKey?: string | null;
+  turnstileResetNonce?: number;
+  onTurnstileToken?: (token: string | null) => void;
   onEmailChange: (email: string) => void;
   onSubmitEmail: () => void;
   onProvider: (provider: SignInProvider) => void;
@@ -162,8 +156,12 @@ export function SignInScreen({
   email,
   error,
   isBusy,
-  notice,
+  isSendingEmail = false,
+  pendingProvider = null,
   focusField,
+  turnstileSiteKey = null,
+  turnstileResetNonce = 0,
+  onTurnstileToken,
   onEmailChange,
   onSubmitEmail,
   onProvider,
@@ -171,55 +169,103 @@ export function SignInScreen({
 }: SignInScreenProps): ReactElement {
   const isSignUp = mode === "sign-up";
   const card = useFieldFocus(focusField, false);
+  const [policySection, setPolicySection] = useState<PolicySection | null>(
+    null,
+  );
   return (
-    <EntryCard
-      cardRef={card}
-      title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
-      below={
-        <button type="button" className={s.link} onClick={onSwitchMode}>
-          {isSignUp ? "Already have an account?" : "Don’t have an account?"}
-          <span className={s.linkAccent}>
-            {isSignUp ? "Sign in" : "Sign up"}
-          </span>
-          <ArrowRight aria-hidden="true" size={16} />
-        </button>
-      }
-    >
-      <ProviderActions
-        providers={PROVIDERS}
-        disabled={isBusy}
-        onChoose={onProvider}
-      />
-      <div className={s.or}>OR</div>
-      <form
-        noValidate
-        className={s.form}
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          if (!isBusy) onSubmitEmail();
-        }}
+    <>
+      <EntryCard
+        cardRef={card}
+        title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
+        below={
+          <button type="button" className={s.link} onClick={onSwitchMode}>
+            {isSignUp
+              ? "Already have an account?"
+              : "Don’t have an account?"}
+            <span className={s.linkAccent}>
+              {isSignUp ? "Sign in" : "Sign up"}
+            </span>
+            <ArrowRight aria-hidden="true" size={16} />
+          </button>
+        }
       >
-        <TextField
-          label="Email"
-          className={s.field}
-          type="email"
-          name="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          enterKeyHint="send"
-          placeholder="you@example.com"
-          maxLength={254}
-          value={email}
-          onValueChange={onEmailChange}
-          {...(error ? { error } : {})}
+        <p className={s.affiliationNotice}>
+          An unofficial digital tabletop for MTG.
+        </p>
+        <ProviderActions
+          providers={PROVIDERS}
+          disabled={isBusy}
+          pendingId={pendingProvider}
+          onChoose={onProvider}
         />
-        <ActionButton type="submit" className={s.submit} disabled={isBusy}>
-          {isSignUp ? "Sign up with Email" : "Login with Email"}
-        </ActionButton>
-      </form>
-      <Notice notice={notice} />
-    </EntryCard>
+        <div className={s.or}>OR</div>
+        <form
+          noValidate
+          className={s.form}
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            if (!isBusy) onSubmitEmail();
+          }}
+        >
+          <TextField
+            label="Email"
+            className={s.field}
+            type="email"
+            name="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="send"
+            placeholder="you@example.com"
+            maxLength={254}
+            value={email}
+            onValueChange={onEmailChange}
+            {...(error ? { error } : {})}
+          />
+          {turnstileSiteKey && onTurnstileToken ? (
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              resetNonce={turnstileResetNonce}
+              onToken={onTurnstileToken}
+            />
+          ) : null}
+          <ActionButton
+            type="submit"
+            className={s.submit}
+            disabled={isBusy}
+            pending={isSendingEmail}
+          >
+            {isSignUp ? "Sign up with Email" : "Login with Email"}
+          </ActionButton>
+        </form>
+        <p className={s.consentNote}>
+          By continuing, you agree to our{" "}
+          <button
+            type="button"
+            className={s.consentLink}
+            onClick={() => setPolicySection("privacy")}
+          >
+            Privacy Policy
+          </button>{" "}
+          and{" "}
+          <button
+            type="button"
+            className={s.consentLink}
+            onClick={() => setPolicySection("terms")}
+          >
+            Terms of Service
+          </button>
+          .
+        </p>
+      </EntryCard>
+      {policySection !== null && (
+        <PolicyCommitmentDialog
+          section={policySection}
+          onSectionChange={setPolicySection}
+          onClose={() => setPolicySection(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -232,7 +278,6 @@ export type CodeScreenProps = {
   isResending: boolean;
   /** Seconds until another code may be requested. */
   resendIn: number;
-  notice: EntryNotice | null;
   /** Change this to send focus back to the first slot, as after a refused code. */
   focusField: number;
   onCodeChange: (code: string) => void;
@@ -249,7 +294,6 @@ export function CodeScreen({
   isChecking,
   isResending,
   resendIn,
-  notice,
   focusField,
   onCodeChange,
   onVerify,
@@ -285,67 +329,6 @@ export function CodeScreen({
         pending={isChecking}
         {...(error ? { error } : {})}
       />
-      <Notice notice={notice} />
-    </EntryCard>
-  );
-}
-
-export type UsernameScreenProps = {
-  username: string;
-  error: string | null;
-  isCreating: boolean;
-  notice: EntryNotice | null;
-  /** Change this to send focus to the field, as after a refused name. */
-  focusField: number;
-  onUsernameChange: (username: string) => void;
-  onSubmit: () => void;
-};
-
-/** AE-04: a new account's one, permanent public name. */
-export function UsernameScreen({
-  username,
-  error,
-  isCreating,
-  notice,
-  focusField,
-  onUsernameChange,
-  onSubmit,
-}: UsernameScreenProps): ReactElement {
-  const card = useFieldFocus(focusField, true);
-  return (
-    <EntryCard
-      cardRef={card}
-      focusHeading={false}
-      title="Choose your username"
-      lede="Your public name. You can’t change it later."
-    >
-      <form
-        noValidate
-        className={s.form}
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          if (!isCreating) onSubmit();
-        }}
-      >
-        <TextField
-          label="Username"
-          className={s.field}
-          name="username"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="done"
-          maxLength={24}
-          value={username}
-          onValueChange={onUsernameChange}
-          {...(error ? { error } : {})}
-        />
-        <ActionButton type="submit" className={s.submit} disabled={isCreating}>
-          Create account
-        </ActionButton>
-      </form>
-      <Notice notice={notice} />
     </EntryCard>
   );
 }
@@ -360,11 +343,7 @@ export function ReturnScreen({
   onBack: () => void;
 }): ReactElement {
   if (state === "checking")
-    return (
-      <EntryCard title="Signing you in…">
-        <LoaderCircle aria-hidden="true" className={s.bigSpinner} />
-      </EntryCard>
-    );
+    return <EntryCard title="Signing you in" loadingMark />;
   return (
     <EntryCard
       title={

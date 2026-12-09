@@ -28,6 +28,54 @@ pub enum SpellCastZoneFilter {
     NotOwnersHand,
     /// Cast from exile where the card was exiled with the ability source.
     LinkedExile,
+    /// Cast from any zone whose bit is set in this mask (`ZONE_HAND`..=`ZONE_COMMAND`).
+    ZoneMask(u8),
+}
+
+impl SpellCastZoneFilter {
+    pub const ZONE_HAND: u8 = 1 << 0;
+    pub const ZONE_GRAVEYARD: u8 = 1 << 1;
+    pub const ZONE_EXILE: u8 = 1 << 2;
+    pub const ZONE_LIBRARY: u8 = 1 << 3;
+    pub const ZONE_COMMAND: u8 = 1 << 4;
+
+    /// Returns whether the spell's origin-zone booleans match any zone bit set in `mask`.
+    #[must_use]
+    pub const fn matches_zone_mask(
+        mask: u8,
+        from_hand: bool,
+        from_graveyard: bool,
+        from_exile: bool,
+        from_library: bool,
+        from_command: bool,
+    ) -> bool {
+        (mask & Self::ZONE_HAND != 0 && from_hand)
+            || (mask & Self::ZONE_GRAVEYARD != 0 && from_graveyard)
+            || (mask & Self::ZONE_EXILE != 0 && from_exile)
+            || (mask & Self::ZONE_LIBRARY != 0 && from_library)
+            || (mask & Self::ZONE_COMMAND != 0 && from_command)
+    }
+
+    /// Returns whether an [`crate::object_identity::ObjectZone`] matches any zone bit set in `mask`.
+    #[must_use]
+    pub const fn matches_object_zone_mask(
+        mask: u8,
+        zone: crate::object_identity::ObjectZone,
+    ) -> bool {
+        use crate::object_identity::ObjectZone;
+        match zone {
+            ObjectZone::Hand(_) => mask & Self::ZONE_HAND != 0,
+            ObjectZone::Graveyard(_) => mask & Self::ZONE_GRAVEYARD != 0,
+            ObjectZone::Exile => mask & Self::ZONE_EXILE != 0,
+            ObjectZone::Library(_) => mask & Self::ZONE_LIBRARY != 0,
+            ObjectZone::Command => mask & Self::ZONE_COMMAND != 0,
+            ObjectZone::Battlefield
+            | ObjectZone::Stack
+            | ObjectZone::Ante
+            | ObjectZone::OutsideTheGame(_)
+            | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => false,
+        }
+    }
 }
 
 /// Compact `Copy` predicate over an object targeted by a spell or ability on the stack.
@@ -42,6 +90,8 @@ pub struct SpellTargetObjectFilter {
     pub required_supertypes: SupertypeMask,
     pub forbidden_supertypes: SupertypeMask,
     pub subtype: Option<CreatureTypeId>,
+    /// Optional disjunctive artifact subtype matched alongside the primary clause (e.g. "creatures or Vehicles").
+    pub or_artifact_subtype: Option<super::ArtifactSubtype>,
     pub controller: ControllerFilter,
     pub owner: ControllerFilter,
     pub source_relation: SourceRelation,
@@ -52,45 +102,143 @@ pub struct SpellTargetObjectFilter {
 }
 
 impl SpellTargetObjectFilter {
-    /// Convert a single-clause [`ObjectFilter`] losslessly into a compact target predicate,
-    /// returning `None` if it uses predicates outside the compact representation.
-    #[must_use]
-    pub fn try_from_object_filter(filter: ObjectFilter) -> Option<Self> {
-        let ObjectFilter::Clause(c) = filter else {
+    fn clause_is_compact(c: &ObjectClause) -> bool {
+        c.combat == CombatFilter::Any
+            && c.power == PowerFilter::Any
+            && c.toughness == ToughnessFilter::Any
+            && c.mana_value == ManaValueFilter::Any
+            && c.keyword.is_none()
+            && !c.has_forbidden_keyword()
+            && c.required_counter_kind.is_none()
+            && c.forbidden_counter_kind.is_none()
+            && c.name_or_draft.is_none()
+            && c.name_contains.is_none()
+            && c.bound_color_filter.is_none()
+            && c.bound_relation.is_none()
+            && c.controller_controls_land_type.is_none()
+            && c.turn_history.is_none()
+            && c.graveyard_position.is_none()
+            && c.required_sticker_kind.is_none()
+            && c.dynamic_stat_bound.is_none()
+            && c.relation_predicate.is_none()
+            && c.target_requirement.is_none()
+            && c.targeted_by.is_none()
+            && c.attached_host.is_none()
+            && c.counter_put_not_removed_by_source.is_none()
+            && c.originally_printed_in_expansion.is_none()
+            && !c.mana_cost_payable_by_spent_x
+            && c.name_rule.is_none()
+            && c.creature_size.is_none()
+            && c.printing.is_none()
+            && c.tabletop.is_none()
+            && c.extra_flags.is_empty()
+    }
+
+    fn single_artifact_subtype(subtypes: &SubtypeFilter) -> Option<super::ArtifactSubtype> {
+        match subtypes {
+            SubtypeFilter::Artifact(st) => Some(*st),
+            SubtypeFilter::AnyOfList(list) | SubtypeFilter::AllOfList(list) => {
+                match list.as_slice() {
+                    [super::SingleSubtype::Artifact(st)] => Some(*st),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn try_from_two_clauses(a: ObjectClause, b: ObjectClause) -> Option<Self> {
+        if !Self::clause_is_compact(&a) || !Self::clause_is_compact(&b) {
             return None;
-        };
-        if c.combat != CombatFilter::Any
-            || c.power != PowerFilter::Any
-            || c.toughness != ToughnessFilter::Any
-            || c.mana_value != ManaValueFilter::Any
-            || c.keyword.is_some()
-            || c.forbidden_keyword.is_some()
-            || c.required_counter_kind.is_some()
-            || c.forbidden_counter_kind.is_some()
-            || c.exact_name.is_some()
+        }
+        if a.controller != b.controller
+            || a.owner != b.owner
+            || a.source_relation != b.source_relation
+            || a.color != b.color
+            || a.tapped != b.tapped
+            || a.token != b.token
+            || a.flags != b.flags
+            || a.required_supertypes != b.required_supertypes
+            || a.forbidden_supertypes != b.forbidden_supertypes
+            || a.forbidden_types != b.forbidden_types
         {
             return None;
         }
-        let subtype = match c.subtypes {
+        let is_pure_art_clause = |c: &ObjectClause| -> Option<super::ArtifactSubtype> {
+            let st = Self::single_artifact_subtype(&c.subtypes)?;
+            let types_ok = (c.any_types.is_empty()
+                || c.any_types == CardTypeMask::from_card_type(CardType::Artifact))
+                && (c.required_types.is_empty()
+                    || c.required_types == CardTypeMask::from_card_type(CardType::Artifact));
+            types_ok.then_some(st)
+        };
+        let (primary, art_st) = if let Some(st) = is_pure_art_clause(&b) {
+            (a, st)
+        } else {
+            let st = is_pure_art_clause(&a)?;
+            (b, st)
+        };
+        let subtype = match primary.subtypes {
             SubtypeFilter::Any => None,
             SubtypeFilter::Has(id) => Some(id),
             _ => return None,
         };
         Some(Self {
-            any_types: c.any_types,
-            required_types: c.required_types,
-            forbidden_types: c.forbidden_types,
-            required_supertypes: c.required_supertypes,
-            forbidden_supertypes: c.forbidden_supertypes,
+            any_types: primary.any_types,
+            required_types: primary.required_types,
+            forbidden_types: primary.forbidden_types,
+            required_supertypes: primary.required_supertypes,
+            forbidden_supertypes: primary.forbidden_supertypes,
             subtype,
-            controller: c.controller,
-            owner: c.owner,
-            source_relation: c.source_relation,
-            color: c.color,
-            tapped: c.tapped,
-            token: c.token,
-            flags: c.flags,
+            or_artifact_subtype: Some(art_st),
+            controller: primary.controller,
+            owner: primary.owner,
+            source_relation: primary.source_relation,
+            color: primary.color,
+            tapped: primary.tapped,
+            token: primary.token,
+            flags: primary.flags,
         })
+    }
+
+    /// Convert a single-clause (or two-clause type/artifact-subtype disjunction) [`ObjectFilter`]
+    /// losslessly into a compact target predicate, returning `None` if it uses predicates outside
+    /// the compact representation.
+    #[must_use]
+    pub fn try_from_object_filter(filter: ObjectFilter) -> Option<Self> {
+        match filter {
+            ObjectFilter::Clause(c) => {
+                if !Self::clause_is_compact(&c) {
+                    return None;
+                }
+                let subtype = match c.subtypes {
+                    SubtypeFilter::Any => None,
+                    SubtypeFilter::Has(id) => Some(id),
+                    _ => return None,
+                };
+                Some(Self {
+                    any_types: c.any_types,
+                    required_types: c.required_types,
+                    forbidden_types: c.forbidden_types,
+                    required_supertypes: c.required_supertypes,
+                    forbidden_supertypes: c.forbidden_supertypes,
+                    subtype,
+                    or_artifact_subtype: None,
+                    controller: c.controller,
+                    owner: c.owner,
+                    source_relation: c.source_relation,
+                    color: c.color,
+                    tapped: c.tapped,
+                    token: c.token,
+                    flags: c.flags,
+                })
+            }
+            ObjectFilter::Either(a, b) => Self::try_from_two_clauses(a, b),
+            ObjectFilter::AnyOf { clauses, len: 2 } => {
+                Self::try_from_two_clauses(clauses[0], clauses[1])
+            }
+            ObjectFilter::AnyOf { .. } => None,
+        }
     }
 
     /// Reconstruct the equivalent [`ObjectFilter`] for full engine evaluation.
@@ -113,7 +261,16 @@ impl SpellTargetObjectFilter {
         clause.tapped = self.tapped;
         clause.token = self.token;
         clause.flags = self.flags;
-        ObjectFilter::Clause(clause)
+        match self.or_artifact_subtype {
+            None => ObjectFilter::Clause(clause),
+            Some(art_st) => {
+                let mut second = clause;
+                second.any_types = CardTypeMask::EMPTY;
+                second.required_types = CardTypeMask::EMPTY;
+                second.subtypes = SubtypeFilter::Artifact(art_st);
+                ObjectFilter::Either(clause, second)
+            }
+        }
     }
 }
 
@@ -126,10 +283,22 @@ pub enum SpellTargetShape {
     SingleTarget,
     /// Targets at least one player.
     TargetingPlayer,
+    /// Targets only a single player (CR 115.7, e.g. Rebound).
+    TargetingOnlyPlayer,
+    /// Targets the player enchanted by the ability source Aura (e.g. Infectious Curse).
+    TargetingEnchantedPlayer,
     /// Targets only the ability source permanent (and at least one target).
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].
     TargetingObject(SpellTargetObjectFilter),
+    /// Targets only objects matching [`SpellTargetObjectFilter`] (and at least one target).
+    TargetingOnlyObject(SpellTargetObjectFilter),
+    /// Targets a player matching `player` or an object matching `object` (optionally requiring a single target).
+    TargetingPlayerOrObject {
+        player: super::PlayerRelation,
+        object: SpellTargetObjectFilter,
+        single_target_only: bool,
+    },
 }
 
 /// Specialized stack or cast predicate not expressed by static object characteristics.
@@ -145,6 +314,12 @@ pub enum SpellSpecialFilter {
     CopyableInstruction,
     /// Aura or Equipment spell.
     AuraOrEquipment,
+    /// Shares a color with the spell most recently cast this turn (Mana Maze).
+    SharesColorWithMostRecentSpell,
+    /// Caster's first spell cast in the current game (Chancellor of the Annex).
+    FirstSpellOfGame,
+    /// Another player spent mana to cast this spell via CR 702.132 Assist.
+    AssistedByAnotherPlayer,
 }
 
 /// Composable predicate over spells on the stack and completed casts,
@@ -379,7 +554,12 @@ impl SpellFilter {
     /// Rewrite printed creature-type words when a text-changing effect applies.
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         self.object.rewrite_creature_type(from, to);
-        if let SpellTargetShape::TargetingObject(ref mut target_filter) = self.target_shape
+        if let SpellTargetShape::TargetingObject(ref mut target_filter)
+        | SpellTargetShape::TargetingOnlyObject(ref mut target_filter)
+        | SpellTargetShape::TargetingPlayerOrObject {
+            object: ref mut target_filter,
+            ..
+        } = self.target_shape
             && target_filter.subtype == Some(from)
         {
             target_filter.subtype = Some(to);
@@ -392,7 +572,12 @@ impl SpellFilter {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.object.validate_vocabulary(vocabulary)?;
-        if let SpellTargetShape::TargetingObject(target_filter) = self.target_shape
+        if let SpellTargetShape::TargetingObject(target_filter)
+        | SpellTargetShape::TargetingOnlyObject(target_filter)
+        | SpellTargetShape::TargetingPlayerOrObject {
+            object: target_filter,
+            ..
+        } = self.target_shape
             && let Some(id) = target_filter.subtype
             && vocabulary.label(id).is_none()
         {
@@ -440,8 +625,44 @@ impl SpellFilter {
             {
                 return false;
             }
-            if let Some(exact) = c.exact_name
+            if let Some(exact) = c.exact_name()
                 && !exact.matches_exact_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(substr) = c.name_contains
+                && !substr.matches_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.originally_printed_in_expansion
+                && !expansion.matches_object_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(name_rule) = c.name_rule
+                && !name_rule
+                    .matches_static(&spell.current_names)
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            if let Some(size) = c.creature_size {
+                let Some(pt) = spell.power_toughness.as_ref() else {
+                    return false;
+                };
+                if !size.matches_pt(&pt.derived.power, &pt.derived.toughness) {
+                    return false;
+                }
+            }
+            if let Some(pf) = c.printing
+                && !pf.needs_runtime_context()
+                && !super::matches_static_printing_metadata(
+                    pf,
+                    spell.printing_metadata.as_deref(),
+                    spell.extended_printing_metadata.as_deref(),
+                )
+                .unwrap_or(false)
             {
                 return false;
             }
@@ -517,6 +738,11 @@ impl SpellFilter {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.defined.has_x_in_cost {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !spell.defined.has_phyrexian_in_cost
+            {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC)

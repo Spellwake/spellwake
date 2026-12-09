@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { previewTerms } from "../market/demo-supply";
 import {
   ballotDates,
   boughtMessage,
+  classifyBallotBucket,
+  isCollectibleSupplySet,
   matchTiles,
   quantityProblem,
   shortDate,
@@ -10,6 +11,7 @@ import {
   type QuoteTerms,
   type SupplyTile,
 } from "../market/supply-sources";
+import { seasonCodeOf } from "../league/league-sources";
 
 const terms = (remaining: number, total: number | null): QuoteTerms => ({
   quantity: 1,
@@ -50,15 +52,14 @@ const tiles: SupplyTile[] = [
 const ids = (list: readonly SupplyTile[]) => list.map((tile) => tile.id);
 
 describe("the supply gallery", () => {
-  test("an unknown quote is checking, never sold out or unavailable", () => {
+  test("an unknown quote is checking, and unstocked sets share the unified sold-out status", () => {
     expect(tiles.map(tileAvailability)).toEqual([
       "available",
       "sold-out",
       "checking",
-      "unavailable",
+      "sold-out",
     ]);
-    expect(ids(matchTiles(tiles, "", "sold-out"))).toEqual(["dsk"]);
-    expect(ids(matchTiles(tiles, "", "unavailable"))).toEqual(["p15a"]);
+    expect(ids(matchTiles(tiles, "", "sold-out"))).toEqual(["dsk", "p15a"]);
   });
 
   test("search matches set names, codes and product names", () => {
@@ -68,45 +69,30 @@ describe("the supply gallery", () => {
       "fdn",
     ]);
   });
+
+  test("excludes non-collectible token, art series, and memorabilia sets from supply", () => {
+    expect(isCollectibleSupplySet({ name: "Fallout", setType: "commander" })).toBe(true);
+    expect(isCollectibleSupplySet({ name: "Foundations", setType: null })).toBe(true);
+    expect(isCollectibleSupplySet({ name: "Fallout Tokens", setType: "token" })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Fallout Tokens", setType: null })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Foundations Art Series", setType: null })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Jumpstart Front Cards", setType: "memorabilia" })).toBe(false);
+  });
 });
 
 describe("buying packs", () => {
-  test("a quantity is a whole number from 1 to 1000", () => {
+  test("a quantity is a whole number from 1 to 20", () => {
     expect(quantityProblem("1")).toBeNull();
-    expect(quantityProblem("1000")).toBeNull();
-    for (const text of ["0", "1001", "1.5", "", "-2"])
+    expect(quantityProblem("20")).toBeNull();
+    for (const text of ["0", "21", "1.5", "", "-2"])
       expect(quantityProblem(text)).toBe(
-        "Enter a whole number from 1 to 1000.",
+        "Enter a whole number from 1 to 20.",
       );
   });
 
-  test("a total is summed pack by pack, never quantity times the first price", () => {
-    const item = {
-      id: "x",
-      setCode: "FDN",
-      setName: "Foundations",
-      product: "Play Booster",
-      stock: 420,
-      base: 1000,
-      step: 3,
-      packId: "p",
-    };
-    expect(previewTerms(item, 0, 1).total).toBe(1000);
-    expect(previewTerms(item, 0, 2).total).toBe(2003);
-    // Another buyer took one: the same two packs now cost more.
-    expect(previewTerms(item, 1, 2)).toMatchObject({
-      remaining: 419,
-      total: 2009,
-    });
-    expect(previewTerms(item, 419, 2)).toMatchObject({
-      remaining: 1,
-      total: null,
-    });
-  });
-
   test("the toast names the packs bought", () => {
-    expect(boughtMessage("Foundations", 1)).toBe("Bought 1 Foundations pack.");
-    expect(boughtMessage("Bloomburrow", 3)).toBe("Bought 3 Bloomburrow packs.");
+    expect(boughtMessage("Foundations", 1)).toBe("Purchased 1x Foundations pack.");
+    expect(boughtMessage("Bloomburrow", 3)).toBe("Purchased 3x Bloomburrow packs.");
   });
 });
 
@@ -119,5 +105,14 @@ describe("the vote's dates", () => {
     expect(
       shortDate(ballotDates(new Date("2027-02-10T00:00:00Z")).closes),
     ).toBe("Mar 25");
+    expect(seasonCodeOf(nextDrop)).toBe("27-Q1");
+    expect(seasonCodeOf(ballotDates(new Date("2027-02-10T00:00:00Z")).nextDrop)).toBe("27-Q2");
+    expect(seasonCodeOf(ballotDates(new Date("2027-05-10T00:00:00Z")).nextDrop)).toBe("27-Q3");
+    expect(seasonCodeOf(ballotDates(new Date("2027-08-10T00:00:00Z")).nextDrop)).toBe("27-Q4");
+    const refDate = new Date("2026-12-04T00:00:00Z");
+    expect(classifyBallotBucket("expansion", "2024-08-02", refDate)).toBe("premier");
+    expect(classifyBallotBucket("masters", "2023-08-04", refDate)).toBe("supplemental");
+    expect(classifyBallotBucket("draft_innovation", "2021-06-18", refDate)).toBe("supplemental");
+    expect(classifyBallotBucket("expansion", "2011-09-30", refDate)).toBe("deep_cut");
   });
 });

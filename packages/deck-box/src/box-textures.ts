@@ -223,12 +223,18 @@ async function image(url: string): Promise<HTMLImageElement> {
         },
       );
     }
-    console.warn(`Retrying box texture after decode failure: ${url}`, cause);
-    const retryUrl = new URL(url);
-    retryUrl.searchParams.set("retry", "1");
-    result.src = retryUrl.href;
+    console.warn(`Retrying box texture via CORS fetch after decode failure: ${url}`, cause);
     try {
-      await result.decode();
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blobUrl = URL.createObjectURL(await response.blob());
+      try {
+        result.removeAttribute("crossorigin");
+        result.src = blobUrl;
+        await result.decode();
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
     } catch (retryCause) {
       throw new Error(`Unable to decode box texture: ${url}`, {
         cause: retryCause,
@@ -646,13 +652,24 @@ function bakeToolingMaps(
   normalCtx: CanvasRenderingContext2D,
   aoRoughCtx: CanvasRenderingContext2D,
   slopeGain = 5.5,
+  yStart = 0,
+  yEnd = h,
 ): void {
   const nImg = normalCtx.createImageData(w, h);
   const nData = nImg.data;
   const arImg = aoRoughCtx.createImageData(w, h);
   const arData = arImg.data;
 
-  for (let y = 0; y < h; y++) {
+  // Flat-fill untouched rows outside the active tooling band (neutral normal 128,128,255; neutral AR 255,255,128).
+  const n32 = new Uint32Array(nData.buffer);
+  const ar32 = new Uint32Array(arData.buffer);
+  n32.fill(0xffff8080);
+  ar32.fill(0xff80ffff);
+
+  const y0 = Math.max(0, yStart);
+  const y1 = Math.min(h, yEnd);
+
+  for (let y = y0; y < y1; y++) {
     const ym = Math.max(0, y - 1) * w;
     const yc = y * w;
     const yp = Math.min(h - 1, y + 1) * w;
@@ -847,7 +864,35 @@ function buildDebossToolingMaps(
     stampCircularMagnetsIntoFields(height, ao, rough, w, h, magnets, 1.0);
   }
 
-  bakeToolingMaps(height, ao, rough, w, h, normalCtx, aoRoughCtx, slopeGain);
+  bakeToolingMaps(
+    height,
+    ao,
+    rough,
+    w,
+    h,
+    normalCtx,
+    aoRoughCtx,
+    slopeGain,
+    Math.max(0, yStart - 2),
+    Math.min(h, yEnd + 2),
+  );
+}
+
+/** Module-level cache of decoded face-card artwork across mounts and tab switches. */
+const faceImagePromises = new Map<string, Promise<HTMLImageElement | null>>();
+const faceImageLoaded = new Map<string, HTMLImageElement | null>();
+
+/** Module-level cache of baked front-apron deboss tooling canvases keyed by mana-symbol combo. */
+const frontToolingCache = new Map<
+  string,
+  { norm: HTMLCanvasElement; ar: HTMLCanvasElement }
+>();
+
+/** Preloads shared leather PBR maps, mana glyphs, and wear masks in parallel with the GLB. */
+export function preloadSharedBoxInputs(artworkUrl: string): Promise<void> {
+  return sharedInputs(artworkUrl).then((inputs) => {
+    sharedMaps(inputs);
+  });
 }
 
 type SharedInputs = {
@@ -997,7 +1042,8 @@ function sharedMaps(inputs: SharedInputs): SharedMaps {
 }
 
 export type BoxTextures = {
-  repaint: (appearance: BoxAppearance) => void;
+  /** Returns true when the appearance changed and textures were repainted. */
+  repaint: (appearance: BoxAppearance) => boolean;
   /** Updates dynamic closed-flap contact shadow attenuation (`0` = closed, `1` = open). */
   setOpenProgress: (openProgress: number) => void;
   dispose: () => void;
@@ -1024,9 +1070,42 @@ export async function createBoxTextures(
   artworkUrl: string,
   signal?: AbortSignal,
   onRepaint?: () => void,
+  initialAppearance?: BoxAppearance,
 ): Promise<BoxTextures> {
   signal?.throwIfAborted();
-  const inputs = await sharedInputs(artworkUrl);
+  const initialFaceArt = initialAppearance?.faceArt ?? null;
+  const preloadInitialFace =
+    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
+      ? (() => {
+          let pending = faceImagePromises.get(initialFaceArt);
+          if (!pending) {
+            pending = image(initialFaceArt)
+              .catch((error: unknown) => {
+                console.warn(
+                  "Showing plain leather without the face card.",
+                  error,
+                );
+                return null;
+              })
+              .then((art) => {
+                faceImageLoaded.set(initialFaceArt, art);
+                return art;
+              });
+            faceImagePromises.set(initialFaceArt, pending);
+          }
+          // Wait up to 1.5s for initial face art in parallel with shared leather maps
+          // so the first rendered frame already has the artwork (zero emblem-to-art flicker).
+          return Promise.race([
+            pending,
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+          ]);
+        })()
+      : Promise.resolve(null);
+
+  const [inputs] = await Promise.all([
+    sharedInputs(artworkUrl),
+    preloadInitialFace,
+  ]);
   signal?.throwIfAborted();
   const { glyphs, grain, inkMask } = inputs;
   const {
@@ -1252,12 +1331,13 @@ export async function createBoxTextures(
       : [frontMaterial, plainMaterial];
   });
 
-  // Face art, by URL, once loaded. A repaint asked for while art is loading
-  // prints plain leather now and the art when it arrives.
-  const faces = new Map<string, Promise<HTMLImageElement | null>>();
-  const loaded = new Map<string, HTMLImageElement | null>();
-  let latest: BoxAppearance = DEFAULT_APPEARANCE;
+  // Face art is cached at module level so switching tabs or remounting shelves is instant.
+  let latest: BoxAppearance = initialAppearance ?? DEFAULT_APPEARANCE;
+  let lastPaintSignature = "";
   let disposed = false;
+
+  // Reusable 1-row offscreen strip so fillDyedLeather paints a gradient in 1 draw call instead of 1024 fillRect calls.
+  const rampStrip = surface(1, SIZE);
 
   function fillDyedLeather(
     ctx: CanvasRenderingContext2D,
@@ -1269,11 +1349,18 @@ export async function createBoxTextures(
     const w = ctx.canvas.width;
     const h = ctx.canvas.height;
     ctx.clearRect(0, 0, w, h);
+    const rowImg = rampStrip.createImageData(w, 1);
+    const rowData = rowImg.data;
     for (let x = 0; x < w; x++) {
       const color = ramp[x] ?? [0.5, 0.5, 0.5];
-      ctx.fillStyle = `rgb(${color.map((channel) => Math.round(channel * 255)).join(" ")})`;
-      ctx.fillRect(x, 0, 1, h);
+      const i4 = x * 4;
+      rowData[i4] = Math.round(color[0] * 255);
+      rowData[i4 + 1] = Math.round(color[1] * 255);
+      rowData[i4 + 2] = Math.round(color[2] * 255);
+      rowData[i4 + 3] = 255;
     }
+    rampStrip.putImageData(rowImg, 0, 0);
+    ctx.drawImage(rampStrip.canvas, 0, 0, w, 1, 0, 0, w, h);
     if (applyUv0Grain) {
       ctx.save();
       ctx.globalCompositeOperation = "multiply";
@@ -1307,11 +1394,28 @@ export async function createBoxTextures(
     }
   }
 
-  function repaint(appearance: BoxAppearance): void {
+  function appearanceSignature(appearance: BoxAppearance): string {
+    const ordered = MANA_ORDER.filter((c) => appearance.colors.includes(c));
+    const faceUrl = appearance.faceArt ?? "";
+    const artState = !faceUrl
+      ? "none"
+      : faceImageLoaded.has(faceUrl)
+        ? faceImageLoaded.get(faceUrl)
+          ? "ready"
+          : "failed"
+        : "pending";
+    return `${ordered.join(",")}|${faceUrl}|${artState}`;
+  }
+
+  function repaint(appearance: BoxAppearance): boolean {
     latest = appearance;
     const { faceArt } = appearance;
-    if (faceArt && !loaded.has(faceArt) && !faces.has(faceArt)) {
-      faces.set(
+    if (
+      faceArt &&
+      !faceImageLoaded.has(faceArt) &&
+      !faceImagePromises.has(faceArt)
+    ) {
+      faceImagePromises.set(
         faceArt,
         image(faceArt)
           .catch((error: unknown) => {
@@ -1319,16 +1423,29 @@ export async function createBoxTextures(
             return null;
           })
           .then((art) => {
-            loaded.set(faceArt, art);
-            if (!disposed && latest.faceArt === faceArt) {
-              paint(latest);
-              onRepaint?.();
-            }
+            faceImageLoaded.set(faceArt, art);
             return art;
           }),
       );
     }
+    if (faceArt && !faceImageLoaded.has(faceArt)) {
+      const pending = faceImagePromises.get(faceArt);
+      void pending?.then(() => {
+        if (!disposed && latest.faceArt === faceArt) {
+          const sig = appearanceSignature(latest);
+          if (sig !== lastPaintSignature) {
+            lastPaintSignature = sig;
+            paint(latest);
+            onRepaint?.();
+          }
+        }
+      });
+    }
+    const sig = appearanceSignature(appearance);
+    if (sig === lastPaintSignature) return false;
+    lastPaintSignature = sig;
     paint(appearance);
+    return true;
   }
 
   function paint({ colors, faceArt }: BoxAppearance): void {
@@ -1347,7 +1464,7 @@ export async function createBoxTextures(
     paintCircularMagnetShade(front, FRONT_MAGNETS, 0.24);
     paintCircularMagnetShade(liner, LINER_MAGNETS, 0.28);
 
-    const source = faceArt ? loaded.get(faceArt) : null;
+    const source = faceArt ? faceImageLoaded.get(faceArt) : null;
     if (source) {
       const x = 0;
       const width = SIZE;
@@ -1603,24 +1720,39 @@ export async function createBoxTextures(
       cellLeft += cellW + cellGap;
     }
 
-    buildDebossToolingMaps(
-      frontManaMask.canvas,
-      SIZE,
-      SIZE,
-      frontToolNorm,
-      frontToolAR,
-      500,
-      990,
-      6.8,
-      FRONT_MAGNETS,
-    );
+    const symKey = symCodes.join("");
+    let cachedTooling = frontToolingCache.get(symKey);
+    if (!cachedTooling) {
+      const normCanvasCtx = surface(SIZE, SIZE);
+      const arCanvasCtx = surface(SIZE, SIZE);
+      buildDebossToolingMaps(
+        frontManaMask.canvas,
+        SIZE,
+        SIZE,
+        normCanvasCtx,
+        arCanvasCtx,
+        500,
+        990,
+        6.8,
+        FRONT_MAGNETS,
+      );
+      cachedTooling = {
+        norm: normCanvasCtx.canvas,
+        ar: arCanvasCtx.canvas,
+      };
+      frontToolingCache.set(symKey, cachedTooling);
+    }
+    frontToolNorm.clearRect(0, 0, SIZE, SIZE);
+    frontToolNorm.drawImage(cachedTooling.norm, 0, 0);
+    frontToolAR.clearRect(0, 0, SIZE, SIZE);
+    frontToolAR.drawImage(cachedTooling.ar, 0, 0);
 
     for (const map of maps) map.needsUpdate = true;
     frontToolNormTex.needsUpdate = true;
     frontToolARTex.needsUpdate = true;
   }
 
-  repaint(DEFAULT_APPEARANCE);
+  repaint(initialAppearance ?? DEFAULT_APPEARANCE);
 
   return {
     repaint,

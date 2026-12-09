@@ -364,6 +364,10 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::Mana(mana));
     }
 
+    if ts.eat_phrase(&["skip", "your", "next", "turn"]) {
+        return Ok(Cost::SkipNextTurn);
+    }
+
     // `Pay <val> life` / `Pay {E}...` / `Pay <mana> [for each <expr>]` (including gerund `paying ...` after `by`)
     if ts.eat_word("pay") || ts.eat_word("paying") {
         let mut energy = 0i32;
@@ -376,6 +380,17 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         }
         if energy > 0 {
             return Ok(Cost::PayEnergy(ValueExpr::Const(energy)));
+        }
+        let mut acorn = 0i32;
+        while matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(TokenKind::Mana(ManaSymbol::Acorn))
+        ) {
+            ts.next_tok();
+            acorn += 1;
+        }
+        if acorn > 0 {
+            return Ok(Cost::PayAcorn(ValueExpr::Const(acorn)));
         }
         if let Some(mana) = ts.eat_mana_cost() {
             if let Some(scale) = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr) {
@@ -443,7 +458,14 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             ts.next_tok();
             return Ok(Cost::PayEnergy(amt));
         }
-        return Err(ts.err("expected `life`, energy, or mana after `pay`"));
+        if matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(TokenKind::Mana(ManaSymbol::Acorn))
+        ) {
+            ts.next_tok();
+            return Ok(Cost::PayAcorn(amt));
+        }
+        return Err(ts.err("expected `life`, energy, acorn, or mana after `pay`"));
     }
 
     // `Behold [a/an | <N> | X] <flt>` (including gerund `beholding ...` after `by`)
@@ -563,8 +585,21 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
 
     // `Exile ~` / `Exile the top [N] card(s) of <zone>` / `Exile <N> <filter> [from <zone>]` (including gerund `exiling ...` after `by`)
     if ts.eat_word("exile") || ts.eat_word("exiling") {
+        if ts.eat_phrase(&["granting", "source"]) {
+            return Ok(Cost::ExileGrantingSource);
+        }
         if ts.eat_tilde() || ts.eat_word("it") {
-            let _ = ts.eat_word("from") && try_parse(ts, parse_zone_ref).is_ok();
+            let from_zone = if ts.eat_word("from") {
+                try_parse(ts, parse_zone_ref).ok()
+            } else {
+                None
+            };
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Graveyard) {
+                return Ok(Cost::ExileSelfFromGraveyard);
+            }
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Hand) {
+                return Ok(Cost::ExileSelfFromHand);
+            }
             return Ok(Cost::ExileSelf);
         }
         if ts.eat_phrase(&["the", "top"]) {
@@ -836,6 +871,15 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             });
         }
         ts.restore(pcp);
+        if (ts.eat_tilde() || ts.eat_phrase(&["this", "card"]))
+            && ts.eat_word("from")
+            && let Ok(from_zone) = try_parse(ts, parse_zone_ref)
+            && from_zone.zone == crate::v2::ir::ZoneKind::Graveyard
+            && let Ok((dest, _)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
+        {
+            return Ok(Cost::PutSelfFromGraveyard { dest });
+        }
+        ts.restore(pcp);
         if let Ok(subject) = try_parse(ts, parse_subject_ref)
             && let Ok((dest, _)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
         {
@@ -912,18 +956,54 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         ts.restore(rcp);
     }
 
-    // `Choose <characteristic>` OR `Choose <keywords>` OR `Choose <colors>` OR `Choose <subj1> [or <subj2>]`
+    // `Choose <characteristic>` OR `Choose <keywords>` OR `Choose <colors>` OR `Choose <letter-ranges>` OR `Choose <subj1> [or <subj2>]`
     if ts.eat_word("choose") || ts.eat_word("choosing") {
+        // `choose A through M or N through Z` (`Main Event Horizon`)
+        {
+            let rcp = ts.checkpoint();
+            let mut ranges = Vec::new();
+            let mut pending_sep = None;
+            loop {
+                let item_cp = ts.checkpoint();
+                if let Some(a_w) = ts.next_word()
+                    && a_w.len() == 1
+                    && a_w.bytes().all(|b| b.is_ascii_alphabetic())
+                    && ts.eat_word("through")
+                    && let Some(b_w) = ts.next_word()
+                    && b_w.len() == 1
+                    && b_w.bytes().all(|b| b.is_ascii_alphabetic())
+                {
+                    let a = a_w.as_bytes()[0].to_ascii_uppercase() as char;
+                    let b = b_w.as_bytes()[0].to_ascii_uppercase() as char;
+                    ranges.push((a, b));
+                    let sep_cp = ts.checkpoint();
+                    if ts.eat_word("or") {
+                        pending_sep = Some(sep_cp);
+                        continue;
+                    }
+                    ts.restore(sep_cp);
+                    break;
+                }
+                ts.restore(item_cp);
+                if let Some(sep_cp) = pending_sep {
+                    ts.restore(sep_cp);
+                }
+                break;
+            }
+            if ranges.len() >= 2 {
+                return Ok(Cost::ChooseLetterRange { ranges });
+            }
+            ts.restore(rcp);
+        }
         if let Some(kind) = try_eat_characteristic_kind(ts) {
             return Ok(Cost::ChooseCharacteristic(kind));
         }
-        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
-            let flt = ObjectFilter {
-                required_keywords: kws.into_iter().map(|k| k.kind).collect(),
-                keywords_match_any: is_or,
-                ..Default::default()
-            };
-            return Ok(Cost::ChooseObject(SubjectRef::Group(Box::new(flt))));
+        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list)
+            && (is_or || kws.len() == 1)
+        {
+            return Ok(Cost::ChooseKeyword(
+                kws.into_iter().map(|k| k.kind).collect(),
+            ));
         }
         {
             let col_cp = ts.checkpoint();
@@ -985,5 +1065,238 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::ChooseObject(first));
     }
 
+    // `Uninstall a <N> from ~` (`Socketed Sprocketer`)
+    {
+        let ucp = ts.checkpoint();
+        if ts.eat_phrase(&["uninstall", "a"])
+            && let Some(n) = ts.next_number(false)
+            && let Ok(value) = u8::try_from(n)
+            && value > 0
+            && ts.eat_word("from")
+            && ts.eat_tilde()
+        {
+            return Ok(Cost::UninstallDieResult { value });
+        }
+        ts.restore(ucp);
+    }
+
+    // `Mark one of ~'s unmarked nodes` (`Gold Mine`)
+    {
+        let mcp = ts.checkpoint();
+        if ts.eat_phrase(&["mark", "one", "of"])
+            && ts.eat_tilde()
+            && ts.eat_phrase(&["'s", "unmarked", "nodes"])
+        {
+            return Ok(Cost::MarkUnmarkedNodeOfSelf);
+        }
+        ts.restore(mcp);
+    }
+
+    // `Throw <subj> into the air at least <N> feet above your head [while seated]` (`Clay Pigeon`)
+    {
+        let tcp = ts.checkpoint();
+        if ts.eat_word("throw")
+            && let Ok(object) = try_parse(ts, parse_subject_ref)
+            && ts.eat_phrase(&["into", "the", "air", "at", "least"])
+            && let Some(n) = ts.next_number(false)
+            && let Ok(min_height_feet) = u32::try_from(n)
+            && ts.eat_any_word(&["feet", "foot"])
+            && ts.eat_phrase(&["above", "your", "head"])
+        {
+            let while_seated = ts.eat_phrase(&["while", "seated"]);
+            return Ok(Cost::ThrowIntoAir {
+                object: Box::new(object),
+                min_height_feet,
+                while_seated,
+            });
+        }
+        ts.restore(tcp);
+    }
+
+    // Vocal/spoken action cost (`Magic Word`, `Infernal Spawn of Evil`, `Moniker Mage`, `Bad Ass`, `I'm Rubber, You're Glue`)
+    if let Some(spec) = parse_vocal_action_spec(ts) {
+        return Ok(Cost::VocalAction(spec));
+    }
+
+    // `Gobble <val>` (`Pie-Eating Contest`)
+    {
+        let gcp = ts.checkpoint();
+        if ts.eat_word("gobble")
+            && let Ok(amount) = try_parse(ts, parse_value_expr)
+        {
+            return Ok(Cost::Gobble(amount));
+        }
+        ts.restore(gcp);
+    }
+
+    // Physical/social tabletop activation costs (`Collector Protector`, `Knight of the Hokey Pokey`,
+    // `Mesa Chicken`, `Pietra, Crafter of Clowns`, `Urza's Contact Lenses`).
+    if let Some(action) = parse_physical_cost_action(ts) {
+        return Ok(Cost::PhysicalTabletopAction(action));
+    }
+
     Err(ts.err("expected cost atom"))
+}
+
+fn parse_physical_cost_action(
+    ts: &mut TokenStream<'_>,
+) -> Option<crate::v2::ir::PhysicalCostAction> {
+    use crate::v2::ir::PhysicalCostAction;
+    let cp = ts.checkpoint();
+    if ts.eat_word("give")
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(crate::v2::ir::PlayerRef::AnyOpponent)
+        )
+        && eat_nonland_outside_card_owned(ts)
+    {
+        return Some(PhysicalCostAction::GiveOpponentNonlandOutsideCard);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["do", "the", "hokey", "pokey"]) {
+        return Some(PhysicalCostAction::DoTheHokeyPokey);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["stand", "up"]) {
+        return Some(PhysicalCostAction::StandUp);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["flap", "your", "arms"]) {
+        return Some(PhysicalCostAction::FlapYourArms);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["cluck", "like", "a", "chicken"]) {
+        return Some(PhysicalCostAction::CluckLikeAChicken);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["tell", "a", "joke"]) && eat_untold_this_game_to_bystander(ts) {
+        return Some(PhysicalCostAction::TellUniqueJokeToBystander);
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["clap", "your", "hands", "twice"]) {
+        return Some(PhysicalCostAction::ClapHandsTwice);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_nonland_outside_card_owned(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["a", "nonland", "card", "you", "own"])
+        && ts.eat_phrase(&["from", "outside", "the", "game"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_untold_this_game_to_bystander(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "haven't", "told", "this", "game"])
+        && ts.eat_word("to")
+        && (matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(crate::v2::ir::PlayerRef::PersonOutsideTheGame)
+        ) || ts.eat_phrase(&["someone", "outside", "the", "game"]))
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+/// Parse a structured vocal/spoken action shared by costs, effects, and `unless` clauses.
+pub(crate) fn parse_vocal_action_spec(
+    ts: &mut TokenStream<'_>,
+) -> Option<crate::v2::ir::VocalActionSpec> {
+    use crate::v2::ir::{PlayerRef, SubjectRef, VocalActionSpec, VocalManner};
+    let cp = ts.checkpoint();
+
+    if ts.eat_any_word(&["say", "says"]) {
+        if let Some(phrase) = ts.next_quoted() {
+            let manner = if ts.eat_word("quickly") {
+                Some(VocalManner::Quickly)
+            } else if ts.eat_phrase(&["in", "a", "robot", "voice"]) {
+                Some(VocalManner::InARobotVoice)
+            } else {
+                None
+            };
+            return Some(VocalActionSpec::SayPhrase {
+                phrase: phrase.to_string(),
+                manner,
+            });
+        }
+        if ts.eat_phrase(&["the", "chosen", "word"]) {
+            return Some(VocalActionSpec::SayChosenWord { whispered: false });
+        }
+        if ts.eat_phrase(&["the", "chosen", "sentence"]) {
+            return Some(VocalActionSpec::SayChosenSentence);
+        }
+        if ts.eat_phrase(&["its", "flavor", "text"]) {
+            return Some(VocalActionSpec::SayFlavorText {
+                subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+            });
+        }
+        if ts.eat_phrase(&["your", "middle", "name"]) {
+            return Some(VocalActionSpec::SayMiddleName {
+                of_player: PlayerRef::You,
+            });
+        }
+        if ts.eat_phrase(&["an", "opponent's", "middle", "name"]) {
+            return Some(VocalActionSpec::SayMiddleName {
+                of_player: PlayerRef::AnyOpponent,
+            });
+        }
+        ts.restore(cp);
+        return None;
+    }
+
+    if ts.eat_any_word(&["whisper", "whispers"]) && ts.eat_phrase(&["the", "chosen", "word"]) {
+        return Some(VocalActionSpec::SayChosenWord { whispered: true });
+    }
+    ts.restore(cp);
+
+    if ts.eat_any_word(&["scream", "screams"])
+        && let Some(phrase) = ts.next_quoted()
+        && (ts.eat_phrase(&["at", "the", "top", "of", "your", "lungs"])
+            || ts.eat_phrase(&["at", "the", "top", "of", "their", "lungs"]))
+    {
+        return Some(VocalActionSpec::ScreamPhrase {
+            phrase: phrase.to_string(),
+        });
+    }
+    ts.restore(cp);
+
+    if ts.eat_any_word(&["growl", "growls"]) {
+        return Some(VocalActionSpec::Growl);
+    }
+    ts.restore(cp);
+
+    if ts.eat_any_word(&["apologize", "apologizes"]) {
+        return Some(VocalActionSpec::Apologize);
+    }
+    ts.restore(cp);
+
+    if ts.eat_any_word(&["compliment", "compliments"])
+        && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+    {
+        let on_game_play = ts.eat_phrase(&["on", "their", "game", "play"]);
+        return Some(VocalActionSpec::Compliment {
+            player,
+            on_game_play,
+        });
+    }
+    ts.restore(cp);
+
+    if ts.eat_any_word(&["insult", "insults"])
+        && let Ok(subject) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+    {
+        return Some(VocalActionSpec::Insult {
+            subject: Box::new(subject),
+        });
+    }
+    ts.restore(cp);
+
+    None
 }

@@ -35,30 +35,51 @@ const valuationTotalSchema = z.strictObject({
   catalogueRevision: amountSchema,
   total: rationalSchema,
 });
-export const settlementSummarySchema = z
-  .strictObject({
-    outgoing: valuationTotalSchema,
-    incoming: valuationTotalSchema,
-    outgoingAllowed: z.boolean(),
-    incomingAllowed: z.boolean(),
-    senderRestricted: z.boolean(),
-    recipientRestricted: z.boolean(),
-  })
-  .refine((value) => {
-    const a = parts(value.outgoing.total);
-    const b = parts(value.incoming.total);
-    if (!a || !b) return false;
-    const allowed = 10n * a[0] * b[1] <= 13n * b[0] * a[1];
-    const inverse = 10n * b[0] * a[1] <= 13n * a[0] * b[1];
+function validSettlementValues(
+  value: {
+    outgoing: { policyId: string; catalogueRevision: string; total: Fraction };
+    incoming: { policyId: string; catalogueRevision: string; total: Fraction };
+    outgoingAllowed: boolean;
+    incomingAllowed: boolean;
+  },
+): { allowed: boolean; inverse: boolean } | null {
+  const a = parts(value.outgoing.total);
+  const b = parts(value.incoming.total);
+  if (!a || !b) return null;
+  const allowed = 10n * a[0] * b[1] <= 13n * b[0] * a[1];
+  const inverse = 10n * b[0] * a[1] <= 13n * a[0] * b[1];
+  if (
+    value.outgoing.policyId !== value.incoming.policyId ||
+    value.outgoing.catalogueRevision !== value.incoming.catalogueRevision ||
+    value.outgoingAllowed !== allowed ||
+    value.incomingAllowed !== inverse
+  ) {
+    return null;
+  }
+  return { allowed, inverse };
+}
+const settlementSummaryFields = z.strictObject({
+  outgoing: valuationTotalSchema,
+  incoming: valuationTotalSchema,
+  outgoingAllowed: z.boolean(),
+  incomingAllowed: z.boolean(),
+  senderRestricted: z.boolean(),
+  recipientRestricted: z.boolean(),
+});
+export const settlementSummarySchema = settlementSummaryFields.refine(
+  (value) => {
+    const checked = validSettlementValues(value);
     return (
-      value.outgoing.policyId === value.incoming.policyId &&
-      value.outgoing.catalogueRevision === value.incoming.catalogueRevision &&
-      value.outgoingAllowed === allowed &&
-      value.incomingAllowed === inverse &&
-      (!value.senderRestricted || allowed) &&
-      (!value.recipientRestricted || inverse)
+      checked !== null &&
+      (!value.senderRestricted || checked.allowed) &&
+      (!value.recipientRestricted || checked.inverse)
     );
-  });
+  },
+);
+/** Anonymized open-market listing settlements record valuation audit flags without P2P trade caps. */
+export const listingSettlementSummarySchema = settlementSummaryFields.refine(
+  (value) => validSettlementValues(value) !== null,
+);
 export const tradeStateSchema = z.enum([
   "offered",
   "accepted",
@@ -113,7 +134,7 @@ const participantSchema = z.strictObject({
   paidCoins: positiveAmountSchema.nullable(),
   feeCoins: amountSchema.nullable(),
   completedAt: instantSchema.nullable(),
-  settlement: settlementSummarySchema.nullable(),
+  settlement: listingSettlementSummarySchema.nullable(),
 });
 export const listingRecordSchema = z
   .strictObject({

@@ -1,11 +1,17 @@
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 
 /**
- * One shared trade room between you and one other person, as the approved
- * desktop design describes it: each side edits only its own offer, Ready
- * validates and reserves that side, both confirm the exact current terms,
- * and any edit resets both. The screen reads it from the local preview or
- * from the account.
+ * One shared trade room between you and one other person:
+ * - Each side edits only its own offer (cards, packs, or coins).
+ * - Any add/remove/edit or Unready resets BOTH players to editing and cancels
+ *   any active countdown.
+ * - Trade-restricted accounts see "Uneven trade" (disabled) until the offer
+ *   passes server fairness assessment.
+ * - Once both players click Ready, a 5-second server-authoritative countdown
+ *   runs and settles the trade atomically.
+ * - Leaving via Back keeps the room open; rooms auto-close after 7 days of
+ *   inactivity or when either player confirms Cancel trade.
  */
 
 export type TradeItemKind = "card" | "pack" | "coin";
@@ -15,15 +21,23 @@ export type TradeAsset = {
   id: string;
   kind: TradeItemKind;
   name: string;
-  /** "M11 · Instant", or null. Packs and coins have none. */
+  /** "CMM · Foil", or null. Packs show set name; coins have none. */
   detail: string | null;
-  /** A card's artwork, cropped from its face, or null. */
+  /** A card's cropped artwork, or null. */
   artUrl: string | null;
+  /** Full printed card face URL for Market-style card rendering, or null. */
+  faceUrl?: string | null;
+  /** 3-letter set code for SetBadge, or null. */
+  setCode?: string | null;
+  /** Card finish ("nonfoil", "foil", etc.), or null. */
+  finish?: string | null;
   /** A pack's set, which colours its wrapper. */
   setName: string | null;
 };
+
 /** An offered quantity of one asset. */
 export type OfferLine = TradeAsset & { quantity: number };
+
 /** What you may offer of one asset: what you own less what other trades hold. */
 export type TradeHolding = TradeAsset & { owned: number };
 
@@ -32,7 +46,7 @@ export type Readiness = "editing" | "ready" | "confirmed";
 
 export type TradeStage =
   | { kind: "open" }
-  /** The final Trade was sent and no answer came. Only Check status may settle it. */
+  /** Settlement was requested and no answer came. Only Check status may settle it. */
   | { kind: "unconfirmed"; isChecking: boolean }
   | {
       kind: "complete";
@@ -50,15 +64,30 @@ export type TradeParty = {
 };
 
 export type TradeGap =
-  "loading" | "signed-out" | "unregistered" | "unavailable";
+  | "loading"
+  | "signed-out"
+  | "unregistered"
+  | "unavailable";
+
 export type TradeSource =
   | { status: TradeGap }
   | {
       status: "ready";
-      partner: { id: string; name: string; portrait: Portrait | null };
+      partner: {
+        id: string;
+        name: string;
+        portrait: Portrait | null;
+        sealId: PortraitSealId | null;
+      };
       own: TradeParty;
       other: TradeParty;
-      /** Your own holdings, for Add items and the quantity limits. */
+      /** ISO timestamp when the 5-second mutual-ready countdown ends, or null. */
+      countdownEndsAt: string | null;
+      /** ISO timestamp when this inactive room auto-closes (7 days after last update). */
+      expiresAt: string | null;
+      /** True when either player is trade-restricted and the current offer is uneven. */
+      unevenTrade: boolean;
+      /** Your own holdings, for Add items and quantity limits. */
       holdings: readonly TradeHolding[];
       holdingsState: "loading" | "ready" | "failed";
       stage: TradeStage;
@@ -68,18 +97,19 @@ export type TradeSource =
       dismissNotice: () => void;
       /** Sets one offered quantity. Zero removes the line. */
       setQuantity: (assetId: string, quantity: number) => void;
-      /** Adds one more of an asset, as Add items' plus does. */
+      /** Adds one more of an asset. */
       add: (assetId: string) => void;
       ready: () => void;
-      /** Returns a ready offer to editing; both sides become Not ready. */
+      /** Unreadies both players and cancels any active countdown. */
       editItems: () => void;
-      /** Confirms the exact current terms. */
+      /** Triggers atomic settlement once the 5s countdown finishes. */
       trade: () => void;
       /** Closes the trade for both people. */
       cancel: () => void;
-      /** Asks again about an unconfirmed Trade, never sending a new one. */
+      /** Asks again about an unconfirmed settlement, never sending a duplicate. */
       checkStatus: () => void;
     };
+
 export type ReadyTrade = Extract<TradeSource, { status: "ready" }>;
 
 /** Where a trade room lives. `from` is the surface Back and Done return to. */
@@ -114,12 +144,18 @@ export function shortfalls(
   });
 }
 
-/** Ready needs something offered on either side and every own line covered. */
+/**
+ * Ready needs something offered on either side (one-sided gifts allowed for
+ * unrestricted accounts), every own line covered, and not blocked as uneven
+ * for a trade-restricted participant.
+ */
 export function canMarkReady(
   own: readonly OfferLine[],
   other: readonly OfferLine[],
   holdings: readonly TradeHolding[],
+  unevenTrade = false,
 ): boolean {
+  if (unevenTrade) return false;
   const offers = (lines: readonly OfferLine[]) =>
     lines.some((line) => line.quantity > 0);
   return (
@@ -140,19 +176,23 @@ export function withQuantity(
   return next.filter((line) => line.quantity > 0);
 }
 
-/** Coins last, as the approved trays order them. */
+/** Coins last, as the trays order them. */
 export const inTrayOrder = (lines: readonly OfferLine[]): OfferLine[] => [
   ...lines.filter((line) => line.kind !== "coin"),
   ...lines.filter((line) => line.kind === "coin"),
 ];
 
-/** The status line's words, which name the other person as the design does. */
+/** The status line's words, naming the other person. */
 export function statusWords(
   own: Readiness,
   other: Readiness,
   partner: string,
 ): string | null {
-  if (own === "editing") return null;
-  if (own === "confirmed") return `Waiting for ${partner} to confirm`;
-  return other === "editing" ? `Waiting for ${partner}` : "Both ready";
+  if (own === "editing") {
+    return other === "ready"
+      ? `${partner} is ready ⸺ click Ready when your offer is set`
+      : null;
+  }
+  if (own === "confirmed") return `Completing trade with ${partner}…`;
+  return other === "editing" ? `Waiting for ${partner}…` : "Both ready";
 }

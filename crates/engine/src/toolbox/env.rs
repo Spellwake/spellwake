@@ -15,6 +15,8 @@ use crate::{
         ArtifactSubtype, CardType, ColorMask, EnchantmentSubtype, PlaneswalkerSubtype,
         SpellSubtype, Supertype,
     },
+    stack_window::StackEntryId,
+    targets::TargetRef,
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +30,28 @@ impl BindingId {
     pub const LOOP_PLAYER: Self = Self(u16::MAX);
     /// Reserved slot synced with the current object inside `ForEachObjectQuery` when queried by filters.
     pub const LOOP_OBJECT: Self = Self(u16::MAX - 1);
+    /// Reserved slot populated after a resolution `DealDamage` instruction with players dealt >0 damage.
+    pub const LAST_DAMAGED_PLAYERS: Self = Self(u16::MAX - 2);
+    /// Reserved slot populated after a resolution `DealDamage` instruction with permanents dealt >0 damage.
+    pub const LAST_DAMAGED_OBJECTS: Self = Self(u16::MAX - 3);
+    /// Reserved slot populated after `ApplyContinuous` with the locked object set resolved from `spec.selector`.
+    pub const LAST_CONTINUOUS_AFFECTED: Self = Self(u16::MAX - 4);
+    /// Reserved slot populated after `DieRollMode::ChooseOne` with the unchosen ("other") die result.
+    pub const UNCHOSEN_DIE_ROLL: Self = Self(u16::MAX - 5);
+    /// Reserved slot populated inside zone-replacement followups with the moved/replaced object.
+    pub const LAST_MOVED: Self = Self(u16::MAX - 6);
+    /// Reserved slot populated with each player who performed a library search during this resolution (CR 701.19).
+    pub const SEARCHED_LIBRARY_PLAYERS: Self = Self(u16::MAX - 7);
+    /// Reserved slot populated with each permanent that received excess damage (> 0) during this resolution (CR 120.4a).
+    pub const EXCESS_DAMAGE_RECIPIENTS: Self = Self(u16::MAX - 8);
+    /// Reserved slot populated after a die roll with the number of distinct rolled values.
+    pub const DISTINCT_DIE_RESULTS: Self = Self(u16::MAX - 9);
+    /// Reserved slot populated after a search move with the count of cards moved from a hand (CR 701.19).
+    pub const LAST_SEARCH_MOVED_FROM_HAND: Self = Self(u16::MAX - 10);
+    /// Reserved slot populated when `AdvanceCrankAndCrank` prompts for which Contraptions to crank.
+    pub const CRANK_TARGETS: Self = Self(u16::MAX - 11);
+    /// Reserved slot populated when Contraption assembly or reassembly prompts for a sprocket choice.
+    pub const CONTRAPTION_SPROCKET_CHOICE: Self = Self(u16::MAX - 12);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).
@@ -64,6 +88,8 @@ pub enum ExecValue {
     Int(RulesInteger),
     Bool(bool),
     Colors(ColorMask),
+    /// Union `color` into the existing `Colors(ColorMask)` stored at the target binding.
+    UnionBoundColor(crate::characteristics::Color),
     CardTypes(BTreeSet<CardType>),
     Subtypes(BTreeSet<CreatureTypeId>),
     CounterKind(CounterKind),
@@ -71,6 +97,8 @@ pub enum ExecValue {
     Mana(Vec<ManaType>),
     Piles(Vec<Vec<ObjectId>>),
     OptionIndex(u8),
+    Targets(Vec<TargetRef>),
+    Text(String),
 }
 
 /// Deterministic resolution binding frame mapping [`BindingId`] slots to typed values
@@ -94,6 +122,12 @@ impl ExecEnv {
     /// Bind `value` into `id`, overwriting any previous binding in that slot.
     pub fn bind(&mut self, id: BindingId, value: ExecValue) {
         self.slots.insert(id, value);
+    }
+
+    /// Remove any value and snapshot binding stored at `id`.
+    pub fn unbind(&mut self, id: BindingId) {
+        self.slots.remove(&id);
+        self.snapshots.remove(&id);
     }
 
     /// Bind pre-move LKI snapshots into the companion ledger for `id` without overwriting `slots`.
@@ -177,6 +211,34 @@ impl ExecEnv {
         }
     }
 
+    /// Append a unique player seat to the `ExecValue::Players` slot at `id`.
+    pub fn push_player(&mut self, id: BindingId, seat: SeatId) {
+        match self.slots.get_mut(&id) {
+            Some(ExecValue::Players(seats)) => {
+                if !seats.contains(&seat) {
+                    seats.push(seat);
+                }
+            }
+            _ => {
+                self.slots.insert(id, ExecValue::Players(vec![seat]));
+            }
+        }
+    }
+
+    /// Append a unique object id to the `ExecValue::Objects` slot at `id`.
+    pub fn push_object(&mut self, id: BindingId, object: ObjectId) {
+        match self.slots.get_mut(&id) {
+            Some(ExecValue::Objects(objects)) => {
+                if !objects.contains(&object) {
+                    objects.push(object);
+                }
+            }
+            _ => {
+                self.slots.insert(id, ExecValue::Objects(vec![object]));
+            }
+        }
+    }
+
     /// Read a bound integer from `id`.
     #[must_use]
     pub fn int(&self, id: BindingId) -> Option<&RulesInteger> {
@@ -255,6 +317,71 @@ impl ExecEnv {
         match self.slots.get(&id) {
             Some(ExecValue::OptionIndex(idx)) => Some(*idx),
             _ => None,
+        }
+    }
+
+    /// Read bound freeform text from `id`.
+    #[must_use]
+    pub fn text(&self, id: BindingId) -> Option<&str> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Text(s)) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Read bound raw target references from `id`.
+    #[must_use]
+    pub fn targets(&self, id: BindingId) -> &[TargetRef] {
+        match self.slots.get(&id) {
+            Some(ExecValue::Targets(targets)) => targets.as_slice(),
+            _ => &[],
+        }
+    }
+
+    /// Extract bound object IDs from either `ExecValue::Objects` or `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_objects(&self, id: BindingId) -> Vec<ObjectId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Objects(ids)) => ids.clone(),
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Object(id) => Some(*id),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Extract bound player seats from either `ExecValue::Players` or `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_players(&self, id: BindingId) -> Vec<SeatId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Players(seats)) => seats.clone(),
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Player(seat) => Some(*seat),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Extract bound stack entry IDs from `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_stack_entries(&self, id: BindingId) -> Vec<StackEntryId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Stack(entry) => Some(*entry),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
         }
     }
 

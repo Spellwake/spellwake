@@ -35,9 +35,19 @@ impl std::fmt::Debug for NonlandCardNames {
     }
 }
 
+/// Category of freeform text chosen as a permanent enters the battlefield (CR 614.1c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryTextChoiceKind {
+    Word,
+    Artist,
+    Watermark,
+    KeywordOrAbilityWord,
+    PrintedCounterKind,
+}
+
 /// A decision made by the controller before a permanent enters the battlefield.
 /// `Reveal(None)` is an explicit choice to decline the optional reveal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryChoice {
     /// Starting chapter chosen for read ahead.
     Chapter(u8),
@@ -53,6 +63,57 @@ pub enum EntryChoice {
     PayLife(bool),
     /// Index into a fixed closed option set for an entry choice (e.g. card type, basic land type, odd/even, Khans/Dragons).
     OptionIndex(u8),
+    /// Freeform text chosen as this permanent enters (word, artist, watermark, keyword/ability word, counter kind).
+    Text(String),
+}
+
+/// Ordered pairs of distinct basic land types for "choose two basic land types" entry choices
+/// (CR 614.1c, e.g. Illusionary Terrain).
+pub const BASIC_LAND_TYPE_PAIR_LABELS: [&str; 20] = [
+    "Plains -> Island",
+    "Plains -> Swamp",
+    "Plains -> Mountain",
+    "Plains -> Forest",
+    "Island -> Plains",
+    "Island -> Swamp",
+    "Island -> Mountain",
+    "Island -> Forest",
+    "Swamp -> Plains",
+    "Swamp -> Island",
+    "Swamp -> Mountain",
+    "Swamp -> Forest",
+    "Mountain -> Plains",
+    "Mountain -> Island",
+    "Mountain -> Swamp",
+    "Mountain -> Forest",
+    "Forest -> Plains",
+    "Forest -> Island",
+    "Forest -> Swamp",
+    "Forest -> Mountain",
+];
+
+/// Decode an option index from [`BASIC_LAND_TYPE_PAIR_LABELS`] into `(first, second)`.
+#[must_use]
+pub fn decode_basic_land_type_pair(index: u8) -> Option<(LandType, LandType)> {
+    const BASICS: [LandType; 5] = [
+        LandType::Plains,
+        LandType::Island,
+        LandType::Swamp,
+        LandType::Mountain,
+        LandType::Forest,
+    ];
+    let idx = usize::from(index);
+    if idx >= BASIC_LAND_TYPE_PAIR_LABELS.len() {
+        return None;
+    }
+    let first_i = idx / 4;
+    let raw_second = idx % 4;
+    let second_i = if raw_second >= first_i {
+        raw_second + 1
+    } else {
+        raw_second
+    };
+    Some((BASICS[first_i], BASICS[second_i]))
 }
 
 /// Printed ability replacing the initial untapped status of the entering permanent.
@@ -77,6 +138,8 @@ pub enum EntryTap {
     ChooseCardName,
     /// Choose a name using the source-qualified nonland card catalogue.
     ChooseNonlandCardName,
+    /// Choose a creature card name as this permanent enters or becomes attached.
+    ChooseCreatureCardName,
     /// Choose an opponent as this permanent enters, without changing its tapped status.
     ChooseOpponent,
     /// Choose any player as this permanent enters, without changing its tapped status.
@@ -121,6 +184,42 @@ pub enum EntryTap {
     UnlessPlayerLifeThirteenOrLess,
     /// Enters tapped unless its controller chooses to pay this much life (e.g. Shocklands).
     UnlessPayLife(u8),
+    /// Choose `count` options from `Program::entry_choice_labels` as this permanent enters.
+    ChooseProgramOptions {
+        count: u8,
+    },
+    /// Choose a permanent matching `Program::entry_choice_filter` as this permanent enters
+    /// (optionally attaching to the chosen permanent).
+    ChoosePermanent {
+        optional: bool,
+        attach_to_chosen: bool,
+    },
+    /// Choose an exiled card linked to this permanent (e.g. a card used to craft it, CR 607.2a / 701.3a;
+    /// e.g. Dinosaur Headdress).
+    ChooseLinkedExileCard {
+        creature_only: bool,
+    },
+    /// CR 614.1c: controller may choose to have this permanent enter tapped; if they do,
+    /// `Program::entry_tap_riders` execute synchronously as it enters.
+    MayEnterTapped,
+    /// CR 614.1c: choose a freeform text value (word, artist, watermark, keyword/ability word,
+    /// or printed counter kind) as this permanent enters.
+    ChooseText(EntryTextChoiceKind),
+}
+
+/// Synchronous CR 614.1c rider executed when a controller chooses to have a permanent
+/// enter tapped via [`EntryTap::MayEnterTapped`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryTapRider {
+    /// Controller gains `amount` counters of `kind` (e.g. rad, energy, poison, experience).
+    GainPlayerCounters {
+        kind: crate::effects::CounterKind,
+        amount: u16,
+    },
+    /// Controller gains `amount` life.
+    GainLife(u16),
+    /// Controller loses `amount` life.
+    LoseLife(u16),
 }
 
 impl EntryTap {
@@ -146,6 +245,7 @@ impl EntryTap {
             Self::Riot => Some(&["+1/+1 counter", "Haste"]),
             Self::Tribute(_) => Some(&["Pay tribute", "Decline tribute"]),
             Self::ChooseModalFace => Some(&["Front face", "Back face"]),
+            Self::MayEnterTapped => Some(&["Enter untapped", "Enter tapped"]),
             _ => None,
         }
     }
@@ -156,6 +256,7 @@ impl EntryTap {
 pub enum LandType {
     Cave,
     Desert,
+    Dimension,
     Forest,
     Gate,
     Island,
@@ -174,9 +275,10 @@ pub enum LandType {
 }
 impl LandType {
     /// Exhaustive deterministic domain, independent of any card catalogue.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Cave,
         Self::Desert,
+        Self::Dimension,
         Self::Forest,
         Self::Gate,
         Self::Island,
@@ -194,7 +296,7 @@ impl LandType {
         Self::Urzas,
     ];
 
-    /// Bitmask bit for this land subtype (17 variants fit within `u32`).
+    /// Bitmask bit for this land subtype (18 variants fit within `u32`).
     #[must_use]
     pub const fn bit(self) -> u32 {
         1u32 << (self as u8)
@@ -206,6 +308,7 @@ impl LandType {
         match self {
             Self::Cave => "Cave",
             Self::Desert => "Desert",
+            Self::Dimension => "Dimension",
             Self::Forest => "Forest",
             Self::Gate => "Gate",
             Self::Island => "Island",
@@ -250,6 +353,7 @@ impl LandType {
             Self::Forest => Some(BasicLandType::Forest),
             Self::Cave
             | Self::Desert
+            | Self::Dimension
             | Self::Gate
             | Self::Lair
             | Self::Locus
@@ -311,7 +415,7 @@ mod tests {
 
     #[test]
     fn complete_land_domain_has_strict_distinct_contract_and_source_spellings() {
-        assert_eq!(LandType::ALL.into_iter().collect::<BTreeSet<_>>().len(), 17);
+        assert_eq!(LandType::ALL.into_iter().collect::<BTreeSet<_>>().len(), 18);
         for value in LandType::ALL {
             assert_eq!(LandType::from_wire_label(value.wire_label()), Some(value));
         }

@@ -1,12 +1,19 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Search, Users } from "lucide-react";
+import { Search, Users } from "@spellwake/ui/icons";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import { ActionButton, Dialog, RadioGroup, SettingSwitch } from "@spellwake/ui";
+import type { Portrait as PortraitData } from "../../account/account-sources";
+import { Portrait } from "../../account/Portrait";
 import type { PlayMode } from "../../decks/deck-sources";
 import {
   LENGTH_LABEL,
   type FindMatchSource,
   type MatchLength,
 } from "../../play/find-match";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./play-dialog.css";
 
 /** The time spent searching, as "0:12". */
@@ -32,12 +39,21 @@ export function PlayDialog({
   deck,
   mode,
   find,
+  player,
   onFriends,
   onClose,
 }: {
   deck: { name: string; format: string };
   mode: PlayMode;
   find: FindMatchSource;
+  /** Optional player portrait and seals; ranked matchmaking always overrides with formatRankSealId. */
+  player?:
+    | {
+        portrait: PortraitData | null;
+        equippedSealId: PortraitSealId;
+        formatRankSealId: PortraitSealId;
+      }
+    | undefined;
   /** Opens the lobby with this deck. */
   onFriends: () => void;
   onClose: () => void;
@@ -46,6 +62,11 @@ export function PlayDialog({
   const [wanted, setWanted] = useState<MatchLength>("single");
   const [ranked, setRanked] = useState(mode === "collection");
   const [stopping, setStopping] = useState(false);
+  useToastFeedback(
+    find.failure
+      ? [{ id: "find-match-failure", tone: "error", text: find.failure }]
+      : [],
+  );
   const lengths = find.lengths;
   // A format with one match length offers that one.
   const length: MatchLength =
@@ -65,6 +86,12 @@ export function PlayDialog({
 
   if (find.phase === "searching" || find.phase === "found") {
     const isFound = find.phase === "found";
+    const isCompetitiveQueue = ranked && mode === "collection";
+    const queueSealId: PortraitSealId = player
+      ? isCompetitiveQueue
+        ? player.formatRankSealId
+        : player.equippedSealId
+      : DEFAULT_UNBADGED_SEAL_ID;
     return (
       <Dialog
         open
@@ -83,7 +110,15 @@ export function PlayDialog({
         }
       >
         <div className={s.searching} role="status">
-          <span className={s.pulse} data-found={isFound} />
+          {player ? (
+            <Portrait
+              portrait={player.portrait}
+              sealId={queueSealId}
+              diameter={78}
+            />
+          ) : (
+            <span className={s.pulse} data-found={isFound} />
+          )}
           {isFound ? (
             <p className={s.line}>Taking you to the table…</p>
           ) : (
@@ -92,7 +127,6 @@ export function PlayDialog({
               {find.since !== null && <Elapsed since={find.since} />}
             </p>
           )}
-          {find.failure && <p className={s.failure}>{find.failure}</p>}
         </div>
       </Dialog>
     );
@@ -154,11 +188,6 @@ export function PlayDialog({
                 onCheckedChange={setRanked}
               />
             </div>
-          )}
-          {find.failure && (
-            <p className={s.failure} role="alert">
-              {find.failure}
-            </p>
           )}
         </div>
       </Dialog>

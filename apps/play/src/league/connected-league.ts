@@ -14,11 +14,13 @@ import {
   competitionPlaces,
   seasonOf,
   STARTING_RATING,
+  tierByName,
   type FormatRank,
   type LeagueSource,
   type PortraitData,
   type SeasonRecord,
   type StandingRow,
+  type TierName,
 } from "./league-sources";
 
 const PAGE = 50;
@@ -36,6 +38,7 @@ const rankItem = z.object({
   formatId: identifierSchema,
   seasonId: identifierSchema,
   rating: z.string(),
+  tier: z.string().nullable().optional(),
 });
 const creditItem = z.object({
   formatId: identifierSchema,
@@ -129,12 +132,17 @@ export function useConnectedLeague(format: string | null): LeagueSource {
             item.seasonId === season.id ? [item.formatId] : [],
           ),
       );
+      const parsedRanks = page(rankItem).parse(rankRead.data).items;
+      const tiers = new Map<string, TierName>();
+      for (const item of parsedRanks) {
+        const resolved = tierByName(item.tier);
+        if (resolved) tiers.set(item.formatId, resolved.name);
+      }
       return {
         ratings: new Map(
-          page(rankItem)
-            .parse(rankRead.data)
-            .items.map((item) => [item.formatId, Number(item.rating)]),
+          parsedRanks.map((item) => [item.formatId, Number(item.rating)]),
         ),
+        tiers,
         played,
       };
     },
@@ -143,7 +151,13 @@ export function useConnectedLeague(format: string | null): LeagueSource {
   const formats = useMemo(
     () =>
       (formatsRead.data?.pages ?? []).flatMap((entry) =>
-        entry.items.map((item) => ({ id: item.id, name: item.name })),
+        entry.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          category: /\b(draft|sealed|limited|cube)\b/i.test(item.name)
+            ? ("limited" as const)
+            : ("constructed" as const),
+        })),
       ),
     [formatsRead.data],
   );
@@ -209,6 +223,11 @@ export function useConnectedLeague(format: string | null): LeagueSource {
             name: entry.username,
             portrait,
             rating: Number(entry.rating),
+            record: {
+              wins: entry.wins,
+              losses: entry.losses,
+              draws: entry.draws,
+            },
           };
         }),
       };
@@ -255,11 +274,15 @@ export function useConnectedLeague(format: string | null): LeagueSource {
   if (formatsRead.isPending || seasons.isPending) return { status: "loading" };
   if (!season && !seasons.isError) return { status: "unavailable" };
 
-  const formatRanks: FormatRank[] = formats.map((entry) => ({
-    format: entry,
-    rating: ratingOf(entry.id),
-    record: recordOf(entry.id),
-  }));
+  const formatRanks: FormatRank[] = formats.map((entry) => {
+    const tier = rankData?.tiers.get(entry.id);
+    return {
+      format: entry,
+      rating: ratingOf(entry.id),
+      ...(tier !== undefined ? { tier } : {}),
+      record: recordOf(entry.id),
+    };
+  });
   const ownLoaded = rows.find((row) => row.isYou) ?? null;
   return {
     status: "ready",
@@ -267,6 +290,7 @@ export function useConnectedLeague(format: string | null): LeagueSource {
       ? {
           label: seasonOf(new Date(season.startAt)).label,
           ends: endsOf(season.endAt),
+          endAt: season.endAt,
         }
       : seasonOf(new Date()),
     formats,

@@ -16,7 +16,7 @@ pub const OPS_FAILURE_ALERT_THRESHOLD: u32 = 2;
 pub const RESEND_API_URL: &str = "https://api.resend.com/emails";
 
 /// Default sender address when `EMAIL_FROM` is unset.
-pub const DEFAULT_ALERT_EMAIL_FROM: &str = "Spellwake Alerts <alerts@spellwake.com>";
+pub const DEFAULT_ALERT_EMAIL_FROM: &str = "Spellwake Alerts <spellwake@notifs.aaroncassar.com>";
 
 /// Classification of an automated operator alert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,54 +335,8 @@ pub fn dispatch_operator_alert(
         github_issue_created = true;
     }
 
-    let mut resend_email_id = None;
-    if let (Some(api_key), Some(to_email)) = (
-        config.resend_api_key.as_deref(),
-        config.alert_email_to.as_deref(),
-    ) {
-        let html = render_alert_email_html(alert, github_issue_url.as_deref());
-        let plain = match github_issue_url.as_deref() {
-            Some(url) => format!(
-                "{}\n\nIssue: {url}\n\n{}",
-                alert.summary, alert.body_markdown
-            ),
-            None => format!("{}\n\n{}", alert.summary, alert.body_markdown),
-        };
-        let mut payload = serde_json::json!({
-            "from": config.email_from,
-            "to": [to_email],
-            "subject": alert.title,
-            "html": html,
-            "text": plain,
-        });
-        if let Some(reply_to) = config.email_reply_to.as_deref() {
-            payload["reply_to"] = serde_json::Value::String(reply_to.to_owned());
-        }
-        let resp = client
-            .post(RESEND_API_URL)
-            .bearer_auth(api_key)
-            .header(
-                "Idempotency-Key",
-                resend_idempotency_key(&alert.fingerprint),
-            )
-            .json(&payload)
-            .send()
-            .map_err(|_| AlertError::Transport("resend request failed"))?;
-        let status = resp.status().as_u16();
-        if !resp.status().is_success() {
-            return Err(AlertError::UpstreamStatus {
-                provider: "resend",
-                status,
-            });
-        }
-        let receipt: ResendReceipt = resp
-            .json()
-            .map_err(|_| AlertError::InvalidResponse("resend receipt missing id"))?;
-        if receipt.id.trim().is_empty() {
-            return Err(AlertError::InvalidResponse("resend receipt id empty"));
-        }
-        resend_email_id = Some(receipt.id);
-    }
+    let resend_email_id =
+        send_resend_email(&client, config, alert, github_issue_url.as_deref(), None)?;
 
     Ok(AlertDispatchReceipt {
         fingerprint: alert.fingerprint.clone(),
@@ -391,6 +345,138 @@ pub fn dispatch_operator_alert(
         github_issue_created,
         resend_email_id,
     })
+}
+
+/// Dispatch a deduplicated operator alert via Resend email only (no GitHub Issue).
+///
+/// Returns `Ok(None)` when Resend credentials are not configured in the environment.
+///
+/// # Errors
+/// Returns `AlertError` when the payload is malformed or Resend rejects delivery.
+pub fn dispatch_email_alert(
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+) -> Result<Option<String>, AlertError> {
+    dispatch_email_alert_inner(config, alert, None)
+}
+
+/// Dispatch an email-only operator report via Resend using a custom HTML body
+/// alongside `alert.body_markdown` as the plain-text fallback.
+///
+/// # Errors
+/// Returns an `AlertError` when the payload is invalid or Resend delivery fails.
+pub fn dispatch_custom_html_email(
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+    custom_html: &str,
+) -> Result<Option<String>, AlertError> {
+    dispatch_email_alert_inner(config, alert, Some(custom_html))
+}
+
+fn dispatch_email_alert_inner(
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+    custom_html: Option<&str>,
+) -> Result<Option<String>, AlertError> {
+    if alert.fingerprint.trim().is_empty() || alert.title.trim().is_empty() {
+        return Err(AlertError::InvalidPayload(
+            "fingerprint and title are required",
+        ));
+    }
+    if !config.resend_configured() {
+        return Ok(None);
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent("SpellwakeAlerts/1.0 (+https://spellwake.com)")
+        .build()
+        .map_err(|_| AlertError::Transport("failed to construct HTTP client"))?;
+    send_resend_email(&client, config, alert, None, custom_html)
+}
+
+/// Ping an optional external dead-man's-switch heartbeat URL (`OPS_HEARTBEAT_URL`, e.g. Healthchecks.io).
+///
+/// Returns `true` when configured and the ping returned HTTP 2xx, `false` otherwise.
+#[must_use]
+pub fn ping_ops_heartbeat() -> bool {
+    let Some(url) = std::env::var("OPS_HEARTBEAT_URL")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+    else {
+        return false;
+    };
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .user_agent("SpellwakeAlerts/1.0 (+https://spellwake.com)")
+        .build()
+    else {
+        return false;
+    };
+    client
+        .get(&url)
+        .send()
+        .is_ok_and(|resp| resp.status().is_success())
+}
+
+fn send_resend_email(
+    client: &reqwest::blocking::Client,
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+    github_issue_url: Option<&str>,
+    custom_html: Option<&str>,
+) -> Result<Option<String>, AlertError> {
+    let (Some(api_key), Some(to_email)) = (
+        config.resend_api_key.as_deref(),
+        config.alert_email_to.as_deref(),
+    ) else {
+        return Ok(None);
+    };
+    let html = match custom_html {
+        Some(raw) if !raw.trim().is_empty() => raw.to_owned(),
+        _ => render_alert_email_html(alert, github_issue_url),
+    };
+    let plain = match github_issue_url {
+        Some(url) => format!(
+            "{}\n\nIssue: {url}\n\n{}",
+            alert.summary, alert.body_markdown
+        ),
+        None => format!("{}\n\n{}", alert.summary, alert.body_markdown),
+    };
+    let mut payload = serde_json::json!({
+        "from": config.email_from,
+        "to": [to_email],
+        "subject": alert.title,
+        "html": html,
+        "text": plain,
+    });
+    if let Some(reply_to) = config.email_reply_to.as_deref() {
+        payload["reply_to"] = serde_json::Value::String(reply_to.to_owned());
+    }
+    let resp = client
+        .post(RESEND_API_URL)
+        .bearer_auth(api_key)
+        .header(
+            "Idempotency-Key",
+            resend_idempotency_key(&alert.fingerprint),
+        )
+        .json(&payload)
+        .send()
+        .map_err(|_| AlertError::Transport("resend request failed"))?;
+    let status = resp.status().as_u16();
+    if !resp.status().is_success() {
+        return Err(AlertError::UpstreamStatus {
+            provider: "resend",
+            status,
+        });
+    }
+    let receipt: ResendReceipt = resp
+        .json()
+        .map_err(|_| AlertError::InvalidResponse("resend receipt missing id"))?;
+    if receipt.id.trim().is_empty() {
+        return Err(AlertError::InvalidResponse("resend receipt id empty"));
+    }
+    Ok(Some(receipt.id))
 }
 
 fn find_open_github_issue_by_fingerprint(

@@ -1,4 +1,4 @@
-import { Ban, Send } from "lucide-react";
+import { Ban, Send } from "../icons";
 import { motion } from "motion/react";
 import { useId, type Ref } from "react";
 import { controlMotion } from "../control-motion";

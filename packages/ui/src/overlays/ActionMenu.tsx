@@ -1,5 +1,6 @@
 import { Fragment, useRef, type ReactElement, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import { NotificationDot } from "../feedback/NotificationDot";
 import { OverlayFrame, pointer } from "./OverlayFrame";
 import * as s from "./overlays.css";
 export interface MenuCommand {
@@ -11,15 +12,20 @@ export interface MenuCommand {
   disabled?: boolean;
   current?: boolean;
   dividerBefore?: boolean;
+  /** Renders a luminous gold notification dot on this menu item. */
+  hasNotification?: boolean;
 }
 export interface ActionMenuProps {
   label: string;
   trigger: ReactElement;
   commands: readonly MenuCommand[];
   onCommand: (id: string) => void;
+  disabled?: boolean;
   defaultOpen?: boolean;
   className?: string;
   alignOffset?: number;
+  /** Optional portal container (e.g. inside a native <dialog> top layer). */
+  portalContainer?: HTMLElement | null;
 }
 /** The caller supplies commands for this context and owns their effects and confirmations. */
 export function ActionMenu({
@@ -27,15 +33,19 @@ export function ActionMenu({
   trigger,
   commands,
   onCommand,
+  disabled = false,
   defaultOpen = false,
   className = "",
   alignOffset = 0,
+  portalContainer,
 }: ActionMenuProps) {
   const marker = useRef<SVGSVGElement>(null);
   return (
     <Menu.Root defaultOpen={defaultOpen} modal={false}>
-      <Menu.Trigger asChild>{trigger}</Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Trigger asChild disabled={disabled}>
+        {trigger}
+      </Menu.Trigger>
+      <Menu.Portal container={portalContainer ?? undefined}>
         <Menu.Content
           aria-label={label}
           align="end"
@@ -84,6 +94,9 @@ export function ActionMenu({
                         <small className={s.detail}>{command.detail}</small>
                       )}
                     </span>
+                    {command.hasNotification && (
+                      <NotificationDot size="sm" className={s.menuDot} />
+                    )}
                   </button>
                 </Menu.Item>
               </Fragment>

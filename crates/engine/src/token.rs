@@ -242,6 +242,7 @@ pub enum TokenSubtype {
     Enchantment(crate::program::EnchantmentSubtype),
     Creature(CreatureTypeId),
     Land(LandType),
+    Supplemental(crate::program::SupplementalSubtype),
 }
 /// A specified proper name is never inferred from its spelling or suffix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,6 +255,8 @@ pub enum TokenName {
 pub struct TokenDefinition {
     program: Program,
     name: TokenName,
+    use_source_chosen_color: bool,
+    use_source_chosen_creature_type: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Template admission or materialization failure, before any token is inserted.
@@ -277,9 +280,36 @@ impl TokenDefinition {
         name: TokenName,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Self, TokenDefinitionError> {
-        let value = Self { program, name };
+        let value = Self {
+            program,
+            name,
+            use_source_chosen_color: false,
+            use_source_chosen_creature_type: false,
+        };
         value.validate(vocabulary)?;
         Ok(value)
+    }
+    /// Inherit the color chosen as the creating source entered the battlefield.
+    #[must_use]
+    pub fn with_source_chosen_color(mut self, value: bool) -> Self {
+        self.use_source_chosen_color = value;
+        self
+    }
+    /// Inherit the creature type chosen as the creating source entered the battlefield.
+    #[must_use]
+    pub fn with_source_chosen_creature_type(mut self, value: bool) -> Self {
+        self.use_source_chosen_creature_type = value;
+        self
+    }
+    /// Whether this token inherits the creating source's chosen entry color.
+    #[must_use]
+    pub const fn uses_source_chosen_color(&self) -> bool {
+        self.use_source_chosen_color
+    }
+    /// Whether this token inherits the creating source's chosen entry creature type.
+    #[must_use]
+    pub const fn uses_source_chosen_creature_type(&self) -> bool {
+        self.use_source_chosen_creature_type
     }
     /// The immutable nameless template, before the creation-time name is applied.
     pub fn program(&self) -> &Program {
@@ -345,6 +375,13 @@ impl TokenDefinition {
                         .copied()
                         .map(TokenSubtype::Land),
                 )
+                .chain(
+                    self.program
+                        .supplemental_subtypes
+                        .iter()
+                        .copied()
+                        .map(TokenSubtype::Supplemental),
+                )
                 .collect();
             if supplied != expected {
                 return Err(TokenDefinitionError::SubtypeCoverage);
@@ -361,11 +398,52 @@ impl TokenDefinition {
         &self,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Program, TokenDefinitionError> {
+        self.materialize_with_source_choices(vocabulary, None, None)
+    }
+    /// Produce one independently owned baseline with its final singular name, applying any
+    /// runtime-chosen color or creature type inherited from the creating source.
+    ///
+    /// # Errors
+    /// Rejects a foreign vocabulary or invalid template; invalid generated name
+    /// representation is returned as `Name` rather than silently substituted.
+    pub fn materialize_with_source_choices(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+        chosen_color: Option<crate::characteristics::Color>,
+        chosen_creature_type: Option<CreatureTypeId>,
+    ) -> Result<Program, TokenDefinitionError> {
         self.validate(vocabulary)?;
+        let mut program = self.program.clone();
+        if self.use_source_chosen_color
+            && let Some(color) = chosen_color
+        {
+            program
+                .effect_defined_colors
+                .get_or_insert_default()
+                .insert(color);
+        }
+        let extra_ct = if self.use_source_chosen_creature_type {
+            chosen_creature_type
+        } else {
+            None
+        };
+        if let Some(ct) = extra_ct {
+            if vocabulary.label(ct).is_none() {
+                return Err(TokenDefinitionError::ForeignCreatureType);
+            }
+            program.creature_subtypes.insert(ct);
+        }
         let name = match &self.name {
             TokenName::Specified(name) => name.clone(),
             TokenName::Default { ordered_subtypes } => {
-                let mut words = ordered_subtypes
+                let mut subtypes = ordered_subtypes.clone();
+                if let Some(ct) = extra_ct {
+                    let word = TokenSubtype::Creature(ct);
+                    if !subtypes.contains(&word) {
+                        subtypes.push(word);
+                    }
+                }
+                let mut words = subtypes
                     .iter()
                     .map(|word| match word {
                         TokenSubtype::Creature(value) => vocabulary
@@ -374,13 +452,13 @@ impl TokenDefinition {
                         TokenSubtype::Land(value) => Ok(value.rules_label()),
                         TokenSubtype::Artifact(value) => Ok(value.wire_label()),
                         TokenSubtype::Enchantment(value) => Ok(value.wire_label()),
+                        TokenSubtype::Supplemental(value) => Ok(value.wire_label()),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 words.push("Token");
                 EnglishCardName::new(words.join(" ")).map_err(TokenDefinitionError::Name)?
             }
         };
-        let mut program = self.program.clone();
         program.names = ObjectNames::single(name);
         Ok(program)
     }

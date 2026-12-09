@@ -1532,6 +1532,8 @@ async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
         config: Arc::new(config("http://127.0.0.1:1/")),
         permits: Arc::new(Semaphore::new(1)),
         stream_permits: Arc::new(Semaphore::new(1)),
+        account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
+        chat_limiter: TableChatLimiter::new(),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();

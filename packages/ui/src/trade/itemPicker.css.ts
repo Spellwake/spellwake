@@ -1,145 +1,129 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import * as picker from "../inventory/picker.css";
-import * as nav from "../navigation/navigation.css";
 import * as controls from "../controls.css";
-import { feedbackTransition, standardMotion } from "../control-motion";
+import { controlTokens as t } from "../controls.css";
 
+const serif = '"Lora", Georgia, serif';
+const sans = t.font.face;
 const shortLandscape = "(max-height: 480px) and (min-width: 659px)";
+
 export const dialog = style({
   boxSizing: "border-box",
-  width: "min(658px, 100vw)",
-  height: "min(706px, 100dvh)",
+  width: "min(600px, 100vw)",
+  height: "min(660px, 100dvh)",
   maxWidth: "100vw",
   maxHeight: "100dvh",
   padding: 0,
   margin: "auto",
   border: 0,
   background: "transparent",
-  color: "#ede9dc",
+  color: t.color.ink,
   "@media": {
-    [shortLandscape]: { width: "min(726px,100vw)" },
+    [shortLandscape]: { width: "min(680px, 100vw)" },
   },
   overflow: "auto",
   overscrollBehavior: "contain",
   selectors: {
     "&::backdrop": {
-      background: "#03060ac9",
+      background: "rgba(5, 8, 13, 0.62)",
+      backdropFilter: "blur(6px)",
       overflow: "hidden",
       overscrollBehavior: "contain",
     },
   },
 });
+
 export const frame = style({
   height: "100%",
   minHeight: 290,
   boxSizing: "border-box",
   display: "grid",
-  gridTemplateRows: "76px minmax(0,1fr)",
-  border: "2px solid #afa68f",
-  borderRadius: 20,
-  padding: "0 clamp(12px,4.2vw,27px)",
-  background: "linear-gradient(160deg,#15191b,#0b1012 26%,#090e10)",
-  font: '24px/1.15 Baskerville,"Times New Roman",serif',
+  gridTemplateRows: "64px minmax(0, 1fr)",
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: 16,
+  padding: "0 20px",
+  background: "rgba(12, 16, 24, 0.72)",
+  backdropFilter: "blur(24px) saturate(170%)",
+  WebkitBackdropFilter: "blur(24px) saturate(170%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 244, 214, 0.16), 0 24px 64px rgba(0, 0, 0, 0.6)",
+  font: `400 14px/1.3 ${sans}`,
 });
+
 export const header = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  padding: "0 0 3px 13px",
+  padding: "0 4px",
 });
+
 globalStyle(`${header} h2`, {
   margin: 0,
   outline: "none",
-  font: '42px/1.1 Baskerville,"Times New Roman",serif',
-  color: "#f4f1e7",
+  font: `500 22px/1.15 ${serif}`,
+  color: t.color.ink,
 });
+
 export const close = style({
   selectors: {
     "&&": {
-      width: 36,
+      width: 34,
       minWidth: 0,
-      height: 36,
+      height: 34,
       padding: 0,
       justifyContent: "center",
-      border: "none",
+      borderRadius: 8,
+      border: `1px solid transparent`,
       background: "transparent",
       boxShadow: "none",
-      color: "#f5f0e6",
+      color: t.color.muted,
+    },
+    "&&:hover": {
+      color: t.color.ink,
+      borderColor: t.color.edge,
+      background: "rgba(255, 244, 214, 0.06)",
     },
   },
 });
-globalStyle(`${frame} ${nav.tabRoot}`, {
-  display: "grid",
-  minHeight: 0,
-  gridTemplateRows: "auto minmax(0,1fr)",
-  WebkitTextStroke: "0",
-  font: "24px/1.15 Baskerville,serif",
-});
-globalStyle(`${frame} ${nav.viewport}`, { marginInline: 11, paddingBottom: 0 });
-globalStyle(`${frame} ${nav.strip}`, {
-  gap: 13,
-  border: 0,
-  alignItems: "center",
-});
-globalStyle(`${frame} ${nav.strip}::after`, {
-  content: '""',
-  height: 1,
-  alignSelf: "end",
-  marginBottom: 4,
-  background: "#5e5e56",
-  flex: 1,
-});
-globalStyle(`${frame} ${nav.trigger}`, {
-  minWidth: 0,
-  width: "min(143px,25vw)",
-  height: 42,
-  padding: "0 8px",
-  borderRadius: 10,
-  border: "1px solid #867a68",
-  color: "#eee7d9",
-  font: "23px/1.1 Baskerville,serif",
-  background: "linear-gradient(#171b1c,#0b1113)",
-});
-globalStyle(`${frame} ${nav.trigger}[aria-selected=true]`, {
-  color: "#fff6dd",
-  borderColor: "#d0bfa1",
-  background: "linear-gradient(125deg,#4b4336,#352f27)",
-});
-globalStyle(`${frame} ${nav.underline}`, { display: "none" });
+
 globalStyle(`${frame} [role=tabpanel][data-state=active]`, {
   display: "grid",
   minHeight: 0,
   margin: 0,
-  padding: "17px 0 0",
-  gridTemplateRows: "auto minmax(0,1fr) 58px",
-  rowGap: 16,
+  padding: "14px 0 0",
+  gridTemplateRows: "auto minmax(0, 1fr) 48px",
+  rowGap: 12,
 });
-export const search = style({ marginInline: 11 });
+
+export const search = style({ marginInline: 0 });
+
 globalStyle(`${search} ${controls.frame}`, {
-  height: 43,
+  height: 40,
   minHeight: 0,
-  border: "1px solid #867a68",
-  borderRadius: 22,
-  paddingInline: 22,
-  gap: 19,
-  background: "#0c1113",
-  boxShadow: "inset 0 1px 3px #0009",
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: 10,
+  paddingInline: 14,
+  gap: 10,
+  background: "rgba(10, 14, 20, 0.56)",
 });
-globalStyle(`${search} input`, { font: "italic 22px/1.15 Baskerville,serif" });
+
+globalStyle(`${search} input`, { font: `400 14px/1.2 ${sans}` });
+
 export const list = style({
   minHeight: 0,
   overflowY: "auto",
   overscrollBehaviorY: "contain",
   scrollbarWidth: "thin",
-  scrollbarColor: "#c9b293 #232626",
+  scrollbarColor: "rgba(215, 183, 124, 0.45) transparent",
   alignSelf: "start",
   maxHeight: "100%",
   boxSizing: "border-box",
-  border: "1px solid #595952",
-  borderRadius: 10,
-  paddingBlock: 3,
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: 12,
+  paddingBlock: 4,
   selectors: { "&[data-empty]": { alignSelf: "stretch", border: 0 } },
 });
+
 export const empty = style({
   selectors: { "&:empty": { height: 0, overflow: "hidden" } },
   height: "100%",
@@ -147,68 +131,33 @@ export const empty = style({
   placeItems: "center",
   padding: 0,
   margin: 0,
-  font: "italic 25px/1.2 Baskerville,serif",
-  color: "#e5dcca",
-});
-export const total = style({
-  marginInline: 11,
-  padding: "10px 7px 0",
-  borderTop: "1px solid #b9b3a6",
-  selectors: { "&:empty": { borderTop: 0 } },
-  color: "#ede7d7",
-  font: "italic 23px/1.25 Baskerville,serif",
-});
-globalStyle(`${frame} ${nav.trigger}`, {
-  "@media": {
-    [standardMotion]: {
-      transition: `background-color ${feedbackTransition},color ${feedbackTransition}`,
-    },
-  },
+  font: `400 14px/1.4 ${sans}`,
+  color: t.color.muted,
 });
 
-globalStyle(`${search} input::placeholder`, { color: "#e0cfaf", opacity: 1 });
+export const total = style({
+  marginInline: 0,
+  padding: "10px 4px 0",
+  borderTop: "1px solid rgba(255, 244, 214, 0.12)",
+  selectors: { "&:empty": { borderTop: 0 } },
+  color: t.color.muted,
+  font: `500 13.5px/1.25 ${sans}`,
+});
+
+globalStyle(`${search} input::placeholder`, {
+  color: t.color.hint,
+  opacity: 1,
+});
 globalStyle(`${list} ${picker.picker}[data-mode=add]`, {
   border: 0,
   borderRadius: 0,
 });
-globalStyle(
-  `${list}[data-kind=card] ${picker.picker}[data-mode=add] ${picker.row}`,
-  { minHeight: 71, paddingBlock: 4 },
-);
-globalStyle(
-  `${list}[data-kind=pack] ${picker.picker}[data-mode=add] ${picker.row}`,
-  { minHeight: 97 },
-);
-globalStyle(`${list} ${picker.picker}[data-mode=add] ${picker.detail}`, {
-  fontSize: 18,
-  color: "#ebe1cc",
-});
-
-globalStyle(`${frame} ${nav.viewport}, ${frame} ${search}`, {
-  "@media": { [shortLandscape]: { marginInline: 3 } },
-});
-globalStyle(`${frame} ${nav.strip}::after`, {
-  "@media": { [shortLandscape]: { display: "none" } },
-});
-globalStyle(`${frame} ${nav.trigger}`, {
-  "@media": { [shortLandscape]: { width: 151, height: 46, fontSize: 26 } },
-});
-globalStyle(`${search} ${controls.frame}`, {
-  "@media": {
-    [shortLandscape]: { height: 50, borderRadius: 13, borderColor: "#b9b09b" },
-  },
-});
-globalStyle(`${search} input`, {
-  "@media": { [shortLandscape]: { font: "italic 26px/1.15 Georgia,serif" } },
-});
-
 globalStyle(`${frame} [role=tabpanel]:has(${list}[data-kind=coin])`, {
-  gridTemplateRows: "minmax(0,1fr) 58px",
+  gridTemplateRows: "minmax(0, 1fr) 48px",
 });
-// Close, the category tabs and the search field never drop below a fingertip on touch screens.
 globalStyle(`${close}${close}`, {
   "@media": { "(pointer: coarse)": { width: "44PX", height: "44PX" } },
 });
-globalStyle(`${frame} ${nav.trigger}, ${search} ${controls.frame}`, {
+globalStyle(`${search} ${controls.frame}`, {
   "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });

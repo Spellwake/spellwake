@@ -33,6 +33,9 @@ pub(super) struct RulesSnapshot {
     step: Option<crate::turn::Step>,
     turn: Option<TurnScheduler>,
     previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
+    range_of_influence: Option<u8>,
+    teams: BTreeMap<SeatId, crate::variants::TeamId>,
+    active_planes: Vec<ObjectId>,
 }
 impl RulesSnapshot {
     pub(super) fn view(&self) -> RulesView<'_> {
@@ -46,6 +49,7 @@ impl RulesSnapshot {
     ) -> Result<RulesView<'a>, EffectError> {
         let evaluated = Arc::new(evaluate(CharacteristicWorld {
             active_player: self.window.active_player(),
+            active_planes: &self.active_planes,
             participants: self.window.participants(),
             life: Some(&self.life),
             entry_creature_types: &self.entry_creature_types,
@@ -79,6 +83,8 @@ impl RulesSnapshot {
             step: self.step,
             turn: self.turn.as_ref(),
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: &self.teams,
         }
     }
 }
@@ -121,7 +127,6 @@ impl EffectWindow {
         before: &RulesSnapshot,
     ) -> Option<RulesOccurrence> {
         use crate::occurrence::TriggerRelated;
-        let departed = self.departed_saga_sources.as_ref()?;
         let binding = self.execution_bindings(entry)?.trigger.as_ref()?;
         let [cause] = binding.causes.members() else {
             return None;
@@ -133,7 +138,7 @@ impl EffectWindow {
         let source = if before.evaluated.get(saga).is_some() {
             before.view().saga_source(saga)?
         } else {
-            departed.get(&saga)?.clone()
+            self.departed_saga_sources.as_ref()?.get(&saga)?.clone()
         };
         (number == source.final_chapter).then_some(RulesOccurrence::FinalSagaChapterCompleted {
             saga,
@@ -178,8 +183,20 @@ impl EffectWindow {
             && self
                 .stack_copiable_spell_subtypes(entry.id())
                 .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Adventure));
-        let destination = if rebound_source.is_some() || adventure {
+        let omen = completion == crate::occurrence::EntryCompletion::Resolved
+            && destination == Some(ObjectDestination::Graveyard)
+            && self
+                .stack_copiable_spell_subtypes(entry.id())
+                .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Omen));
+        let vengeance = completion == crate::occurrence::EntryCompletion::Resolved
+            && destination == Some(ObjectDestination::Graveyard)
+            && self
+                .stack_copiable_spell_subtypes(entry.id())
+                .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Vengeance));
+        let destination = if rebound_source.is_some() || adventure || vengeance {
             Some(ObjectDestination::Exile)
+        } else if omen {
+            Some(ObjectDestination::LibraryTop)
         } else {
             destination
         };
@@ -193,6 +210,14 @@ impl EffectWindow {
                 .finish_unresolved_with_exit(self.window.revision(), entry.id(), destination)?,
         };
         self.window = window;
+        let finished_id = entry.id();
+        self.resolution_player_controls
+            .retain(|(eid, _, _)| *eid != finished_id);
+        if completion != crate::occurrence::EntryCompletion::Resolved {
+            self.characteristics
+                .pending_turn_face_up_before_events
+                .remove(&finished_id);
+        }
         let mut movement = match &exit {
             Some(crate::stack_window::StackExit::Object(movement)) => Some(movement.clone()),
             _ => None,
@@ -204,6 +229,19 @@ impl EffectWindow {
         {
             self.adventured
                 .insert((moved.after.id(), entry.controller()));
+        }
+        if omen
+            && let Some(moved) = movement.as_ref()
+            && let ObjectZone::Library(owner) = moved.after.zone()
+            && moved.after.card_id().is_some()
+        {
+            self.pending_post_resolution_shuffles.push_back((
+                owner,
+                EventCause::ResolutionCompleted {
+                    entry: entry.id(),
+                    completion,
+                },
+            ));
         }
         if let (Some(source), Some(moved)) = (rebound_source, movement.as_ref())
             && moved.after.zone() == ObjectZone::Exile
@@ -226,6 +264,7 @@ impl EffectWindow {
                 match half {
                     crate::program::SplitHalf::Left => doors.left = true,
                     crate::program::SplitHalf::Right => doors.right = true,
+                    crate::program::SplitHalf::Extra(_) => {}
                 }
                 let fully_unlocked = doors.fully_unlocked();
                 entry_door_unlocked = Some((
@@ -238,6 +277,7 @@ impl EffectWindow {
             self.stage_resolution_entry_choice(movement.before.id(), movement.after.id())?;
             self.characteristics
                 .register_battlefield_entry(movement.after.id())?;
+            self.apply_battlefield_entry_replacements(&[movement.after.id()])?;
             if self
                 .characteristics
                 .bestowed_spells
@@ -260,6 +300,24 @@ impl EffectWindow {
                     .paid_alternative_objects
                     .insert(movement.after.id());
             }
+            if let Some(emerge_pt) = self
+                .characteristics
+                .emerge_sacrificed_pt
+                .remove(&movement.before.id())
+            {
+                self.characteristics
+                    .emerge_sacrificed_pt
+                    .insert(movement.after.id(), emerge_pt);
+            }
+            if let Some(escape_kws) = self
+                .characteristics
+                .escape_exiled_creature_keywords
+                .remove(&movement.before.id())
+            {
+                self.characteristics
+                    .escape_exiled_creature_keywords
+                    .insert(movement.after.id(), escape_kws);
+            }
             let mut summary = entry.cast_summary().clone();
             if summary.chosen_x.is_none() {
                 summary.chosen_x = entry.chosen_x().cloned();
@@ -267,6 +325,21 @@ impl EffectWindow {
             self.characteristics
                 .cast_summaries
                 .insert(movement.after.id(), summary);
+            let convoked_key = crate::toolbox::StateTrackKey::Object(
+                movement.before.id(),
+                "convoked_count".to_owned(),
+            );
+            if let Some(val) = self.state_tracks.clear(&convoked_key) {
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(
+                        movement.after.id(),
+                        "convoked_count".to_owned(),
+                    ),
+                    val,
+                );
+            }
+            self.characteristics
+                .transfer_object_state_track_ints(movement.before.id(), movement.after.id());
             if entry.paid_conditional_cost()
                 && self.copiable_program(movement.after.id()).is_some_and(|p| {
                     matches!(
@@ -280,12 +353,24 @@ impl EffectWindow {
             {
                 self.characteristics.evoked.insert(movement.after.id());
             }
-            if entry.paid_conditional_cost()
-                && let Some(crate::program::ConditionalCastCost::EndStep { kind, .. }) = self
+            let granted_dash_entry = self.granted_dash_entries.remove(&entry.id());
+            let granted_blitz_entry = self.granted_blitz_entries.remove(&entry.id());
+            if let Some(kind) = if granted_dash_entry {
+                Some(crate::program::EndStepCast::Dash)
+            } else if granted_blitz_entry {
+                Some(crate::program::EndStepCast::Blitz)
+            } else if entry.paid_conditional_cost()
+                && let Some(
+                    crate::program::ConditionalCastCost::EndStep { kind, .. }
+                    | crate::program::ConditionalCastCost::EndStepExtra { kind, .. },
+                ) = self
                     .copiable_program(movement.after.id())
                     .and_then(|p| p.conditional_cost.as_ref())
             {
-                let kind = *kind;
+                Some(*kind)
+            } else {
+                None
+            } {
                 let spell = before
                     .view()
                     .appearance(movement.before.id())
@@ -349,7 +434,7 @@ impl EffectWindow {
                     .and_then(|p| p.permanent())
                     .and_then(|p| p.entry_tap);
                 match printed_entry_tap {
-                    None => match self.entry_choices.get(&movement.after.id()).copied() {
+                    None => match self.entry_choices.get(&movement.after.id()).cloned() {
                         Some(crate::land::EntryChoice::OptionIndex(0)) => {
                             extra.plus_one =
                                 extra.plus_one.plus(&RulesInteger::from_usize(riot_count));
@@ -441,9 +526,34 @@ impl EffectWindow {
             if added.valid_placement() {
                 entry_counters = Some((movement.before.id(), movement.after.id(), added));
             }
+            if let Some(exiled_ids) = self.independent_exile_links.remove(&(
+                movement.before.id(),
+                crate::program::LinkedExileGroup::SourceLinked,
+            )) {
+                let linked = self
+                    .independent_exile_links
+                    .entry((
+                        movement.after.id(),
+                        crate::program::LinkedExileGroup::SourceLinked,
+                    ))
+                    .or_default();
+                linked.extend(exiled_ids);
+            }
+            if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+                && let Some((exiled_id, _)) = payload.exiled_cost_creature
+            {
+                self.independent_exile_links
+                    .entry((
+                        movement.after.id(),
+                        crate::program::LinkedExileGroup::SourceLinked,
+                    ))
+                    .or_default()
+                    .insert(exiled_id);
+            }
             if let Some(host) = self.resolution_aura_choices.remove(&movement.before.id()) {
                 self.characteristics
                     .attach(movement.after.id(), host, true)?;
+                self.queue_as_becomes_attached_choices_now(movement.after.id());
             } else if let [bound] = entry.targets().targets()
                 && matches!(
                     self.attachment_kind(movement.after.id()),
@@ -452,24 +562,14 @@ impl EffectWindow {
             {
                 self.characteristics
                     .attach(movement.after.id(), bound.choice().target, true)?;
+                self.queue_as_becomes_attached_choices_now(movement.after.id());
             }
-        }
-        if completion == crate::occurrence::EntryCompletion::Resolved
-            && let StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } =
-                entry.kind()
-        {
-            let count = self
-                .characteristics
-                .ability_resolutions_by_source_this_turn
-                .entry(source.id())
-                .or_insert(0);
-            *count = count.saturating_add(1);
         }
         let reason = if matches!(destination, Some(ObjectDestination::Battlefield { .. })) {
             ZoneReason::PermanentResolution
         } else if completion == crate::occurrence::EntryCompletion::AllTargetsIllegal {
             ZoneReason::AllTargetsIllegalExit
-        } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve)
+        } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve || payload.exile_if_graveyard)
         {
             if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
                 && let Some(link_source) = payload.exile_on_resolve_link
@@ -625,12 +725,28 @@ impl EffectWindow {
             .get(source)
             .and_then(|p| p.mana_output(ability));
         let tap_mana = !triggered
+            && !matches!(
+                ability,
+                crate::mana::ManaAbilityRef::PayLifeRule(_)
+                    | crate::mana::ManaAbilityRef::Emblem(_, _)
+            )
             && sacrificed_source
                 .as_ref()
                 .is_none_or(|source| source.tapped)
             && !output
                 .as_deref()
                 .is_some_and(crate::mana::ManaOutput::skips_source_tap);
+        let produced = if self.retained_mana.is_some() {
+            produced
+        } else {
+            self.apply_mana_production_replacements(
+                &before.evaluated,
+                source,
+                controller,
+                tap_mana,
+                produced,
+            )
+        };
         let was_artifact = sacrificed_source
             .as_ref()
             .map(|source| source.was_artifact)
@@ -655,42 +771,50 @@ impl EffectWindow {
                 .ok_or(EffectError::InconsistentProgram)?;
             self.record_mana_lots(appearance, recipient, &produced, effect)?;
         }
-        let was_snow = sacrificed_source
+        let source_traits = sacrificed_source
             .as_ref()
-            .map(|source| source.was_snow)
-            .unwrap_or_else(|| {
-                before.evaluated.get(source).is_some_and(|object| {
-                    object
-                        .current_supertypes
-                        .contains(&crate::program::Supertype::Snow)
-                })
-            });
-        let was_treasure = sacrificed_source
-            .as_ref()
-            .map(|source| source.was_treasure)
-            .unwrap_or_else(|| {
-                before.evaluated.get(source).is_some_and(|object| {
-                    object
-                        .current_artifact_subtypes
-                        .contains(&crate::program::ArtifactSubtype::Treasure)
-                })
-            });
-        let was_creature = sacrificed_source
-            .as_ref()
-            .map(|source| source.was_creature)
+            .map(|source| source.source_traits.clone())
             .unwrap_or_else(|| {
                 before
                     .evaluated
                     .get(source)
-                    .is_some_and(|object| object.is_creature())
+                    .map(super::mana_provenance::mana_source_traits_for_evaluated)
+                    .unwrap_or_default()
             });
-        self.record_mana_source_traits(recipient, &produced, was_snow, was_treasure, was_creature);
+        self.record_mana_source_traits(recipient, source, &produced, &source_traits);
+        let all_players_add = self.has_all_players_add_mana(&before.evaluated);
         let production = self.credit_mana(
             source,
             ability,
             (controller, recipient),
-            produced,
-            restriction,
+            produced.clone(),
+            restriction.clone(),
+        );
+        if all_players_add {
+            let other_seats: Vec<SeatId> = self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&s| s != recipient)
+                .collect();
+            for other in other_seats {
+                let _ = self.credit_mana(
+                    source,
+                    ability,
+                    (controller, other),
+                    produced.clone(),
+                    restriction.clone(),
+                );
+            }
+        }
+        let total_mana_produced = production
+            .produced
+            .values()
+            .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Object(source, "last_mana_produced".to_owned()),
+            crate::toolbox::StateTrackValue::Int(total_mana_produced),
         );
         let record_artifact_tap = tap_mana && was_artifact && self.track_artifact_tapped_for_mana;
         let record_perm_tap = tap_mana && self.track_artifact_tapped_for_mana;
@@ -720,6 +844,7 @@ impl EffectWindow {
                         source,
                         actor: controller,
                         appearance: Box::new(appearance),
+                        produced_types: production.produced.keys().copied().collect(),
                     });
                 }
                 Ok(values)
@@ -727,7 +852,17 @@ impl EffectWindow {
         )?;
         // Triggered mana abilities resolve immediately after the land ability,
         // without using the stack. Capture each surviving instance at this cut.
-        if tap_mana {
+        let was_land_ability = !triggered
+            && (sacrificed_source
+                .as_ref()
+                .map(|source| source.was_land)
+                .unwrap_or_else(|| {
+                    before.evaluated.get(source).is_some_and(|object| {
+                        object.zone == ObjectZone::Battlefield
+                            && object.has_type(crate::program::CardType::Land)
+                    })
+                }));
+        if tap_mana || was_land_ability {
             let current = self.evaluated_characteristics()?;
             let was_land = sacrificed_source
                 .as_ref()
@@ -763,9 +898,21 @@ impl EffectWindow {
                     let crate::mana::ManaOutput::Triggered(rule) = &mana.output else {
                         continue;
                     };
+                    if !tap_mana
+                        && !matches!(
+                            rule,
+                            crate::mana::TriggeredManaRule::LandTappedChosenColor { .. }
+                        )
+                    {
+                        continue;
+                    }
                     let allow_any_controller = matches!(
                         rule,
                         crate::mana::TriggeredManaRule::ImprintedLandTappedSameType
+                            | crate::mana::TriggeredManaRule::LandTappedBonus {
+                                controller_only: false,
+                                ..
+                            }
                             | crate::mana::TriggeredManaRule::LandTappedChosenColor {
                                 controller_only: false
                             }
@@ -861,8 +1008,38 @@ impl EffectWindow {
                                 .filter(|kind| *kind != ManaType::Colourless)
                                 .collect()
                         }
-                        crate::mana::TriggeredManaRule::LandTappedSameType if was_land => {
-                            production.produced.keys().copied().collect()
+                        crate::mana::TriggeredManaRule::LandTappedBonus {
+                            land_subtype,
+                            bonus,
+                            ..
+                        } if was_land
+                            && land_subtype.is_none_or(|sub| {
+                                current
+                                    .get(source)
+                                    .or_else(|| before.evaluated.get(source))
+                                    .is_some_and(|land| land.current_land_subtypes.contains(&sub))
+                            }) =>
+                        {
+                            match bonus {
+                                Some(mt) => {
+                                    if !self.retained_mana.as_ref().is_some_and(|records| {
+                                        !records.iter().any(|record| {
+                                            record.source == object.object
+                                                && record.ability
+                                                    == crate::mana::ManaAbilityRef::Printed(mana.id)
+                                        })
+                                    }) {
+                                        immediate_triggered_mana.push((
+                                            object.object,
+                                            mana.id,
+                                            mana_controller,
+                                            BTreeMap::from([(*mt, 1.into())]),
+                                        ));
+                                    }
+                                    continue;
+                                }
+                                None => production.produced.keys().copied().collect(),
+                            }
                         }
                         crate::mana::TriggeredManaRule::LandTappedChosenColor { .. }
                             if was_land =>
@@ -875,7 +1052,21 @@ impl EffectWindow {
                             if !production.produced.contains_key(&chosen) {
                                 continue;
                             }
-                            BTreeSet::from([chosen])
+                            if !self.retained_mana.as_ref().is_some_and(|records| {
+                                !records.iter().any(|record| {
+                                    record.source == object.object
+                                        && record.ability
+                                            == crate::mana::ManaAbilityRef::Printed(mana.id)
+                                })
+                            }) {
+                                immediate_triggered_mana.push((
+                                    object.object,
+                                    mana.id,
+                                    mana_controller,
+                                    BTreeMap::from([(chosen, 1.into())]),
+                                ));
+                            }
+                            continue;
                         }
                         crate::mana::TriggeredManaRule::PermanentTappedForColorless
                             if production.produced.contains_key(&ManaType::Colourless) =>
@@ -940,16 +1131,15 @@ impl EffectWindow {
             &payment.restricted_mana,
             Some(&payment.from_lots),
         )?;
-        let (spent_snow, spent_treasure, spent_creature) =
+        let (spent_traits, spent_sources) =
             self.consume_mana_source_traits(payment.payer, &payment.spend);
+        self.window.record_cast_mana_summary(
+            payment.source,
+            &payment.spend,
+            spent_traits,
+            spent_sources,
+        )?;
         if casting {
-            self.window.record_cast_mana_summary(
-                payment.source,
-                &payment.spend,
-                spent_snow,
-                spent_treasure,
-                spent_creature,
-            )?;
             self.floating_mana.remember_cast(payment.source, spent);
         }
         self.debit_mana(payment.payer, &payment.spend);
@@ -985,6 +1175,18 @@ impl EffectWindow {
     pub(super) fn draw_at_cuts(
         &mut self,
         player: SeatId,
+        amount: RulesInteger,
+        origin: DrawOrigin,
+        append: &mut RulesJournal,
+    ) -> Result<DrawJournal, EffectError> {
+        self.draw_at_cuts_from_library(player, player, amount, origin, append)
+    }
+
+    /// Draw inside the enclosing tentative call from `library_owner`'s library into `player`'s hand.
+    pub(super) fn draw_at_cuts_from_library(
+        &mut self,
+        player: SeatId,
+        library_owner: SeatId,
         amount: RulesInteger,
         origin: DrawOrigin,
         append: &mut RulesJournal,
@@ -1093,11 +1295,62 @@ impl EffectWindow {
                         }
                         crate::characteristics::StaticContinuousAbility::EventReplacement {
                             id,
-                            event: crate::characteristics::ReplaceableEvent::Draw { player: rel },
+                            event:
+                                event @ (crate::characteristics::ReplaceableEvent::Draw { .. }
+                                | crate::characteristics::ReplaceableEvent::DrawFiltered {
+                                    ..
+                                }),
                             condition,
                             action,
                         } => {
+                            let rel = match event {
+                                crate::characteristics::ReplaceableEvent::Draw { player: rel } => {
+                                    rel
+                                }
+                                crate::characteristics::ReplaceableEvent::DrawFiltered {
+                                    player: rel,
+                                    except_first_in_draw_step,
+                                    only_first_each_turn,
+                                    only_on_opponent_turn,
+                                } => {
+                                    let draws_so_far = self
+                                        .cards_drawn_this_turn
+                                        .get(&player)
+                                        .cloned()
+                                        .unwrap_or_else(|| 0.into());
+                                    let is_first = !draws_so_far.is_positive();
+                                    let is_first_draw_step_now = self.current_step
+                                        == Some(crate::turn::Step::Draw)
+                                        && is_first
+                                        && self.window.active_player() == player;
+                                    if *except_first_in_draw_step && *only_first_each_turn {
+                                        let extra_so_far = self
+                                            .extra_draws_this_turn
+                                            .get(&player)
+                                            .cloned()
+                                            .unwrap_or_else(|| 0.into());
+                                        let is_first_extra = !extra_so_far.is_positive();
+                                        if !is_first_extra
+                                            || (is_first_draw_step_now && amount <= 1.into())
+                                            || (*only_on_opponent_turn
+                                                && !opponents
+                                                    .contains(&self.window.active_player()))
+                                        {
+                                            continue;
+                                        }
+                                    } else if (*except_first_in_draw_step && is_first_draw_step_now)
+                                        || (*only_first_each_turn && !is_first)
+                                        || (*only_on_opponent_turn
+                                            && !opponents.contains(&self.window.active_player()))
+                                    {
+                                        continue;
+                                    }
+                                    rel
+                                }
+                                _ => continue,
+                            };
                             let applies = match rel {
+                                crate::program::AffectedPlayers::BoundSlot(_) => false,
                                 crate::program::AffectedPlayers::One(
                                     crate::program::ResolvingPlayer::Controller,
                                 ) => player == perm_ctrl,
@@ -1105,8 +1358,20 @@ impl EffectWindow {
                                 | crate::program::AffectedPlayers::EachOtherPlayer => {
                                     opponents.contains(&perm_ctrl)
                                 }
+                                crate::program::AffectedPlayers::YourTeam => {
+                                    crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        perm_ctrl,
+                                        player,
+                                    )
+                                }
+                                crate::program::AffectedPlayers::StonedPlayers => {
+                                    self.is_player_stoned(player)
+                                }
                                 crate::program::AffectedPlayers::EachPlayer
-                                | crate::program::AffectedPlayers::One(_) => true,
+                                | crate::program::AffectedPlayers::One(_)
+                                | crate::program::AffectedPlayers::OpponentsOf(_)
+                                | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                             };
                             if !applies {
                                 continue;
@@ -1127,6 +1392,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let cond_ok = condition.as_deref().is_none_or(|cond| {
                                 self.eval_static_source_condition_at(
@@ -1160,6 +1426,33 @@ impl EffectWindow {
                                 crate::characteristics::StaticReplacementAction::Skip => {
                                     skip_draw = true;
                                 }
+                                crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
+                                | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
+                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
+                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        }
+                                | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
+                                | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
+                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
+                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                                     optional,
                                     body,
@@ -1190,12 +1483,58 @@ impl EffectWindow {
                 if let Some(ab) = self.active_temporary_static(active, &context.evaluated)
                     && let crate::characteristics::StaticContinuousAbility::EventReplacement {
                         id,
-                        event: crate::characteristics::ReplaceableEvent::Draw { player: rel },
+                        event:
+                            event @ (crate::characteristics::ReplaceableEvent::Draw { .. }
+                            | crate::characteristics::ReplaceableEvent::DrawFiltered { .. }),
                         condition,
                         action,
                     } = ab
                 {
+                    let rel = match event {
+                        crate::characteristics::ReplaceableEvent::Draw { player: rel } => rel,
+                        crate::characteristics::ReplaceableEvent::DrawFiltered {
+                            player: rel,
+                            except_first_in_draw_step,
+                            only_first_each_turn,
+                            only_on_opponent_turn,
+                        } => {
+                            let draws_so_far = self
+                                .cards_drawn_this_turn
+                                .get(&player)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into());
+                            let is_first = !draws_so_far.is_positive();
+                            let is_first_draw_step_now = self.current_step
+                                == Some(crate::turn::Step::Draw)
+                                && is_first
+                                && self.window.active_player() == player;
+                            if *except_first_in_draw_step && *only_first_each_turn {
+                                let extra_so_far = self
+                                    .extra_draws_this_turn
+                                    .get(&player)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into());
+                                let is_first_extra = !extra_so_far.is_positive();
+                                if !is_first_extra
+                                    || (is_first_draw_step_now && amount <= 1.into())
+                                    || (*only_on_opponent_turn
+                                        && !opponents.contains(&self.window.active_player()))
+                                {
+                                    continue;
+                                }
+                            } else if (*except_first_in_draw_step && is_first_draw_step_now)
+                                || (*only_first_each_turn && !is_first)
+                                || (*only_on_opponent_turn
+                                    && !opponents.contains(&self.window.active_player()))
+                            {
+                                continue;
+                            }
+                            rel
+                        }
+                        _ => continue,
+                    };
                     let applies = match rel {
+                        crate::program::AffectedPlayers::BoundSlot(_) => false,
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::Controller,
                         ) => player == active.controller,
@@ -1215,8 +1554,20 @@ impl EffectWindow {
                         | crate::program::AffectedPlayers::EachOtherPlayer => {
                             opponents.contains(&active.controller)
                         }
+                        crate::program::AffectedPlayers::YourTeam => {
+                            crate::variants::are_teammates(
+                                &self.seat_teams,
+                                active.controller,
+                                player,
+                            )
+                        }
+                        crate::program::AffectedPlayers::StonedPlayers => {
+                            self.is_player_stoned(player)
+                        }
                         crate::program::AffectedPlayers::EachPlayer
-                        | crate::program::AffectedPlayers::One(_) => true,
+                        | crate::program::AffectedPlayers::One(_)
+                        | crate::program::AffectedPlayers::OpponentsOf(_)
+                        | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                     };
                     if !applies {
                         continue;
@@ -1255,6 +1606,27 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::Skip => {
                             skip_draw = true;
                         }
+                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
+                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
+                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             optional,
                             body,
@@ -1275,6 +1647,16 @@ impl EffectWindow {
                                 ));
                             }
                         }
+                        crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
+                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        } => {}
                     }
                 }
             }
@@ -1338,6 +1720,17 @@ impl EffectWindow {
                             }
                         )
                     }) > 0
+                })
+                || self.window.participants().iter().any(|&controller| {
+                    context.evaluated.controlled_rules(controller, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                                ..
+                            }
+                        )
+                    }) > 0
                 });
             if capped {
                 if self.cards_drawn_this_turn.contains_key(&player) {
@@ -1348,12 +1741,39 @@ impl EffectWindow {
             }
         }
         let mut before_evaluated = context.evaluated.clone();
-        let mut batch =
-            context
-                .window
-                .begin_draw_batch(context.window.revision(), player, amount)?;
+        let mut batch = context.window.begin_draw_batch_from_library(
+            context.window.revision(),
+            player,
+            library_owner,
+            amount,
+        )?;
         loop {
-            match batch.next_draw()? {
+            let draw_from_anywhere = before_evaluated.controlled_rules(player, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::DrawFromAnywhereInLibrary,
+                        ..
+                    }
+                )
+            }) > 0;
+            let draw_from_bottom = before_evaluated.controlled_rules(player, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::DrawFromBottom,
+                        ..
+                    }
+                )
+            }) > 0;
+            let progress = if draw_from_anywhere
+                && let Some(chosen_card) = self.preferred_library_draw.remove(&player)
+            {
+                batch.next_draw_specific(chosen_card)?
+            } else {
+                batch.next_draw_with_bottom(draw_from_bottom)?
+            };
+            match progress {
                 DrawBatchProgress::Drawn {
                     before,
                     next,
@@ -1389,6 +1809,53 @@ impl EffectWindow {
                             &[],
                         )?;
                         let mut values = vec![value];
+                        if !matches!(origin, DrawOrigin::Opening) {
+                            let reveal_drawn = current.evaluated.objects.values().any(|perm| {
+                                perm.zone == ObjectZone::Battlefield
+                                    && perm.controller.is_some_and(|ctrl| {
+                                        perm.has_battlefield_rule(|rule| match rule {
+                                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                                rule:
+                                                    crate::characteristics::StaticDrawRule::RevealEachCardDrawn {
+                                                        player: rel,
+                                                        chosen_player,
+                                                    },
+                                                ..
+                                            } => {
+                                                if *chosen_player {
+                                                    self.characteristics
+                                                        .entry_player_choices
+                                                        .get(&perm.object)
+                                                        == Some(&player)
+                                                        || self
+                                                            .characteristics
+                                                            .chosen_entry_players
+                                                            .get(&perm.object)
+                                                            .is_some_and(|pair| pair[0] == player)
+                                                } else {
+                                                    rel.is_some_and(|r| match r {
+                                                        crate::program::PlayerRelation::Controller => {
+                                                            ctrl == player
+                                                        }
+                                                        crate::program::PlayerRelation::Opponent => {
+                                                            ctrl != player
+                                                        }
+                                                        crate::program::PlayerRelation::AnyParticipant => {
+                                                            true
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                            _ => false,
+                                        })
+                                    })
+                            });
+                            if reveal_drawn {
+                                values.push(RulesOccurrence::HandCardRevealed {
+                                    object: movement.after.clone(),
+                                });
+                            }
+                        }
                         if current.evaluated.objects.values().any(|source| {
                             source.zone == ObjectZone::Battlefield
                                 && source.controller.is_some_and(|ctrl| {
@@ -1440,6 +1907,33 @@ impl EffectWindow {
                                                         crate::program::TriggerPlayerScope::Monarch => {
                                                             current.characteristics.monarch == Some(player)
                                                         }
+                                                        crate::program::TriggerPlayerScope::ChallengeDeck => {
+                                                            current.characteristics.challenge_deck_seat == Some(player)
+                                                        }
+                                                        crate::program::TriggerPlayerScope::ChosenPlayer => {
+                                                            current
+                                                                .characteristics
+                                                                .entry_player_choices
+                                                                .get(&source.object)
+                                                                == Some(&player)
+                                                        }
+                                                        crate::program::TriggerPlayerScope::Specific(seat) => {
+                                                            *seat == Some(player)
+                                                        }
+                                                        crate::program::TriggerPlayerScope::ExiledCardOwner => {
+                                                            current
+                                                                .characteristics
+                                                                .linked_exiles
+                                                                .get(&source.object)
+                                                                .is_some_and(|exiled| {
+                                                                    exiled.iter().any(|&id| {
+                                                                        current
+                                                                            .cards
+                                                                            .get(id)
+                                                                            .is_some_and(|c| c.owner() == player)
+                                                                    })
+                                                                })
+                                                        }
                                                     }
                                                 }
                                                 _ => false,
@@ -1450,6 +1944,7 @@ impl EffectWindow {
                             values.push(RulesOccurrence::CardDrawOrdinal {
                                 player,
                                 number: ordinal.clone(),
+                                card: movement.after.id(),
                             });
                         }
                         let triggers = std::mem::take(&mut self.triggers);
@@ -1463,6 +1958,17 @@ impl EffectWindow {
                             .into_parts();
                         (current.evaluated.clone(), state, records)
                     };
+                    let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
+                        && self.current_step == Some(crate::turn::Step::Draw)
+                        && self.window.active_player() == player
+                        && ordinal == 1.into();
+                    if !is_turn_first_draw_step {
+                        let extra = self
+                            .extra_draws_this_turn
+                            .entry(player)
+                            .or_insert_with(|| 0.into());
+                        *extra = extra.plus(&1.into());
+                    }
                     self.cards_drawn_this_turn.insert(player, ordinal);
                     *self.triggers = state;
                     append.append(records);
@@ -1593,6 +2099,13 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn: turn.cloned(),
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: self.seat_teams.clone(),
+            active_planes: self
+                .planechase
+                .as_ref()
+                .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+                .unwrap_or_default(),
         })
     }
     fn rules_view_with_evaluated<'a>(
@@ -1614,6 +2127,8 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn,
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: &self.seat_teams,
         }
     }
     /// Actual operations alone call this seam. Scratch layer/probe changes never
@@ -1674,6 +2189,14 @@ impl EffectWindow {
         removed
     }
     fn needs_departed_copy_source(&self, object: ObjectId) -> bool {
+        if self
+            .characteristics
+            .permanents_controlled_at_loss
+            .values()
+            .any(|snaps| snaps.iter().any(|snap| snap.object == object))
+        {
+            return true;
+        }
         let refers_to = |source: ObjectId,
                          causes: &crate::occurrence::TriggerCauseSet,
                          body: &ExecutableBody| {
@@ -1682,7 +2205,13 @@ impl EffectWindow {
                     matches!(
                         op,
                         Instruction::MutateObject(spec)
-                            if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad)
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::Myriad
+                                    | crate::toolbox::ObjectMutation::TokenAttach(
+                                        crate::toolbox::TokenAttachOp::CreateCopy(_)
+                                    )
+                            )
                     )
                 }))
                 || (body.instructions.iter().any(|op| {
@@ -1702,9 +2231,28 @@ impl EffectWindow {
         self.triggers.waiting().values().any(|waiting| refers_to(waiting.source.object.id(), &waiting.causes, &waiting.body))
             || self.payloads.values().any(|payload| matches!(payload, StackPayload::Instructions(p)
                 if p.bindings.trigger.as_ref().is_some_and(|b| refers_to(b.source.object.id(), &b.causes, &p.body))))
+            || self.window.entries().iter().chain(self.window.resolving()).chain(self.window.checking_targets())
+                .any(|entry| matches!(entry.kind(), StackKind::ActivatedAbility { source } if source.id() == object)
+                    && self.payloads.get(&entry.id()).and_then(StackPayload::instructions).is_some_and(|body| body.iter().any(|op| matches!(
+                        op,
+                        Instruction::MutateObject(spec)
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::TokenAttach(
+                                    crate::toolbox::TokenAttachOp::CreateCopy(_)
+                                )
+                            )
+                    ))))
     }
 
     fn needs_departed_ability_source(&self, object: ObjectId) -> bool {
+        if self
+            .temporary_rules
+            .iter()
+            .any(|rule| rule.source_object == Some(object))
+        {
+            return true;
+        }
         let needs_source = |op: &Instruction| {
             matches!(
             op,
@@ -1748,6 +2296,134 @@ impl EffectWindow {
     }
 
     // Phased-out sources and departed sources both need their last known characteristics.
+    fn apply_zone_change_stat_noting_replacements(
+        &mut self,
+        before: &RulesSnapshot,
+        values: &[RulesOccurrence],
+    ) -> Result<(), EffectError> {
+        let mut watchers: Vec<(
+            ObjectId,
+            SeatId,
+            crate::program::PublicZoneDestination,
+            crate::program::ObjectFilter,
+            crate::program::ObjectStatKind,
+        )> = Vec::new();
+        for perm in before.view().evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::ZoneChange { to, filter },
+                    condition,
+                    action:
+                        crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { stat },
+                    ..
+                } = ab
+                {
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            &before.view().evaluated,
+                            cond,
+                            Some(perm.object),
+                            ctrl,
+                            None,
+                        )
+                    });
+                    if cond_ok {
+                        watchers.push((perm.object, ctrl, *to, *filter, *stat));
+                    }
+                }
+            }
+        }
+        if watchers.is_empty() {
+            return Ok(());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        for value in values {
+            let RulesOccurrence::ZoneChange(change) = value else {
+                continue;
+            };
+            // Tokens are not cards (CR 111.6).
+            if change.after.object.card_id().is_none() {
+                continue;
+            }
+            let after_id = change.after.object.id();
+            let after_zone = change.after.object.zone();
+            for &(watcher_id, watcher_ctrl, dest, filter, stat) in &watchers {
+                let zone_ok = match dest {
+                    crate::program::PublicZoneDestination::Exile => after_zone == ObjectZone::Exile,
+                    crate::program::PublicZoneDestination::Graveyard => {
+                        matches!(after_zone, ObjectZone::Graveyard(_))
+                    }
+                    crate::program::PublicZoneDestination::Battlefield => {
+                        after_zone == ObjectZone::Battlefield
+                    }
+                    crate::program::PublicZoneDestination::Hand => {
+                        matches!(after_zone, ObjectZone::Hand(_))
+                    }
+                    crate::program::PublicZoneDestination::Library => {
+                        matches!(after_zone, ObjectZone::Library(_))
+                    }
+                    crate::program::PublicZoneDestination::Command => {
+                        after_zone == ObjectZone::Command
+                    }
+                };
+                if !zone_ok {
+                    continue;
+                }
+                if filter != crate::program::ObjectFilter::any()
+                    && !self.object_passes_filter(
+                        after_id,
+                        filter,
+                        watcher_ctrl,
+                        Some(watcher_id),
+                        &evaluated,
+                    )
+                {
+                    continue;
+                }
+                let Some(obj_chars) = evaluated.get(after_id) else {
+                    continue;
+                };
+                let noted = match stat {
+                    crate::program::ObjectStatKind::ManaValue => {
+                        obj_chars.defined.mana_value.clone()
+                    }
+                    crate::program::ObjectStatKind::Power => obj_chars
+                        .power_toughness
+                        .as_ref()
+                        .map_or_else(|| 0.into(), |pt| pt.derived.power.clone()),
+                    crate::program::ObjectStatKind::Toughness => obj_chars
+                        .power_toughness
+                        .as_ref()
+                        .map_or_else(|| 0.into(), |pt| pt.derived.toughness.clone()),
+                    _ => continue,
+                };
+                let existing = self
+                    .characteristics
+                    .object_state_track_int(watcher_id, "noted_number_this_turn");
+                let next_max = if noted > existing { noted } else { existing };
+                self.characteristics.set_object_state_track_int(
+                    watcher_id,
+                    "noted_number_this_turn".to_owned(),
+                    next_max.clone(),
+                );
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(
+                        watcher_id,
+                        "noted_number_this_turn".to_owned(),
+                    ),
+                    crate::toolbox::StateTrackValue::Int(next_max),
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn retain_source_appearance(
         &mut self,
         appearance: &SupportedAppearance,
@@ -2003,6 +2679,19 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|o| o.zone() == ObjectZone::Exile)
         });
+        self.characteristics
+            .haunting_target
+            .retain(|haunter, haunted| {
+                self.window
+                    .cards()
+                    .get(*haunter)
+                    .is_some_and(|o| o.zone() == ObjectZone::Exile)
+                    && self
+                        .window
+                        .cards()
+                        .get(*haunted)
+                        .is_some_and(|o| o.zone() == ObjectZone::Battlefield)
+            });
         self.characteristics.granted_suspend.retain(|id| {
             self.window
                 .cards()
@@ -2023,12 +2712,48 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|object| object.zone() == ObjectZone::Exile)
         });
+        let mut consumed_groups: Vec<u64> = Vec::new();
+        let mut consumed_objects: Vec<(ObjectId, SeatId)> = Vec::new();
         self.card_play_permissions.retain(|grant| {
-            self.window
+            let still_in_zone = self
+                .window
                 .cards()
                 .get(grant.object)
-                .is_some_and(|object| grant.zone.allows(object.zone()))
+                .is_some_and(|object| grant.zone.allows(object.zone()));
+            if !still_in_zone
+                && let Some(gid) = grant.one_shot_group
+                && !consumed_objects.contains(&(grant.object, grant.player))
+            {
+                consumed_objects.push((grant.object, grant.player));
+                if !consumed_groups.contains(&gid) {
+                    consumed_groups.push(gid);
+                }
+            }
+            still_in_zone
         });
+        if !consumed_groups.is_empty() {
+            let mut evicted_free = Vec::new();
+            self.card_play_permissions.retain(|grant| {
+                let keep = grant
+                    .one_shot_group
+                    .is_none_or(|gid| !consumed_groups.contains(&gid));
+                if !keep && grant.free && grant.zone == CardPlayZone::Exile {
+                    evicted_free.push((grant.object, grant.player));
+                }
+                keep
+            });
+            for pair in evicted_free {
+                let still_free = self.card_play_permissions.iter().any(|g| {
+                    g.object == pair.0
+                        && g.player == pair.1
+                        && g.free
+                        && g.zone == CardPlayZone::Exile
+                });
+                if !still_free {
+                    self.free_exiled_cards.remove(&pair);
+                }
+            }
+        }
         self.exile_play_until_next.retain(|_, (id, _)| {
             self.window
                 .cards()
@@ -2066,6 +2791,89 @@ impl EffectWindow {
                 })
                 || self.window.cards().phased_out_under(*id).is_some()
         });
+        for old_obj in before.window.cards().physical_objects() {
+            let old_id = old_obj.id();
+            if old_obj.zone() == ObjectZone::Battlefield
+                && self
+                    .window
+                    .cards()
+                    .get(old_id)
+                    .is_none_or(|o| o.zone() != ObjectZone::Battlefield)
+                && self.window.cards().phased_out_under(old_id).is_none()
+                && let Some(old_eval) = before.evaluated.objects.get(&old_id)
+                && !old_eval
+                    .printed_text
+                    .continues_until_eot_if_leaves
+                    .is_empty()
+                && let Some(controller) = old_eval.controller
+            {
+                let original_ts = self
+                    .characteristics
+                    .object_timestamp(old_id)
+                    .or_else(|| before.characteristics.object_timestamp(old_id));
+                for ability in old_eval
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&old_eval.printed_text.additional_battlefield_abilities)
+                {
+                    let is_active = old_eval.abilities.continuous == Some(ability.id())
+                        || old_eval
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id());
+                    if is_active
+                        && old_eval
+                            .printed_text
+                            .continues_until_eot_if_leaves
+                            .contains(&ability.id())
+                        && matches!(
+                            ability,
+                            crate::characteristics::StaticContinuousAbility::Battlefield { .. }
+                        )
+                    {
+                        if let Some(ts) = original_ts {
+                            self.characteristics.add_temporary_static_with_timestamp(
+                                controller,
+                                None,
+                                ts,
+                                crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                                ability.clone(),
+                                None,
+                            )?;
+                        } else {
+                            self.characteristics.add_temporary_static_locked(
+                                controller,
+                                None,
+                                crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                                ability.clone(),
+                                None,
+                            )?;
+                        }
+                    }
+                }
+            }
+            if self.window.cards().get(old_id).is_some() {
+                continue;
+            }
+            let Some(card_id) = old_obj.card_id() else {
+                continue;
+            };
+            let Some(new_obj) = self
+                .window
+                .cards()
+                .physical_objects()
+                .find(|o| o.card_id() == Some(card_id))
+            else {
+                continue;
+            };
+            let new_id = new_obj.id();
+            if new_id != old_id
+                && self.program_retains_counters_on_zone_change(new_id, new_obj.zone())
+            {
+                self.characteristics.migrate_counters(old_id, new_id);
+            }
+        }
         self.prune_non_battlefield_state();
         let old_clock = self.day_night();
         let mut evaluated = Arc::new(self.evaluated_characteristics()?);
@@ -2256,10 +3064,15 @@ impl EffectWindow {
                             .is_some_and(|prog| {
                                 matches!(
                                     prog.conditional_cost,
-                                    Some(crate::program::ConditionalCastCost::EndStep {
-                                        kind: crate::program::EndStepCast::Warp,
-                                        ..
-                                    })
+                                    Some(
+                                        crate::program::ConditionalCastCost::EndStep {
+                                            kind: crate::program::EndStepCast::Warp,
+                                            ..
+                                        } | crate::program::ConditionalCastCost::EndStepExtra {
+                                            kind: crate::program::EndStepCast::Warp,
+                                            ..
+                                        },
+                                    )
                                 )
                             })
                     {
@@ -2297,6 +3110,91 @@ impl EffectWindow {
             })
             .collect::<Vec<_>>();
         values.extend(reveals);
+        let mut derived_keyword_actions = Vec::new();
+        let exhaust_grew =
+            self.characteristics.exhausted.len() > before.characteristics.exhausted.len();
+        for value in &values {
+            match value {
+                RulesOccurrence::CastCompleted(cast) => {
+                    if let Some(summary) = self
+                        .characteristics
+                        .cast_summaries
+                        .get(&cast.spell().object.id())
+                    {
+                        if summary.evidence_collected {
+                            derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                                player: cast.controller(),
+                                action: crate::program::PlayerTriggerAction::CollectedEvidence,
+                            });
+                        }
+                        if summary.gift_promised {
+                            derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                                player: cast.controller(),
+                                action: crate::program::PlayerTriggerAction::GaveGift,
+                            });
+                        }
+                    }
+                    if let Some(prog) = self.copiable_program(cast.spell().object.id())
+                        && prog.extra_cast_costs.iter().any(|c| {
+                            matches!(c, crate::activated::ExtraActivationCost::Waterbend { .. })
+                        })
+                    {
+                        derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                            player: cast.controller(),
+                            action: crate::program::PlayerTriggerAction::Waterbended,
+                        });
+                    }
+                }
+                RulesOccurrence::ActivatedAbility {
+                    entry,
+                    source,
+                    ability,
+                } => {
+                    let actor = self
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(self.window.resolving())
+                        .find(|item| item.id() == *entry)
+                        .map(crate::stack_window::StackEntry::controller)
+                        .unwrap_or_else(|| source.controller().unwrap_or_else(|| source.owner()));
+                    if exhaust_grew {
+                        derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                            player: actor,
+                            action: crate::program::PlayerTriggerAction::Exhausted,
+                        });
+                    }
+                    if let Some(prog) = self.copiable_program(source.id())
+                        && let Some(extras) = prog.activation_tables.extra_costs.get(ability)
+                    {
+                        if extras.iter().any(|c| {
+                            matches!(c, crate::activated::ExtraActivationCost::Waterbend { .. })
+                        }) {
+                            derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                                player: actor,
+                                action: crate::program::PlayerTriggerAction::Waterbended,
+                            });
+                        }
+                        if extras.iter().any(|c| {
+                            matches!(c, crate::activated::ExtraActivationCost::CollectEvidence(_))
+                        }) {
+                            derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                                player: actor,
+                                action: crate::program::PlayerTriggerAction::CollectedEvidence,
+                            });
+                        }
+                    }
+                }
+                RulesOccurrence::ManaAbility { controller, .. } if exhaust_grew => {
+                    derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
+                        player: *controller,
+                        action: crate::program::PlayerTriggerAction::Exhausted,
+                    });
+                }
+                _ => {}
+            }
+        }
+        values.extend(derived_keyword_actions);
         let mut target_events = Vec::new();
         if let EventCause::CastAnnouncement { entry }
         | EventCause::ActivatedAbilityCompleted { entry, .. }
@@ -2305,6 +3203,15 @@ impl EffectWindow {
             target_events.extend(self.permanent_target_events(entry, &evaluated)?);
             let extra = self.extra_targeted_by_controller_events(entry, &evaluated, &target_events);
             target_events.extend(extra);
+            if let Some(se) = self.window.entries().iter().find(|s| s.id() == entry)
+                && !se.targets().targets().is_empty()
+            {
+                target_events.push(RulesOccurrence::TargetsChosen {
+                    entry,
+                    actor: se.controller(),
+                    suppress_source_name: None,
+                });
+            }
         }
         for occurrence in &values {
             match occurrence {
@@ -2318,7 +3225,18 @@ impl EffectWindow {
                     );
                     target_events.extend(extra);
                 }
-                RulesOccurrence::StackTargetsChanged { entry, before, .. } => {
+                RulesOccurrence::StackTargetsChanged {
+                    entry,
+                    actor,
+                    before,
+                    suppress_source_name,
+                    ..
+                } => {
+                    target_events.push(RulesOccurrence::TargetsChosen {
+                        entry: *entry,
+                        actor: *actor,
+                        suppress_source_name: suppress_source_name.clone(),
+                    });
                     let previous: BTreeSet<_> = before.iter().map(|bound| bound.target).collect();
                     target_events.extend(
                         self.permanent_target_events(*entry, &evaluated)?
@@ -2457,8 +3375,63 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         if !crate::characteristics::eval_world_condition(&ctx, cond) {
+                            continue;
+                        }
+                        RulesOccurrence::StateConditionMet {
+                            object,
+                            definition: definition.id,
+                            grant,
+                        }
+                    }
+                    TriggerEvent::StateThreshold(StateThresholdKind::SharedStartingLetter {
+                        min_count,
+                        ref filter,
+                    }) => {
+                        let threshold = usize::from(min_count);
+                        let mut letter_counts = [0usize; 26];
+                        let mut matched = false;
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone != ObjectZone::Battlefield {
+                                continue;
+                            }
+                            if !self.matches_object_filter(
+                                **filter,
+                                candidate,
+                                controller,
+                                Some(object),
+                                &BTreeSet::new(),
+                                &evaluated,
+                            ) {
+                                continue;
+                            }
+                            let mut seen_for_object = 0u32;
+                            for name in candidate.current_names.iter() {
+                                if let Some(b) = name
+                                    .as_str()
+                                    .bytes()
+                                    .find(u8::is_ascii_alphabetic)
+                                    .map(|c| c.to_ascii_lowercase())
+                                {
+                                    let idx = usize::from(b - b'a');
+                                    let bit = 1u32 << idx;
+                                    if (seen_for_object & bit) == 0 {
+                                        seen_for_object |= bit;
+                                        letter_counts[idx] += 1;
+                                        if letter_counts[idx] >= threshold {
+                                            matched = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if matched {
+                                break;
+                            }
+                        }
+                        if !matched {
                             continue;
                         }
                         RulesOccurrence::StateConditionMet {
@@ -2612,20 +3585,44 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(ordinals) = self.spell_ordinals.as_mut() {
-            for event in &mut values {
-                if let RulesOccurrence::CastCompleted(cast) = event {
+        for event in &mut values {
+            if let RulesOccurrence::CastCompleted(cast) = event {
+                if let Some(ordinals) = self.spell_ordinals.as_mut() {
                     let count = ordinals
                         .entry(cast.controller())
                         .or_insert_with(|| 0.into());
                     *count = count.plus(&1.into());
                     cast.ordinal_this_turn = Some(count.clone());
                 }
+                let traits: Vec<crate::program::ManaSourceTrait> = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == cast.entry())
+                    .map(|e| {
+                        e.cast_summary
+                            .mana_by_source_trait
+                            .iter()
+                            .filter(|(_, amt)| amt.is_positive())
+                            .map(|(t, _)| *t)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for trait_kind in traits {
+                    let ord = self
+                        .characteristics
+                        .spells_cast_with_mana_trait_this_turn
+                        .entry((cast.controller(), trait_kind))
+                        .or_insert(0);
+                    *ord = ord.saturating_add(1);
+                    cast.mana_trait_ordinals_this_turn.insert(trait_kind, *ord);
+                }
             }
         }
         let cause_actor = match &cause {
             EventCause::TurnFaceUp { actor, .. } => Some(*actor),
             EventCause::Instruction { entry, .. }
+            | EventCause::CounterSpell { entry, .. }
             | EventCause::ActivatedAbilityCost { entry, .. } => self
                 .window
                 .entries()
@@ -2633,6 +3630,22 @@ impl EffectWindow {
                 .chain(self.window.resolving())
                 .find(|item| item.id() == *entry)
                 .map(crate::stack_window::StackEntry::controller),
+            _ => None,
+        };
+        let cause_source_object = match &cause {
+            EventCause::Instruction { entry, .. } => self
+                .window
+                .entries()
+                .iter()
+                .chain(self.window.resolving())
+                .find(|item| item.id() == *entry)
+                .and_then(|item| match item.kind() {
+                    crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                        Some(source.id())
+                    }
+                    _ => None,
+                }),
             _ => None,
         };
         let departing_link_sources = values
@@ -2658,6 +3671,40 @@ impl EffectWindow {
             }
             match value {
                 RulesOccurrence::ZoneChange(change) => {
+                    if change.before.object.zone() == ObjectZone::Stack
+                        && change.reason == crate::occurrence::ZoneReason::Countered
+                        && let Some(ctrl) = change.before.object.controller()
+                        && cause_actor.is_some_and(|actor| actor != ctrl)
+                    {
+                        let mut types = crate::program::CardTypeMask::EMPTY;
+                        for &kind in &change.before.types {
+                            types = types.with(kind);
+                        }
+                        let mut colors = crate::program::ColorMask::EMPTY;
+                        for &color in &change.before.colors {
+                            colors = colors.with(color);
+                        }
+                        let mut supertypes = crate::program::SupertypeMask::EMPTY;
+                        for &sup in &change.before.current_supertypes {
+                            supertypes = supertypes
+                                .union(crate::program::SupertypeMask::from_supertype(sup));
+                        }
+                        self.characteristics
+                            .spells_countered_by_opponent_records_this_turn
+                            .entry(ctrl)
+                            .or_default()
+                            .push(crate::characteristics::ZoneMoveTurnRecord {
+                                owner: change.before.object.owner(),
+                                previous_controller: Some(ctrl),
+                                from_battlefield: false,
+                                from_zone: Some(crate::program::SourceZoneKind::Stack),
+                                types,
+                                colors,
+                                supertypes,
+                                subtypes: change.before.creature_subtypes.clone(),
+                                artifact_subtypes: change.before.artifact_subtypes.clone(),
+                            });
+                    }
                     if matches!(change.after.object.zone(), ObjectZone::Graveyard(_)) {
                         self.characteristics
                             .put_into_gy_this_turn
@@ -2671,9 +3718,20 @@ impl EffectWindow {
                     if change.before.object.zone() == ObjectZone::Battlefield
                         && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
                     {
-                        self.characteristics
-                            .died_this_turn
-                            .insert(change.after.object.id());
+                        let before_id = change.before.object.id();
+                        let after_id = change.after.object.id();
+                        self.characteristics.died_this_turn.insert(after_id);
+                        if let Some(pairs) = &mut self.characteristics.creature_damage_pairs {
+                            let dealers: Vec<ObjectId> = pairs
+                                .iter()
+                                .filter_map(|&(dealer, recip)| {
+                                    (recip == before_id).then_some(dealer)
+                                })
+                                .collect();
+                            for dealer in dealers {
+                                pairs.insert((dealer, after_id));
+                            }
+                        }
                     }
                     if change.before.object.zone() == ObjectZone::Battlefield
                         && change.before.is_creature()
@@ -2694,12 +3752,47 @@ impl EffectWindow {
                             *count = count.saturating_add(1);
                         }
                     }
+                    if change.before.object.zone() == ObjectZone::Battlefield
+                        && matches!(
+                            change.reason,
+                            crate::occurrence::ZoneReason::Sacrifice { .. }
+                                | crate::occurrence::ZoneReason::SacrificeCost
+                        )
+                        && matches!(cause, EventCause::ActivatedAbilityCost { .. })
+                    {
+                        self.state_tracks.add_int(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_activated_ability_permanents_sacrificed".to_owned(),
+                            ),
+                            &1.into(),
+                        );
+                    }
                     if change.after.object.zone() == ObjectZone::Battlefield
                         && change.before.object.zone() != ObjectZone::Battlefield
                     {
+                        if let Some(src) = cause_source_object {
+                            self.characteristics
+                                .linked_put_onto_battlefield
+                                .entry(src)
+                                .or_default()
+                                .push(change.after.object.id());
+                        }
                         self.characteristics
                             .entered_objects_this_turn
                             .insert(change.after.object.id());
+                        self.characteristics
+                            .came_under_control_this_turn
+                            .insert(change.after.object.id());
+                        if change
+                            .after
+                            .battlefield_total_counters
+                            .as_ref()
+                            .is_some_and(RulesInteger::is_positive)
+                        {
+                            self.characteristics
+                                .counters_put_on_objects_this_turn
+                                .insert(change.after.object.id());
+                        }
                         if matches!(change.before.object.zone(), ObjectZone::Graveyard(_)) {
                             self.characteristics
                                 .entered_from_graveyard
@@ -2734,6 +3827,16 @@ impl EffectWindow {
                                 .insert(change.after.object.id(), zone_filter);
                         }
                         if change.before.object.zone() == ObjectZone::Stack
+                            && let Some(snap) = self
+                                .characteristics
+                                .blurry_cast_glasses_seats
+                                .remove(&change.before.object.id())
+                        {
+                            self.characteristics
+                                .blurry_cast_glasses_seats
+                                .insert(change.after.object.id(), snap);
+                        }
+                        if change.before.object.zone() == ObjectZone::Stack
                             && let Some((caster, from_hand)) = change.before.cast_origin
                         {
                             if change.after.object.controller() == Some(caster) {
@@ -2745,6 +3848,27 @@ impl EffectWindow {
                                 self.characteristics
                                     .cast_from_hand_objects
                                     .insert(change.after.object.id());
+                                self.characteristics.played_from_zone.insert(
+                                    change.after.object.id(),
+                                    crate::program::SourceZoneFilter::Hand,
+                                );
+                            } else if let Some(summary) = self
+                                .characteristics
+                                .cast_summaries
+                                .get(&change.after.object.id())
+                            {
+                                let origin = if summary.cast_from_graveyard {
+                                    Some(crate::program::SourceZoneFilter::Graveyard)
+                                } else if summary.cast_from_exile {
+                                    Some(crate::program::SourceZoneFilter::Exile)
+                                } else {
+                                    None
+                                };
+                                if let Some(zone_filter) = origin {
+                                    self.characteristics
+                                        .played_from_zone
+                                        .insert(change.after.object.id(), zone_filter);
+                                }
                             }
                         }
                         if let Some(ctrl) = change.after.object.controller() {
@@ -2754,6 +3878,11 @@ impl EffectWindow {
                                 .entry(ctrl)
                                 .or_insert(0);
                             *entered = entered.saturating_add(1);
+                            if change.after.object.card_id().is_some() {
+                                self.characteristics
+                                    .nontoken_permanents_entered_this_turn
+                                    .insert(ctrl);
+                            }
                             let by_type = self
                                 .characteristics
                                 .entered_types_this_turn
@@ -2779,6 +3908,30 @@ impl EffectWindow {
                                     .or_insert(0);
                                 *count = count.saturating_add(1);
                             }
+                            if change.after.object.face_down().is_some() {
+                                self.characteristics
+                                    .players_entered_face_down_this_turn
+                                    .insert(ctrl);
+                            }
+                            let is_scary = change.after.types.contains(&CardType::Enchantment)
+                                || (change.after.object.face_down().is_some()
+                                    && change.after.is_creature())
+                                || change.after.creature_subtypes.iter().any(|&st| {
+                                    self.creature_vocabulary.label(st).is_some_and(|l| {
+                                        l.eq_ignore_ascii_case("Horror")
+                                            || l.eq_ignore_ascii_case("Nightmare")
+                                    })
+                                });
+                            if is_scary {
+                                for &seat in self.window.participants() {
+                                    if !crate::variants::are_teammates(&self.seat_teams, ctrl, seat)
+                                    {
+                                        self.characteristics
+                                            .players_afraid_of_this_turn
+                                            .insert((seat, ctrl));
+                                    }
+                                }
+                            }
                             if change.reason == crate::occurrence::ZoneReason::LandPlay {
                                 let count = self
                                     .characteristics
@@ -2786,6 +3939,11 @@ impl EffectWindow {
                                     .entry(ctrl)
                                     .or_insert(0);
                                 *count = count.saturating_add(1);
+                                if change.before.object.zone() == ObjectZone::Exile {
+                                    self.characteristics
+                                        .played_from_exile_this_turn
+                                        .insert(ctrl);
+                                }
                             }
                         }
                     }
@@ -2807,6 +3965,32 @@ impl EffectWindow {
                                 .or_insert(0);
                             *nonland = nonland.saturating_add(1);
                         }
+                        if change.before.is_creature() {
+                            let left_creatures = self
+                                .characteristics
+                                .creatures_left_bf_this_turn
+                                .entry(ctrl)
+                                .or_insert(0);
+                            *left_creatures = left_creatures.saturating_add(1);
+                        }
+                        if matches!(change.after.object.zone(), ObjectZone::Hand(_)) {
+                            let bounced = self
+                                .characteristics
+                                .returned_to_hand_from_bf_this_turn
+                                .entry(ctrl)
+                                .or_insert(0);
+                            *bounced = bounced.saturating_add(1);
+                        }
+                        if change.reason == crate::occurrence::ZoneReason::Destroyed
+                            && let Some(actor) = cause_actor
+                        {
+                            let destroyed = self
+                                .characteristics
+                                .destroyed_by_controller_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *destroyed = destroyed.saturating_add(1);
+                        }
                     }
                     if let ObjectZone::Graveyard(owner) = change.before.object.zone()
                         && change.after.object.zone() != ObjectZone::Graveyard(owner)
@@ -2818,6 +4002,9 @@ impl EffectWindow {
                             .entry(owner)
                             .or_insert(0);
                         *count = count.saturating_add(1);
+                        self.characteristics
+                            .cards_left_graveyard_records_this_turn
+                            .push(appearance_to_zone_move_record(change, &change.before));
                     }
                     match change.reason {
                         crate::occurrence::ZoneReason::Discard { player }
@@ -2829,6 +4016,17 @@ impl EffectWindow {
                                 .entry(player)
                                 .or_insert(0);
                             *count = count.saturating_add(1);
+                            if matches!(
+                                change.reason,
+                                crate::occurrence::ZoneReason::CycleDiscard { .. }
+                            ) {
+                                let cycled = self
+                                    .characteristics
+                                    .cards_cycled_this_turn
+                                    .entry(player)
+                                    .or_insert(0);
+                                *cycled = cycled.saturating_add(1);
+                            }
                         }
                         crate::occurrence::ZoneReason::Sacrifice { player } => {
                             let count = self
@@ -2871,16 +4069,44 @@ impl EffectWindow {
                                     .push(appearance_to_zone_move_record(change, &change.before));
                             }
                         }
+                        crate::occurrence::ZoneReason::Mill { .. } => {
+                            self.characteristics
+                                .milled_this_turn
+                                .insert(change.after.object.id());
+                        }
+                        crate::occurrence::ZoneReason::Surveil { .. } => {
+                            self.characteristics
+                                .surveilled_this_turn
+                                .insert(change.after.object.id());
+                        }
                         _ => {}
                     }
                     if change.after.object.zone() == ObjectZone::Exile
                         && change.before.object.zone() != ObjectZone::Exile
-                        && change.after.object.card_id().is_some()
                     {
-                        self.characteristics.cards_exiled_this_turn = self
-                            .characteristics
-                            .cards_exiled_this_turn
-                            .saturating_add(1);
+                        if change.after.object.card_id().is_some() {
+                            self.characteristics.cards_exiled_this_turn = self
+                                .characteristics
+                                .cards_exiled_this_turn
+                                .saturating_add(1);
+                        }
+                        if change.before.is_creature()
+                            && let Some(actor) = cause_actor
+                        {
+                            let victim = change
+                                .before
+                                .object
+                                .controller()
+                                .unwrap_or_else(|| change.before.object.owner());
+                            if victim != actor {
+                                let count = self
+                                    .characteristics
+                                    .opponents_creatures_exiled_this_turn
+                                    .entry(actor)
+                                    .or_insert(0);
+                                *count = count.saturating_add(1);
+                            }
+                        }
                     }
                     for extra in &change.additional_arrivals {
                         if extra.object.zone() == ObjectZone::Exile
@@ -2962,12 +4188,33 @@ impl EffectWindow {
                 },
                 RulesOccurrence::CastCompleted(cast) => {
                     let ctrl = cast.controller();
+                    for &seat in self.window.participants() {
+                        self.characteristics
+                            .spells_cast_since_last_turn_ended
+                            .entry(seat)
+                            .or_default()
+                            .insert(ctrl);
+                    }
                     let count = self
                         .characteristics
                         .spells_cast_this_turn
                         .entry(ctrl)
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    let game_count = self
+                        .characteristics
+                        .spells_cast_by_player_this_game
+                        .entry(ctrl)
+                        .or_insert(0);
+                    *game_count = game_count.saturating_add(1);
+                    for name in cast.spell().current_names.iter() {
+                        let name_count = self
+                            .characteristics
+                            .spells_cast_names_this_game
+                            .entry((ctrl, name.as_str().to_string()))
+                            .or_insert(0);
+                        *name_count = name_count.saturating_add(1);
+                    }
                     let by_type = self
                         .characteristics
                         .cast_spell_types_this_turn
@@ -2979,6 +4226,7 @@ impl EffectWindow {
                         let entry = by_type.entry(kind).or_insert(0);
                         *entry = entry.saturating_add(1);
                     }
+                    self.characteristics.expire_on_spell_cast(type_mask);
                     let mut color_mask = crate::program::ColorMask::EMPTY;
                     for &color in &cast.spell().colors {
                         color_mask = color_mask.with(color);
@@ -2998,11 +4246,24 @@ impl EffectWindow {
                         .get(&cast.spell().object.id());
                     let from_graveyard = summary.is_some_and(|s| s.cast_from_graveyard);
                     let from_exile = summary.is_some_and(|s| s.cast_from_exile);
+                    if from_exile {
+                        self.characteristics
+                            .played_from_exile_this_turn
+                            .insert(ctrl);
+                    }
                     self.characteristics
                         .cast_spells_this_turn
                         .entry(ctrl)
                         .or_default()
                         .push(crate::characteristics::CastSpellTurnRecord {
+                            object: cast.spell().object.id(),
+                            card: cast.spell().object.card_id(),
+                            name: cast
+                                .spell()
+                                .current_names
+                                .iter()
+                                .next()
+                                .and_then(|n| crate::program::ExactNameKey::from_name(n.as_str())),
                             types: type_mask,
                             colors: color_mask,
                             supertypes: supertype_mask,
@@ -3037,6 +4298,7 @@ impl EffectWindow {
                         .entry(ctrl)
                         .or_insert(0);
                     *total_mv = total_mv.saturating_add(mv);
+                    self.characteristics.most_recent_spell_colors = cast.spell().colors.clone();
                     if !cast.spell().kicker_choices.is_empty() {
                         self.characteristics.kicker_counts.insert(
                             cast.spell().object.id(),
@@ -3045,6 +4307,9 @@ impl EffectWindow {
                     }
                 }
                 RulesOccurrence::ActivatedAbility { entry, source, .. } => {
+                    if source.zone() == ObjectZone::Battlefield {
+                        self.characteristics.activated_this_turn.insert(source.id());
+                    }
                     if matches!(source.zone(), ObjectZone::Graveyard(_)) {
                         let actor = self
                             .window
@@ -3060,14 +4325,88 @@ impl EffectWindow {
                     }
                 }
                 RulesOccurrence::AttackersDeclared { selected, .. } => {
+                    if selected.len() == 1
+                        && let Some(sole) = selected.first()
+                        && let Some(ctrl) = before
+                            .evaluated
+                            .get(sole.attacker)
+                            .and_then(|v| v.controller)
+                    {
+                        self.characteristics
+                            .attacked_alone_this_turn
+                            .insert(sole.attacker, ctrl);
+                    }
                     for attack in selected {
                         self.characteristics
                             .attacked_objects_this_turn
                             .insert(attack.attacker);
+                        if let Some(def_id) = attack.defending_planeswalker
+                            && before
+                                .evaluated
+                                .get(def_id)
+                                .is_some_and(|v| v.current_types.contains(&CardType::Battle))
+                        {
+                            self.characteristics
+                                .attacked_battle_this_turn
+                                .insert(attack.attacker);
+                        }
                         if let Some(view) = before.evaluated.get(attack.attacker)
                             && let Some(ctrl) = view.controller
                         {
+                            if self.characteristics.goaded_objects.contains(&attack.attacker)
+                                || view.blocking_restrictions.iter().any(|r| {
+                                    matches!(
+                                        r,
+                                        crate::characteristics::BlockingRestriction::MustAttackEachCombatIfAble
+                                    )
+                                })
+                            {
+                                self.characteristics
+                                    .forced_attackers_this_turn
+                                    .insert(attack.attacker);
+                            }
                             self.characteristics.attacked_this_turn_players.insert(ctrl);
+                            if attack.defending_planeswalker.is_none() {
+                                self.characteristics
+                                    .record_attacked_player(ctrl, attack.defender);
+                                self.characteristics.record_attacked_by_object_this_turn(
+                                    attack.defender,
+                                    attack.attacker,
+                                );
+                                self.characteristics
+                                    .players_attacked_this_step
+                                    .insert(attack.defender);
+                                self.characteristics
+                                    .current_combat_attacked_player_by_object
+                                    .insert(attack.attacker, attack.defender);
+                                let is_scary_attacker = view.has_type(CardType::Enchantment)
+                                    || (view.is_creature()
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(attack.attacker)
+                                            .is_some_and(|o| o.face_down().is_some()))
+                                    || view.current_creature_subtypes.iter().any(|&st| {
+                                        self.creature_vocabulary.label(st).is_some_and(|l| {
+                                            l.eq_ignore_ascii_case("Horror")
+                                                || l.eq_ignore_ascii_case("Nightmare")
+                                        })
+                                    });
+                                if is_scary_attacker
+                                    && !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        ctrl,
+                                        attack.defender,
+                                    )
+                                {
+                                    self.characteristics
+                                        .players_afraid_of_this_turn
+                                        .insert((attack.defender, ctrl));
+                                }
+                            } else {
+                                self.characteristics
+                                    .record_attacked_planeswalker_controller(ctrl, attack.defender);
+                            }
                             self.characteristics
                                 .attacking_creatures_this_turn
                                 .entry(ctrl)
@@ -3094,6 +4433,7 @@ impl EffectWindow {
                                     owner: view.owner,
                                     previous_controller: Some(ctrl),
                                     from_battlefield: true,
+                                    from_zone: Some(crate::program::SourceZoneKind::Battlefield),
                                     types,
                                     colors,
                                     supertypes,
@@ -3108,6 +4448,37 @@ impl EffectWindow {
                         self.characteristics
                             .blocked_objects_this_turn
                             .insert(pair.blocker);
+                        self.characteristics
+                            .record_blocked_by_this_turn(pair.blocker, pair.attacker);
+                        let blocker_obj = before.evaluated.get(pair.blocker);
+                        let attacker_obj = before.evaluated.get(pair.attacker);
+                        let supertypes_of = |o: Option<
+                            &crate::characteristics::ObjectCharacteristics,
+                        >| {
+                            let mut mask = crate::program::SupertypeMask::EMPTY;
+                            if let Some(obj) = o {
+                                for &sup in &obj.current_supertypes {
+                                    mask = mask
+                                        .union(crate::program::SupertypeMask::from_supertype(sup));
+                                }
+                            }
+                            mask
+                        };
+                        self.characteristics.turn_block_records.push(
+                            crate::characteristics::TurnBlockRecord {
+                                blocker: pair.blocker,
+                                attacker: pair.attacker,
+                                attacker_controller: attacker_obj.and_then(|o| o.controller),
+                                blocker_supertypes: supertypes_of(blocker_obj),
+                                blocker_subtypes: blocker_obj
+                                    .map(|o| o.current_creature_subtypes.clone())
+                                    .unwrap_or_default(),
+                                attacker_supertypes: supertypes_of(attacker_obj),
+                                attacker_subtypes: attacker_obj
+                                    .map(|o| o.current_creature_subtypes.clone())
+                                    .unwrap_or_default(),
+                            },
+                        );
                     }
                 }
                 RulesOccurrence::CardDrawOrdinal { .. } => {}
@@ -3123,6 +4494,11 @@ impl EffectWindow {
                         self.characteristics
                             .committed_crime_this_turn
                             .insert(*controller);
+                        *self
+                            .characteristics
+                            .crimes_committed_this_turn
+                            .entry(*controller)
+                            .or_insert(0) += 1;
                     }
                 }
                 RulesOccurrence::PlayerTargeted {
@@ -3132,6 +4508,11 @@ impl EffectWindow {
                         self.characteristics
                             .committed_crime_this_turn
                             .insert(*controller);
+                        *self
+                            .characteristics
+                            .crimes_committed_this_turn
+                            .entry(*controller)
+                            .or_insert(0) += 1;
                     }
                 }
                 RulesOccurrence::TokenCreated { creator, after } => {
@@ -3142,6 +4523,36 @@ impl EffectWindow {
                         .entry(*creator)
                         .or_insert(0);
                     *tok_count = tok_count.saturating_add(1);
+                    {
+                        let mut types = crate::program::CardTypeMask::EMPTY;
+                        for &kind in &after.types {
+                            types = types.with(kind);
+                        }
+                        let mut colors = crate::program::ColorMask::EMPTY;
+                        for &color in &after.colors {
+                            colors = colors.with(color);
+                        }
+                        let mut supertypes = crate::program::SupertypeMask::EMPTY;
+                        for &sup in &after.current_supertypes {
+                            supertypes = supertypes
+                                .union(crate::program::SupertypeMask::from_supertype(sup));
+                        }
+                        self.characteristics
+                            .tokens_created_records_this_turn
+                            .entry(*creator)
+                            .or_default()
+                            .push(crate::characteristics::ZoneMoveTurnRecord {
+                                owner: after.object.owner(),
+                                previous_controller: after.object.controller(),
+                                from_battlefield: false,
+                                from_zone: None,
+                                types,
+                                colors,
+                                supertypes,
+                                subtypes: after.creature_subtypes.clone(),
+                                artifact_subtypes: after.artifact_subtypes.clone(),
+                            });
+                    }
                     self.characteristics
                         .entered_objects_this_turn
                         .insert(after.object.id());
@@ -3177,6 +4588,35 @@ impl EffectWindow {
                                 .or_insert(0);
                             *count = count.saturating_add(1);
                         }
+                        let is_scary = after.types.contains(&CardType::Enchantment)
+                            || (after.object.face_down().is_some() && after.is_creature())
+                            || after.creature_subtypes.iter().any(|&st| {
+                                self.creature_vocabulary.label(st).is_some_and(|l| {
+                                    l.eq_ignore_ascii_case("Horror")
+                                        || l.eq_ignore_ascii_case("Nightmare")
+                                })
+                            });
+                        if is_scary {
+                            for &seat in self.window.participants() {
+                                if !crate::variants::are_teammates(&self.seat_teams, ctrl, seat) {
+                                    self.characteristics
+                                        .players_afraid_of_this_turn
+                                        .insert((seat, ctrl));
+                                }
+                            }
+                        }
+                    }
+                    self.characteristics
+                        .came_under_control_this_turn
+                        .insert(after.object.id());
+                    if after
+                        .battlefield_total_counters
+                        .as_ref()
+                        .is_some_and(RulesInteger::is_positive)
+                    {
+                        self.characteristics
+                            .counters_put_on_objects_this_turn
+                            .insert(after.object.id());
                     }
                     if after.is_creature()
                         && let Some(total) = &after.battlefield_total_counters
@@ -3196,11 +4636,23 @@ impl EffectWindow {
                         }
                     }
                 }
+                RulesOccurrence::AttractionVisited { player, .. } => {
+                    let count = self
+                        .characteristics
+                        .attractions_visited_this_turn
+                        .entry(*player)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
                 RulesOccurrence::DieRolled { player, .. }
+                | RulesOccurrence::PlanarDieRolled { player, .. }
                 | RulesOccurrence::KeywordActionPerformed {
                     player,
                     action: crate::program::PlayerTriggerAction::RolledDie { .. },
                 } => {
+                    if let RulesOccurrence::DieRolled { result, .. } = value {
+                        self.characteristics.expire_on_die_roll(*result);
+                    }
                     let count = self
                         .characteristics
                         .dice_rolled_this_turn
@@ -3208,12 +4660,99 @@ impl EffectWindow {
                         .or_insert(0);
                     *count = count.saturating_add(1);
                 }
+                RulesOccurrence::StatusChange { change, .. } => {
+                    if change.before.zone() == ObjectZone::Battlefield
+                        && change.after.zone() == ObjectZone::Battlefield
+                        && change.before.id() == change.after.id()
+                        && change.before.tapped() == Some(false)
+                        && change.after.tapped() == Some(true)
+                        && let Some(seat) = change.after.controller()
+                    {
+                        self.characteristics.tapped_permanent_this_turn.insert(seat);
+                        let is_land = self.copiable_program(change.after.id()).is_some_and(|p| {
+                            p.card_types.contains(&crate::program::CardType::Land)
+                        });
+                        if !is_land {
+                            self.characteristics.tapped_nonland_this_turn.insert(seat);
+                        }
+                    }
+                }
+                RulesOccurrence::HandCardRevealed { object }
+                | RulesOccurrence::LibraryCardRevealed { object }
+                | RulesOccurrence::FaceDownRevealed { object } => {
+                    let seat = object.controller().unwrap_or(object.owner());
+                    let count = self
+                        .characteristics
+                        .cards_revealed_this_turn
+                        .entry(seat)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                RulesOccurrence::MiracleRevealed { object } => {
+                    let seat = object.object.controller().unwrap_or(object.object.owner());
+                    let count = self
+                        .characteristics
+                        .cards_revealed_this_turn
+                        .entry(seat)
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                RulesOccurrence::PlanarEvent {
+                    event:
+                        crate::program::PlanarTriggerEvent::PlaneswalkToSelf
+                        | crate::program::PlanarTriggerEvent::EncounterPhenomenon,
+                    plane,
+                    player,
+                } => {
+                    self.characteristics
+                        .planeswalked_to_this_turn
+                        .insert((*player, *plane));
+                }
+                RulesOccurrence::PlanarEvent {
+                    event: crate::program::PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                    plane,
+                    ..
+                } => {
+                    // CR 704.6e / 901.14: Effects lasting "until a player planeswalks away from a
+                    // plane" (e.g. Chaotic Aether) expire only when departing a non-phenomenon plane.
+                    let is_phenomenon = self.planechase.as_ref().is_some_and(|pc| {
+                        pc.planar_deck()
+                            .iter()
+                            .chain(pc.active_planes().iter())
+                            .any(|p| p.object_id == *plane && p.is_phenomenon)
+                    });
+                    if !is_phenomenon {
+                        let _ = self.expire_on_planeswalk();
+                    }
+                }
+                RulesOccurrence::KeywordActionPerformed { player, action } => {
+                    let bend_bit = match action {
+                        crate::program::PlayerTriggerAction::Waterbended => 1u8 << 0,
+                        crate::program::PlayerTriggerAction::Earthbent => 1u8 << 1,
+                        crate::program::PlayerTriggerAction::Firebended => 1u8 << 2,
+                        crate::program::PlayerTriggerAction::Airbended => 1u8 << 3,
+                        _ => 0,
+                    };
+                    if bend_bit != 0 {
+                        *self
+                            .characteristics
+                            .elemental_bends_this_turn
+                            .entry(*player)
+                            .or_insert(0) |= bend_bit;
+                    }
+                }
                 RulesOccurrence::CountersPlaced {
+                    object,
                     before_appearance,
                     after_appearance,
                     added,
                     ..
                 } => {
+                    if added.plus_one.is_positive() || added.minus_one.is_positive() {
+                        self.characteristics
+                            .counters_put_on_objects_this_turn
+                            .insert(*object);
+                    }
                     if after_appearance.is_creature() {
                         let placed = added.plus_one.plus(&added.minus_one);
                         let amount = placed
@@ -3239,11 +4778,58 @@ impl EffectWindow {
                 }
                 RulesOccurrence::PermanentCounterChanged {
                     object,
+                    kind,
                     before: old_cnt,
                     after: new_cnt,
                     ..
+                } => {
+                    if new_cnt > old_cnt {
+                        self.characteristics
+                            .counters_put_on_objects_this_turn
+                            .insert(*object);
+                    }
+                    if new_cnt < old_cnt
+                        && let Some(ctrl) = before
+                            .evaluated
+                            .get(*object)
+                            .and_then(|o| o.controller)
+                            .or_else(|| evaluated.get(*object).and_then(|o| o.controller))
+                    {
+                        let delta = old_cnt.minus(new_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        if amount > 0 {
+                            let entry = self
+                                .characteristics
+                                .counters_removed_by_controller_this_turn
+                                .entry((*object, ctrl, *kind))
+                                .or_insert(0);
+                            *entry = entry.saturating_add(amount);
+                        }
+                    }
+                    if new_cnt > old_cnt
+                        && let Some(perm) = evaluated
+                            .get(*object)
+                            .filter(|o| o.zone == ObjectZone::Battlefield && o.is_creature())
+                    {
+                        let delta = new_cnt.minus(old_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        if amount > 0
+                            && let Some(seat) = cause_actor.or(perm.controller)
+                        {
+                            let count = self
+                                .characteristics
+                                .counters_placed_on_creatures_this_turn
+                                .entry(seat)
+                                .or_insert(0);
+                            *count = count.saturating_add(amount);
+                        }
+                    }
                 }
-                | RulesOccurrence::ChargeCountersChanged {
+                RulesOccurrence::ChargeCountersChanged {
                     object,
                     before: old_cnt,
                     after: new_cnt,
@@ -3274,6 +4860,11 @@ impl EffectWindow {
                     before: old_cnt,
                     after: new_cnt,
                 } => {
+                    if new_cnt > old_cnt {
+                        self.characteristics
+                            .counters_put_on_objects_this_turn
+                            .insert(*object);
+                    }
                     if new_cnt > old_cnt
                         && let Some(perm) = evaluated
                             .get(*object)
@@ -3308,6 +4899,92 @@ impl EffectWindow {
                                 .entry(dealer)
                                 .or_default()
                                 .insert(player);
+                            let is_combat_damage = *kind == crate::damage::DamageKind::Combat;
+                            if is_combat_damage {
+                                self.characteristics
+                                    .combat_damage_dealt_to_player_this_turn
+                                    .insert(dealer);
+                            }
+                            let in_combat_phase = self.combat.is_some()
+                                || self
+                                    .current_step
+                                    .is_some_and(|step| step.phase() == crate::turn::Phase::Combat);
+                            if is_combat_damage || in_combat_phase {
+                                self.characteristics.record_damage_to_player_this_combat(
+                                    dealer,
+                                    player,
+                                    is_combat_damage,
+                                );
+                            }
+                        }
+                        let (source_controller, source_types, source_colors, source_subtypes) =
+                            if let Some(obj) = before.evaluated.get(dealer) {
+                                let mut tm = crate::program::CardTypeMask::EMPTY;
+                                for ct in &obj.current_types {
+                                    tm = tm.with(*ct);
+                                }
+                                let mut cm = crate::program::ColorMask::EMPTY;
+                                for c in &obj.current_colors {
+                                    cm = cm.with(*c);
+                                }
+                                (
+                                    obj.controller,
+                                    tm,
+                                    cm,
+                                    obj.current_creature_subtypes.clone(),
+                                )
+                            } else if let Some(dep) = self.departed_damage_sources.get(&dealer) {
+                                let mut tm = crate::program::CardTypeMask::EMPTY;
+                                for ct in &dep.card_types {
+                                    tm = tm.with(*ct);
+                                }
+                                let mut cm = crate::program::ColorMask::EMPTY;
+                                for c in &dep.colors {
+                                    cm = cm.with(*c);
+                                }
+                                (
+                                    dep.object.controller(),
+                                    tm,
+                                    cm,
+                                    dep.creature_subtypes.clone(),
+                                )
+                            } else {
+                                (
+                                    None,
+                                    crate::program::CardTypeMask::EMPTY,
+                                    crate::program::ColorMask::EMPTY,
+                                    BTreeSet::new(),
+                                )
+                            };
+                        let (target_player, target_object) = match damage.target {
+                            crate::damage::DamageRecipient::Player(player) => (Some(player), None),
+                            crate::damage::DamageRecipient::Creature(id)
+                            | crate::damage::DamageRecipient::Planeswalker(id)
+                            | crate::damage::DamageRecipient::Battle(id) => (None, Some(id)),
+                        };
+                        let dmg_u32 = damage
+                            .amount
+                            .to_usize()
+                            .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+                        let is_combat = *kind == crate::damage::DamageKind::Combat;
+                        self.characteristics.turn_damage_records.push(
+                            crate::characteristics::TurnDamageRecord {
+                                source: dealer,
+                                source_controller,
+                                source_types,
+                                source_colors,
+                                source_subtypes,
+                                target_player,
+                                target_object,
+                                combat: is_combat,
+                                amount: dmg_u32,
+                            },
+                        );
+                        if dmg_u32 > 0
+                            && let Some(player) = target_player
+                        {
+                            self.characteristics
+                                .record_player_damaged_by_source(dealer, player, is_combat);
                         }
                     }
                     if self.characteristics.track_damage_dealt_by
@@ -3343,19 +5020,80 @@ impl EffectWindow {
                             }
                         }
                     }
+                    if damage.amount.is_positive()
+                        && let crate::damage::DamageSourceId::Object(dealer) = damage.source.id()
+                    {
+                        if damage.amount
+                            > self
+                                .characteristics
+                                .max_damage_dealt_by_single_source_this_turn
+                        {
+                            self.characteristics
+                                .max_damage_dealt_by_single_source_this_turn =
+                                damage.amount.clone();
+                        }
+                        if *kind == crate::damage::DamageKind::Combat {
+                            self.characteristics
+                                .dealt_combat_damage_this_turn
+                                .insert(dealer);
+                        }
+                        if let crate::damage::DamageRecipient::Creature(id)
+                        | crate::damage::DamageRecipient::Planeswalker(id)
+                        | crate::damage::DamageRecipient::Battle(id) = damage.target
+                        {
+                            self.characteristics
+                                .dealt_damage_by_source_this_game
+                                .entry(dealer)
+                                .or_default()
+                                .insert(id);
+                        }
+                    }
                     match damage.target {
                         crate::damage::DamageRecipient::Player(player) => {
                             self.characteristics
                                 .players_dealt_damage_this_turn
                                 .insert(player);
+                            let amt_u32 = damage
+                                .amount
+                                .to_usize()
+                                .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+                            let player_dmg = self
+                                .characteristics
+                                .damage_dealt_to_player_this_turn
+                                .entry(player)
+                                .or_insert(0);
+                            *player_dmg = player_dmg.saturating_add(amt_u32);
                             if *kind == crate::damage::DamageKind::Noncombat {
                                 self.characteristics
                                     .players_dealt_noncombat_damage_this_turn
                                     .insert(player);
+                                for &seat in self.window.participants() {
+                                    if seat != player {
+                                        let opp_dmg = self
+                                            .characteristics
+                                            .noncombat_damage_dealt_to_opponents_this_turn
+                                            .entry(seat)
+                                            .or_insert(0);
+                                        *opp_dmg = opp_dmg.saturating_add(amt_u32);
+                                    }
+                                }
                             } else {
                                 self.characteristics
                                     .players_dealt_combat_damage_this_turn
                                     .insert(player);
+                                self.characteristics
+                                    .players_dealt_combat_damage_since_last_turn
+                                    .insert(player);
+                                if let crate::damage::DamageSourceId::Object(dealer) =
+                                    damage.source.id()
+                                    && let Some(eval_obj) = before.evaluated.get(dealer)
+                                {
+                                    for name in eval_obj.current_names.iter() {
+                                        self.characteristics
+                                            .players_dealt_combat_damage_by_name_this_game
+                                            .insert((player, name.to_string()));
+                                    }
+                                }
                             }
                         }
                         crate::damage::DamageRecipient::Creature(id) => {
@@ -3410,8 +5148,23 @@ impl EffectWindow {
                             if creature_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
-                                self.record_resolution_excess_damage(&creature_excess);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&creature_excess))
+                                    .or_insert_with(|| creature_excess.clone());
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Creature);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
+                                self.record_resolution_excess_damage(id, &creature_excess);
                             }
                             if let Some(pairs) = &mut self.characteristics.creature_damage_pairs
                                 && let crate::damage::DamageSourceId::Object(dealer) =
@@ -3441,8 +5194,23 @@ impl EffectWindow {
                             if pw_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
-                                self.record_resolution_excess_damage(&pw_excess);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&pw_excess))
+                                    .or_insert_with(|| pw_excess.clone());
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Planeswalker);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
+                                self.record_resolution_excess_damage(id, &pw_excess);
                             }
                         }
                         crate::damage::DamageRecipient::Battle(id) => {
@@ -3467,12 +5235,141 @@ impl EffectWindow {
                             if battle_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
-                                self.record_resolution_excess_damage(&battle_excess);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&battle_excess))
+                                    .or_insert_with(|| battle_excess.clone());
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Battle);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
+                                self.record_resolution_excess_damage(id, &battle_excess);
                             }
                         }
                     }
                 }
+                RulesOccurrence::LibraryAction(action) => match action.kind {
+                    super::library_top::LibraryActionKind::Mill => {
+                        for mv in &action.public_zone_moves {
+                            self.characteristics.milled_this_turn.insert(mv.after);
+                        }
+                    }
+                    super::library_top::LibraryActionKind::Surveil => {
+                        self.characteristics
+                            .surveilled_players_this_turn
+                            .insert(action.player);
+                        for &id in &action.top_first {
+                            self.characteristics.surveilled_this_turn.insert(id);
+                        }
+                        for mv in &action.public_zone_moves {
+                            self.characteristics.surveilled_this_turn.insert(mv.after);
+                        }
+                    }
+                    super::library_top::LibraryActionKind::Scry => {}
+                },
+                RulesOccurrence::ControllerChanged(change) => {
+                    self.characteristics
+                        .came_under_control_this_turn
+                        .insert(change.after.id());
+                }
+                RulesOccurrence::TurnedFaceUp { after, .. }
+                | RulesOccurrence::TurnedFaceUpByEffect { after, .. } => {
+                    self.characteristics
+                        .turned_face_up_this_turn
+                        .insert(after.object.id());
+                    if let Some(ctrl) = after.object.controller() {
+                        self.characteristics
+                            .players_turned_face_up_this_turn
+                            .insert(ctrl);
+                    }
+                }
+                RulesOccurrence::PlayerLost { player, .. } => {
+                    self.characteristics.players_who_lost_game.insert(*player);
+                    if let Ok(eval) = self.evaluated_characteristics() {
+                        let mut snaps = Vec::new();
+                        for (&obj_id, obj) in &eval.objects {
+                            if obj.zone == ObjectZone::Battlefield
+                                && obj.controller == Some(*player)
+                            {
+                                if let Some(prog) = self.copiable_program(obj_id).cloned() {
+                                    self.departed_copy_sources.entry(obj_id).or_insert(prog);
+                                }
+                                snaps.push(crate::characteristics::LostPermanentSnapshot {
+                                    object: obj_id,
+                                    types: obj.defined.types.clone(),
+                                    supertypes: obj.defined.supertypes.clone(),
+                                    creature_subtypes: obj.current_creature_subtypes.clone(),
+                                    colors: obj.defined.colors.clone(),
+                                    is_token: obj.is_token,
+                                });
+                            }
+                        }
+                        self.characteristics
+                            .permanents_controlled_at_loss
+                            .insert(*player, snaps);
+                    }
+                }
+                RulesOccurrence::PermanentLeftGame { before: app } => {
+                    if app.is_creature()
+                        && let Some(ctrl) = app.object.controller()
+                    {
+                        let count = self
+                            .characteristics
+                            .creatures_left_bf_this_turn
+                            .entry(ctrl)
+                            .or_insert(0);
+                        *count = count.saturating_add(1);
+                    }
+                }
+                RulesOccurrence::PermanentFought { object, opponent } => {
+                    self.characteristics.fought_this_turn.insert(*object);
+                    self.characteristics.fought_this_turn.insert(*opponent);
+                }
+                RulesOccurrence::PermanentTappedForMana {
+                    source,
+                    appearance,
+                    produced_types,
+                    ..
+                } => {
+                    if appearance.types.contains(&CardType::Land) {
+                        self.characteristics
+                            .tapped_land_for_mana_this_turn
+                            .insert(*source);
+                    }
+                    self.characteristics
+                        .last_mana_produced_by_source
+                        .insert(*source, produced_types.clone());
+                }
+                RulesOccurrence::PowerAbilityResolved {
+                    source,
+                    kind,
+                    contributors,
+                    ..
+                } => match kind {
+                    crate::activated::PowerAbility::Crew => {
+                        self.characteristics
+                            .crewed_by_this_turn
+                            .entry(*source)
+                            .or_default()
+                            .extend(contributors.iter().copied());
+                    }
+                    crate::activated::PowerAbility::Saddle => {
+                        self.characteristics
+                            .saddled_by_this_turn
+                            .entry(*source)
+                            .or_default()
+                            .extend(contributors.iter().copied());
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -3569,6 +5466,28 @@ impl EffectWindow {
                     RulesOccurrence::CastCompleted(cast) => {
                         history.casters.insert(cast.controller());
                         history.spells = history.spells.plus(&1.into());
+                        history
+                            .played_mana_values
+                            .entry(cast.controller())
+                            .or_default()
+                            .insert(cast.mana_value().clone());
+                        if cast.spell().keywords.contains(&KeywordAbility::Blurry) {
+                            let snap = self.characteristics.wearing_glasses_seats.clone();
+                            self.characteristics
+                                .blurry_cast_glasses_seats
+                                .insert(cast.spell().object.id(), snap);
+                        }
+                    }
+                    RulesOccurrence::ZoneChange(change)
+                        if change.reason == crate::occurrence::ZoneReason::LandPlay =>
+                    {
+                        if let Some(ctrl) = change.after.object.controller() {
+                            history
+                                .played_mana_values
+                                .entry(ctrl)
+                                .or_default()
+                                .insert(0.into());
+                        }
                     }
                     RulesOccurrence::ZoneChange(change)
                         if change.before.object.zone() == ObjectZone::Battlefield
@@ -3585,6 +5504,7 @@ impl EffectWindow {
                 }
             }
         }
+        self.apply_zone_change_stat_noting_replacements(before, &values)?;
         for value in &values {
             if let Some(permanent) = value.departing_permanent() {
                 self.retain_source_appearance(permanent, before);
@@ -3610,6 +5530,7 @@ impl EffectWindow {
         *self.triggers = state;
         for &departed in &departing_link_sources {
             self.characteristics.entered_from_zone.remove(&departed);
+            self.characteristics.played_from_zone.remove(&departed);
             self.characteristics
                 .cast_by_controller_objects
                 .remove(&departed);
@@ -3724,10 +5645,86 @@ impl EffectWindow {
         super::characteristic_observations::published(self, &records);
         append.append(records);
         let mut linked = Vec::new();
+        let mut linked_to_hand = Vec::new();
+        let mut to_phase_in = Vec::new();
+        let mut to_tap_on_phase_in = Vec::new();
         for source in departing_link_sources {
-            if let Some(objects) = self.characteristics.linked_exiles.remove(&source) {
-                linked.extend(objects);
+            if let Some(objects) = self.characteristics.linked_exiles.get_mut(&source) {
+                let mut retained = Vec::new();
+                for id in std::mem::take(objects) {
+                    if self
+                        .characteristics
+                        .linked_exile_no_auto_return
+                        .contains(&id)
+                    {
+                        retained.push(id);
+                    } else if self.characteristics.linked_exile_return_to_hand.remove(&id) {
+                        linked_to_hand.push(id);
+                    } else {
+                        linked.push(id);
+                    }
+                }
+                if retained.is_empty() {
+                    self.characteristics.linked_exiles.remove(&source);
+                } else {
+                    *objects = retained;
+                }
             }
+            if let Some(phased) = self.phased_out_until_source_leaves.remove(&source) {
+                for (obj_id, tap) in phased {
+                    to_phase_in.push(obj_id);
+                    if tap {
+                        to_tap_on_phase_in.push(obj_id);
+                    }
+                }
+            }
+        }
+        if !to_phase_in.is_empty() {
+            let still_locked: BTreeSet<ObjectId> = self
+                .phased_out_until_source_leaves
+                .values()
+                .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .collect();
+            to_phase_in.retain(|id| !still_locked.contains(id));
+            if !to_phase_in.is_empty() {
+                let before_phase = self.rules_snapshot(None)?;
+                let returned = self.window.phase_in(&to_phase_in)?;
+                for id in &returned {
+                    if to_tap_on_phase_in.contains(id) {
+                        let _ = self.window.enter_tapped(*id);
+                    }
+                }
+                if !returned.is_empty() {
+                    self.emit_from(
+                        LinkedReturnOrigin::Exile.cause(),
+                        &before_phase,
+                        None,
+                        append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: returned,
+                                out: false,
+                            }])
+                        },
+                    )?;
+                }
+            }
+        }
+        if !linked_to_hand.is_empty() {
+            let hand_destinations: BTreeMap<ObjectId, crate::program::PublicZoneDestination> =
+                linked_to_hand
+                    .iter()
+                    .copied()
+                    .map(|id| (id, crate::program::PublicZoneDestination::Hand))
+                    .collect();
+            self.return_linked_exiles(
+                &linked_to_hand,
+                BTreeMap::new(),
+                &hand_destinations,
+                LinkedReturnOrigin::Exile,
+                None,
+                append,
+            )?;
         }
         if !linked.is_empty() {
             if let Some(work) = &mut self.linked_return_work {
@@ -3760,11 +5757,16 @@ impl EffectWindow {
         instant_or_sorcery: bool,
     ) -> bool {
         match event {
-            crate::program::TriggerEvent::TargetedByController {
-                spell_only,
-                instant_or_sorcery_only,
-                ..
-            } => (!*spell_only || is_spell) && (!*instant_or_sorcery_only || instant_or_sorcery),
+            crate::program::TriggerEvent::TargetedByController { source_kind, .. } => {
+                match source_kind {
+                    crate::program::TargetSourceKind::Any => true,
+                    crate::program::TargetSourceKind::SpellOnly
+                    | crate::program::TargetSourceKind::AuraSpell => is_spell,
+                    crate::program::TargetSourceKind::InstantOrSorcery => instant_or_sorcery,
+                    crate::program::TargetSourceKind::AbilityOnly
+                    | crate::program::TargetSourceKind::BackupAbility => !is_spell,
+                }
+            }
             crate::program::TriggerEvent::AnyOf(events) => events.iter().any(|sub| {
                 Self::trigger_watches_targeted_by_controller(sub, is_spell, instant_or_sorcery)
             }),
@@ -3927,7 +5929,12 @@ impl EffectWindow {
                 self.window
                     .cards()
                     .iter()
-                    .filter(|card| card.zone() == ObjectZone::Battlefield)
+                    .filter(|card| {
+                        matches!(
+                            card.zone(),
+                            ObjectZone::Battlefield | ObjectZone::Graveyard(_)
+                        )
+                    })
                     .map(|card| TargetRef::Object(card.id())),
             )
             .filter(|target| {
@@ -4433,6 +6440,7 @@ impl EffectWindow {
             .map(|m| m.after.id())
             .collect::<Vec<_>>();
         self.characteristics.register_battlefield_entries(&ids)?;
+        self.apply_battlefield_entry_replacements(&ids)?;
         if matches!(origin, LinkedReturnOrigin::Manifest { .. })
             && !ids.is_empty()
             && let Some(cursor) = self.resolution_cursor_mut()
@@ -4509,6 +6517,7 @@ impl EffectWindow {
             if let Some(host) = auras.get(&movement.before.id()) {
                 self.characteristics
                     .attach(movement.after.id(), *host, true)?;
+                self.queue_as_becomes_attached_choices_now(movement.after.id());
             }
             if matches!(origin, LinkedReturnOrigin::Graveyard { corpse: true, .. }) {
                 let object = movement.after.id();
@@ -4646,10 +6655,23 @@ fn appearance_to_zone_move_record(
     for &sup in &appearance.current_supertypes {
         supertypes = supertypes.union(crate::program::SupertypeMask::from_supertype(sup));
     }
+    let from_zone = match change.before.object.zone() {
+        ObjectZone::Battlefield => Some(crate::program::SourceZoneKind::Battlefield),
+        ObjectZone::Graveyard(_) => Some(crate::program::SourceZoneKind::Graveyard),
+        ObjectZone::Hand(_) => Some(crate::program::SourceZoneKind::Hand),
+        ObjectZone::Library(_) => Some(crate::program::SourceZoneKind::Library),
+        ObjectZone::Exile => Some(crate::program::SourceZoneKind::Exile),
+        ObjectZone::Command => Some(crate::program::SourceZoneKind::Command),
+        ObjectZone::Stack => Some(crate::program::SourceZoneKind::Stack),
+        ObjectZone::Ante
+        | ObjectZone::OutsideTheGame(_)
+        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => None,
+    };
     crate::characteristics::ZoneMoveTurnRecord {
         owner: appearance.object.owner(),
         previous_controller: change.before.object.controller(),
         from_battlefield: change.before.object.zone() == ObjectZone::Battlefield,
+        from_zone,
         types,
         colors,
         supertypes,
@@ -4755,7 +6777,7 @@ pub(super) fn characteristic_appearance_changes(
         .collect()
 }
 impl EffectWindow {
-    fn record_resolution_excess_damage(&mut self, amount: &RulesInteger) {
+    fn record_resolution_excess_damage(&mut self, recipient: ObjectId, amount: &RulesInteger) {
         let cursor = match &mut self.pending_work {
             Some(PendingWork::Resolution(cursor)) => Some(cursor),
             Some(PendingWork::Damage(work)) => match &mut work.parent {
@@ -4769,6 +6791,22 @@ impl EffectWindow {
                 .results
                 .excess_damage_dealt_this_resolution
                 .plus(amount);
+            let is_new = !cursor
+                .results
+                .excess_damage_by_recipient
+                .contains_key(&recipient);
+            let entry = cursor
+                .results
+                .excess_damage_by_recipient
+                .entry(recipient)
+                .or_insert_with(|| 0.into());
+            *entry = entry.plus(amount);
+            if is_new {
+                cursor.env.push_object(
+                    crate::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                    recipient,
+                );
+            }
         }
     }
 }

@@ -53,6 +53,9 @@ impl PrintedCardIndex {
             if let Some(split) = root.split.as_ref() {
                 record(&split.left, oracle);
                 record(&split.right, oracle);
+                for extra in &split.extra_faces {
+                    record(extra, oracle);
+                }
             }
             if let Some(back) = root.back_face() {
                 record(back, oracle);
@@ -98,9 +101,11 @@ pub(super) fn split_characteristics_pub(
 pub(super) fn face_characteristics_pub(
     face: &spellwake_content::CatalogFace,
     loyalty: Option<&spellwake_contracts::RulesInteger>,
+    loyalty_is_x: bool,
+    allow_missing_loyalty: bool,
     defense: Option<&spellwake_contracts::RulesInteger>,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
-    face_characteristics(face, loyalty, defense)
+    face_characteristics_with_flags(face, loyalty, loyalty_is_x, allow_missing_loyalty, defense)
 }
 
 fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, NativeInitialError> {
@@ -115,23 +120,31 @@ fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, Native
 fn split_characteristics(
     card: &InventoryCard,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
-    let [left, right] = card.faces.as_slice() else {
+    if card.faces.len() < 2 {
         return Err(NativeInitialError::Invalid);
-    };
-    let mut result = face_characteristics(left, None, None)?;
-    let right = face_characteristics(right, None, None)?;
+    }
+    let faces = card
+        .faces
+        .iter()
+        .map(|face| face_characteristics(face, None, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = faces[0].clone();
     result.name = card.name.clone();
-    result.type_line = format!("{} // {}", result.type_line, right.type_line);
-    result.rules_text = format!(
-        "{}
-//
-{}",
-        result.rules_text, right.rules_text
-    );
-    result.mana_cost = result
-        .mana_cost
-        .zip(right.mana_cost)
-        .map(|(left, right)| format!("{left} // {right}"));
+    result.type_line = faces
+        .iter()
+        .map(|face| face.type_line.as_str())
+        .collect::<Vec<_>>()
+        .join(" // ");
+    result.rules_text = faces
+        .iter()
+        .map(|face| face.rules_text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n//\n");
+    result.mana_cost = faces
+        .iter()
+        .map(|face| face.mana_cost.as_deref())
+        .collect::<Option<Vec<_>>>()
+        .map(|costs| costs.join(" // "));
     result
         .valid()
         .then_some(result)
@@ -142,6 +155,21 @@ fn face_characteristics(
     loyalty: Option<&spellwake_contracts::RulesInteger>,
     defense: Option<&spellwake_contracts::RulesInteger>,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
+    face_characteristics_with_flags(face, loyalty, false, false, defense)
+}
+
+fn face_characteristics_with_flags(
+    face: &spellwake_content::CatalogFace,
+    loyalty: Option<&spellwake_contracts::RulesInteger>,
+    loyalty_is_x: bool,
+    allow_missing_loyalty: bool,
+    defense: Option<&spellwake_contracts::RulesInteger>,
+) -> Result<PlayerCharacteristics, NativeInitialError> {
+    let printed_loyalty = if loyalty_is_x {
+        Some("X".to_owned())
+    } else {
+        loyalty.cloned().map(String::from)
+    };
     let result = PlayerCharacteristics {
         name: face.name.clone(),
         type_line: face.type_line.clone().ok_or(NativeInitialError::Invalid)?,
@@ -150,7 +178,7 @@ fn face_characteristics(
         mana_cost: face.mana_cost.clone(),
         printed_power: face.power.clone(),
         printed_toughness: face.toughness.clone(),
-        printed_loyalty: loyalty.cloned().map(String::from),
+        printed_loyalty,
         printed_defense: defense.cloned().map(String::from),
     };
     if !result.valid()
@@ -158,7 +186,8 @@ fn face_characteristics(
             .type_line
             .split_whitespace()
             .any(|word| word == "Planeswalker")
-            && loyalty.is_none())
+            && result.printed_loyalty.is_none()
+            && !allow_missing_loyalty)
     {
         return Err(NativeInitialError::Invalid);
     }
@@ -218,9 +247,11 @@ impl NativeProgramSource {
                     let [face] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         face,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else if program.back_face().is_some()
@@ -230,9 +261,11 @@ impl NativeProgramSource {
                     let [front, _] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         front,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else if program.has_type(spellwake_engine::program::CardType::Planeswalker)
@@ -241,9 +274,11 @@ impl NativeProgramSource {
                     let [face] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         face,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else {
@@ -251,19 +286,23 @@ impl NativeProgramSource {
                 };
                 (true, face)
             } else if let Some(split) = bound.program().split.as_ref()
-                && (split.left == *program || split.right == *program)
+                && let Some(face_idx) = if split.left == *program {
+                    Some(0)
+                } else if split.right == *program {
+                    Some(1)
+                } else {
+                    split
+                        .extra_faces
+                        .iter()
+                        .position(|extra| extra == program)
+                        .map(|idx| idx + 2)
+                }
             {
-                let [left, right] = card.faces.as_slice() else {
-                    return Err(NativeInitialError::Invalid);
-                };
-                (
-                    false,
-                    face_characteristics(
-                        if split.left == *program { left } else { right },
-                        None,
-                        None,
-                    )?,
-                )
+                let face = card
+                    .faces
+                    .get(face_idx)
+                    .ok_or(NativeInitialError::Invalid)?;
+                (false, face_characteristics(face, None, None)?)
             } else if bound.program().back_face() == Some(program)
                 || bound.program().adventure.as_deref() == Some(program)
                 || bound.program().prepare_spell.as_deref() == Some(program)
@@ -271,11 +310,14 @@ impl NativeProgramSource {
                 let [_, back] = card.faces.as_slice() else {
                     return Err(NativeInitialError::Invalid);
                 };
+                let is_transform_back = bound.program().transform_back.as_deref() == Some(program);
                 (
                     false,
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         back,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        is_transform_back,
                         program.printed_defense.as_ref(),
                     )?,
                 )
@@ -367,5 +409,48 @@ mod tests {
         source = card();
         source.faces.clear();
         assert!(characteristics(&source).is_err());
+    }
+    #[test]
+    fn three_way_split_characteristics_join_all_faces() {
+        let mut source = card();
+        source.name = "Who // What // When".into();
+        source.layout = "split".into();
+        source.faces = vec![
+            CatalogFace {
+                name: "Who".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Target player gains X life.".into()),
+                mana_cost: Some("{X}{W}".into()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "What".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Destroy target artifact.".into()),
+                mana_cost: Some("{2}{R}".into()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "When".into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some("Counter target creature spell.".into()),
+                mana_cost: Some("{2}{U}".into()),
+                power: None,
+                toughness: None,
+            },
+        ];
+        let split = split_characteristics(&source).unwrap();
+        assert_eq!(split.name, "Who // What // When");
+        assert_eq!(split.type_line, "Instant // Instant // Instant");
+        assert_eq!(
+            split.mana_cost.as_deref(),
+            Some("{X}{W} // {2}{R} // {2}{U}")
+        );
+        assert_eq!(
+            split.rules_text,
+            "Target player gains X life.\n//\nDestroy target artifact.\n//\nCounter target creature spell."
+        );
     }
 }

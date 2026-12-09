@@ -72,6 +72,10 @@ export interface SealedProductSkin {
   readonly artUrl?: string | null;
   /** Optional secondary Scryfall artwork URL (used for second Starter/Duel Kit window). */
   readonly secondaryArtUrl?: string | null;
+  /** Optional full Scryfall Commander card image URL displayed inside the Commander Precon window. */
+  readonly commanderCardUrl?: string | null;
+  /** Optional list of up to 5 Scryfall card image URLs for Secret Lair Drop cards. */
+  readonly dropCardUrls?: readonly (string | null | undefined)[];
   /** Optional official Scryfall SVG set symbol URL. */
   readonly symbolUrl?: string | null;
   /** Optional Pack Architecture v3 tier for booster pouches. */
@@ -84,6 +88,8 @@ export interface SealedProductSkin {
   readonly retailBadgeOverride?: string | null;
   /** Optional custom contents micro-line printed on packaging (e.g. "12 COLLECTOR BOOSTERS · 15 CARDS"). */
   readonly contentsLineOverride?: string | null;
+  /** Hide interior booster-pack meshes when a multi-deck box (e.g. Beginner Box) contains only fixed decks/cards. */
+  readonly hideInnerBoosterPacks?: boolean;
   /** Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats. */
   readonly legalityScope?: SealedLegalityScope;
 }

@@ -181,3 +181,19 @@ python3 -m unittest discover -s tests/catalogue -p 'test_*.py'
 1. Pick or create a `kebab-case` category folder under `tests/domains/rules-engine/benchmarks/` (for example, `layers-and-sagas/`, `stack-and-priority/`, `replacement-effects/`, `copy-effects/`, `combat-and-sba/`).
 2. Add `<interaction-slug>.benchmark.json` matching `tests/domains/rules-engine/benchmarks/schema.json` with verified Scryfall `oracle_id`s, pinned MTG Comprehensive Rules citations, and alphabetically sorted `required_capabilities`.
 3. Run `python3 scripts/rules_benchmarks.py --list` to verify schema compliance, CR citations, card references, and invariants.
+
+### Running reported-card regressions
+
+Run the complete reported-card category from the repository root:
+
+```sh
+python scripts/rules_benchmarks.py --category reported-cards --run-card-cases --list --output reported-card-results.json
+```
+
+Each result identifies the card, the precise interaction, its public source, and the native test. A failure identifies whether compilation stopped the case or a scenario assertion failed, and includes the native diagnostic. Exit code 1 means a scenario failed or the run could not be validated. An incomplete native run leaves the cases blocked. Without `--run-card-cases`, the registry command lists the native cases as ready. Domain health executes them on pushes, pull requests and the daily schedule, and includes the results in its archived JSON.
+
+To add another regression, pin the card's Oracle faces in `domains/rules-engine/benchmarks/reported-cards/oracle-faces.json`, add a named Rust test to the adjacent `gameplay.rs`, and register the test, Oracle ID, source and expected behavior in `cases.json`. Give independent interactions separate test names, even when they share an Oracle ID. Run the category and inspect the affected case. The runner checks that the manifest and executed tests match exactly.
+
+The original 63-card cohort uses Scryfall's November 30, 2026 Oracle snapshot (`oracle-cards-20261130100159.jsonl.gz`, SHA-256 `2304af3f79eda712a48eb89dbbbc8785585aafa524ffe4cb3a86b520829a7165`). The pinned subset and CI creature vocabulary support offline replay once Rust dependencies are available. The manifest preserves public report summaries where available. Several reports grouped cards under a symptom without supplying a game state. For those entries the scenario describes our representative regression. Results apply to the printed faces and two-seat engine state exercised by each test. Deck construction, multiplayer clients, and whole-card support require separate evidence.
+
+The follow-up Oracle scenarios in `oracle_scenarios.rs` cover land-entry thresholds, mana production, landfall, life changes, token creation and counter replacements. Their manifest entries link to the card text used to derive the expected outcome. Tests with the same card may exercise different controllers, different mana sources or different starting zones. A single engine defect can fail several scenarios.

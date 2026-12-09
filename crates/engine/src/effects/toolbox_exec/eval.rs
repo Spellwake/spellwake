@@ -9,11 +9,11 @@ use crate::{
         AffectedPlayers, ColorMask, Comparison, ObjectFilter, ObjectStatKind, StatAggregate,
         ValueExpr,
     },
-    stack_window::{StackEntry, StackKind},
+    stack_window::{StackEntry, StackEntryId, StackKind},
     targets::TargetRef,
     toolbox::{
-        ConditionExpr, ExecValue, ObjectQuery, ObjectSnapshot, PlayerSelector, QuerySlice,
-        QueryZone, StateTrackKey, StateTrackKeySpec, StateTrackScope,
+        BindingId, ConditionExpr, ExecEnv, ExecValue, ObjectQuery, ObjectSnapshot, PlayerSelector,
+        QuerySlice, QueryZone, StateTrackKey, StateTrackKeySpec, StateTrackScope,
     },
 };
 use spellwake_contracts::RulesInteger;
@@ -27,14 +27,7 @@ fn colors_to_mask(colors: &BTreeSet<Color>) -> ColorMask {
 }
 
 fn compare_values(lhs: &RulesInteger, op: Comparison, rhs: &RulesInteger) -> bool {
-    match op {
-        Comparison::Equal => lhs == rhs,
-        Comparison::NotEqual => lhs != rhs,
-        Comparison::Less => lhs < rhs,
-        Comparison::LessOrEqual => lhs <= rhs,
-        Comparison::Greater => lhs > rhs,
-        Comparison::GreaterOrEqual => lhs >= rhs,
-    }
+    op.evaluate(lhs, rhs)
 }
 
 pub(in crate::effects) fn snapshot_stat(
@@ -42,8 +35,8 @@ pub(in crate::effects) fn snapshot_stat(
     stat: ObjectStatKind,
 ) -> Option<RulesInteger> {
     match stat {
-        ObjectStatKind::Power => snap.power.clone(),
-        ObjectStatKind::Toughness => snap.toughness.clone(),
+        ObjectStatKind::Power | ObjectStatKind::BasePower => snap.power.clone(),
+        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => snap.toughness.clone(),
         ObjectStatKind::ManaValue => Some(snap.mana_value.clone()),
         ObjectStatKind::Loyalty => Some(
             snap.counters
@@ -52,6 +45,41 @@ pub(in crate::effects) fn snapshot_stat(
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
+        ObjectStatKind::MutatedCount
+        | ObjectStatKind::TimesAttackedThisTurn
+        | ObjectStatKind::EntryChosenNumber
+        | ObjectStatKind::ColoredManaSymbols
+        | ObjectStatKind::ManaSymbolsOfColor(_)
+        | ObjectStatKind::TimesRegeneratedThisTurn
+        | ObjectStatKind::TotalToxic
+        | ObjectStatKind::ModesChosen
+        | ObjectStatKind::HasNonKeywordAbilities
+        | ObjectStatKind::WordsInName
+        | ObjectStatKind::UniqueVowelsInName
+        | ObjectStatKind::ChosenLetterCountInName(_)
+        | ObjectStatKind::LinesOfRulesText
+        | ObjectStatKind::LinesOfFlavorText
+        | ObjectStatKind::CapitalLettersInRulesText
+        | ObjectStatKind::PunctuationMarksInTextBox
+        | ObjectStatKind::MaxNumberInTextBox
+        | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::HasHat
+        | ObjectStatKind::HeldAboveBattlefield
+        | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
+        | ObjectStatKind::ArtCracksCovered
+        | ObjectStatKind::SignaturesCount
+        | ObjectStatKind::UntouchedItemsInArtCount
+        | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::StoredDieResultAt(_)
+        | ObjectStatKind::BingoRowsCompleted
+        | ObjectStatKind::HasRarityMask(_)
+        | ObjectStatKind::SharedCardTypesWithSourceExiled
+        | ObjectStatKind::SharedColorsWithSourceChosen
+        | ObjectStatKind::ExcessDamageDealtThisResolution
+        | ObjectStatKind::MarkedDamage
+        | ObjectStatKind::ChecklistAllMarked
+        | ObjectStatKind::TriggeredAbilityCount => Some(RulesInteger::from(0)),
     }
 }
 
@@ -81,6 +109,14 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
             .power_toughness
             .as_ref()
             .map(|pt| pt.derived.toughness.clone()),
+        ObjectStatKind::BasePower => card
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.base.power.clone()),
+        ObjectStatKind::BaseToughness => card
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.base.toughness.clone()),
         ObjectStatKind::ManaValue => Some(card.defined.mana_value.clone()),
         ObjectStatKind::Loyalty => Some(
             card.defined
@@ -89,6 +125,60 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
+        ObjectStatKind::ColoredManaSymbols => Some(
+            card.defined
+                .colored_mana_symbols
+                .values()
+                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+        ),
+        ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+            card.defined
+                .colored_mana_symbols
+                .get(&color)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0)),
+        ),
+        ObjectStatKind::HasNonKeywordAbilities => Some(RulesInteger::from(i64::from(
+            card.has_non_keyword_abilities(),
+        ))),
+        ObjectStatKind::WordsInName => Some(RulesInteger::from_usize(
+            crate::program::count_words_in_names(&card.current_names),
+        )),
+        ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
+            crate::program::count_unique_vowels_in_names(&card.current_names),
+        )),
+        ObjectStatKind::TriggeredAbilityCount => {
+            Some(RulesInteger::from_usize(card.printed_text.triggered.len()))
+        }
+        ObjectStatKind::MutatedCount
+        | ObjectStatKind::TimesAttackedThisTurn
+        | ObjectStatKind::EntryChosenNumber
+        | ObjectStatKind::TimesRegeneratedThisTurn
+        | ObjectStatKind::TotalToxic
+        | ObjectStatKind::ModesChosen
+        | ObjectStatKind::ChosenLetterCountInName(_)
+        | ObjectStatKind::LinesOfRulesText
+        | ObjectStatKind::LinesOfFlavorText
+        | ObjectStatKind::CapitalLettersInRulesText
+        | ObjectStatKind::PunctuationMarksInTextBox
+        | ObjectStatKind::MaxNumberInTextBox
+        | ObjectStatKind::RefersToAnyCounter
+        | ObjectStatKind::HasHat
+        | ObjectStatKind::HeldAboveBattlefield
+        | ObjectStatKind::HandsTouchingCount
+        | ObjectStatKind::DiceInStack
+        | ObjectStatKind::ArtCracksCovered
+        | ObjectStatKind::SignaturesCount
+        | ObjectStatKind::UntouchedItemsInArtCount
+        | ObjectStatKind::StoredDieResultsCount
+        | ObjectStatKind::StoredDieResultAt(_)
+        | ObjectStatKind::BingoRowsCompleted
+        | ObjectStatKind::HasRarityMask(_)
+        | ObjectStatKind::SharedCardTypesWithSourceExiled
+        | ObjectStatKind::SharedColorsWithSourceChosen
+        | ObjectStatKind::ExcessDamageDealtThisResolution
+        | ObjectStatKind::MarkedDamage
+        | ObjectStatKind::ChecklistAllMarked => None,
     }
 }
 
@@ -116,6 +206,44 @@ fn aggregate_stats(values: Vec<RulesInteger>, op: StatAggregate) -> RulesInteger
 }
 
 impl EffectWindow {
+    /// Returns true if `object`'s printed mana cost can be paid by some amount of, or all of,
+    /// the mana spent on `{X}` for the currently resolving spell or ability (e.g. Illusionary Mask).
+    pub(crate) fn object_mana_cost_payable_by_spent_x(&self, object: ObjectId) -> bool {
+        let Some(resolving) = self.window.resolving() else {
+            return false;
+        };
+        let Some(chosen_x) = resolving.chosen_x() else {
+            return false;
+        };
+        let Some(card_id) = self
+            .window
+            .cards()
+            .get(object)
+            .and_then(GameObject::card_id)
+        else {
+            return false;
+        };
+        let Some(program) = self.programs.get(&card_id) else {
+            return false;
+        };
+        let Some(printed_cost) = program.printed_mana_cost() else {
+            return false;
+        };
+        let snow_mana_count: u8 = program
+            .extra_cast_costs
+            .iter()
+            .filter_map(|c| match c {
+                crate::activated::ExtraActivationCost::PaySnowMana(n) => Some(n.get()),
+                _ => None,
+            })
+            .fold(0u8, u8::saturating_add);
+        resolving.cast_summary().can_pay_mana_cost(
+            printed_cost,
+            &program.hybrid_symbols,
+            snow_mana_count,
+            chosen_x,
+        )
+    }
     /// Capture an immutable LKI [`ObjectSnapshot`] for `id` from `evaluated`.
     pub(in crate::effects) fn capture_object_snapshot(
         &self,
@@ -123,7 +251,16 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> Option<ObjectSnapshot> {
         let obj = self.window.cards().get(id)?;
-        let chars = evaluated.get(id);
+        Some(self.snapshot_from_game_object_and_chars(obj, evaluated.get(id)))
+    }
+
+    /// Build an LKI [`ObjectSnapshot`] from a captured `GameObject` and its pre-move `ObjectCharacteristics`.
+    pub(in crate::effects) fn snapshot_from_game_object_and_chars(
+        &self,
+        obj: &crate::object_identity::GameObject,
+        chars: Option<&crate::characteristics::ObjectCharacteristics>,
+    ) -> ObjectSnapshot {
+        let id = obj.id();
         let mut counters = BTreeMap::new();
         for kind in self.characteristics.present_permanent_counter_kinds(id) {
             let count = self.counters_of_kind(id, kind);
@@ -148,7 +285,7 @@ impl EffectWindow {
                     .or_insert_with(|| c.charge_counters.clone());
             }
         }
-        Some(ObjectSnapshot {
+        ObjectSnapshot {
             object: id,
             card: obj.card_id(),
             owner: obj.owner(),
@@ -194,7 +331,7 @@ impl EffectWindow {
             keywords: chars.map(|c| c.keywords.clone()).unwrap_or_default(),
             tapped: obj.tapped(),
             counters,
-        })
+        }
     }
 
     /// Build an LKI [`ObjectSnapshot`] from a retained [`crate::occurrence::SupportedAppearance`].
@@ -339,8 +476,10 @@ impl EffectWindow {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && snap.keywords.contains(&keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| snap.keywords.contains(&keyword))
             {
                 return false;
             }
@@ -394,11 +533,34 @@ impl EffectWindow {
                 match cf {
                     ControllerFilter::Any => true,
                     ControllerFilter::You | ControllerFilter::OwnerYou => seat == controller,
+                    ControllerFilter::YourTeam => {
+                        crate::variants::are_teammates(&self.seat_teams, controller, seat)
+                    }
+                    ControllerFilter::TargetPlayersTeam => self
+                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                        .is_ok_and(|target_seat| {
+                            crate::variants::are_teammates(&self.seat_teams, target_seat, seat)
+                        }),
                     ControllerFilter::Opponent
                     | ControllerFilter::NotYou
                     | ControllerFilter::OwnerOpponent => seat != controller,
                     ControllerFilter::Player(req) => seat == req,
                     ControllerFilter::ActivePlayer => seat == self.window.active_player(),
+                    ControllerFilter::PlayerToLeft => {
+                        self.window.seating_neighbor(controller, true) == Some(seat)
+                    }
+                    ControllerFilter::PlayerToRight => {
+                        self.window.seating_neighbor(controller, false) == Some(seat)
+                    }
+                    ControllerFilter::PlayerToLeftOfLoopPlayer => {
+                        self.resolve_loop_player_neighbor(controller, true) == Some(seat)
+                    }
+                    ControllerFilter::PlayerToRightOfLoopPlayer => {
+                        self.resolve_loop_player_neighbor(controller, false) == Some(seat)
+                    }
+                    ControllerFilter::NextPlayerInDirection(slot) => {
+                        self.resolve_next_player_in_direction(controller, slot) == Some(seat)
+                    }
                     _ => true,
                 }
             };
@@ -411,7 +573,10 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                SourceRelation::OtherThanAbilitySource
+                | SourceRelation::OtherThanTriggerSource
+                | SourceRelation::OtherThanAbilitySourceAndAttachedHost
+                | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => {
                     if source == Some(snap.object) {
                         return false;
                     }
@@ -419,7 +584,28 @@ impl EffectWindow {
                 SourceRelation::OtherThanBound(id) if snap.object == id => {
                     return false;
                 }
+                SourceRelation::NotPhasedOutWithSelf => {
+                    if let Some(src) = source
+                        && self
+                            .characteristics
+                            .was_phased_out_by_source(src, snap.object)
+                    {
+                        return false;
+                    }
+                }
+                SourceRelation::NotPhasedOutWithBound(src)
+                    if self
+                        .characteristics
+                        .was_phased_out_by_source(src, snap.object) =>
+                {
+                    return false;
+                }
                 _ => {}
+            }
+            if c.mana_cost_payable_by_spent_x
+                && !self.object_mana_cost_payable_by_spent_x(snap.object)
+            {
+                return false;
             }
             match c.power {
                 PowerFilter::Any => {}
@@ -522,6 +708,13 @@ impl EffectWindow {
                     }
                 }
                 ManaValueFilter::Odd if is_even(&snap.mana_value) => {
+                    return false;
+                }
+                ManaValueFilter::ExactGenericOnly { min, max }
+                    if !self
+                        .copiable_program(snap.object)
+                        .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)) =>
+                {
                     return false;
                 }
                 _ => {}
@@ -670,7 +863,10 @@ impl EffectWindow {
         false
     }
 
-    pub(super) fn entry_source_object(&self, entry: Option<&StackEntry>) -> Option<ObjectId> {
+    pub(in crate::effects) fn entry_source_object(
+        &self,
+        entry: Option<&StackEntry>,
+    ) -> Option<ObjectId> {
         let entry = entry.or_else(|| self.window.resolving())?;
         match entry.kind() {
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
@@ -691,6 +887,250 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
+            PlayerSelector::Union(sels) => {
+                for sel in sels {
+                    for seat in self.eval_player_selector_at(controller, entry, sel, cursor)? {
+                        if !out.contains(&seat) {
+                            out.push(seat);
+                        }
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::AttackedByController => {
+                if let Some(combat) = self.combat.as_ref() {
+                    for attacker in combat.attackers() {
+                        if attacker.defending_planeswalker().is_none()
+                            && self
+                                .window
+                                .cards()
+                                .get(attacker.combatant().object())
+                                .is_some_and(|obj| obj.controller() == Some(controller))
+                            && !out.contains(&attacker.defender())
+                        {
+                            out.push(attacker.defender());
+                        }
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::SubgameWinners => {
+                for seat in self.window.apnap_players()? {
+                    if self.last_subgame_winners.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::SubgameNonWinners => {
+                for seat in self.window.apnap_players()? {
+                    if !self.last_subgame_winners.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::TeamMembers { include_self } => {
+                for seat in self.window.apnap_players()? {
+                    if (*include_self || seat != controller)
+                        && crate::variants::are_teammates(&self.seat_teams, controller, seat)
+                        && !out.contains(&seat)
+                    {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::TeamMembersOf { base, include_self } => {
+                let anchors = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                for seat in self.window.apnap_players()? {
+                    let matches = anchors.iter().any(|&anchor| {
+                        (*include_self || seat != anchor)
+                            && crate::variants::are_teammates(&self.seat_teams, anchor, seat)
+                    });
+                    if matches && !out.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::TabletopUnGamePlayers => {
+                for seat in self.window.apnap_players()? {
+                    if (self.characteristics.tabletop_un_game_seats.is_empty()
+                        || self.characteristics.tabletop_un_game_seats.contains(&seat))
+                        && !out.contains(&seat)
+                    {
+                        out.push(seat);
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::WithDesignation { base, designation } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let holder = match designation {
+                    crate::toolbox::PlayerDesignation::Monarch => self.characteristics.monarch,
+                    crate::toolbox::PlayerDesignation::Initiative => {
+                        self.characteristics.initiative
+                    }
+                    crate::toolbox::PlayerDesignation::ChallengeDeck => {
+                        self.characteristics.challenge_deck_seat
+                    }
+                };
+                return Ok(candidates
+                    .into_iter()
+                    .filter(|seat| holder == Some(*seat))
+                    .collect());
+            }
+            PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                return Ok(candidates
+                    .into_iter()
+                    .filter(|seat| {
+                        self.characteristics
+                            .players_dealt_combat_damage_by_name_this_game
+                            .contains(&(*seat, source_name.clone()))
+                    })
+                    .collect());
+            }
+            PlayerSelector::StatExtremum {
+                base,
+                stat,
+                highest,
+            } => {
+                use crate::toolbox::PlayerExtremumStat;
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let evaluated = if matches!(stat, PlayerExtremumStat::ControlledObjects(_)) {
+                    Some(self.evaluated_characteristics()?)
+                } else {
+                    None
+                };
+                let source_id = self.entry_source_object(entry);
+                let excluded = BTreeSet::new();
+                let mut scored: Vec<(SeatId, RulesInteger)> = Vec::with_capacity(candidates.len());
+                let mut best: Option<RulesInteger> = None;
+                for seat in candidates {
+                    let val = match stat {
+                        PlayerExtremumStat::LifeTotal => self.life_total(seat).cloned(),
+                        PlayerExtremumStat::LastDieRoll => Some(self.state_tracks.int_or_zero(
+                            &crate::toolbox::StateTrackKey::Player(
+                                seat,
+                                "last_roll_result".to_owned(),
+                            ),
+                        )),
+                        PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
+                            self.window
+                                .cards()
+                                .iter()
+                                .filter(|obj| obj.zone() == ObjectZone::Hand(seat))
+                                .count(),
+                        )),
+                        PlayerExtremumStat::ControlledObjects(filter) => {
+                            let eval = evaluated.as_ref().expect("evaluated above");
+                            let n = eval
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(seat)
+                                        && self.matches_object_filter(
+                                            **filter, o, seat, source_id, &excluded, eval,
+                                        )
+                                })
+                                .count();
+                            Some(RulesInteger::from_usize(n))
+                        }
+                        PlayerExtremumStat::BoundSnapshotsMaxManaValue(slot) => {
+                            cursor.map(|c| c.env.snapshots(*slot)).and_then(|snaps| {
+                                snaps
+                                    .iter()
+                                    .filter(|snap| snap.owner == seat)
+                                    .map(|snap| snap.mana_value.clone())
+                                    .max()
+                            })
+                        }
+                    };
+                    if let Some(val) = val {
+                        best = Some(match best {
+                            None => val.clone(),
+                            Some(cur) if *highest => {
+                                if val > cur {
+                                    val.clone()
+                                } else {
+                                    cur
+                                }
+                            }
+                            Some(cur) => {
+                                if val < cur {
+                                    val.clone()
+                                } else {
+                                    cur
+                                }
+                            }
+                        });
+                        scored.push((seat, val));
+                    }
+                }
+                if let Some(target_val) = best {
+                    for (seat, val) in scored {
+                        if val == target_val {
+                            out.push(seat);
+                        }
+                    }
+                }
+            }
+            PlayerSelector::Filtered { base, condition } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                for seat in candidates {
+                    let mut bound = match cursor {
+                        Some(cur) => cur.clone(),
+                        None => ResolutionCursor {
+                            env: ExecEnv::new(),
+                            pending_prompt_frame: None,
+                            pending_prompt_reply: None,
+                            pending_zone_op_selected: None,
+                            pending_zone_op_replacement_answers: Vec::new(),
+                            chosen_opponent: None,
+                            chosen_damage_recipient: None,
+                            chosen_damage_source: None,
+                            damage_offer_opponents: None,
+                            vowed_creatures: BTreeSet::new(),
+                            meld_pair: None,
+                            manifest_remaining: None,
+                            random_selection: None,
+                            results: crate::effects::ResolutionResults::default(),
+                            revealed_piles: None,
+                            chosen_effect_color: None,
+                            chosen_option_index: None,
+                            chosen_distinct_colors: Vec::new(),
+                            chosen_mana_split: None,
+                            tempting_token_offer: None,
+                            destroyed_permanents: None,
+                            chosen_loyalty_removals: None,
+                            discarded_nonland_mana_value: None,
+                            last_created_tokens: Vec::new(),
+                            chosen_token_equipment: None,
+                            found_spells: Vec::new(),
+                            largest_discard: None,
+                            impulse: crate::effects::ImpulseState::default(),
+                            exiled_target: None,
+                            remembered_permanent: None,
+                            entry: entry.map_or_else(
+                                StackEntryId::entry_replacement_creator,
+                                StackEntry::id,
+                            ),
+                            instruction: 0,
+                            values: BTreeMap::new(),
+                        },
+                    };
+                    bound
+                        .env
+                        .bind(BindingId::LOOP_PLAYER, ExecValue::Players(vec![seat]));
+                    bound.results.loop_player = Some(seat);
+                    if self.eval_condition_expr_at(controller, entry, condition, Some(&bound))? {
+                        out.push(seat);
+                    }
+                }
+            }
             PlayerSelector::Fixed(seat) => {
                 if self.window.participants().contains(seat) {
                     out.push(*seat);
@@ -699,6 +1139,8 @@ impl EffectWindow {
             PlayerSelector::Resolving(role) | PlayerSelector::Group(AffectedPlayers::One(role)) => {
                 if let Ok(seat) = self.resolving_player_at(*role, cursor) {
                     out.push(seat);
+                } else if matches!(role, crate::program::ResolvingPlayer::Controller) {
+                    out.push(controller);
                 }
             }
             PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
@@ -719,10 +1161,51 @@ impl EffectWindow {
                         .opponents(self.window.participants(), controller)?,
                 );
             }
-            PlayerSelector::Bound(binding) => {
+            PlayerSelector::Group(AffectedPlayers::YourTeam) => {
+                for seat in self.window.apnap_players()? {
+                    if crate::variants::are_teammates(&self.seat_teams, controller, seat)
+                        && !out.contains(&seat)
+                    {
+                        out.push(seat);
+                    }
+                }
+            }
+            PlayerSelector::Group(AffectedPlayers::StonedPlayers) => {
+                for seat in self.window.apnap_players()? {
+                    if self.is_player_stoned(seat) && !out.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+            }
+            PlayerSelector::Group(AffectedPlayers::OpponentsOf(role)) => {
+                let base = self.resolving_player_at(*role, cursor)?;
+                out.extend(
+                    self.combat_rules
+                        .opponents(self.window.participants(), base)?,
+                );
+            }
+            PlayerSelector::Group(AffectedPlayers::EachPlayerExcept(role)) => {
+                let base = self.resolving_player_at(*role, cursor)?;
+                out.extend(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&s| s != base),
+                );
+            }
+            PlayerSelector::Bound(binding)
+            | PlayerSelector::Group(AffectedPlayers::BoundSlot(binding)) => {
                 if let Some(cur) = cursor {
                     match cur.env.get(*binding) {
                         Some(ExecValue::Players(seats)) => out.extend(seats.iter().copied()),
+                        Some(ExecValue::Targets(targets)) => {
+                            for target in targets {
+                                if let TargetRef::Player(seat) = target {
+                                    out.push(*seat);
+                                }
+                            }
+                        }
                         Some(ExecValue::Objects(ids)) => {
                             let eval = self.evaluated_characteristics()?;
                             for id in ids {
@@ -746,30 +1229,84 @@ impl EffectWindow {
             }
             PlayerSelector::OwnersOf(query) => {
                 for id in self.eval_object_query_at(controller, entry, query, cursor)? {
-                    if let Some(obj) = self.window.cards().get(id) {
-                        out.push(obj.owner());
+                    let owner = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .map(GameObject::owner)
+                        .or_else(|| {
+                            cursor.and_then(|cur| {
+                                cur.results
+                                    .last_action_lki
+                                    .iter()
+                                    .find(|c| c.object == id)
+                                    .map(|c| c.owner)
+                                    .or_else(|| {
+                                        cur.results
+                                            .last_action_snapshots
+                                            .iter()
+                                            .find(|s| s.object == id)
+                                            .map(|s| s.owner)
+                                    })
+                            })
+                        });
+                    if let Some(seat) = owner {
+                        out.push(seat);
+                    }
+                }
+            }
+            PlayerSelector::ExilersOf(query) => {
+                let key = crate::toolbox::TagKey::Label("exiled_by".to_owned());
+                for id in self.eval_object_query_at(controller, entry, query, cursor)? {
+                    if let Some(crate::toolbox::TagValue::Seat(seat)) =
+                        self.object_tags.get(id, &key)
+                    {
+                        out.push(*seat);
                     }
                 }
             }
             PlayerSelector::ControllersOf(query) => {
                 let eval = self.evaluated_characteristics()?;
                 for id in self.eval_object_query_at(controller, entry, query, cursor)? {
-                    if let Some(seat) = eval
+                    let seat = eval
                         .get(id)
                         .and_then(|c| c.controller)
-                        .or_else(|| self.window.cards().get(id).map(GameObject::owner))
-                    {
+                        .or_else(|| {
+                            cursor.and_then(|cur| {
+                                cur.results
+                                    .last_action_lki
+                                    .iter()
+                                    .find(|c| c.object == id)
+                                    .and_then(|c| c.controller)
+                                    .or_else(|| {
+                                        cur.results
+                                            .last_action_snapshots
+                                            .iter()
+                                            .find(|s| s.object == id)
+                                            .map(|s| s.controller)
+                                    })
+                            })
+                        })
+                        .or_else(|| self.window.cards().get(id).map(GameObject::owner));
+                    if let Some(seat) = seat {
                         out.push(seat);
                     }
                 }
             }
             PlayerSelector::EachOtherOpponent => {
+                // Exclude the targeted player first when one exists (e.g. "target opponent
+                // chooses self or others ... each of your other opponents"); otherwise exclude
+                // the triggering participant (`UniqueRelatedPlayer`).
                 let excluded = self
-                    .resolving_player_at(
-                        crate::program::ResolvingPlayer::UniqueRelatedPlayer,
-                        cursor,
-                    )
-                    .ok();
+                    .resolving_player_at(crate::program::ResolvingPlayer::TargetPlayer, cursor)
+                    .ok()
+                    .or_else(|| {
+                        self.resolving_player_at(
+                            crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                            cursor,
+                        )
+                        .ok()
+                    });
                 for opp in self
                     .combat_rules
                     .opponents(self.window.participants(), controller)?
@@ -778,6 +1315,86 @@ impl EffectWindow {
                         out.push(opp);
                     }
                 }
+            }
+            PlayerSelector::SeatingNeighbor { base, left } => {
+                for seat in self.eval_player_selector_at(controller, entry, base, cursor)? {
+                    if let Some(neighbor) = self.window.seating_neighbor(seat, *left) {
+                        out.push(neighbor);
+                    }
+                }
+            }
+            PlayerSelector::VotersFor(choice_idx) => {
+                if let Some(cur) = cursor {
+                    let voters: Vec<SeatId> = cur
+                        .results
+                        .vote_cast_order
+                        .iter()
+                        .filter_map(|(idx, seat)| (*idx == *choice_idx).then_some(*seat))
+                        .collect();
+                    return Ok(voters);
+                }
+                return Ok(Vec::new());
+            }
+            PlayerSelector::LastDamageSourceController {
+                source_filter,
+                recipient,
+                combat_only,
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let allowed_players: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(controller, entry, recipient, cursor)?
+                    .into_iter()
+                    .collect();
+                let source_obj = self
+                    .entry_source_object(entry)
+                    .unwrap_or(ObjectId::SENTINEL);
+                if let Some(seat) =
+                    crate::characteristics::world_eval::last_matching_turn_damage_source_controller(
+                        &self.characteristics,
+                        &evaluated.objects,
+                        controller,
+                        source_obj,
+                        source_filter,
+                        &allowed_players,
+                        *combat_only,
+                    )
+                {
+                    out.push(seat);
+                }
+            }
+            PlayerSelector::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                let attacker_ids =
+                    self.eval_object_query_at(controller, entry, attackers, cursor)?;
+                let blocker_set: BTreeSet<ObjectId> = self
+                    .eval_object_query_at(controller, entry, blockers, cursor)?
+                    .into_iter()
+                    .collect();
+                for raw_att in attacker_ids {
+                    let att = cursor
+                        .and_then(|c| c.results.moved_from_id.get(&raw_att).copied())
+                        .unwrap_or(raw_att);
+                    if let Some(seat) = self
+                        .characteristics
+                        .turn_block_records
+                        .iter()
+                        .rev()
+                        .find(|rec| rec.attacker == att && blocker_set.contains(&rec.blocker))
+                        .and_then(|rec| rec.attacker_controller)
+                    {
+                        out.push(seat);
+                    }
+                }
+            }
+            PlayerSelector::WithoutBound { base, exclude } => {
+                let mut seats = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                if let Some(ExecValue::Players(excluded)) = cursor.and_then(|c| c.env.get(*exclude))
+                {
+                    seats.retain(|s| !excluded.contains(s));
+                }
+                out.extend(seats);
             }
         }
         let mut seen = BTreeSet::new();
@@ -823,6 +1440,24 @@ impl EffectWindow {
                 .filter(|obj| obj.zone() == ObjectZone::Exile)
                 .map(GameObject::id)
                 .collect()),
+            QueryZone::HandContainingSource => {
+                let target_hand = self
+                    .entry_source_object(entry)
+                    .and_then(|src| cards.get(src))
+                    .and_then(|obj| match obj.zone() {
+                        ObjectZone::Hand(holder) => Some(ObjectZone::Hand(holder)),
+                        _ => None,
+                    });
+                if let Some(hand_zone) = target_hand {
+                    Ok(cards
+                        .iter()
+                        .filter(|obj| obj.zone() == hand_zone)
+                        .map(GameObject::id)
+                        .collect())
+                } else {
+                    Ok(Vec::new())
+                }
+            }
             QueryZone::ExileOwnedBy(players) => {
                 let seats: BTreeSet<SeatId> = self
                     .eval_player_selector_at(controller, entry, players, cursor)?
@@ -844,7 +1479,32 @@ impl EffectWindow {
                 .filter(|obj| obj.zone() == ObjectZone::Command)
                 .map(GameObject::id)
                 .collect()),
-            QueryZone::AllZones => Ok(cards.iter().map(GameObject::id).collect()),
+            QueryZone::Ante => Ok(cards
+                .iter()
+                .filter(|obj| obj.zone() == ObjectZone::Ante)
+                .map(GameObject::id)
+                .collect()),
+            QueryZone::OutsideTheGame(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(controller, entry, players, cursor)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| {
+                        matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if seats.contains(&owner))
+                            && obj.card_id().is_none_or(|cid| {
+                                !self.characteristics.ext.removed_from_match.contains(&cid)
+                            })
+                    })
+                    .map(GameObject::id)
+                    .collect())
+            }
+            QueryZone::AllZones => Ok(cards
+                .iter()
+                .filter(|obj| !matches!(obj.zone(), ObjectZone::OutsideTheGame(_)))
+                .map(GameObject::id)
+                .collect()),
             QueryZone::Hand(players) => {
                 let seats: BTreeSet<SeatId> = self
                     .eval_player_selector_at(controller, entry, players, cursor)?
@@ -853,7 +1513,17 @@ impl EffectWindow {
                 Ok(cards
                     .iter()
                     .filter(|obj| {
-                        matches!(obj.zone(), ObjectZone::Hand(_)) && seats.contains(&obj.owner())
+                        (matches!(obj.zone(), ObjectZone::Hand(_))
+                            || (obj.zone() == ObjectZone::Battlefield
+                                && self
+                                    .characteristics
+                                    .ext
+                                    .simultaneous_zones
+                                    .get(&obj.id())
+                                    .is_some_and(|zs| {
+                                        zs.contains(&crate::program::ZoneKind::Hand)
+                                    })))
+                            && seats.contains(&obj.owner())
                     })
                     .map(GameObject::id)
                     .collect())
@@ -862,7 +1532,19 @@ impl EffectWindow {
                 let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
                 let mut out = Vec::new();
                 for seat in seats {
-                    out.extend(cards.library(seat).iter().copied());
+                    if let Some(piles) = self.characteristics.ext.split_libraries.get(&seat) {
+                        let live: BTreeSet<ObjectId> =
+                            cards.library(seat).iter().copied().collect();
+                        for pile in piles {
+                            for &oid in pile {
+                                if live.contains(&oid) {
+                                    out.push(oid);
+                                }
+                            }
+                        }
+                    } else {
+                        out.extend(cards.library(seat).iter().copied());
+                    }
                 }
                 Ok(out)
             }
@@ -889,7 +1571,115 @@ impl EffectWindow {
             return false;
         };
         let excluded = BTreeSet::new();
-        self.matches_object_filter(filter, chars, controller, source_id, &excluded, evaluated)
+        if !self.matches_object_filter(filter, chars, controller, source_id, &excluded, evaluated) {
+            return false;
+        }
+        if filter.any_clause(|c| {
+            c.flags
+                .contains(crate::program::ObjectFilterFlags::LEAST_TOUGHNESS)
+        }) {
+            let Some(pt) = chars.power_toughness.as_ref() else {
+                return false;
+            };
+            let per_controller =
+                filter.any_clause(|c| c.controller != crate::program::ControllerFilter::Any);
+            let min_t = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.is_creature()
+                        && (!per_controller || o.controller == chars.controller)
+                })
+                .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+                .min();
+            if min_t != Some(&pt.derived.toughness) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Filter a finite candidate object batch by `filter`, evaluating any unscoped
+    /// extremum flag (`GREATEST_*` / `LEAST_*` without battlefield `GLOBAL` or
+    /// `PER_CONTROLLER` scope) over the surviving candidates themselves (preserving ties).
+    fn filter_query_candidates_with_extremum(
+        &self,
+        ids: Vec<ObjectId>,
+        filter: ObjectFilter,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Vec<ObjectId> {
+        use crate::program::ObjectFilterFlags;
+        const EXTREMUM_FLAGS: &[(ObjectFilterFlags, u8, bool)] = &[
+            (ObjectFilterFlags::GREATEST_MANA_VALUE, 0, true),
+            (ObjectFilterFlags::LEAST_MANA_VALUE, 0, false),
+            (ObjectFilterFlags::GREATEST_POWER, 1, true),
+            (ObjectFilterFlags::LEAST_POWER, 1, false),
+            (ObjectFilterFlags::GREATEST_TOUGHNESS, 2, true),
+            (ObjectFilterFlags::LEAST_TOUGHNESS, 2, false),
+        ];
+        if let ObjectFilter::Clause(mut clause) = filter
+            && !clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL)
+            && !clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER)
+            && !clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_OPPONENTS)
+            && let Some(&(flag, stat_kind, greatest)) = EXTREMUM_FLAGS
+                .iter()
+                .find(|&&(f, _, _)| clause.flags.contains(f))
+        {
+            clause.flags = clause.flags.difference(flag);
+            let base_filter = ObjectFilter::Clause(clause);
+            let matching: Vec<(ObjectId, RulesInteger)> = ids
+                .into_iter()
+                .filter(|&id| {
+                    self.object_passes_filter(id, base_filter, controller, source_id, evaluated)
+                })
+                .filter_map(|id| {
+                    let stat = match stat_kind {
+                        0 => evaluated
+                            .get(id)
+                            .map(|o| o.defined.mana_value.clone())
+                            .or_else(|| {
+                                self.copiable_program(id)
+                                    .map(crate::program::Program::mana_value)
+                            }),
+                        1 => evaluated.get(id).and_then(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                        }),
+                        _ => evaluated.get(id).and_then(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.toughness.clone())
+                        }),
+                    }?;
+                    Some((id, stat))
+                })
+                .collect();
+            let extremum = if greatest {
+                matching.iter().map(|(_, v)| v).max().cloned()
+            } else {
+                matching.iter().map(|(_, v)| v).min().cloned()
+            };
+            let Some(best) = extremum else {
+                return Vec::new();
+            };
+            return matching
+                .into_iter()
+                .filter_map(|(id, v)| (v == best).then_some(id))
+                .collect();
+        }
+        ids.into_iter()
+            .filter(|&id| self.object_passes_filter(id, filter, controller, source_id, evaluated))
+            .collect()
     }
 
     /// Evaluate a composable [`ObjectQuery`] into an ordered, deduplicated list of `ObjectId`s.
@@ -907,152 +1697,147 @@ impl EffectWindow {
                 zone,
                 filter,
                 slice,
-            } => match (zone, slice) {
-                (QueryZone::Library(players), QuerySlice::Top(expr)) => {
-                    let count = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        for &id in cards.library(seat).iter().take(count) {
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
+            } => {
+                let bound_filter = Box::new(if filter.has_mana_value_at_most_x() {
+                    if let Some(x) = entry
+                        .and_then(|e| e.chosen_x())
+                        .and_then(RulesInteger::to_usize)
+                        .and_then(|v| u32::try_from(v).ok())
+                    {
+                        filter.bind_mana_value_at_most_x(x)
+                    } else {
+                        **filter
                     }
-                    collected
-                }
-                (QueryZone::Library(players), QuerySlice::Bottom(expr)) => {
-                    let count = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let lib = cards.library(seat);
-                        let skip = lib.len().saturating_sub(count);
-                        for &id in lib.iter().skip(skip) {
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
-                    }
-                    collected
-                }
-                (
-                    QueryZone::Library(players),
-                    QuerySlice::UntilMatch {
-                        filter: match_filter,
-                        count,
-                        include_non_matches,
-                    },
-                ) => {
-                    let need = self
-                        .resolve_value_expr_with_source(controller, count, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let mut matched = 0usize;
-                        for &id in cards.library(seat) {
-                            if matched >= need {
-                                break;
-                            }
-                            let is_hit = self.object_passes_filter(
-                                id,
-                                **match_filter,
-                                controller,
-                                source_id,
-                                &evaluated,
-                            );
-                            if is_hit {
-                                matched += 1;
+                } else {
+                    **filter
+                });
+                let filter = &bound_filter;
+                match (zone, slice) {
+                    (QueryZone::Library(players), QuerySlice::Top(expr)) => {
+                        let count = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            for &id in cards.library(seat).iter().take(count) {
                                 if self.object_passes_filter(
                                     id, **filter, controller, source_id, &evaluated,
                                 ) {
                                     collected.push(id);
                                 }
-                            } else if *include_non_matches
-                                && self.object_passes_filter(
-                                    id, **filter, controller, source_id, &evaluated,
-                                )
-                            {
-                                collected.push(id);
                             }
                         }
+                        collected
                     }
-                    collected
-                }
-                (_, slice) => {
-                    let raw = self.collect_zone_objects(controller, entry, zone, cursor)?;
-                    match slice {
-                        QuerySlice::All => raw
-                            .into_iter()
-                            .filter(|&id| {
-                                self.object_passes_filter(
+                    (QueryZone::Library(players), QuerySlice::Bottom(expr)) => {
+                        let count = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            let lib = cards.library(seat);
+                            let skip = lib.len().saturating_sub(count);
+                            for &id in lib.iter().skip(skip) {
+                                if self.object_passes_filter(
                                     id, **filter, controller, source_id, &evaluated,
-                                )
-                            })
-                            .collect(),
-                        QuerySlice::Top(expr) => {
-                            let count = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
-                            raw.into_iter()
-                                .take(count)
-                                .filter(|&id| {
-                                    self.object_passes_filter(
-                                        id, **filter, controller, source_id, &evaluated,
-                                    )
-                                })
-                                .collect()
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
                         }
-                        QuerySlice::Bottom(expr) => {
-                            let count = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
-                            let skip = raw.len().saturating_sub(count);
-                            raw.into_iter()
-                                .skip(skip)
-                                .filter(|&id| {
-                                    self.object_passes_filter(
-                                        id, **filter, controller, source_id, &evaluated,
-                                    )
-                                })
-                                .collect()
+                        collected
+                    }
+                    (QueryZone::Library(players), QuerySlice::AllButBottom(expr)) => {
+                        let keep = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            let lib = cards.library(seat);
+                            let take = lib.len().saturating_sub(keep);
+                            for &id in lib.iter().take(take) {
+                                if self.object_passes_filter(
+                                    id, **filter, controller, source_id, &evaluated,
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
                         }
+                        collected
+                    }
+                    (QueryZone::Library(players), QuerySlice::UntilTotalManaValue(expr)) => {
+                        let target_mv = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            let mut sum_mv = 0usize;
+                            for &id in cards.library(seat) {
+                                if sum_mv >= target_mv {
+                                    break;
+                                }
+                                let mv = self
+                                    .copiable_program(id)
+                                    .and_then(|p| p.mana_value().to_usize())
+                                    .unwrap_or(0);
+                                sum_mv = sum_mv.saturating_add(mv);
+                                if self.object_passes_filter(
+                                    id, **filter, controller, source_id, &evaluated,
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
+                        }
+                        collected
+                    }
+                    (
+                        QueryZone::Library(players),
                         QuerySlice::UntilMatch {
                             filter: match_filter,
                             count,
                             include_non_matches,
-                        } => {
-                            let need = self
-                                .resolve_value_expr_with_source(
-                                    controller, count, cursor, source_id,
+                            max_cards,
+                        },
+                    ) => {
+                        let need = self
+                            .resolve_value_expr_with_source(controller, count, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let limit = match max_cards {
+                            Some(max_expr) => Some(
+                                self.resolve_value_expr_with_source(
+                                    controller, max_expr, cursor, source_id,
                                 )?
+                                .max(0.into())
                                 .to_usize()
-                                .unwrap_or(0);
+                                .unwrap_or(0),
+                            ),
+                            None => None,
+                        };
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
                             let mut matched = 0usize;
-                            let mut collected = Vec::new();
-                            for id in raw {
-                                if matched >= need {
+                            for (scanned, &id) in cards.library(seat).iter().enumerate() {
+                                if matched >= need || limit.is_some_and(|cap| scanned >= cap) {
                                     break;
                                 }
                                 let is_hit = self.object_passes_filter(
@@ -1077,11 +1862,153 @@ impl EffectWindow {
                                     collected.push(id);
                                 }
                             }
-                            collected
+                        }
+                        collected
+                    }
+                    (_, slice) => {
+                        let raw = self.collect_zone_objects(controller, entry, zone, cursor)?;
+                        match slice {
+                            QuerySlice::All => raw
+                                .into_iter()
+                                .filter(|&id| {
+                                    self.object_passes_filter(
+                                        id, **filter, controller, source_id, &evaluated,
+                                    )
+                                })
+                                .collect(),
+                            QuerySlice::Top(expr) => {
+                                let count = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                raw.into_iter()
+                                    .take(count)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::Bottom(expr) => {
+                                let count = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let skip = raw.len().saturating_sub(count);
+                                raw.into_iter()
+                                    .skip(skip)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::AllButBottom(expr) => {
+                                let keep = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let take = raw.len().saturating_sub(keep);
+                                raw.into_iter()
+                                    .take(take)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::UntilTotalManaValue(expr) => {
+                                let target_mv = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let mut sum_mv = 0usize;
+                                let mut collected = Vec::new();
+                                for id in raw {
+                                    if sum_mv >= target_mv {
+                                        break;
+                                    }
+                                    let mv = self
+                                        .copiable_program(id)
+                                        .and_then(|p| p.mana_value().to_usize())
+                                        .unwrap_or(0);
+                                    sum_mv = sum_mv.saturating_add(mv);
+                                    if self.object_passes_filter(
+                                        id, **filter, controller, source_id, &evaluated,
+                                    ) {
+                                        collected.push(id);
+                                    }
+                                }
+                                collected
+                            }
+                            QuerySlice::UntilMatch {
+                                filter: match_filter,
+                                count,
+                                include_non_matches,
+                                max_cards,
+                            } => {
+                                let need = self
+                                    .resolve_value_expr_with_source(
+                                        controller, count, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let limit = match max_cards {
+                                    Some(max_expr) => Some(
+                                        self.resolve_value_expr_with_source(
+                                            controller, max_expr, cursor, source_id,
+                                        )?
+                                        .max(0.into())
+                                        .to_usize()
+                                        .unwrap_or(0),
+                                    ),
+                                    None => None,
+                                };
+                                let mut matched = 0usize;
+                                let mut collected = Vec::new();
+                                for (scanned, id) in raw.into_iter().enumerate() {
+                                    if matched >= need || limit.is_some_and(|cap| scanned >= cap) {
+                                        break;
+                                    }
+                                    let is_hit = self.object_passes_filter(
+                                        id,
+                                        **match_filter,
+                                        controller,
+                                        source_id,
+                                        &evaluated,
+                                    );
+                                    if is_hit {
+                                        matched += 1;
+                                        if self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        ) {
+                                            collected.push(id);
+                                        }
+                                    } else if *include_non_matches
+                                        && self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    {
+                                        collected.push(id);
+                                    }
+                                }
+                                collected
+                            }
                         }
                     }
                 }
-            },
+            }
             ObjectQuery::Empty => Vec::new(),
             ObjectQuery::Fixed(ids) => ids
                 .iter()
@@ -1098,20 +2025,45 @@ impl EffectWindow {
                     .take(n)
                     .collect()
             }
-            ObjectQuery::Filtered { source, filter } => self
-                .eval_object_query_at(controller, entry, source, cursor)?
-                .into_iter()
-                .filter(|&id| {
-                    self.object_passes_filter(id, **filter, controller, source_id, &evaluated)
-                })
-                .collect(),
-            ObjectQuery::LastMoved => cursor
-                .map(|c| {
-                    if !c.results.last_moved_objects.is_empty() {
-                        c.results.last_moved_objects.clone()
-                    } else {
-                        c.results.returned_target_permanent.into_iter().collect()
+            ObjectQuery::Filtered { source, filter } => {
+                let ids = self.eval_object_query_at(controller, entry, source, cursor)?;
+                self.filter_query_candidates_with_extremum(
+                    ids, **filter, controller, source_id, &evaluated,
+                )
+            }
+            ObjectQuery::LastFought => cursor
+                .map(|c| c.results.last_fought_objects.clone())
+                .unwrap_or_default(),
+            ObjectQuery::LastMoved => {
+                let mut ids = cursor
+                    .map(|c| {
+                        if !c.results.last_moved_objects.is_empty() {
+                            c.results.last_moved_objects.clone()
+                        } else {
+                            c.results.returned_target_permanent.into_iter().collect()
+                        }
+                    })
+                    .unwrap_or_default();
+                if ids.is_empty()
+                    && let Some(entry_ref) = entry
+                    && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                        self.payloads.get(&entry_ref.id())
+                {
+                    if !payload.exiled_cost_objects.is_empty() {
+                        ids.extend(payload.exiled_cost_objects.iter().copied());
+                    } else if let Some((exiled_id, _)) = payload.exiled_cost_creature {
+                        ids.push(exiled_id);
                     }
+                }
+                ids
+            }
+            ObjectQuery::SacrificedCost => entry
+                .and_then(|entry_ref| self.payloads.get(&entry_ref.id()))
+                .and_then(|payload| match payload {
+                    crate::effects::StackPayload::Instructions(p) => {
+                        Some(p.sacrificed_cost_objects.clone())
+                    }
+                    _ => None,
                 })
                 .unwrap_or_default(),
             ObjectQuery::DestroyedThisWay => cursor
@@ -1125,6 +2077,69 @@ impl EffectWindow {
                 .or_else(|| self.window.cards().library(controller).first().copied())
                 .into_iter()
                 .collect(),
+            ObjectQuery::RevealedByPlayer(sel) => {
+                let seats = self.eval_player_selector_at(controller, entry, sel, cursor)?;
+                let mut ids = Vec::new();
+                if let Some(cur) = cursor {
+                    for seat in seats {
+                        if let Some(revealed) = cur.results.revealed_by_player.get(&seat) {
+                            for &id in revealed {
+                                if !ids.contains(&id) {
+                                    ids.push(id);
+                                }
+                            }
+                        }
+                    }
+                }
+                ids
+            }
+            ObjectQuery::TurnDamageSources {
+                source_filter,
+                controller: ctrl_sel,
+            } => {
+                let allowed_seats: Option<Vec<SeatId>> = if let Some(sel) = ctrl_sel {
+                    Some(self.eval_player_selector_at(controller, entry, sel, cursor)?)
+                } else {
+                    None
+                };
+                let evaluated = self.evaluated_characteristics().ok();
+                let opponents: Vec<SeatId> = self
+                    .window
+                    .participants()
+                    .iter()
+                    .copied()
+                    .filter(|&s| s != controller)
+                    .collect();
+                let ability_source = self.entry_source_object(entry);
+                let mut ids = Vec::new();
+                for rec in &self.characteristics.turn_damage_records {
+                    if rec.amount == 0 {
+                        continue;
+                    }
+                    if let Some(seats) = &allowed_seats
+                        && !rec.source_controller.is_some_and(|c| seats.contains(&c))
+                    {
+                        continue;
+                    }
+                    let ref_seat = rec.source_controller.unwrap_or(controller);
+                    let names = evaluated
+                        .as_ref()
+                        .and_then(|ev| ev.get(rec.source))
+                        .map(|o| &o.current_names);
+                    if crate::characteristics::world_eval::matches_turn_damage_record(
+                        rec,
+                        Some(source_filter),
+                        ref_seat,
+                        ability_source,
+                        &opponents,
+                        names,
+                    ) && !ids.contains(&rec.source)
+                    {
+                        ids.push(rec.source);
+                    }
+                }
+                ids
+            }
             ObjectQuery::LinkedTarget { index } => self
                 .legal_linked_targets()
                 .ok()
@@ -1144,6 +2159,26 @@ impl EffectWindow {
                                         .get(*id)
                                         .is_some_and(|c| c.zone() == ObjectZone::Exile)
                                 }));
+                            }
+                            for default_group in [
+                                crate::program::LinkedExileGroup::SourceLinked,
+                                crate::program::LinkedExileGroup::Champion,
+                            ] {
+                                if let Some(list) =
+                                    self.independent_exile_links.get(&(src, default_group))
+                                {
+                                    for &id in list {
+                                        if !out.contains(&id)
+                                            && self
+                                                .window
+                                                .cards()
+                                                .get(id)
+                                                .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                        {
+                                            out.push(id);
+                                        }
+                                    }
+                                }
                             }
                         }
                         Some(g) => {
@@ -1168,20 +2203,14 @@ impl EffectWindow {
                 }
             }
             ObjectQuery::Bound(binding) => cursor
-                .map(|c| c.env.objects(*binding).to_vec())
+                .map(|c| c.env.target_objects(*binding))
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
-                    c.env
-                        .objects(*binding)
-                        .iter()
-                        .copied()
-                        .filter(|&id| {
-                            self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            )
-                        })
-                        .collect()
+                    let ids = c.env.objects(*binding).to_vec();
+                    self.filter_query_candidates_with_extremum(
+                        ids, **filter, controller, source_id, &evaluated,
+                    )
                 })
                 .unwrap_or_default(),
             ObjectQuery::Targets => {
@@ -1324,38 +2353,117 @@ impl EffectWindow {
                 targets.extend(partners);
                 targets
             }
-            ObjectQuery::Source => source_id
-                .filter(|id| self.window.cards().get(*id).is_some())
-                .into_iter()
-                .collect(),
-            ObjectQuery::TriggerSubject => entry
-                .or_else(|| self.window.resolving())
-                .map(StackEntry::id)
-                .and_then(|eid| self.execution_bindings(eid))
-                .and_then(|b| b.trigger.as_ref())
-                .map(|t| {
-                    t.causes
-                        .members()
-                        .iter()
-                        .filter_map(|cause| cause.subject_object_id())
-                        .collect()
-                })
-                .unwrap_or_default(),
+            ObjectQuery::Source => {
+                let mut resolved: Vec<ObjectId> = source_id
+                    .filter(|id| self.window.cards().get(*id).is_some())
+                    .into_iter()
+                    .collect();
+                if resolved.is_empty()
+                    && let Some(entry_ref) = entry
+                    && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                        self.payloads.get(&entry_ref.id())
+                    && let Some(exiled_src) = payload.exiled_source_object
+                    && self.window.cards().get(exiled_src).is_some()
+                {
+                    resolved.push(exiled_src);
+                }
+                resolved
+            }
+            ObjectQuery::GrantingSource => {
+                let granting = entry
+                    .or_else(|| self.window.resolving())
+                    .map(StackEntry::id)
+                    .and_then(|eid| self.payloads.get(&eid))
+                    .and_then(|payload| match payload {
+                        crate::effects::StackPayload::Instructions(p) => {
+                            p.activated_ability.as_ref()
+                        }
+                        _ => None,
+                    })
+                    .and_then(crate::characteristics::ActivationOriginPath::granting_object)
+                    .or(source_id);
+                granting
+                    .filter(|id| self.window.cards().get(*id).is_some())
+                    .into_iter()
+                    .collect()
+            }
+            ObjectQuery::TriggerSubject => {
+                let direct: Vec<ObjectId> = entry
+                    .or_else(|| self.window.resolving())
+                    .map(StackEntry::id)
+                    .and_then(|eid| self.execution_bindings(eid))
+                    .and_then(|b| b.trigger.as_ref())
+                    .map(|t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .flat_map(|cause| match &cause.related {
+                                crate::occurrence::TriggerRelated::AttackGroup {
+                                    creatures,
+                                    ..
+                                } => creatures.clone(),
+                                _ => cause.subject_object_id().into_iter().collect(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !direct.is_empty() {
+                    direct
+                } else {
+                    cursor
+                        .or_else(|| self.resolution_cursor())
+                        .map(|c| c.results.parent_trigger_objects.clone())
+                        .unwrap_or_default()
+                }
+            }
             ObjectQuery::AttachedHost => source_id
-                .and_then(|src| self.attachment_host_for_ability(src))
-                .and_then(|target| match target {
+                .map(|src| self.attachment_hosts_for_ability(src))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|target| match target {
                     TargetRef::Object(host) => Some(host),
                     _ => None,
                 })
-                .into_iter()
                 .collect(),
+            ObjectQuery::StateTrackObjects { key, index } => {
+                let resolved_keys = self.eval_state_track_keys(controller, entry, key, cursor)?;
+                let mut out = Vec::new();
+                for k in resolved_keys {
+                    if let Some(crate::toolbox::StateTrackValue::Objects(objs)) =
+                        self.state_tracks.get(&k)
+                    {
+                        match index {
+                            Some(i) => {
+                                if let Some(&id) = objs.get(*i)
+                                    && !out.contains(&id)
+                                {
+                                    out.push(id);
+                                }
+                            }
+                            None => {
+                                for &id in objs {
+                                    if !out.contains(&id) {
+                                        out.push(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                out
+            }
             ObjectQuery::Tagged {
                 key,
                 value,
                 zone,
                 filter,
             } => {
-                let mut tagged = self.object_tags.objects_with_tag(key, value.as_ref());
+                let mut tagged = match key.resolve_for_source(source_id) {
+                    Some(resolved_key) => self
+                        .object_tags
+                        .objects_with_tag(&resolved_key, value.as_ref()),
+                    None => Vec::new(),
+                };
                 if let Some(z) = zone {
                     let allowed: BTreeSet<ObjectId> = self
                         .collect_zone_objects(controller, entry, z, cursor)?
@@ -1393,13 +2501,67 @@ impl EffectWindow {
                     .collect();
                 lhs.into_iter().filter(|id| rhs.contains(id)).collect()
             }
+            ObjectQuery::NameExtremum {
+                source,
+                among,
+                metric,
+            } => {
+                let src_ids = self.eval_object_query_at(controller, entry, source, cursor)?;
+                let among_ids = match among {
+                    Some(q) => self.eval_object_query_at(controller, entry, q, cursor)?,
+                    None => src_ids.clone(),
+                };
+                let evaluated = self.evaluated_characteristics().ok();
+                crate::toolbox::query::filter_ids_by_name_extremum(
+                    src_ids,
+                    &among_ids,
+                    *metric,
+                    |id| {
+                        if let Some(eval) = evaluated.as_ref()
+                            && let Some(ch) = eval.get(id)
+                        {
+                            return Some(std::borrow::Cow::Borrowed(&ch.current_names));
+                        }
+                        self.copiable_program(id)
+                            .map(|prog| std::borrow::Cow::Borrowed(&prog.names))
+                    },
+                )
+            }
+            ObjectQuery::PermanentsControlledAtLoss { player, filter } => {
+                // Departed players are no longer in `window.participants()`, so resolve their
+                // original seat identity via `resolving_player_identity_at` (CR 800.4a).
+                let seats = match player.as_ref() {
+                    PlayerSelector::Resolving(role) => self
+                        .resolving_player_identity_at(*role, cursor)
+                        .into_iter()
+                        .collect(),
+                    _ => self
+                        .eval_player_selector_at(controller, entry, player, cursor)
+                        .unwrap_or_default(),
+                };
+                let mut collected = Vec::new();
+                for seat in seats {
+                    if let Some(snaps) = self
+                        .characteristics
+                        .permanents_controlled_at_loss
+                        .get(&seat)
+                    {
+                        for snap in snaps {
+                            if snap.matches_filter(filter) {
+                                collected.push(snap.object);
+                            }
+                        }
+                    }
+                }
+                collected
+            }
         };
         let mut seen = BTreeSet::new();
         out.retain(|id| seen.insert(*id));
         Ok(out)
     }
 
-    pub(super) fn eval_state_track_keys(
+    pub(in crate::effects) fn eval_state_track_keys(
         &self,
         controller: SeatId,
         entry: Option<&StackEntry>,
@@ -1444,18 +2606,26 @@ impl EffectWindow {
                 let Some(cur) = cursor else {
                     return Ok(Vec::new());
                 };
-                let objs = cur.env.objects(*slot);
+                let objs_owned = cur.env.target_objects(*slot);
+                let objs = objs_owned.as_slice();
                 let snaps = cur.env.snapshots(*slot);
                 if !objs.is_empty() {
                     return Ok(objs
                         .iter()
                         .enumerate()
                         .map(|(idx, &id)| {
+                            let lki = cur.results.last_action_lki.iter().find(|c| c.object == id);
                             let snap = snaps
                                 .iter()
                                 .find(|s| s.object == id)
-                                .or_else(|| snaps.get(idx));
-                            (Some(id), None, snap)
+                                .or_else(|| snaps.get(idx))
+                                .or_else(|| {
+                                    cur.results
+                                        .last_action_snapshots
+                                        .iter()
+                                        .find(|s| s.object == id)
+                                });
+                            (Some(id), lki, snap)
                         })
                         .collect());
                 }
@@ -1464,6 +2634,28 @@ impl EffectWindow {
                     .map(|snap| (Some(snap.object), None, Some(snap)))
                     .collect())
             }
+            ObjectQuery::SacrificedCost => {
+                let ids = entry
+                    .and_then(|entry_ref| self.payloads.get(&entry_ref.id()))
+                    .and_then(|payload| match payload {
+                        crate::effects::StackPayload::Instructions(p) => {
+                            Some(p.sacrificed_cost_objects.clone())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                Ok(ids.into_iter().map(|id| (Some(id), None, None)).collect())
+            }
+            ObjectQuery::LastFought => Ok(cursor
+                .map(|c| {
+                    c.results
+                        .last_fought_objects
+                        .iter()
+                        .copied()
+                        .map(|id| (Some(id), None, None))
+                        .collect()
+                })
+                .unwrap_or_default()),
             ObjectQuery::LastMoved => {
                 let Some(cur) = cursor else {
                     return Ok(Vec::new());
@@ -1569,6 +2761,42 @@ impl EffectWindow {
         let source_id = explicit_source.or_else(|| self.entry_source_object(entry));
         match cond {
             ConditionExpr::Always(v) => Ok(*v),
+            ConditionExpr::PlayerCount {
+                selector,
+                op,
+                count,
+            } => {
+                let seats = self.eval_player_selector_at(controller, entry, selector, cursor)?;
+                let actual = RulesInteger::from_usize(seats.len());
+                let target = RulesInteger::from(i64::from(*count));
+                Ok(op.evaluate(&actual, &target))
+            }
+            ConditionExpr::TargetIsPlayer => {
+                if let Some(assessment) = self.window.target_assessment() {
+                    let mode = cursor.and_then(|c| self.instruction_mode(c.entry, c.instruction));
+                    return Ok(assessment.results().iter().any(|row| {
+                        row.legality == crate::targets::TargetLegality::Legal
+                            && mode.is_none_or(|m| m.targets().any(|(id, _)| id == row.choice.id))
+                            && matches!(row.choice.target, TargetRef::Player(_))
+                    }));
+                }
+                if let Some(e) = entry.or_else(|| self.window.resolving()) {
+                    let targets = e.targets().targets();
+                    if !targets.is_empty() {
+                        return Ok(targets
+                            .iter()
+                            .any(|t| matches!(t.choice().target, TargetRef::Player(_))));
+                    }
+                }
+                Ok(cursor
+                    .and_then(|c| c.env.get(BindingId(0)))
+                    .is_some_and(|val| match val {
+                        ExecValue::Targets(ts) => {
+                            ts.iter().any(|t| matches!(t, TargetRef::Player(_)))
+                        }
+                        _ => false,
+                    }))
+            }
             ConditionExpr::Compare { left, op, right } => {
                 let lhs = self.resolve_value_expr_with_source_and_step(
                     controller,
@@ -1589,6 +2817,18 @@ impl EffectWindow {
             ConditionExpr::BoundBool(binding) => Ok(cursor
                 .and_then(|c| c.env.bool_flag(*binding))
                 .unwrap_or(false)),
+            ConditionExpr::ObjectHasBoundCounterKind {
+                query,
+                kind_binding,
+            } => {
+                let Some(kind) = cursor.and_then(|c| c.env.counter_kind(*kind_binding)) else {
+                    return Ok(false);
+                };
+                let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
+                Ok(items.into_iter().any(|(id, _, _)| {
+                    id.is_some_and(|oid| self.counters_of_kind(oid, kind).is_positive())
+                }))
+            }
             ConditionExpr::NonEmpty(query) => Ok(!self
                 .eval_query_with_lki(controller, entry, query, cursor)?
                 .is_empty()),
@@ -1678,6 +2918,118 @@ impl EffectWindow {
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
             }
+            ConditionExpr::TurnDamageSources {
+                source_filter,
+                recipient_player,
+                recipient_object,
+                combat_only,
+                min_count,
+                min_damage,
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let allowed_players: Option<BTreeSet<SeatId>> = match recipient_player.as_deref() {
+                    Some(sel) => Some(
+                        self.eval_player_selector_at(controller, entry, sel, cursor)?
+                            .into_iter()
+                            .collect(),
+                    ),
+                    None => None,
+                };
+                let allowed_objects: Option<BTreeSet<ObjectId>> = match recipient_object.as_deref()
+                {
+                    Some(q) => Some(
+                        self.eval_object_query_at(controller, entry, q, cursor)?
+                            .into_iter()
+                            .collect(),
+                    ),
+                    None => None,
+                };
+                let count = crate::characteristics::world_eval::count_matching_turn_damage_sources(
+                    &self.characteristics,
+                    &evaluated.objects,
+                    controller,
+                    source_id.unwrap_or(ObjectId::SENTINEL),
+                    source_filter,
+                    allowed_players.as_ref(),
+                    allowed_objects.as_ref(),
+                    *combat_only,
+                    *min_damage,
+                );
+                Ok(count >= usize::from(*min_count))
+            }
+            ConditionExpr::EachCouldExchangeBlockers {
+                subject,
+                as_attackers,
+            } => {
+                let resolved = self.eval_object_query_at(controller, entry, subject, cursor)?;
+                self.can_exchange_blockers(&resolved, *as_attackers)
+            }
+            ConditionExpr::SpellWouldDestroy { subject, filter } => {
+                let resolved = self.eval_object_query_at(controller, entry, subject, cursor)?;
+                for spell_obj in resolved {
+                    if self
+                        .spell_would_destroy_matching(spell_obj, controller, source_id, **filter)?
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            ConditionExpr::AllShareCardType { subject } => {
+                let resolved = self.eval_object_query_at(controller, entry, subject, cursor)?;
+                if resolved.is_empty() {
+                    return Ok(false);
+                }
+                let evaluated = self.evaluated_characteristics()?;
+                let mut shared: Option<BTreeSet<crate::program::CardType>> = None;
+                for id in resolved {
+                    let Some(obj) = evaluated.get(id) else {
+                        return Ok(false);
+                    };
+                    let card_types: BTreeSet<crate::program::CardType> = obj
+                        .current_types
+                        .iter()
+                        .copied()
+                        .filter(|t| {
+                            matches!(
+                                t,
+                                crate::program::CardType::Artifact
+                                    | crate::program::CardType::Battle
+                                    | crate::program::CardType::Creature
+                                    | crate::program::CardType::Enchantment
+                                    | crate::program::CardType::Instant
+                                    | crate::program::CardType::Kindred
+                                    | crate::program::CardType::Land
+                                    | crate::program::CardType::Planeswalker
+                                    | crate::program::CardType::Sorcery
+                            )
+                        })
+                        .collect();
+                    shared = Some(match shared {
+                        None => card_types,
+                        Some(prev) => prev.intersection(&card_types).copied().collect(),
+                    });
+                }
+                Ok(shared.is_some_and(|s| !s.is_empty()))
+            }
+            ConditionExpr::AnyObjectHasActivatedAbility { query, ability } => {
+                let resolved = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let evaluated = self.evaluated_characteristics()?;
+                let matches_ability = |a: &crate::activated::ActivatedAbility| {
+                    a.mana_cost == ability.mana_cost
+                        && a.source_cost == ability.source_cost
+                        && a.body == ability.body
+                };
+                Ok(resolved.into_iter().any(|id| {
+                    evaluated.get(id).is_some_and(|obj| {
+                        obj.printed_text
+                            .activated
+                            .iter()
+                            .any(|a| obj.abilities.activated.contains(&a.id) && matches_ability(a))
+                            || obj.granted_activated.values().any(matches_ability)
+                    })
+                }))
+            }
             ConditionExpr::RoomDoorUnlocked(_)
             | ConditionExpr::ClassLevel { .. }
             | ConditionExpr::SelectorCount { .. }
@@ -1704,6 +3056,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: None,
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 Ok(crate::characteristics::eval_world_condition_expr(
                     &ctx, cond,
@@ -1767,6 +3120,38 @@ impl EffectWindow {
                             .count(),
                     },
                     Some(ExecValue::Players(seats)) => seats.len(),
+                    Some(ExecValue::Targets(targets)) => match filter {
+                        None => targets.len(),
+                        Some(f) => {
+                            let eval = self.evaluated_characteristics()?;
+                            targets
+                                .iter()
+                                .enumerate()
+                                .filter(|&(idx, t)| {
+                                    let TargetRef::Object(id) = t else {
+                                        return false;
+                                    };
+                                    let snap = snaps
+                                        .iter()
+                                        .find(|s| s.object == *id)
+                                        .or_else(|| snaps.get(idx));
+                                    self.object_or_lki_passes_filter(
+                                        Some(*id),
+                                        None,
+                                        snap,
+                                        **f,
+                                        controller,
+                                        src,
+                                        &eval,
+                                    )
+                                })
+                                .count()
+                        }
+                    },
+                    Some(ExecValue::Int(n)) => return Ok(Some(n.clone())),
+                    Some(ExecValue::OptionIndex(i)) => {
+                        return Ok(Some(RulesInteger::from(i64::from(*i))));
+                    }
                     Some(ExecValue::Piles(piles)) => piles.len(),
                     None if !snaps.is_empty() => match filter {
                         None => snaps.len(),
@@ -1789,6 +3174,36 @@ impl EffectWindow {
                         .iter()
                         .filter_map(|s| snapshot_stat(s, *stat))
                         .collect(),
+                    Some(ExecValue::Targets(targets)) => {
+                        let eval = self.evaluated_characteristics()?;
+                        targets
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(idx, t)| {
+                                let TargetRef::Object(id) = t else {
+                                    return None;
+                                };
+                                let snap = snaps
+                                    .iter()
+                                    .find(|s| s.object == *id)
+                                    .or_else(|| snaps.get(idx));
+                                if let Some(live) = eval.get(*id) {
+                                    let left_bf = snap
+                                        .is_some_and(|s| s.zone == ObjectZone::Battlefield)
+                                        && live.zone != ObjectZone::Battlefield;
+                                    if left_bf {
+                                        return snap.and_then(|s| snapshot_stat(s, *stat));
+                                    }
+                                    return if *stat == ObjectStatKind::Loyalty {
+                                        Some(self.counters_of_kind(*id, CounterKind::Loyalty))
+                                    } else {
+                                        live_stat(live, *stat)
+                                    };
+                                }
+                                snap.and_then(|s| snapshot_stat(s, *stat))
+                            })
+                            .collect()
+                    }
                     Some(ExecValue::Objects(ids)) => {
                         let eval = self.evaluated_characteristics()?;
                         ids.iter()
@@ -1827,37 +3242,40 @@ impl EffectWindow {
                 let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 Ok(Some(RulesInteger::from_usize(items.len())))
             }
-            ValueExpr::QueryAggregate { query, stat, op } => {
+            ValueExpr::QueryAggregate { query, op } => {
                 let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 let eval = self.evaluated_characteristics()?;
-                let values: Vec<RulesInteger> = items
-                    .into_iter()
-                    .filter_map(|(id, lki, snap)| {
-                        if let Some(oid) = id
-                            && let Some(live) = eval.get(oid)
-                        {
-                            let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
-                                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
-                                && live.zone != ObjectZone::Battlefield;
-                            if left_bf {
-                                return snap
-                                    .and_then(|s| snapshot_stat(s, *stat))
-                                    .or_else(|| lki.and_then(|c| live_stat(c, *stat)));
-                            }
-                            return if *stat == ObjectStatKind::Loyalty {
-                                Some(self.counters_of_kind(oid, CounterKind::Loyalty))
-                            } else {
-                                live_stat(live, *stat)
-                            };
-                        }
-                        snap.and_then(|s| snapshot_stat(s, *stat))
-                            .or_else(|| lki.and_then(|c| live_stat(c, *stat)))
-                    })
-                    .collect();
-                Ok(Some(aggregate_stats(values, *op)))
+                Ok(Some(
+                    self.eval_query_aggregate_op(&items, &eval, cursor, *op),
+                ))
             }
             ValueExpr::StateTrackInt(spec) => {
-                let keys = self.eval_state_track_keys(controller, entry, spec, cursor)?;
+                if spec.name == "last_mana_produced"
+                    && matches!(
+                        &spec.scope,
+                        crate::toolbox::StateTrackScope::Object(q)
+                            if matches!(**q, crate::toolbox::ObjectQuery::Source)
+                    )
+                    && let Some(amount) = entry
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.mana_produced.as_ref())
+                {
+                    return Ok(Some(amount.clone()));
+                }
+                let keys = if let Some(src) = explicit_source
+                    && matches!(
+                        &spec.scope,
+                        crate::toolbox::StateTrackScope::Object(q)
+                            if matches!(**q, crate::toolbox::ObjectQuery::Source)
+                    ) {
+                    vec![crate::toolbox::StateTrackKey::Object(
+                        src,
+                        spec.name.clone(),
+                    )]
+                } else {
+                    self.eval_state_track_keys(controller, entry, spec, cursor)?
+                };
                 let total = keys.into_iter().fold(RulesInteger::from(0), |acc, k| {
                     acc.plus(&self.state_tracks.int_or_zero(&k))
                 });
@@ -1882,12 +3300,679 @@ impl EffectWindow {
                     .filter(|rec| {
                         (!*this_turn_only || rec.turn == self.current_turn_number)
                             && category.is_none_or(|c| rec.category == c)
+                            && (*category != Some(crate::toolbox::ChoiceCategory::Modal)
+                                || rec.chosen_count > 0)
                             && seats.as_ref().is_none_or(|s| s.contains(&rec.chooser))
                     })
                     .count();
                 Ok(Some(RulesInteger::from_usize(count)))
             }
+            ValueExpr::LastCountersPlaced { kind, filter } => {
+                let mut total = RulesInteger::from(0);
+                if let Some(cur) = cursor {
+                    let evaluated = if filter.is_some() {
+                        Some(self.evaluated_characteristics()?)
+                    } else {
+                        None
+                    };
+                    let src = self.entry_source_object(entry);
+                    for (obj_id, placed_kind, amount) in &cur.results.last_counters_placed {
+                        if kind.is_some_and(|want| want != *placed_kind) {
+                            continue;
+                        }
+                        if let (Some(f), Some(eval)) = (filter.as_deref(), evaluated.as_ref())
+                            && !self.object_passes_filter(*obj_id, *f, controller, src, eval)
+                        {
+                            continue;
+                        }
+                        total = total.plus(amount);
+                    }
+                }
+                Ok(Some(total))
+            }
             _ => Ok(None),
         }
+    }
+    fn eval_query_aggregate_op<'a>(
+        &self,
+        items: &[(
+            Option<ObjectId>,
+            Option<&'a crate::characteristics::ObjectCharacteristics>,
+            Option<&'a ObjectSnapshot>,
+        )],
+        eval: &'a crate::characteristics::EvaluatedCharacteristics,
+        cursor: Option<&ResolutionCursor>,
+        op: crate::program::QueryAggregateOp,
+    ) -> RulesInteger {
+        use crate::characteristics::Color;
+        use crate::mana::{HybridAlternative, ManaType};
+        use crate::program::{CardType, QueryAggregateOp};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let resolve_live = |id: Option<ObjectId>,
+                            lki: Option<&'a crate::characteristics::ObjectCharacteristics>,
+                            snap: Option<&'a ObjectSnapshot>|
+         -> Option<&'a crate::characteristics::ObjectCharacteristics> {
+            if let Some(oid) = id
+                && let Some(live) = eval.get(oid)
+            {
+                let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                    || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                    && live.zone != ObjectZone::Battlefield;
+                if left_bf {
+                    return lki;
+                }
+                return Some(live);
+            }
+            lki
+        };
+
+        let mana_matches_mask = |mt: ManaType, mask: crate::program::ColorMask| -> bool {
+            let color = match mt {
+                ManaType::White => Color::White,
+                ManaType::Blue => Color::Blue,
+                ManaType::Black => Color::Black,
+                ManaType::Red => Color::Red,
+                ManaType::Green => Color::Green,
+                ManaType::Colourless => return false,
+            };
+            mask.contains(color)
+        };
+
+        match op {
+            QueryAggregateOp::Stat { stat, op: agg } => {
+                let values: Vec<RulesInteger> = items
+                    .iter()
+                    .filter_map(|&(id, lki, snap)| {
+                        if stat == crate::program::ObjectStatKind::ExcessDamageDealtThisResolution {
+                            let oid = id.or_else(|| snap.map(|s| s.object))?;
+                            return Some(
+                                cursor
+                                    .and_then(|c| c.results.excess_damage_by_recipient.get(&oid))
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()),
+                            );
+                        }
+                        if stat == crate::program::ObjectStatKind::MarkedDamage {
+                            let oid = id.or_else(|| snap.map(|s| s.object))?;
+                            return Some(
+                                self.battlefield_marked_damage(oid)
+                                    .unwrap_or_else(|| 0.into()),
+                            );
+                        }
+                        if let Some(oid) = id
+                            && let Some(live) = eval.get(oid)
+                        {
+                            let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                                && live.zone != ObjectZone::Battlefield;
+                            if left_bf {
+                                return snap
+                                    .and_then(|s| snapshot_stat(s, stat))
+                                    .or_else(|| lki.and_then(|c| live_stat(c, stat)));
+                            }
+                            return if stat == ObjectStatKind::Loyalty {
+                                Some(self.counters_of_kind(oid, CounterKind::Loyalty))
+                            } else {
+                                live_stat(live, stat)
+                            };
+                        }
+                        snap.and_then(|s| snapshot_stat(s, stat))
+                            .or_else(|| lki.and_then(|c| live_stat(c, stat)))
+                    })
+                    .collect();
+                aggregate_stats(values, agg)
+            }
+            QueryAggregateOp::DistinctCardTypes => {
+                let mut types: BTreeSet<CardType> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        types.extend(ch.current_types.iter().copied());
+                    } else if let Some(s) = snap {
+                        types.extend(s.card_types.iter().copied());
+                    }
+                }
+                RulesInteger::from_usize(types.len())
+            }
+            QueryAggregateOp::DistinctSubtypes(filter_ct) => {
+                let mut count = 0usize;
+                let mut creatures = BTreeSet::new();
+                let mut lands = BTreeSet::new();
+                let mut artifacts = BTreeSet::new();
+                let mut enchantments = BTreeSet::new();
+                let mut planeswalkers = BTreeSet::new();
+                let mut spells = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Creature) {
+                            creatures.extend(ch.current_creature_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Land) {
+                            lands.extend(ch.current_land_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Artifact) {
+                            artifacts.extend(ch.current_artifact_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Enchantment) {
+                            enchantments.extend(ch.current_enchantment_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Planeswalker) {
+                            planeswalkers.extend(ch.current_planeswalker_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none()
+                            || matches!(filter_ct, Some(CardType::Instant | CardType::Sorcery))
+                        {
+                            spells.extend(ch.current_spell_subtypes.iter().copied());
+                        }
+                    }
+                }
+                count += creatures.len()
+                    + lands.len()
+                    + artifacts.len()
+                    + enchantments.len()
+                    + planeswalkers.len()
+                    + spells.len();
+                RulesInteger::from_usize(count)
+            }
+            QueryAggregateOp::DistinctCounterKinds => {
+                let mut kinds: BTreeSet<CounterKind> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id {
+                        kinds.extend(self.characteristics.present_permanent_counter_kinds(oid));
+                    }
+                }
+                RulesInteger::from_usize(kinds.len())
+            }
+            QueryAggregateOp::StickerMetadata(query) => {
+                let key = crate::toolbox::TagKey::Label("sticker:name".to_owned());
+                let mut total: usize = 0;
+                for &(id, _, _) in items {
+                    let Some(oid) = id else {
+                        continue;
+                    };
+                    let names_from_state: &[String] = self
+                        .characteristics
+                        .name_stickers
+                        .get(&oid)
+                        .map_or(&[], Vec::as_slice);
+                    let fallback_tag: Option<&str> = if names_from_state.is_empty() {
+                        match self.object_tags.get(oid, &key) {
+                            Some(crate::toolbox::TagValue::Text(s)) => Some(s.as_str()),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let iter = names_from_state
+                        .iter()
+                        .map(String::as_str)
+                        .chain(fallback_tag);
+                    for name in iter {
+                        match query {
+                            crate::program::StickerMetadataQuery::UniqueVowels => {
+                                let mut seen = BTreeSet::new();
+                                for b in name.bytes() {
+                                    let u = b.to_ascii_uppercase();
+                                    if matches!(u, b'A' | b'E' | b'I' | b'O' | b'U' | b'Y') {
+                                        seen.insert(u);
+                                    }
+                                }
+                                total = total.saturating_add(seen.len());
+                            }
+                            crate::program::StickerMetadataQuery::LetterCount(target) => {
+                                let needle = target.to_ascii_uppercase();
+                                let count = name
+                                    .bytes()
+                                    .filter(|b| b.to_ascii_uppercase() == needle)
+                                    .count();
+                                total = total.saturating_add(count);
+                            }
+                            crate::program::StickerMetadataQuery::NameStickerCount {
+                                min_letters,
+                                max_letters,
+                                starts_with_letter_binding,
+                            } => {
+                                let letters =
+                                    name.bytes().filter(|b| b.is_ascii_alphabetic()).count();
+                                let min_ok = min_letters.is_none_or(|m| letters >= usize::from(m));
+                                let max_ok = max_letters.is_none_or(|m| letters <= usize::from(m));
+                                let letter_ok = match starts_with_letter_binding {
+                                    None => true,
+                                    Some(binding) => {
+                                        let chosen = cursor.and_then(|c| c.env.int(binding));
+                                        chosen
+                                            .and_then(|v| {
+                                                let idx = v.to_usize()?;
+                                                if (1..=26).contains(&idx) {
+                                                    Some(b'A' + (u8::try_from(idx).ok()? - 1))
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .is_some_and(|target_letter| {
+                                                name.trim_start().bytes().next().is_some_and(|b| {
+                                                    b.to_ascii_uppercase() == target_letter
+                                                })
+                                            })
+                                    }
+                                };
+                                if min_ok && max_ok && letter_ok {
+                                    total = total.saturating_add(1);
+                                }
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(total)
+            }
+            QueryAggregateOp::GreatestStoredDieResultModeCount => {
+                let mut total: usize = 0;
+                for &(id, _, _) in items {
+                    if let Some(oid) = id {
+                        total = total.saturating_add(
+                            self.characteristics.greatest_stored_die_result_mode(oid),
+                        );
+                    }
+                }
+                RulesInteger::from_usize(total)
+            }
+            QueryAggregateOp::DistinctExpansionSymbols => {
+                let mut sets: BTreeSet<String> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(code) =
+                            crate::characteristics::world_eval::printing_metadata_for(
+                                oid,
+                                self.window.cards(),
+                                &self.programs,
+                            )
+                            .and_then(|m| m.set_code.as_deref())
+                        && !code.trim().is_empty()
+                    {
+                        sets.insert(code.to_ascii_lowercase());
+                    }
+                }
+                RulesInteger::from_usize(sets.len())
+            }
+            QueryAggregateOp::DistinctArtists => {
+                let mut artists: BTreeSet<String> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(artist) =
+                            crate::characteristics::world_eval::printing_metadata_for(
+                                oid,
+                                self.window.cards(),
+                                &self.programs,
+                            )
+                            .and_then(|m| m.artist.as_deref())
+                        && !artist.trim().is_empty()
+                    {
+                        artists.insert(artist.to_ascii_lowercase());
+                    }
+                }
+                RulesInteger::from_usize(artists.len())
+            }
+            QueryAggregateOp::DistinctColors => {
+                let mut colors: BTreeSet<Color> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        colors.extend(ch.current_colors.iter().copied());
+                    } else if let Some(s) = snap {
+                        for c in [
+                            Color::White,
+                            Color::Blue,
+                            Color::Black,
+                            Color::Red,
+                            Color::Green,
+                        ] {
+                            if s.colors.contains(c) {
+                                colors.insert(c);
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(colors.len())
+            }
+            QueryAggregateOp::DistinctColorPairs => {
+                let mut pairs: BTreeSet<(Color, Color)> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    let cols: Vec<Color> = if let Some(ch) = resolve_live(id, lki, snap) {
+                        ch.current_colors.iter().copied().collect()
+                    } else if let Some(s) = snap {
+                        [
+                            Color::White,
+                            Color::Blue,
+                            Color::Black,
+                            Color::Red,
+                            Color::Green,
+                        ]
+                        .into_iter()
+                        .filter(|&c| s.colors.contains(c))
+                        .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    for i in 0..cols.len() {
+                        for j in (i + 1)..cols.len() {
+                            let (a, b) = if cols[i] < cols[j] {
+                                (cols[i], cols[j])
+                            } else {
+                                (cols[j], cols[i])
+                            };
+                            pairs.insert((a, b));
+                        }
+                    }
+                }
+                RulesInteger::from_usize(pairs.len())
+            }
+            QueryAggregateOp::DistinctManaCosts => {
+                let mut costs = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        costs.insert(format!("{mc:?}"));
+                    }
+                }
+                RulesInteger::from_usize(costs.len())
+            }
+            QueryAggregateOp::DistinctNames => {
+                let mut names = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        for n in ch.current_names.iter() {
+                            names.insert(n.as_str().to_owned());
+                        }
+                    }
+                }
+                RulesInteger::from_usize(names.len())
+            }
+            QueryAggregateOp::MaxSharedCreatureType => {
+                let mut counts: BTreeMap<
+                    spellwake_contracts::creature_types::CreatureTypeId,
+                    usize,
+                > = BTreeMap::new();
+                let mut changelings = 0usize;
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        if ch.has_keyword(crate::characteristics::KeywordAbility::Changeling) {
+                            changelings += 1;
+                        } else {
+                            for &st in &ch.current_creature_subtypes {
+                                *counts.entry(st).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+                let best = counts.values().copied().max().unwrap_or(0) + changelings;
+                RulesInteger::from_usize(best)
+            }
+            QueryAggregateOp::TotalTypesAndSubtypes => {
+                let types = self.eval_query_aggregate_op(
+                    items,
+                    eval,
+                    cursor,
+                    QueryAggregateOp::DistinctCardTypes,
+                );
+                let subs = self.eval_query_aggregate_op(
+                    items,
+                    eval,
+                    cursor,
+                    QueryAggregateOp::DistinctSubtypes(None),
+                );
+                types.plus(&subs)
+            }
+            QueryAggregateOp::GenericManaInCost => {
+                let mut total = RulesInteger::from(0);
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        total = total.plus(&mc.generic);
+                    }
+                }
+                total
+            }
+            QueryAggregateOp::Chroma(mask) => {
+                let mut total = RulesInteger::from(0);
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        for (&mt, qty) in &mc.required {
+                            if mana_matches_mask(mt, mask) {
+                                total = total.plus(qty);
+                            }
+                        }
+                        for sym in &prog.hybrid_symbols {
+                            let second_matches = match sym.alternative {
+                                HybridAlternative::Mana(mt)
+                                | HybridAlternative::ManaOrTwoLife(mt) => {
+                                    mana_matches_mask(mt, mask)
+                                }
+                                HybridAlternative::TwoGeneric | HybridAlternative::TwoLife => false,
+                            };
+                            if mana_matches_mask(sym.first, mask) || second_matches {
+                                total = total.plus(&RulesInteger::from(1));
+                            }
+                        }
+                    }
+                }
+                total
+            }
+        }
+    }
+
+    /// Return true if the spell `spell_obj` currently on the stack would destroy at least one
+    /// battlefield permanent matching `filter` (evaluated from `controller`'s perspective) if it
+    /// resolved right now, honoring CR 608.2b target legality, mode scoping, indestructibility,
+    /// and regeneration shields (CR 701.8).
+    pub(super) fn spell_would_destroy_matching(
+        &self,
+        spell_obj: ObjectId,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        filter: ObjectFilter,
+    ) -> Result<bool, EffectError> {
+        let Some(stack_entry) = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| self.window.spell_object(e) == Some(spell_obj))
+        else {
+            return Ok(false);
+        };
+        let Some(crate::effects::StackPayload::Instructions(payload)) =
+            self.payloads.get(&stack_entry.id())
+        else {
+            return Ok(false);
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(spell_chars) = evaluated.get(spell_obj) else {
+            return Ok(false);
+        };
+        let prot = crate::effects::protection::ProtectionSource::from(spell_chars)
+            .with_controller(stack_entry.controller());
+        // CR 608.2b: a targeted spell with zero legal targets fails to resolve and destroys nothing.
+        let all_targets = stack_entry.targets().targets();
+        if !all_targets.is_empty()
+            && !all_targets.iter().any(|bound| {
+                self.ability_copy_target_legal(
+                    stack_entry,
+                    payload,
+                    bound.choice(),
+                    &evaluated,
+                    &prot,
+                )
+            })
+        {
+            return Ok(false);
+        }
+        self.instructions_would_destroy_matching(
+            &payload.body.instructions,
+            stack_entry,
+            payload,
+            &prot,
+            controller,
+            source_id,
+            filter,
+            &evaluated,
+            0,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn instructions_would_destroy_matching(
+        &self,
+        instructions: &[crate::program::Instruction],
+        stack_entry: &StackEntry,
+        payload: &crate::effects::InstructionPayload,
+        prot: &crate::effects::protection::ProtectionSource,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        filter: ObjectFilter,
+        evaluated: &EvaluatedCharacteristics,
+        depth: u8,
+    ) -> Result<bool, EffectError> {
+        use crate::characteristics::KeywordAbility;
+        use crate::program::Instruction;
+        if depth > 8 {
+            return Ok(false);
+        }
+        let mut pc = 0usize;
+        let mut steps = 0usize;
+        let max_steps = instructions.len().saturating_mul(4).max(64);
+        while pc < instructions.len() && steps < max_steps {
+            steps += 1;
+            match &instructions[pc] {
+                Instruction::Jump { destination } => {
+                    pc = *destination;
+                    continue;
+                }
+                Instruction::BranchCondition {
+                    condition,
+                    destination,
+                } => {
+                    if !self.eval_condition_expr_at(
+                        stack_entry.controller(),
+                        Some(stack_entry),
+                        condition,
+                        None,
+                    )? {
+                        pc = *destination;
+                        continue;
+                    }
+                }
+                Instruction::ZoneOp(spec) => {
+                    if let crate::toolbox::ZoneDest::Graveyard {
+                        semantics: crate::toolbox::GraveyardSemantics::Destroy { allow_regenerate },
+                    } = spec.destination
+                        && matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+                    {
+                        let candidates: Vec<ObjectId> = match &spec.source {
+                            ObjectQuery::Targets => {
+                                let scoped_ids: Option<BTreeSet<crate::TargetId>> = self
+                                    .instruction_mode(stack_entry.id(), pc)
+                                    .map(|mode| mode.targets().map(|(tid, _)| tid).collect());
+                                stack_entry
+                                    .targets()
+                                    .targets()
+                                    .iter()
+                                    .filter(|bound| {
+                                        scoped_ids
+                                            .as_ref()
+                                            .is_none_or(|ids| ids.contains(&bound.choice().id))
+                                    })
+                                    .filter(|bound| {
+                                        self.ability_copy_target_legal(
+                                            stack_entry,
+                                            payload,
+                                            bound.choice(),
+                                            evaluated,
+                                            prot,
+                                        )
+                                    })
+                                    .filter_map(|bound| match bound.choice().target {
+                                        TargetRef::Object(id) => Some(id),
+                                        _ => None,
+                                    })
+                                    .collect()
+                            }
+                            ObjectQuery::LinkedTarget { index } => stack_entry
+                                .targets()
+                                .targets()
+                                .get(usize::from(*index))
+                                .filter(|bound| {
+                                    self.ability_copy_target_legal(
+                                        stack_entry,
+                                        payload,
+                                        bound.choice(),
+                                        evaluated,
+                                        prot,
+                                    )
+                                })
+                                .and_then(|bound| match bound.choice().target {
+                                    TargetRef::Object(id) => Some(id),
+                                    _ => None,
+                                })
+                                .into_iter()
+                                .collect(),
+                            other => self.eval_object_query_at(
+                                stack_entry.controller(),
+                                Some(stack_entry),
+                                other,
+                                None,
+                            )?,
+                        };
+                        for obj_id in candidates {
+                            let Some(chars) = evaluated.get(obj_id) else {
+                                continue;
+                            };
+                            if chars.zone != ObjectZone::Battlefield {
+                                continue;
+                            }
+                            if chars.has_keyword(KeywordAbility::Indestructible) {
+                                continue;
+                            }
+                            if allow_regenerate
+                                && self
+                                    .regeneration_shields
+                                    .get(&obj_id)
+                                    .is_some_and(|shields| !shields.is_empty())
+                            {
+                                continue;
+                            }
+                            if self.object_passes_filter(
+                                obj_id, filter, controller, source_id, evaluated,
+                            ) {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+                Instruction::ForEach { body, .. }
+                | Instruction::ForEachPlayerQuery { body, .. }
+                    if self.instructions_would_destroy_matching(
+                        &body.instructions,
+                        stack_entry,
+                        payload,
+                        prot,
+                        controller,
+                        source_id,
+                        filter,
+                        evaluated,
+                        depth + 1,
+                    )? =>
+                {
+                    return Ok(true);
+                }
+                _ => {}
+            }
+            pc += 1;
+        }
+        Ok(false)
     }
 }

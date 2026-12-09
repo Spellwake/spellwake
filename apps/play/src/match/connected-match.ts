@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
+  cardArtProfileSchema,
   identifierSchema,
   matchDetailSchema,
   type CustomCardRevisionView,
@@ -9,14 +10,30 @@ import {
   type PlayerSnapshot,
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
-import { renderCardFrameToPngBytes } from "@spellwake/ui";
+import {
+  resolvePortraitSealId,
+  type RankBadgeInput,
+} from "@spellwake/rank-emblem/spec";
+import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
+import { friendlyFailMessage } from "../lib/friendly-errors";
 import {
   acquireCustomArtUrl,
   releaseCustomArtUrl,
 } from "../data/custom-art-cache";
 import { scryfallImage } from "../data/scryfall-images";
+import {
+  BAKED_CARD_WIDTH,
+  buildCustomCardFrameInput,
+  computePrintingVisualSignature,
+  getOrBakeCustomCardFaceUrl,
+  isFlippableTwoFaceLayout,
+  makeBakedCardKey,
+  readBakedCustomCardUrl,
+  readStoredPrintingAndSet,
+} from "../routes/custom-cards/custom-sets-store";
+import type { StudioDraftFace } from "../custom-cards/studio-draft";
 import type { CastOffer } from "./cast-draft";
 import {
   gameResult,
@@ -405,9 +422,14 @@ export function useConnectedMatch(
           } else {
             const rec = await services.api.gameReconnect(
               bearer,
-              target.gameId,
-              target.contextId,
-              cursorRef.current,
+              {
+                receipts: {
+                  gameId: target.gameId,
+                  contextId: target.contextId,
+                  outstanding: [],
+                },
+                cursor: cursorRef.current,
+              },
               abort.signal,
             );
             if (stopped || abort.signal.aborted) return;
@@ -461,7 +483,25 @@ export function useConnectedMatch(
     };
   }, [owner, services, target, finished]);
 
-  // Resolve seat usernames from match seats.
+  // Read match metadata once to determine competitive vs casual badge policy.
+  const matchMetaQuery = useQuery({
+    queryKey: ["match-meta", owner?.accountId, target?.matchId],
+    enabled: !!owner && !!services && !!target?.matchId,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !target?.matchId) return null;
+      const res = await services.api.matchDetail(
+        await ownerBearer(services, owner),
+        target.matchId,
+        signal,
+      );
+      if (res.status !== "success") return null;
+      const parsed = matchDetailSchema.safeParse(res.data);
+      return parsed.success ? parsed.data.match : null;
+    },
+  });
+
+  // Resolve seat usernames, portraits, and portrait seals from match seats.
   const seatsQuery = useQuery({
     queryKey: ["match-seats", owner?.accountId, target?.matchId],
     enabled: !!owner && !!services && !!target?.matchId,
@@ -481,6 +521,95 @@ export function useConnectedMatch(
         : [];
     },
   });
+
+  const seatPortraitIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const raw of seatsQuery.data ?? []) {
+      const parsed = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
+      if (parsed.success) ids.add(parsed.data.printingId);
+    }
+    return [...ids].sort();
+  }, [seatsQuery.data]);
+
+  const seatPortraitUrls = useQuery({
+    queryKey: ["match-seat-art", owner?.accountId, seatPortraitIds.join(",")],
+    enabled: !!owner && !!services && seatPortraitIds.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return new Map<string, string>();
+      const res = await services.api.cardMetadata(
+        await ownerBearer(services, owner),
+        { printingIds: seatPortraitIds },
+        signal,
+      );
+      const map = new Map<string, string>();
+      if (res.status === "success") {
+        for (const p of res.data.printings) {
+          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
+          if (url) map.set(p.printingId, url);
+        }
+      }
+      return map;
+    },
+  });
+
+  const seatBadges = useMemo(() => {
+    const map = new Map<string, { portrait: Portrait | null; sealId: ReturnType<typeof resolvePortraitSealId> }>();
+    const isCompetitive = matchMetaQuery.data?.competitive === true;
+    const parseRank = (val: unknown): RankBadgeInput | null => {
+      if (!val || typeof val !== "object") return null;
+      const obj = val as Record<string, unknown>;
+      if (typeof obj["tier"] !== "string") return null;
+      return {
+        tier: obj["tier"],
+        division: typeof obj["division"] === "number" ? obj["division"] : null,
+        rating:
+          typeof obj["rating"] === "string" || typeof obj["rating"] === "number"
+            ? obj["rating"]
+            : null,
+      };
+    };
+    for (const raw of seatsQuery.data ?? []) {
+      if (raw["controllerKind"] !== "human") continue;
+      const seatId =
+        typeof raw["seatId"] === "string"
+          ? raw["seatId"]
+          : typeof raw["id"] === "string"
+            ? raw["id"]
+            : null;
+      if (!seatId) continue;
+      const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
+      const artUrl = art.success
+        ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)
+        : null;
+      const portrait: Portrait | null =
+        art.success && artUrl
+          ? {
+              artUrl,
+              crop: {
+                x: art.data.cropX,
+                y: art.data.cropY,
+                scale: art.data.scale,
+              },
+            }
+          : null;
+      const sealId = resolvePortraitSealId({
+        context: isCompetitive ? "competitive" : "casual",
+        selectedBadge:
+          typeof raw["selectedBadge"] === "string" ? raw["selectedBadge"] : null,
+        activePatreonTier:
+          typeof raw["supporterTier"] === "string"
+            ? raw["supporterTier"]
+            : raw["supporter"] === true
+              ? "initiate"
+              : null,
+        highestRank: parseRank(raw["highestRank"]),
+        formatRank: parseRank(raw["formatRank"]),
+      });
+      map.set(seatId, { portrait, sealId });
+    }
+    return map;
+  }, [seatsQuery.data, seatPortraitUrls.data, matchMetaQuery.data?.competitive]);
 
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -579,9 +708,8 @@ export function useConnectedMatch(
     setCustomFaceByRevisionId(new Map());
     return () => {
       customSessionKeyRef.current = "";
-      for (const blobUrl of customFaceBlobsRef.current.values()) {
-        URL.revokeObjectURL(blobUrl);
-      }
+      // Blob URLs are owned and cached persistently by baked-card-cache.ts;
+      // drop match-local references without revoking shared cached URLs.
       customFaceBlobsRef.current.clear();
       customFaceLoadingRef.current.clear();
     };
@@ -619,6 +747,39 @@ export function useConnectedMatch(
           const frontFace = rev.faces[0];
           if (!frontFace) return;
           const backFace = rev.faces[1] ?? null;
+          const hasFlippableBack = Boolean(
+            backFace && isFlippableTwoFaceLayout(rev.layout),
+          );
+          const { printing: storedPrinting, customSet: storedSet } =
+            readStoredPrintingAndSet(rev.customCardId);
+          const visualSignature = computePrintingVisualSignature(
+            storedPrinting,
+            storedSet,
+          );
+
+          // Fast path: reuse persisted baked card face images directly from IndexedDB/memory
+          // without downloading raw artwork or running the Canvas compositor again.
+          const frontKey = makeBakedCardKey(revId, 0, visualSignature);
+          const backKey = hasFlippableBack
+            ? makeBakedCardKey(revId, 1, visualSignature)
+            : null;
+          const [cachedFrontUrl, cachedBackUrl] = await Promise.all([
+            readBakedCustomCardUrl(frontKey),
+            backKey ? readBakedCustomCardUrl(backKey) : Promise.resolve(null),
+          ]);
+          if (customSessionKeyRef.current !== sessionKey) return;
+
+          if (cachedFrontUrl && (!hasFlippableBack || cachedBackUrl)) {
+            customFaceBlobsRef.current.set(revId, cachedFrontUrl);
+            if (cachedBackUrl) {
+              customFaceBlobsRef.current.set(`${revId}:1`, cachedBackUrl);
+            }
+            setCustomFaceByRevisionId(new Map(customFaceBlobsRef.current));
+            return;
+          }
+
+          // Cache miss (e.g. opponent's custom card or unbaked revision): fetch art once,
+          // build canonical CardFaceFrameInput, bake via @spellwake/card-renderer, and persist.
           const frontArtMeta = rev.art.find((a) => a.faceIndex === 0);
           const backArtMeta = rev.art.find((a) => a.faceIndex === 1);
           let resolvedFrontArtUrl: string | null = null;
@@ -639,90 +800,91 @@ export function useConnectedMatch(
               token,
             );
           }
+          if (customSessionKeyRef.current !== sessionKey) return;
 
-          const buildFaceInput = (
+          const toDraftFace = (
             face: NonNullable<typeof frontFace>,
             faceIndex: 0 | 1,
             artMeta: typeof frontArtMeta,
             artUrl: string | null,
-          ) => ({
+          ): StudioDraftFace => ({
             name: face.name,
-            manaCost: face.manaCost,
+            manaCost: face.manaCost ?? null,
             typeLine: face.typeLine,
             oracleText: face.oracleText,
-            flavorText: rev.flavorTexts[faceIndex] ?? null,
-            power: face.power,
-            toughness: face.toughness,
-            loyalty: face.loyalty,
-            defense: face.defense,
+            flavorText: rev.flavorTexts[faceIndex] ?? "",
+            power: face.power ?? null,
+            toughness: face.toughness ?? null,
+            loyalty: face.loyalty ?? null,
+            defense: face.defense ?? null,
             colorIndicator: face.colorIndicator ?? null,
-            artist: artMeta?.artist ?? null,
+            frameAccent:
+              rev.visualFrameAccents[faceIndex] ??
+              rev.visualFrameAccents[0] ??
+              "auto",
+            artist: artMeta?.artist ?? "",
             artUrl,
+            artBase64: null,
+            artMimeType: null,
+            copyFromRevisionId: artMeta?.hasArt ? revId : null,
             cropX: artMeta?.cropX ?? 0,
             cropY: artMeta?.cropY ?? 0,
             zoom: artMeta?.zoom ?? 1,
           });
 
-          const frontFaceInput = buildFaceInput(
-            frontFace,
-            0,
-            frontArtMeta,
-            resolvedFrontArtUrl,
-          );
-          const backFaceInput = backFace
-            ? buildFaceInput(backFace, 1, backArtMeta, resolvedBackArtUrl)
-            : null;
-          const isSingleCardTwoFace =
-            rev.layout === "split" || rev.layout === "adventure";
+          const draftFaces: StudioDraftFace[] = [
+            toDraftFace(frontFace, 0, frontArtMeta, resolvedFrontArtUrl),
+            ...(backFace
+              ? [toDraftFace(backFace, 1, backArtMeta, resolvedBackArtUrl)]
+              : []),
+          ];
 
-          const pngBytes = await renderCardFrameToPngBytes(
-            {
-              kind: "card_face",
-              layout: rev.layout,
-              rarity: rev.rarity,
-              frameAccent: rev.visualFrameAccents[0] ?? "auto",
+          const frontUrl =
+            cachedFrontUrl ??
+            (await getOrBakeCustomCardFaceUrl({
+              cardId: rev.customCardId,
+              revisionId: revId,
               faceIndex: 0,
-              collectorNote: rev.collectorNote,
-              face: frontFaceInput,
-              secondaryFace: isSingleCardTwoFace ? backFaceInput : null,
-            },
-            { width: 531, height: 741 },
-          );
-          if (customSessionKeyRef.current !== sessionKey) return;
-          const frontCopy = new Uint8Array(pngBytes.byteLength);
-          frontCopy.set(pngBytes);
-          const frontBlobUrl = URL.createObjectURL(
-            new Blob([frontCopy], { type: "image/png" }),
-          );
-          customFaceBlobsRef.current.set(revId, frontBlobUrl);
-
-          if (
-            backFaceInput &&
-            (rev.layout === "transform" || rev.layout === "modal_dfc")
-          ) {
-            const backPngBytes = await renderCardFrameToPngBytes(
-              {
-                kind: "card_face",
+              visualSignature,
+              width: BAKED_CARD_WIDTH,
+              input: buildCustomCardFrameInput({
                 layout: rev.layout,
                 rarity: rev.rarity,
-                frameAccent:
-                  rev.visualFrameAccents[1] ??
-                  rev.visualFrameAccents[0] ??
-                  "auto",
+                faces: draftFaces,
+                faceIndex: 0,
+                printing: storedPrinting,
+                setCode: storedSet?.code ?? null,
+                customSet: storedSet,
+              }),
+            }));
+          if (customSessionKeyRef.current !== sessionKey) return;
+          if (frontUrl) {
+            customFaceBlobsRef.current.set(revId, frontUrl);
+          }
+
+          if (hasFlippableBack) {
+            const backUrl =
+              cachedBackUrl ??
+              (await getOrBakeCustomCardFaceUrl({
+                cardId: rev.customCardId,
+                revisionId: revId,
                 faceIndex: 1,
-                collectorNote: rev.collectorNote,
-                face: backFaceInput,
-                secondaryFace: frontFaceInput,
-              },
-              { width: 531, height: 741 },
-            );
+                visualSignature,
+                width: BAKED_CARD_WIDTH,
+                input: buildCustomCardFrameInput({
+                  layout: rev.layout,
+                  rarity: rev.rarity,
+                  faces: draftFaces,
+                  faceIndex: 1,
+                  printing: storedPrinting,
+                  setCode: storedSet?.code ?? null,
+                  customSet: storedSet,
+                }),
+              }));
             if (customSessionKeyRef.current !== sessionKey) return;
-            const backCopy = new Uint8Array(backPngBytes.byteLength);
-            backCopy.set(backPngBytes);
-            const backBlobUrl = URL.createObjectURL(
-              new Blob([backCopy], { type: "image/png" }),
-            );
-            customFaceBlobsRef.current.set(`${revId}:1`, backBlobUrl);
+            if (backUrl) {
+              customFaceBlobsRef.current.set(`${revId}:1`, backUrl);
+            }
           }
 
           setCustomFaceByRevisionId(new Map(customFaceBlobsRef.current));
@@ -773,9 +935,12 @@ export function useConnectedMatch(
             senderId,
             senderName: isMine
               ? "You"
-              : typeof item["senderUsername"] === "string"
-                ? item["senderUsername"]
-                : "Player",
+              : typeof item["author"] === "string" && item["author"].length > 0
+                ? item["author"]
+                : typeof item["senderUsername"] === "string" &&
+                    item["senderUsername"].length > 0
+                  ? item["senderUsername"]
+                  : "Player",
             body: item["body"] as string,
             sentAt:
               typeof item["sentAt"] === "string"
@@ -838,7 +1003,8 @@ export function useConnectedMatch(
         // then submit the cast with the exact server-computed payment.
         if (
           (action.kind === "cast-untargeted" ||
-            action.kind === "cast-targeted") &&
+            action.kind === "cast-targeted" ||
+            action.kind === "cast-with-resources") &&
           action.payment === null
         ) {
           const offer = current.castOffers?.find(
@@ -876,15 +1042,16 @@ export function useConnectedMatch(
                 setSnapshot(refreshed.data);
               }
               if (tapRes.status === "fail") {
-                const msg =
-                  Object.values(tapRes.data).find(
-                    (v) => typeof v === "string",
-                  ) ?? "Mana activation was not accepted.";
-                setCommandError(msg);
+                setCommandError(
+                  friendlyFailMessage(
+                    tapRes.data,
+                    "Couldn’t tap for mana right now.",
+                  ),
+                );
                 return;
               }
               if (tapRes.status === "error") {
-                setCommandError("Couldn’t reach the game server.");
+                setCommandError("Couldn’t connect. Check your connection and try again.");
                 return;
               }
             }
@@ -900,10 +1067,9 @@ export function useConnectedMatch(
           action: finalAction,
         });
         if (res.status === "fail") {
-          const msg =
-            Object.values(res.data).find((v) => typeof v === "string") ??
-            "Action was not accepted.";
-          setCommandError(msg);
+          setCommandError(
+            friendlyFailMessage(res.data, "Couldn’t take that action."),
+          );
           // Refresh view in case basis moved.
           const fresh = await services.api.gameView(
             bearer,
@@ -912,7 +1078,7 @@ export function useConnectedMatch(
           );
           if (fresh.status === "success") setSnapshot(fresh.data);
         } else if (res.status === "error") {
-          setCommandError("Couldn’t reach the game server.");
+          setCommandError("Couldn’t connect. Check your connection and try again.");
         } else {
           // Immediately refresh view so responsiveness feels instant even between SSE frames.
           const fresh = await services.api.gameView(
@@ -973,6 +1139,7 @@ export function useConnectedMatch(
     gameId: target.gameId,
     snapshot,
     seatNames,
+    ...(seatBadges.size > 0 ? { seatBadges } : {}),
     artByPrintingId: artQueries,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),

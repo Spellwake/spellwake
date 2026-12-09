@@ -1,16 +1,20 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useNavigate } from "react-router-dom";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
-import { motion } from "motion/react";
-import { Play, Plus, Upload } from "lucide-react";
+import { ActionButton, EmptyState, toast } from "@spellwake/ui";
+import { DeckBox, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import {
-  ActionButton,
-  EmptyState,
-  FeedbackMessages,
-  SelectMenu,
-  TextField,
-} from "@spellwake/ui";
-import { DeckBox } from "@spellwake/deck-box";
+  ALL_FORMATS_LABEL,
+  FormatSelector,
+} from "../../components/FormatSelector";
+import { filterFormatsByScope } from "../../data/formats";
+import {
+  ObjectShelfLayout,
+  ShelfTile,
+  shelfStyles,
+} from "../../components/stage";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   failed,
   succeeded,
@@ -23,27 +27,13 @@ import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
 import { QuestStrip } from "./QuestStrip";
-import { motionLanguage as m } from "../../lib/motion";
-import * as s from "./deck-shelf.css";
 
-const ALL_FORMATS = "All formats";
+const ALL_FORMATS = ALL_FORMATS_LABEL;
 /** What the shelf says when its source has no decks to give. Loading shows nothing. */
-const GAP_COPY: Record<
-  Exclude<SourceGap, "loading">,
-  { title: string; description: string }
-> = {
-  "signed-out": {
-    title: "Sign in to see your decks",
-    description: "Your decks are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start building decks.",
-  },
-  unavailable: {
-    title: "Couldn’t load your decks",
-    description: "Check your connection, then reload.",
-  },
+const GAP_COPY: Record<Exclude<SourceGap, "loading">, { title: string }> = {
+  "signed-out": { title: "Sign in to see your decks" },
+  unregistered: { title: "Finish creating your account" },
+  unavailable: { title: "Couldn’t load your decks" },
 };
 /** The deck Play was pressed for, and the two ways out of what it opens. */
 export type PlayProps = {
@@ -53,13 +43,10 @@ export type PlayProps = {
   onClose: () => void;
 };
 const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
-/** Tiles beyond this arrive together so a long shelf never keeps the eye waiting. */
-const STAGGERED_TILES = 9;
 
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside
- * different navigation frames, as approved in the shared deck-library set.
- * The decks come from `source`, which is the account or the local preview.
+ * different navigation frames, built on the shared ObjectShelfLayout.
  */
 export function DeckShelfPage({
   mode,
@@ -71,25 +58,32 @@ export function DeckShelfPage({
   source: DeckShelfSource;
   /** What Play on a deck opens. It comes from the account or the preview, as the decks do. */
   play: (props: PlayProps) => ReactElement;
-  /** Today's quests, shown above the decks. Absent where there are none to read. */
+  /** Today's quests, shown along the bottom edge. Absent where there are none to read. */
   quests?: QuestsSource;
 }): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   // The address carries the format's name, which reads the same from either source.
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
-  const [createFailure, setCreateFailure] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
   const [playing, setPlaying] = useState<{
     id: string;
     name: string;
     format: string;
   } | null>(null);
   const [isImporting, setIsImporting] = useQueryState("import", parseAsBoolean);
-  const isCreating = useRef(false);
   const searchRegion = useRef<HTMLDivElement>(null);
 
+  // Start downloading the shared 3D leather deck box model and PBR maps immediately.
+  useEffect(() => {
+    void preloadDeckBoxAssets(MODEL_URL, import.meta.env.BASE_URL).catch(
+      () => undefined,
+    );
+  }, []);
+
   const shelf = source.status === "ready" ? source : null;
-  const formats = shelf?.formats ?? [];
+  const formats = filterFormatsByScope(shelf?.formats ?? [], "constructed");
   const format = formats.find((choice) => choice.name === formatName) ?? null;
   const needle = query.trim().toLowerCase();
   const visible = (shelf?.decks ?? []).filter(
@@ -99,33 +93,55 @@ export function DeckShelfPage({
   );
   const isFiltered = needle !== "" || format !== null;
 
-  async function create(): Promise<void> {
-    const formatId = newDeckFormat();
-    // The original command wins. A second press cannot make a second deck.
-    if (!shelf || formatId === undefined || isCreating.current) return;
-    isCreating.current = true;
-    const result = await shelf.createDeck(formatId);
-    if (result.status !== "success") {
-      isCreating.current = false;
-      setCreateFailure(result.message);
-      return;
-    }
-    shelf.rememberFormat(formatId);
-    void navigate(`/decks/${result.value.deckId}`);
-  }
-  /** The format a new deck starts in: the shelf's filter, then the last used, then the first. */
+  const standardFormatId = formats.find(
+    (choice) => choice.name.toLowerCase() === "standard",
+  )?.id;
+  /** The format a new deck starts in: the shelf's active filter, otherwise Standard. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? shelf?.lastFormatId ?? formats[0]?.id;
-  async function importList(text: string): Promise<Outcome> {
+    format?.id ?? standardFormatId ?? formats[0]?.id;
+
+  function create(): void {
+    const formatId = newDeckFormat();
+    if (!shelf || formatId === undefined) return;
+    shelf.rememberFormat(formatId);
+    void navigate(
+      `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}`,
+    );
+  }
+
+  async function importList(text: string, name?: string): Promise<Outcome> {
     const formatId = newDeckFormat();
     if (!shelf || formatId === undefined)
       return failed("Couldn’t import deck.");
-    const result = await shelf.importDeck(formatId, text);
+    const result = await shelf.importDeck(formatId, text, name);
     if (result.status !== "success") return result;
     shelf.rememberFormat(formatId);
-    void navigate(`/decks/${result.value.deckId}`);
+    // Clear `?import=true` in-place before pushing the builder route so Back
+    // never reopens the Import Deck modal.
+    await setIsImporting(null, { history: "replace" });
+    const { deckId, importedCount, totalCount, missingCount } = result.value;
+    if (
+      missingCount !== undefined &&
+      missingCount > 0 &&
+      importedCount !== undefined &&
+      totalCount !== undefined
+    ) {
+      toast.warning(
+        `Imported ${importedCount} of ${totalCount} cards (${missingCount} missing)`,
+        { duration: 15000, closeButton: true },
+      );
+    }
+    void navigate(`/decks/${deckId}`);
     return succeeded(undefined);
   }
+
+  async function resolveDeckLink(
+    url: string,
+  ): Promise<Outcome<{ name: string | null; text: string }>> {
+    if (!shelf) return failed("Couldn’t open link. Paste or upload a list.");
+    return shelf.resolveDeckLink(url);
+  }
+
   function clearFilters(): void {
     void setQuery(null);
     void setFormatName(null);
@@ -133,123 +149,77 @@ export function DeckShelfPage({
   }
 
   return (
-    <section className={s.page} data-mode={mode} aria-label="Decks">
-      <div className={s.toolbar}>
-        <div className={s.search} ref={searchRegion}>
-          <TextField
-            type="search"
-            label="Search decks"
-            placeholder="Search decks…"
-            value={query}
-            onValueChange={(value) => void setQuery(value || null)}
-            hideLabel
-            treatment="compact-form"
-          />
-        </div>
-        <div className={`${s.format} ${s.formatWide}`}>
-          <SelectMenu
-            label="Format"
-            value={format?.name ?? ALL_FORMATS}
-            options={[ALL_FORMATS, ...formats.map(({ name }) => name)].map(
-              (value) => ({ value, label: value }),
-            )}
-            onValueChange={(value) => {
-              const chosen = formats.find((choice) => choice.name === value);
-              void setFormatName(chosen?.name ?? null);
-              if (chosen) shelf?.rememberFormat(chosen.id);
-            }}
-          />
-        </div>
-        <ActionButton
-          treatment="compact-form"
-          icon={<Upload />}
-          disabled={!shelf}
-          onClick={() => void setIsImporting(true)}
-        >
-          Import deck
-        </ActionButton>
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          icon={<Plus />}
-          disabled={!shelf}
-          onClick={() => void create()}
-        >
-          Create deck
-        </ActionButton>
-      </div>
-
-      {visible.length > 0 ? (
-        <div
-          className={s.scroll}
-          role="region"
-          aria-label="Deck library"
-          tabIndex={0}
-        >
-          <div className={s.grid}>
-            {visible.map((deck, index) => (
-              <motion.article
-                key={deck.id}
-                className={s.deck}
-                initial={{ opacity: 0, y: m.travel }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: m.duration.hero,
-                  ease: m.ease.arrive,
-                  delay:
-                    m.duration.settle +
-                    Math.min(index, STAGGERED_TILES) * m.stagger,
-                }}
-              >
-                <span className={s.floor} aria-hidden="true" />
-                <DeckBox
-                  name={deck.name}
-                  appearance={deck.appearance}
-                  modelUrl={MODEL_URL}
-                  artworkUrl={import.meta.env.BASE_URL}
-                  className={s.open}
-                  stageClassName={s.boxStage}
-                  statusClassName={s.boxStatus}
-                  onInspect={() => void navigate(`/decks/${deck.id}`)}
-                />
-                <div className={s.caption}>
-                  <div className={s.title}>
-                    <h2 className={s.name} title={deck.name}>
-                      {deck.name}
-                    </h2>
-                    <p className={s.formatLine}>{deck.format.name}</p>
-                  </div>
-                  <span className={s.play}>
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Play fill="currentColor" />}
-                      aria-label={`Play ${deck.name}`}
-                      onClick={() =>
-                        setPlaying({
-                          id: deck.id,
-                          name: deck.name,
-                          format: deck.format.name,
-                        })
-                      }
-                    >
-                      Play
-                    </ActionButton>
-                  </span>
-                </div>
-              </motion.article>
-            ))}
-          </div>
-          {/* Where the dock floats over the page, the quests end the list. */}
-          {quests && <QuestStrip source={quests} place="list" />}
-        </div>
-      ) : (
-        <div className={s.center}>
+    <ObjectShelfLayout
+      mode={mode}
+      label="Decks"
+      searchLabel="Search decks"
+      searchPlaceholder="Search decks..."
+      searchValue={query}
+      onSearchChange={(value) => void setQuery(value || null)}
+      searchRegionRef={searchRegion}
+      filterControl={
+        <FormatSelector
+          formats={formats}
+          scope="constructed"
+          variant="toolbar"
+          valueMode="name"
+          includeAll
+          value={format?.name ?? ALL_FORMATS}
+          onValueChange={(value) => {
+            const chosen = formats.find((choice) => choice.name === value);
+            void setFormatName(chosen?.name ?? null);
+            if (chosen) shelf?.rememberFormat(chosen.id);
+          }}
+        />
+      }
+      importLabel="Import deck"
+      importDisabled={!shelf}
+      onImportClick={() => void setIsImporting(true)}
+      createLabel="Create deck"
+      createDisabled={!shelf}
+      onCreateClick={() => void create()}
+      scrollRef={scrollRef}
+      listLabel="Deck library"
+      hasItems={visible.length > 0}
+      items={visible.map((deck, index) => (
+        <ShelfTile
+          key={deck.id}
+          index={index}
+          title={deck.name}
+          subtitle={deck.format.name}
+          issues={deck.issues ?? null}
+          onOpenIssues={() => void navigate(`/decks/${deck.id}`)}
+          actionLabel="Play"
+          actionAriaLabel={`Play ${deck.name}`}
+          onAction={() =>
+            setPlaying({
+              id: deck.id,
+              name: deck.name,
+              format: deck.format.name,
+            })
+          }
+          box={
+            <DeckBox
+              name={deck.name}
+              appearance={deck.appearance}
+              modelUrl={MODEL_URL}
+              artworkUrl={import.meta.env.BASE_URL}
+              className={shelfStyles.open}
+              stageClassName={shelfStyles.boxStage}
+              statusClassName={shelfStyles.boxStatus}
+              onInspect={() => void navigate(`/decks/${deck.id}`)}
+            />
+          }
+        />
+      ))}
+      listFooter={quests && <QuestStrip source={quests} place="list" />}
+      empty={
+        <StageEmpty>
           {source.status === "loading" ? null : source.status !== "ready" ? (
             <EmptyState {...GAP_COPY[source.status]} />
           ) : isFiltered ? (
             <EmptyState
               title="No matching decks"
-              description="Try another name or format."
               action={
                 <ActionButton treatment="compact-form" onClick={clearFilters}>
                   Clear filters
@@ -259,7 +229,6 @@ export function DeckShelfPage({
           ) : (
             <EmptyState
               title="No decks yet"
-              description="Create or import a deck."
               action={
                 <ActionButton
                   treatment="compact-form"
@@ -270,25 +239,9 @@ export function DeckShelfPage({
               }
             />
           )}
-        </div>
-      )}
-
-      <FeedbackMessages
-        label="Deck library messages"
-        presentation="toast"
-        items={
-          createFailure === null
-            ? []
-            : [
-                {
-                  id: "create-failed",
-                  text: createFailure,
-                  onDismiss: () => setCreateFailure(null),
-                },
-              ]
-        }
-      />
-      {/* On a wide screen the quests stay along the bottom edge, under the decks. */}
+        </StageEmpty>
+      }
+    >
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
         play({
@@ -300,9 +253,10 @@ export function DeckShelfPage({
       {isImporting && shelf && (
         <ImportDeckDialog
           onImport={importList}
+          onResolveLink={resolveDeckLink}
           onClose={() => void setIsImporting(null)}
         />
       )}
-    </section>
+    </ObjectShelfLayout>
   );
 }

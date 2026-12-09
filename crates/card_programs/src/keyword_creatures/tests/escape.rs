@@ -24,6 +24,7 @@ fn real_escape_bindings_pay_the_alternative_and_apply_the_entire_printed_effect(
             mana,
             exile,
             entry_counters,
+            ..
         }) = &bound.instruction.conditional_cost
         else {
             continue;

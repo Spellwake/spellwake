@@ -279,7 +279,7 @@ async function loadRepoSnapshot(repoRoot: string): Promise<RepoVocabularySnapsho
     ...extractRustKeywords(vocabRs),
   ]);
 
-  const manaTs = await readFile(resolve(repoRoot, "packages/ui/src/cards/mana-symbols.ts"), "utf8");
+  const manaTs = await readFile(resolve(repoRoot, "packages/card-renderer/src/mana-symbols.ts"), "utf8");
   const manaSymbols = new Set<string>();
   for (const match of manaTs.matchAll(/\{[^}\s]{1,12}\}/g)) {
     manaSymbols.add(match[0]!.toUpperCase());

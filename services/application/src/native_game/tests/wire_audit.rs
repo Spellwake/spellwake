@@ -149,6 +149,8 @@ fn can_seed_directly_on_battlefield(prog: &Program) -> bool {
                     | EntryTap::ChooseOddOrEven
                     | EntryTap::ChooseKhansOrDragons
                     | EntryTap::ChooseOptions(_)
+                    | EntryTap::ChooseProgramOptions { .. }
+                    | EntryTap::ChoosePermanent { .. }
                     | EntryTap::Unleash
                     | EntryTap::Riot
                     | EntryTap::Tribute(_)
@@ -181,6 +183,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChooseCreatureType
         | EntryTap::ChooseCardName
         | EntryTap::ChooseNonlandCardName
+        | EntryTap::ChooseCreatureCardName
         | EntryTap::ChooseOpponent
         | EntryTap::ChoosePlayer
         | EntryTap::ChooseTwoPlayers
@@ -189,6 +192,8 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChooseOddOrEven
         | EntryTap::ChooseKhansOrDragons
         | EntryTap::ChooseOptions(_)
+        | EntryTap::ChooseProgramOptions { .. }
+        | EntryTap::ChoosePermanent { .. }
         | EntryTap::Unleash
         | EntryTap::Riot
         | EntryTap::Tribute(_)
@@ -197,7 +202,9 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChosenOpponentControls
         | EntryTap::UnlessRevealHandLandType(_, _)
         | EntryTap::UnlessRevealHandSubtype { .. }
-        | EntryTap::UnlessPayLife(_) => true,
+        | EntryTap::UnlessPayLife(_)
+        | EntryTap::MayEnterTapped => true,
+        EntryTap::ChooseLinkedExileCard { .. } | EntryTap::ChooseText(_) => false,
     }
 }
 
@@ -281,6 +288,7 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
                 }
             }
             EntryCounterAbility::Devour(_)
+            | EntryCounterAbility::DevourFiltered { .. }
             | EntryCounterAbility::ChosenXPlusOne
             | EntryCounterAbility::FixedPlusOne(_)
             | EntryCounterAbility::Sunburst
@@ -298,6 +306,9 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
             EntryCounterAbility::FixedLoyalty(_) => counter_kinds.push(CounterKind::Loyalty),
             EntryCounterAbility::SuspectForGreatestCreatureCount => {
                 counter_kinds.push(CounterKind::Suspect);
+            }
+            EntryCounterAbility::TurnFaceUpFixed { kind, .. } => {
+                counter_kinds.push(*kind);
             }
         }
     }
@@ -330,7 +341,8 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
         }
     }
     for costs in program
-        .extra_activation_costs
+        .activation_tables
+        .extra_costs
         .values()
         .chain(std::iter::once(&program.extra_cast_costs))
     {
@@ -505,11 +517,16 @@ fn auto_reply_for_decision(dec: &crate::player_wire::PlayerDecision) -> Option<P
             .cloned()
             .map(|target| PlayerChoice::Target { target }),
         PlayerDomain::TargetList {
-            targets, minimum, ..
+            targets,
+            target_slots: None,
+            minimum,
+            ..
         } => {
             let min = minimum.as_rules_integer().to_usize().unwrap_or(0);
             if targets.len() >= min {
                 Some(PlayerChoice::TargetList {
+                    slot_targets: Vec::new(),
+                    target_division: Vec::new(),
                     targets: targets.iter().take(min).cloned().collect(),
                 })
             } else {

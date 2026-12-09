@@ -6,6 +6,12 @@ use crate::program::{EntryCopyRule, Supertype};
 pub(super) struct EntryCopyResult {
     pub(super) definition: Arc<Program>,
     pub(super) extra_counters: usize,
+    /// Non-copiable typed entry counters granted by the copy replacement itself (CR 614.1c / 707.2,
+    /// e.g. `Dominion Saboteur`), kept off `definition.entry_counter_abilities` so later clones do not inherit them.
+    pub(super) extra_typed_counters: Vec<(CounterKind, RulesInteger)>,
+    pub(super) on_copy_rider: Option<(Box<ExecutableBody>, ObjectId)>,
+    pub(super) until_end_of_turn: bool,
+    pub(super) until_turned_face_down: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,9 +33,12 @@ pub(super) struct EntryCopyPool {
     programs: BTreeMap<ObjectId, Arc<Program>>,
     snapshots: BTreeMap<ObjectId, ObjectCharacteristics>,
     entrant_names: BTreeMap<ObjectId, spellwake_contracts::names::ObjectNames>,
+    entrant_programs: BTreeMap<ObjectId, Arc<Program>>,
+    entrant_prototype: BTreeSet<ObjectId>,
     world: Option<Arc<CopyWorldSnapshot>>,
     all_battlefield: Vec<ObjectId>,
     all_graveyard: Vec<ObjectId>,
+    all_exile: Vec<ObjectId>,
     graves: Vec<ObjectId>,
     creatures: Vec<ObjectId>,
     controlled_creatures: BTreeMap<SeatId, Vec<ObjectId>>,
@@ -76,6 +85,11 @@ impl EntryCopyPool {
         for object in window.window.cards().iter() {
             if let Some(face) = window.prospective_entry_face(object.id()) {
                 pool.entrant_names.insert(object.id(), face.names.clone());
+                pool.entrant_programs
+                    .insert(object.id(), Arc::new(face.clone()));
+            }
+            if object.prototype() {
+                pool.entrant_prototype.insert(object.id());
             }
             let Some(card) = current.get(object.id()) else {
                 continue;
@@ -86,6 +100,9 @@ impl EntryCopyPool {
                     if card.is_creature() {
                         pool.graves.push(object.id());
                     }
+                }
+                ObjectZone::Exile if object.card_id().is_some() => {
+                    pool.all_exile.push(object.id());
                 }
                 ObjectZone::Battlefield => {
                     pool.all_battlefield.push(object.id());
@@ -182,6 +199,12 @@ impl EntryCopyPool {
         Ok(EntryCopyResult {
             definition,
             extra_counters: previous.map_or(0, |copy| copy.extra_counters),
+            extra_typed_counters: previous
+                .map(|copy| copy.extra_typed_counters.clone())
+                .unwrap_or_default(),
+            on_copy_rider: previous.and_then(|copy| copy.on_copy_rider.clone()),
+            until_end_of_turn: previous.is_some_and(|copy| copy.until_end_of_turn),
+            until_turned_face_down: previous.is_some_and(|copy| copy.until_turned_face_down),
         })
     }
 
@@ -196,6 +219,9 @@ impl EntryCopyPool {
             crate::program::EntryCopyZone::OwnGraveyard
             | crate::program::EntryCopyZone::AnyGraveyard
             | crate::program::EntryCopyZone::OpponentGraveyard => &self.all_graveyard,
+            crate::program::EntryCopyZone::OwnExile
+            | crate::program::EntryCopyZone::AnyExile
+            | crate::program::EntryCopyZone::OpponentExile => &self.all_exile,
         };
         let excluded = BTreeSet::new();
         let matches_clause = |clause: crate::program::ObjectClause,
@@ -210,13 +236,27 @@ impl EntryCopyPool {
                 crate::program::ControllerFilter::OwnerYou => snap.owner == controller,
                 crate::program::ControllerFilter::OwnerOpponent => snap.owner != controller,
                 crate::program::ControllerFilter::Player(s) => snap.controller == Some(s),
+                crate::program::ControllerFilter::OpponentOf(Some(s)) => {
+                    snap.controller.is_some_and(|c| c != s)
+                }
                 crate::program::ControllerFilter::RelatedPlayer
+                | crate::program::ControllerFilter::OpponentOf(None)
+                | crate::program::ControllerFilter::OtherOpponent
+                | crate::program::ControllerFilter::ChallengeDeck
+                | crate::program::ControllerFilter::ChallengeHeroes
                 | crate::program::ControllerFilter::TargetPlayer
                 | crate::program::ControllerFilter::TargetOpponent
                 | crate::program::ControllerFilter::ActivePlayer
                 | crate::program::ControllerFilter::DefendingPlayer
                 | crate::program::ControllerFilter::FirstTargetController
-                | crate::program::ControllerFilter::EnchantedPlayer => false,
+                | crate::program::ControllerFilter::EnchantedPlayer
+                | crate::program::ControllerFilter::PlayerToLeft
+                | crate::program::ControllerFilter::PlayerToRight
+                | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
+                | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
+                | crate::program::ControllerFilter::NextPlayerInDirection(_)
+                | crate::program::ControllerFilter::YourTeam
+                | crate::program::ControllerFilter::TargetPlayersTeam => false,
             };
             if !ctrl_ok {
                 return false;
@@ -247,6 +287,13 @@ impl EntryCopyPool {
                 {
                     return false;
                 }
+                if zone == crate::program::EntryCopyZone::OwnExile && snap.owner != controller {
+                    return false;
+                }
+                if zone == crate::program::EntryCopyZone::OpponentExile && snap.owner == controller
+                {
+                    return false;
+                }
                 filter.any_clause(|&clause| matches_clause(clause, snap))
             })
             .collect()
@@ -273,19 +320,55 @@ impl EntryCopyPool {
                 self.matching_domain(spec.zone, spec.filter, controller)
             }
             EntryCopyRule::MatchingExt(spec) => {
+                if let Some(cond) = &spec.condition {
+                    let Some(world) = &self.world else {
+                        return Vec::new();
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: world.active_player,
+                        step: world.step,
+                        participants: &world.participants,
+                        life: Some(&world.life),
+                        combat: world.combat.as_ref(),
+                        cards: &world.cards,
+                        programs: &world.programs,
+                        state: &world.state,
+                        objects: &world.objects,
+                        source: ObjectId::SENTINEL,
+                        controller,
+                        name_rules: &world.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: None,
+                    };
+                    if !crate::characteristics::eval_world_condition(&ctx, cond) {
+                        return Vec::new();
+                    }
+                }
                 self.matching_domain(spec.zone, spec.filter, controller)
             }
         }
     }
 
-    pub(super) fn select(
+    pub(super) fn select_for_token(
         &self,
         rule: &EntryCopyRule,
         controller: SeatId,
         donor: ObjectId,
         previous: Option<&EntryCopyResult>,
+        token_program: &Program,
+        was_embalmed: bool,
     ) -> Result<EntryCopyResult, EffectError> {
-        self.select_for_entrant(rule, controller, donor, previous, None)
+        self.select_inner(
+            rule,
+            controller,
+            donor,
+            previous,
+            None,
+            Some(token_program),
+            was_embalmed,
+        )
     }
 
     pub(super) fn select_for_entrant(
@@ -296,6 +379,20 @@ impl EntryCopyPool {
         previous: Option<&EntryCopyResult>,
         entrant: Option<ObjectId>,
     ) -> Result<EntryCopyResult, EffectError> {
+        self.select_inner(rule, controller, donor, previous, entrant, None, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn select_inner(
+        &self,
+        rule: &EntryCopyRule,
+        controller: SeatId,
+        donor: ObjectId,
+        previous: Option<&EntryCopyResult>,
+        entrant: Option<ObjectId>,
+        token_program: Option<&Program>,
+        was_embalmed: bool,
+    ) -> Result<EntryCopyResult, EffectError> {
         if !self.domain(rule, controller).contains(&donor) {
             return Err(EffectError::IllegalTarget);
         }
@@ -305,6 +402,9 @@ impl EntryCopyPool {
             .ok_or(EffectError::InconsistentProgram)?
             .clone();
         let mut extra_counters = previous.map_or(0, |copy| copy.extra_counters);
+        let mut extra_typed_counters = previous
+            .map(|copy| copy.extra_typed_counters.clone())
+            .unwrap_or_default();
         if *rule == EntryCopyRule::ControlledCreatureOrPlaneswalker {
             Arc::make_mut(&mut definition)
                 .supertypes
@@ -373,6 +473,31 @@ impl EntryCopyPool {
                 def.supertypes.remove(&Supertype::Legendary);
             }
             def.supertypes.extend(spec.extra_supertypes.iter().copied());
+            if let Some(types) = &spec.override_types {
+                def.card_types = types.clone();
+                if !def.card_types.contains(&CardType::Creature)
+                    && !def.card_types.contains(&CardType::Kindred)
+                {
+                    def.creature_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Artifact) {
+                    def.artifact_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Enchantment) {
+                    def.enchantment_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Land) {
+                    def.land_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Planeswalker) {
+                    def.planeswalker_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Instant)
+                    && !def.card_types.contains(&CardType::Sorcery)
+                {
+                    def.spell_subtypes.clear();
+                }
+            }
             def.card_types.extend(spec.extra_types.iter().copied());
             def.creature_subtypes
                 .extend(spec.extra_creature_subtypes.iter().copied());
@@ -380,8 +505,53 @@ impl EntryCopyPool {
                 .extend(spec.extra_artifact_subtypes.iter().copied());
             def.enchantment_subtypes
                 .extend(spec.extra_enchantment_subtypes.iter().copied());
+            def.land_subtypes
+                .extend(spec.extra_land_subtypes.iter().copied());
+            if spec.override_types.is_some()
+                && spec.override_pt.is_none()
+                && !def.card_types.contains(&crate::program::CardType::Creature)
+                && !def
+                    .artifact_subtypes
+                    .contains(&crate::program::ArtifactSubtype::Vehicle)
+                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+            {
+                permanent.printed_pt = None;
+                let is_pt_cda = |ab: &crate::characteristics::StaticContinuousAbility| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
+                            parts,
+                            ..
+                        } if parts.0.iter().any(|part| {
+                            matches!(
+                                part,
+                                crate::characteristics::DefiningPart::PowerToughness { .. }
+                            )
+                        })
+                    )
+                };
+                if def.continuous.as_ref().is_some_and(is_pt_cda) {
+                    def.continuous = None;
+                }
+                def.additional_battlefield_abilities
+                    .retain(|ab| !is_pt_cda(ab));
+            }
             def.printed_keywords
                 .extend(spec.extra_keywords.iter().copied());
+            let own_program = token_program
+                .or_else(|| entrant.and_then(|id| self.entrant_programs.get(&id).map(Arc::as_ref)));
+            if spec.keep_own_colors
+                && spec.override_colors.is_none()
+                && let Some(own) = own_program
+            {
+                let own_colors = own.defined_colors();
+                def.color_indicator = if own_colors.is_empty() {
+                    None
+                } else {
+                    Some(own_colors.clone())
+                };
+                def.effect_defined_colors = Some(own_colors);
+            }
             if let Some(colors) = &spec.override_colors {
                 def.color_indicator = Some(colors.clone());
                 def.effect_defined_colors = Some(colors.clone());
@@ -390,16 +560,41 @@ impl EntryCopyPool {
                 colors.extend(spec.extra_colors.iter().copied());
                 def.effect_defined_colors = Some(colors);
             }
-            if let Some((power, toughness)) = &spec.override_pt
-                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
-            {
-                permanent.printed_pt = Some(
+            if spec.no_mana_cost {
+                if let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind {
+                    permanent.casting_cost = None;
+                }
+                def.x_mana_symbols = 0;
+                def.hybrid_symbols.clear();
+            }
+            let effective_override_pt = if let Some((power, toughness)) = &spec.override_pt {
+                Some(
                     crate::characteristics::PowerToughness {
                         power: power.clone(),
                         toughness: toughness.clone(),
                     }
                     .into(),
-                );
+                )
+            } else if spec.keep_own_pt
+                && let Some(own) = own_program
+            {
+                let is_proto = entrant.is_some_and(|id| self.entrant_prototype.contains(&id));
+                if is_proto {
+                    own.prototype
+                        .as_deref()
+                        .and_then(|proto| proto.permanent())
+                        .and_then(|p| p.printed_pt.clone())
+                        .or_else(|| own.permanent().and_then(|p| p.printed_pt.clone()))
+                } else {
+                    own.permanent().and_then(|p| p.printed_pt.clone())
+                }
+            } else {
+                None
+            };
+            if let Some(printed_pt) = effective_override_pt
+                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+            {
+                permanent.printed_pt = Some(printed_pt);
                 let is_pt_cda = |ab: &crate::characteristics::StaticContinuousAbility| {
                     matches!(
                         ab,
@@ -483,13 +678,89 @@ impl EntryCopyPool {
                         .with_component_id(crate::characteristics::StaticAbilityId(next)),
                 );
             }
+            if spec.keep_own_other_abilities
+                && let Some(own) = entrant.and_then(|id| self.entrant_programs.get(&id))
+            {
+                def.printed_keywords
+                    .extend(own.printed_keywords.iter().copied());
+                for own_act in &own.activated {
+                    let next = def
+                        .activated
+                        .iter()
+                        .try_fold(0_u64, |candidate, a| {
+                            a.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut ability = own_act.clone();
+                    ability.id = crate::activated::ActivatedAbilityId(next);
+                    def.activated.push(ability);
+                }
+                for own_mana in &own.mana {
+                    let next = def
+                        .mana
+                        .iter()
+                        .try_fold(0_u64, |candidate, m| {
+                            m.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut mana_ability = own_mana.clone();
+                    mana_ability.id = crate::mana::ManaAbilityId(next);
+                    def.mana.push(mana_ability);
+                }
+                for own_trig in &own.triggered {
+                    let next = def
+                        .triggered
+                        .iter()
+                        .try_fold(0_u64, |candidate, t| {
+                            t.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut trigger = own_trig.clone();
+                    trigger.id = crate::program::TriggeredAbilityId(next);
+                    def.triggered.push(trigger);
+                }
+                for own_stat in own
+                    .continuous
+                    .iter()
+                    .chain(&own.additional_battlefield_abilities)
+                {
+                    let next = def
+                        .continuous
+                        .iter()
+                        .chain(&def.additional_battlefield_abilities)
+                        .try_fold(0_u64, |candidate, ab| {
+                            ab.id().0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let new_id = crate::characteristics::StaticAbilityId(next);
+                    let cloned = own_stat.clone().with_component_id(new_id);
+                    if let Some(cond) = own.static_conditions.get(&own_stat.id()) {
+                        def.static_conditions.insert(new_id, cond.clone());
+                    }
+                    if def.continuous.is_none() {
+                        def.continuous = Some(cloned);
+                    } else if cloned.allowed_as_additional() {
+                        def.additional_battlefield_abilities.push(cloned);
+                    }
+                }
+            }
             for &(kind, count) in &spec.extra_counters {
                 if count > 0 {
                     def.entry_counter_abilities
                         .push(fixed_entry_counter(kind, count));
                 }
             }
+            for ability in &spec.extra_counter_abilities {
+                def.entry_counter_abilities.push(ability.clone());
+            }
             if let Some(world) = &self.world {
+                if spec.copy_counters_from_copied {
+                    for (kind, count) in world.state.all_permanent_counters(donor) {
+                        if count.is_positive() {
+                            extra_typed_counters.push((kind, count));
+                        }
+                    }
+                }
                 let donor_controller = self.snapshots.get(&donor).and_then(|snap| snap.controller);
                 for (cond, kind, count) in &spec.conditional_counters {
                     if *count == 0 {
@@ -516,17 +787,164 @@ impl EntryCopyPool {
                         trigger_subject: Some(donor),
                         related_player: donor_controller,
                         defending_player: None,
+                        mana: None,
                     };
                     if crate::characteristics::eval_world_condition(&ctx, cond) {
                         def.entry_counter_abilities
                             .push(fixed_entry_counter(*kind, *count));
                     }
                 }
+                for grant in &spec.conditional_grants {
+                    let eval_source = if condition_uses_entrant_source(&grant.condition) {
+                        entrant.unwrap_or(donor)
+                    } else {
+                        donor
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: world.active_player,
+                        step: world.step,
+                        participants: &world.participants,
+                        life: Some(&world.life),
+                        combat: world.combat.as_ref(),
+                        cards: &world.cards,
+                        programs: &world.programs,
+                        state: &world.state,
+                        objects: &world.objects,
+                        source: eval_source,
+                        controller,
+                        name_rules: &world.name_rules,
+                        trigger_subject: Some(donor),
+                        related_player: donor_controller,
+                        defending_player: None,
+                        mana: None,
+                    };
+                    if crate::characteristics::eval_world_condition(&ctx, &grant.condition) {
+                        def.printed_keywords.extend(grant.keywords.iter().copied());
+                        for extra_act in &grant.activated {
+                            let mut ability = extra_act.clone();
+                            let next = def
+                                .activated
+                                .iter()
+                                .try_fold(0_u64, |candidate, a| {
+                                    a.id.0.checked_add(1).map(|n| n.max(candidate))
+                                })
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            ability.id = crate::activated::ActivatedAbilityId(next);
+                            def.activated.push(ability);
+                        }
+                        for extra_trig in &grant.triggered {
+                            let mut trigger = extra_trig.clone();
+                            let next = def
+                                .triggered
+                                .iter()
+                                .try_fold(0_u64, |candidate, t| {
+                                    t.id.0.checked_add(1).map(|n| n.max(candidate))
+                                })
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            trigger.id = crate::program::TriggeredAbilityId(next);
+                            def.triggered.push(trigger);
+                        }
+                    }
+                }
+            }
+            for cond_mod in &spec.conditional_exceptions {
+                let embalm_ok = !cond_mod.require_embalmed || was_embalmed;
+                if !embalm_ok {
+                    continue;
+                }
+                let world_ok = match &cond_mod.condition {
+                    None => true,
+                    Some(cond) => self.world.as_ref().is_some_and(|world| {
+                        let donor_controller =
+                            self.snapshots.get(&donor).and_then(|snap| snap.controller);
+                        let eval_source = if condition_uses_entrant_source(cond) {
+                            entrant.unwrap_or(donor)
+                        } else {
+                            donor
+                        };
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: world.active_player,
+                            step: world.step,
+                            participants: &world.participants,
+                            life: Some(&world.life),
+                            combat: world.combat.as_ref(),
+                            cards: &world.cards,
+                            programs: &world.programs,
+                            state: &world.state,
+                            objects: &world.objects,
+                            source: eval_source,
+                            controller,
+                            name_rules: &world.name_rules,
+                            trigger_subject: Some(donor),
+                            related_player: donor_controller,
+                            defending_player: None,
+                            mana: None,
+                        };
+                        crate::characteristics::eval_world_condition(&ctx, cond)
+                    }),
+                };
+                if !world_ok {
+                    continue;
+                }
+                if cond_mod.no_mana_cost {
+                    if let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind {
+                        permanent.casting_cost = None;
+                    }
+                    def.x_mana_symbols = 0;
+                    def.hybrid_symbols.clear();
+                }
+                if let Some(colors) = &cond_mod.override_colors {
+                    def.color_indicator = if colors.is_empty() {
+                        None
+                    } else {
+                        Some(colors.clone())
+                    };
+                    def.effect_defined_colors = Some(colors.clone());
+                } else if !cond_mod.extra_colors.is_empty() {
+                    let mut colors = def.defined_colors();
+                    colors.extend(cond_mod.extra_colors.iter().copied());
+                    def.effect_defined_colors = Some(colors);
+                }
+                def.supertypes
+                    .extend(cond_mod.extra_supertypes.iter().copied());
+                def.card_types.extend(cond_mod.extra_types.iter().copied());
+                def.creature_subtypes
+                    .extend(cond_mod.extra_creature_subtypes.iter().copied());
+                if let Some((power, toughness)) = &cond_mod.override_pt
+                    && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+                {
+                    permanent.printed_pt = Some(
+                        crate::characteristics::PowerToughness {
+                            power: power.clone(),
+                            toughness: toughness.clone(),
+                        }
+                        .into(),
+                    );
+                }
             }
         }
+        let on_copy_rider = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec
+                .on_copy_rider
+                .as_ref()
+                .map(|body| (body.clone(), donor)),
+            _ => previous.and_then(|copy| copy.on_copy_rider.clone()),
+        };
+        let until_end_of_turn = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec.until_end_of_turn,
+            _ => previous.is_some_and(|copy| copy.until_end_of_turn),
+        };
+        let until_turned_face_down = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec.until_turned_face_down,
+            _ => previous.is_some_and(|copy| copy.until_turned_face_down),
+        };
         Ok(EntryCopyResult {
             definition,
             extra_counters,
+            extra_typed_counters,
+            on_copy_rider,
+            until_end_of_turn,
+            until_turned_face_down,
         })
     }
 }
@@ -563,14 +981,14 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
             SourceStateExpr::ManaSpentToCast
                 | SourceStateExpr::ColorsSpentToCast
                 | SourceStateExpr::ManaTypeSpentToCast(_)
-                | SourceStateExpr::SnowManaSpentToCast
-                | SourceStateExpr::TreasureManaSpentToCast
-                | SourceStateExpr::CreatureManaSpentToCast
+                | SourceStateExpr::ManaSpentFromTrait(_)
                 | SourceStateExpr::CastFromOutsideHand
                 | SourceStateExpr::CastFromExile
                 | SourceStateExpr::CastFromGraveyard
                 | SourceStateExpr::CastDuringMainPhase
                 | SourceStateExpr::Bargained
+                | SourceStateExpr::PaidEmergeCost
+                | SourceStateExpr::EscapeExiledCreatureHadKeyword(_)
                 | SourceStateExpr::GiftPromised
                 | SourceStateExpr::Cleaved
                 | SourceStateExpr::EvidenceCollected
@@ -578,6 +996,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::PaidAlternative
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
+                | SourceStateExpr::PlayedFromZone(_)
                 | SourceStateExpr::KickedIndex(_)
         ),
         ValueExpr::EventValue(kind) => matches!(
@@ -590,9 +1009,10 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -600,10 +1020,10 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::AdditionalCostPaid
         ),
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             expr_uses_entrant_source(expr)
         }
-        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
             expr_uses_entrant_source(a) || expr_uses_entrant_source(b)
         }
         ValueExpr::Conditional {

@@ -63,6 +63,8 @@ pub(super) fn extract(
             mana,
             exile,
             entry_counters: counters.unwrap_or(0),
+            min_card_types: 0,
+            extra_costs: Vec::new(),
         }),
     ))
 }

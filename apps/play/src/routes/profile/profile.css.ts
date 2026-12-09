@@ -1,280 +1,400 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
-/**
- * A player's public profile, as approved (PP-01 to PP-06). Lengths are in the
- * pixel scale of the approved references. Below `NARROW` the identity stacks
- * and the record shortens to wins, losses and draws by letter.
- */
-const NARROW = "profile (inline-size < 44rem)";
-/** Narrower than this, a format's rank is drawn as two lines instead of a table row. */
-const ROWS = "profile (inline-size < 36rem)";
-const rule = "#a698774c";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
 } as const;
 
 export const shell = style({
-  selectors: { "&&": { width: "1115px" } },
-});
-export const unavailableShell = style({
-  selectors: { "&&": { width: "712px" } },
-});
-globalStyle(
-  `${shell} > [data-dialog-body], ${unavailableShell} > [data-dialog-body]`,
-  {
-    display: "flex",
-    flexDirection: "column",
-    padding: 0,
+  selectors: {
+    "&&": {
+      width: "min(860px, 92vw)",
+    },
   },
-);
-export const profile = style({
-  containerName: "profile",
-  containerType: "inline-size",
-  position: "relative",
+});
+
+export const unavailableShell = style({
+  selectors: { "&&": { width: "min(460px, 90vw)" } },
+});
+
+globalStyle(`${unavailableShell} > [data-dialog-body]`, {
+  display: "flex",
+  flexDirection: "column",
+  padding: 0,
+});
+
+export const heroStack = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "16px",
+  width: "100%",
+  textAlign: "center",
+});
+
+export const username = style({
+  margin: "-8px 0 0",
+  maxWidth: "100%",
+  font: `500 28px/1.18 ${shellTokens.serif}`,
+  letterSpacing: "-0.01em",
+  color: shellTokens.ink,
+  textShadow: "0 2px 18px rgba(0, 0, 0, 0.72)",
+  overflowWrap: "anywhere",
+});
+
+export const heroSubtitle = style({
+  margin: "-10px 0 2px",
+  font: `500 12.5px/1.3 ${t.font.face}`,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  color: "rgba(215, 183, 124, 0.86)",
+});
+
+export const heroSubtitleMuted = style([
+  heroSubtitle,
+  {
+    color: t.color.muted,
+  },
+]);
+
+export const heroActions = style({
+  width: "min(236px, 100%)",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: "8px",
+  marginTop: "4px",
+});
+
+export const heroActionRow = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "8px",
+});
+
+export const heroPrimaryBtn = style({
+  appearance: "none",
+  width: "100%",
+  height: "38px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  border: "1px solid #efe9d8",
+  background: "#efe9d8",
+  color: "#14151a",
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "#f8f3e6",
+      borderColor: "#f8f3e6",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.55,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroGhostBtn = style({
+  appearance: "none",
+  width: "100%",
+  height: "38px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(255, 255, 255, 0.05)",
+  color: shellTokens.ink,
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.1)",
+      borderColor: "rgba(255, 255, 255, 0.24)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.55,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroQuietRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "16px",
+  marginTop: "2px",
+});
+
+export const heroTextLink = style({
+  appearance: "none",
+  border: 0,
+  background: "transparent",
+  padding: "4px 6px",
+  borderRadius: "6px",
+  font: `500 12.5px/1.2 ${t.font.face}`,
+  color: t.color.muted,
+  cursor: "pointer",
+  transition: "color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      color: shellTokens.ink,
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.5,
+      cursor: "default",
+    },
+  },
+});
+
+export const heroDangerLink = style([
+  heroTextLink,
+  {
+    color: "rgba(248, 134, 134, 0.84)",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        color: "#fca5a5",
+      },
+    },
+  },
+]);
+
+export const rightPane = style({
   flex: 1,
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "34px 36px 38px",
+  gap: "16px",
+  paddingTop: "4px",
 });
-export const identity = style({
-  flex: "none",
+
+export const rightHeader = style({
   display: "flex",
-  alignItems: "center",
-  gap: "40px",
-  // Keeps the name and the action clear of the close button.
-  padding: "0 60px 22px 36px",
-  "@container": {
-    // On a phone the picture is smaller, with the name and Message beside it.
-    [NARROW]: {
-      display: "grid",
-      gridTemplateColumns: "auto minmax(0, 1fr)",
-      gridTemplateRows: "1fr auto",
-      alignItems: "center",
-      gap: "8px 20px",
-      padding: "0 52px 18px 0",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "12px",
+  paddingRight: "36px",
+});
+
+export const sectionTitle = style({
+  margin: 0,
+  font: `500 24px/1.2 ${shellTokens.serif}`,
+  color: shellTokens.ink,
+});
+
+export const sectionCount = style({
+  font: `400 12.5px/1 ${t.font.face}`,
+  color: t.color.muted,
+});
+
+export const summaryStrip = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  borderRadius: "12px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.03)",
+  overflow: "hidden",
+  flexShrink: 0,
+  marginBottom: "14px",
+});
+
+export const summaryCell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  padding: "11px 14px",
+  minWidth: 0,
+  selectors: {
+    "& + &": {
+      borderLeft: "1px solid rgba(255, 255, 255, 0.07)",
     },
   },
 });
-globalStyle(`${identity} > :first-child`, {
-  "@container": {
-    [NARROW]: { gridRow: "1 / -1", width: "132px", height: "132px" },
-  },
+
+export const summaryLabel = style({
+  font: `500 11px/1 ${t.font.face}`,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: t.color.muted,
 });
-export const username = style({
-  flex: 1,
-  minWidth: 0,
-  margin: 0,
-  font: `64px/1.1 ${shellTokens.serif}`,
-  fontWeight: 600,
+
+export const summaryValue = style({
+  font: `600 15px/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
+  whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  "@container": {
-    [NARROW]: { fontSize: "34px", alignSelf: "end" },
-  },
-  selectors: {
-    // With no Message under it, the name sits level with the picture's middle.
-    "&:last-child": {
-      "@container": { [NARROW]: { gridRow: "1 / -1", alignSelf: "center" } },
-    },
-  },
 });
-export const message = style({
-  flex: "none",
-  selectors: {
-    "&&": { minHeight: "66px", padding: "0 38px", fontSize: "29px" },
+
+export const summaryValueAccent = style([
+  summaryValue,
+  {
+    color: "#e6c98e",
   },
-  "@container": {
-    [NARROW]: {
-      selectors: {
-        "&&": {
-          justifySelf: "start",
-          alignSelf: "start",
-          minHeight: "48px",
-          padding: "0 22px",
-          fontSize: "22px",
-        },
+]);
+
+export const ranks = style({
+  flex: 1,
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: "#71674f transparent",
+  selectors: { "&:focus-visible": focus },
+});
+
+export const rankList = style([
+  dividerTop,
+  {
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+    display: "flex",
+    flexDirection: "column",
+  },
+]);
+
+export const rankRow = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "16px",
+    padding: "13px 10px",
+    borderRadius: "10px",
+    transition: "background-color 140ms ease",
+    selectors: {
+      "&:hover": {
+        background: "rgba(255, 255, 255, 0.035)",
       },
     },
   },
+]);
+
+export const rankFormat = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+  minWidth: 0,
 });
-/** The rule under the identity, with its small centre diamond. */
-export const flourish = style({
-  flex: "none",
-  position: "relative",
-  height: "1px",
-  background: `linear-gradient(to right, #c9b58a66, ${shellTokens.line} 50%, #c9b58a66)`,
+
+export const formatName = style({
+  font: `500 15.5px/1.25 ${t.font.face}`,
+  color: shellTokens.ink,
+});
+
+export const record = style({
+  font: `400 13px/1.25 ${t.font.face}`,
+  color: t.color.muted,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const rankMeta = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "14px",
+  flexShrink: 0,
+});
+
+export const rating = style({
+  minWidth: "52px",
+  padding: "4px 8px",
+  borderRadius: "7px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.04)",
+  textAlign: "right",
+  font: `600 13.5px/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: shellTokens.ink,
+});
+
+export const emptyState = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "10px",
+  padding: "20px 16px",
+  textAlign: "center",
   selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
     "&::after": {
       content: '""',
-      position: "absolute",
-      left: "50%",
-      top: "50%",
-      width: "9px",
-      height: "9px",
-      transform: "translate(-50%, -50%) rotate(45deg)",
-      background: shellTokens.line,
-      boxShadow: `0 0 10px ${shellTokens.glow}`,
+      flex: "3 1 0",
     },
   },
 });
-export const season = style({
-  flex: "none",
+
+export const emptyMedallion = style({
+  width: "48px",
+  height: "48px",
+  borderRadius: "50%",
+  display: "grid",
+  placeItems: "center",
+  border: "1px solid rgba(215, 183, 124, 0.28)",
+  background: "rgba(65, 48, 29, 0.28)",
+  color: "rgba(215, 183, 124, 0.85)",
+  marginBottom: "2px",
+});
+
+export const emptyTitle = style({
   margin: 0,
-  padding: "22px 8px 18px",
-  font: `33px/1.15 ${shellTokens.serif}`,
+  font: `500 17px/1.25 ${shellTokens.serif}`,
   color: shellTokens.ink,
-  "@container": { [NARROW]: { fontSize: "26px", padding: "16px 0 12px" } },
 });
-export const ranks = style({
-  // Three rows show under the headings. A longer season scrolls here, so the
-  // profile keeps one size whoever it shows.
-  flex: "0 1 292px",
-  minHeight: "170px",
-  overflowY: "auto",
-  "@container": {
-    // Two-line rows are taller, so the list takes what the screen allows.
-    [ROWS]: { flexBasis: "auto", maxHeight: "44dvh" },
-  },
-  borderTop: `1px solid ${rule}`,
-  borderBottom: `1px solid ${rule}`,
-  scrollbarWidth: "thin",
-  scrollbarColor: "#8d8168 transparent",
-  selectors: { "&:focus-visible": focus },
+
+export const emptySub = style({
+  margin: 0,
+  maxWidth: "260px",
+  font: `400 13px/1.45 ${t.font.face}`,
+  color: t.color.muted,
 });
-export const table = style({
-  width: "100%",
-  borderCollapse: "separate",
-  borderSpacing: 0,
-  font: `29px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  "@container": { [NARROW]: { fontSize: "22px" } },
-});
-globalStyle(`${table} th, ${table} td`, {
-  padding: "0 12px",
-  textAlign: "center",
-  whiteSpace: "nowrap",
-});
-globalStyle(`${table} th:first-child, ${table} td:first-child`, {
-  paddingLeft: "38px",
-  textAlign: "start",
-});
-globalStyle(`${table} th`, {
-  position: "sticky",
-  top: 0,
-  zIndex: 1,
-  height: "52px",
-  fontSize: "0.86em",
-  fontWeight: 400,
-  background: "#0b1218",
-  borderBottom: `1px solid #d9c9a8a6`,
-});
-globalStyle(`${table} td`, { height: "80px" });
-globalStyle(`${table} tbody tr + tr td`, { borderTop: `1px solid ${rule}` });
-globalStyle(`${table} td:nth-child(2)`, { textAlign: "start" });
-globalStyle(`${table} th:first-child, ${table} td:first-child`, {
-  "@container": { [NARROW]: { paddingLeft: "4px" } },
-});
-globalStyle(`${table} td`, { "@container": { [NARROW]: { height: "62px" } } });
-// A phone has no room for four columns. Each format becomes two lines there:
-// its name and rating, then its rank and record. The headings stay for
-// assistive technology and are not drawn.
-globalStyle(`${table}, ${table} tbody`, {
-  "@container": { [ROWS]: { display: "block" } },
-});
-globalStyle(`${table} thead`, {
-  "@container": {
-    [ROWS]: {
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      overflow: "hidden",
-      clipPath: "inset(50%)",
-    },
-  },
-});
-globalStyle(`${table} tbody tr`, {
-  "@container": {
-    [ROWS]: {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) auto",
-      gridTemplateAreas: '"format rating" "rank record"',
-      alignItems: "center",
-      gap: "2px 16px",
-      padding: "14px 4px",
-    },
-  },
-});
-globalStyle(`${table} tbody tr + tr`, {
-  "@container": { [ROWS]: { borderTop: `1px solid ${rule}` } },
-});
-// The wide table draws its row rule on each cell. Here the row draws it once.
-globalStyle(`${table} tbody tr + tr td`, {
-  "@container": { [ROWS]: { borderTop: 0 } },
-});
-globalStyle(`${table} tbody td`, {
-  "@container": {
-    [ROWS]: {
-      display: "block",
-      height: "auto",
-      padding: 0,
-      border: 0,
-      textAlign: "start",
-    },
-  },
-});
-globalStyle(`${table} tbody td:nth-child(1)`, {
-  "@container": { [ROWS]: { gridArea: "format" } },
-});
-globalStyle(`${table} tbody td:nth-child(2)`, {
-  "@container": { [ROWS]: { gridArea: "rank", minWidth: 0 } },
-});
-globalStyle(`${table} tbody td:nth-child(3)`, {
-  "@container": { [ROWS]: { gridArea: "rating", justifySelf: "end" } },
-});
-globalStyle(`${table} tbody td:nth-child(4)`, {
-  "@container": {
-    [ROWS]: { gridArea: "record", justifySelf: "end", color: "#d8cdb9" },
-  },
-});
-/** The record written out in words, and its short form for a narrow table. */
-export const long = style({ "@container": { [ROWS]: { display: "none" } } });
-export const short = style({
-  display: "none",
-  "@container": { [ROWS]: { display: "inline" } },
-});
+
 export const note = style({
-  display: "grid",
-  placeItems: "center",
-  minHeight: "200px",
-  margin: 0,
-  font: `italic 29px/1.3 ${shellTokens.serif}`,
-  color: "#d8cdb9",
-});
-export const skeleton = style({
-  display: "grid",
-  gap: "30px",
-  padding: "26px 38px",
-});
-export const unavailable = style({
-  display: "grid",
-  placeItems: "center",
-  minHeight: "168px",
-  margin: 0,
-  padding: "0 56px",
-  font: `40px/1.2 ${shellTokens.serif}`,
+  margin: "24px 0",
   textAlign: "center",
+  font: `400 15px/1.4 ${t.font.face}`,
+  color: t.color.muted,
 });
-/** One line of passive feedback, in the profile's lower corner. */
-export const notice = style({
-  position: "absolute",
-  right: "22px",
-  bottom: "14px",
-  width: "min(calc(100% - 44px), 520px)",
-  pointerEvents: "none",
+
+export const skeleton = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  marginTop: "12px",
+});
+
+export const unavailable = style({
+  margin: 0,
+  padding: "40px 28px",
+  textAlign: "center",
+  font: `500 22px/1.3 ${shellTokens.serif}`,
+  color: shellTokens.ink,
 });

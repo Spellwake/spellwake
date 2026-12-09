@@ -1,35 +1,73 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
-  type ReactNode,
 } from "react";
-import { ChevronLeft, CircleUserRound } from "lucide-react";
+import { motion } from "motion/react";
+import NumberFlow from "@number-flow/react";
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronLeft,
+  Handshake,
+  Minus,
+  Plus,
+  Trash2,
+} from "@spellwake/ui/icons";
 import {
   ActionButton,
   ConfirmationDialog,
-  FeedbackMessages,
+  EmptyState,
+  QuantityControl,
+  TabBar,
+  TextField,
   TradeClosedNotice,
-  TradeItemPicker,
-  TradeQuantityEditor,
-  TradeReceipt,
-  TradeRoomActions,
-  TradeStatusLine,
-  TradeTray,
-  tradeRoomStatus,
-  type TradeTrayItem,
 } from "@spellwake/ui";
-import { CroppedArt } from "../../account/Portrait";
-import type { Portrait } from "../../account/account-sources";
-import { useDemoIdentity } from "../../account/demo-account";
-import { useAccount } from "../../auth/AccountProvider";
-import { CONNECTED_IDENTITY } from "../../account/connected-account";
-import { PackWrapper } from "../packs/PackWrapper";
 import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+} from "@spellwake/sealed-products";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { Portrait } from "../../account/Portrait";
+import { usePublicPlayerIdentity } from "../../account/player-portrait";
+import { useAccountSummary } from "../../data/account";
+import { CONNECTED_IDENTITY } from "../../account/connected-account";
+import { SetBadge } from "../../components/SetBadge";
+import { SealedPreviewStage, tiltHoverHandlers } from "../../components/stage";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
+import type { ListingItem } from "../../market/listing-sources";
+import { CardFace } from "../cards/CardFace";
+import {
+  computeZoomOrigin,
+  StageZoomOverlay,
+  type CardZoomOrigin,
+} from "../cards/CardZoomOverlay";
+import { formatDisplayTreatment, ListingArt } from "../market/ListingDialogs";
+import * as marketCss from "../market/market.css";
+import { SealedProductStill } from "../packs/SealedProductStill";
+import {
+  canSend,
+  MESSAGE_LIMIT,
+  type MessagingSource,
+} from "../../messaging/messaging-sources";
+import {
+  exactTimeOf,
+  formatRelativeStamp,
+  GROUP_GAP_MS,
+  MessageBubble,
+  MessageComposer,
+  MessageSystemDivider,
+  STAMP_GAP_MS,
+} from "../messages/MessageThread";
+import * as msgCss from "../messages/messages.css";
+import {
+  canMarkReady,
+  COINS_ID,
   shortfalls,
   statusWords,
-  canMarkReady,
   type OfferLine,
   type ReadyTrade,
   type TradeAsset,
@@ -37,127 +75,287 @@ import {
 } from "../../trade/trade-sources";
 import * as s from "./trade.css";
 
-const COIN = `${import.meta.env.BASE_URL}coin.svg`;
-const RECEIPT_HEADING = "trade-receipt-heading";
 const CLOSED_HEADING = "trade-closed-heading";
+const COUNTDOWN_TOTAL_MS = 5000;
+const INVENTORY_PAGE_SIZE = 40;
 
-const editDecision = {
-  appearance: "trade",
-  wide: true,
-  title: "Edit items?",
-  description: "Both players become Not ready and release reserved items.",
-  cancelLabel: "Keep ready",
-  confirmLabel: "Edit items",
-} as const;
 const cancelDecision = {
-  appearance: "trade",
   title: "Cancel trade?",
-  description: "Trade will close for both players.",
+  description:
+    "This closes the trade room for both players. You can start a new trade anytime.",
   cancelLabel: "Keep trading",
   confirmLabel: "Cancel trade",
   tone: "danger",
-  divider: true,
-} as const;
-const PENDING_WORDS = {
-  ready: "Reserving items…",
-  trade: "Confirming trade…",
-  edit: "Releasing items…",
-  cancel: "Canceling trade…",
 } as const;
 
-/** An offered thing's picture: card artwork, a drawn pack wrapper, or the shared coin. */
-function Artwork({ asset }: { asset: TradeAsset }): ReactElement {
-  if (asset.kind === "coin")
-    return <img className={s.coin} src={COIN} alt="" draggable={false} />;
-  if (asset.kind === "pack")
+function toListingItem(asset: TradeAsset): ListingItem | null {
+  if (asset.kind === "card") {
+    return {
+      kind: "card",
+      cardId: asset.id,
+      name: asset.name,
+      setCode: asset.setCode ?? null,
+      setName: asset.setName ?? asset.setCode ?? "",
+      number: null,
+      finish: asset.finish ?? "nonfoil",
+      rarity: null,
+      faceUrl: asset.faceUrl ?? asset.artUrl,
+      artUrl: asset.artUrl,
+      type: null,
+      rules: null,
+      manaValue: null,
+      colors: null,
+      identity: null,
+      legality: null,
+    };
+  }
+  if (asset.kind === "pack") {
+    return {
+      kind: "pack",
+      product: asset.name,
+      setCode: asset.setCode ?? null,
+      setName: asset.setName ?? asset.name,
+      keyArtUrl: asset.artUrl,
+    };
+  }
+  return null;
+}
+
+function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
+  if (asset.kind === "coin") {
+    return <img className={s.tileCoin} src={COIN} alt="" draggable={false} />;
+  }
+  if (asset.kind === "pack") {
+    const productLine = classifyMtgjsonProductLine(
+      undefined,
+      undefined,
+      asset.name,
+    );
+    const modelKind = productLineToModelKind(productLine);
     return (
-      <span className={s.pack}>
-        <PackWrapper
+      <span className={s.tilePack}>
+        <SealedProductStill
+          className={s.packStillBox}
+          setCode={asset.setCode ?? "MTG"}
           setName={asset.setName ?? asset.name}
-          product={asset.name}
+          title={asset.name}
+          productLine={productLine}
+          modelKind={modelKind}
         />
       </span>
     );
-  return (
-    <span className={s.card}>
-      {asset.artUrl && (
-        <img
-          className={s.cardArt}
-          src={asset.artUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-        />
-      )}
-    </span>
-  );
-}
-const trayItem = (line: OfferLine): TradeTrayItem => ({
-  id: line.id,
-  kind: line.kind,
-  name: line.name,
-  ...(line.detail ? { detail: line.detail } : {}),
-  artwork: <Artwork asset={line} />,
-  quantity: line.quantity,
-});
-function Face({ portrait }: { portrait: Portrait | null }): ReactNode {
-  return portrait ? (
-    <span className={s.face}>
-      <CroppedArt {...portrait} />
-    </span>
+  }
+  return asset.artUrl ? (
+    <img
+      className={s.tileArt}
+      src={asset.artUrl}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+    />
   ) : (
-    <CircleUserRound className={s.blank} strokeWidth={1.1} />
+    <span aria-hidden="true" />
   );
-}
-function useOwnPortrait(): Portrait | null {
-  const preview = useDemoIdentity();
-  return useAccount().state.status === "unconfigured"
-    ? preview.portrait
-    : CONNECTED_IDENTITY.portrait;
 }
 
 /**
- * The trade room with one person, as approved: your offer on the left, theirs
- * on the right, the shared status and actions beneath. Only your side is
- * editable, and only until you are Ready. The source owns the terms,
- * readiness, reservations and settlement; the screen changes nothing itself.
+ * Renders an offered card, sealed product, or coin pile by combining:
+ * 1. Exact Market `productCard` + `ListingArt` (no coin price line)
+ * 2. Exact Market Inspector printing line (`SetBadge variant="full"` + `formatDisplayTreatment`)
+ * 3. Exact Deck Builder `QuantityControl` (`treatment="joined"`, trash icon at qty 1)
+ */
+function OfferCard({
+  line,
+  editable,
+  maxOwned,
+  onSetQuantity,
+  onInspect,
+}: {
+  line: OfferLine;
+  editable: boolean;
+  maxOwned: number;
+  onSetQuantity?: (qty: number) => void;
+  onInspect?: (item: ListingItem, origin: CardZoomOrigin) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState<string | null>(null);
+  const listingItem = toListingItem(line);
+  const treatment =
+    line.kind === "card" && line.finish
+      ? formatDisplayTreatment(line.finish)
+      : null;
+
+  const commitDraft = () => {
+    if (draft === null || !onSetQuantity) return;
+    const raw = draft.trim();
+    setDraft(null);
+    if (!raw) return;
+    const parsed = Math.max(0, Math.floor(Number(raw)));
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.min(parsed, maxOwned);
+    if (clamped !== line.quantity) onSetQuantity(clamped);
+  };
+
+  const artBox = (
+    <span className={marketCss.productArtBox}>
+      <span className={marketCss.productArtInner}>
+        {listingItem ? (
+          <ListingArt item={listingItem} hideFinishTag eager />
+        ) : (
+          <img className={s.tileCoin} src={COIN} alt="" draggable={false} />
+        )}
+      </span>
+      {!editable && line.kind !== "coin" && line.quantity > 1 && (
+        <span className={s.offerQtyPill}>{`×${line.quantity}`}</span>
+      )}
+    </span>
+  );
+
+  return (
+    <div className={s.offerCardWrap}>
+      <article
+        className={`${marketCss.productCard} ${s.offerCardSurface}`}
+        {...tiltHoverHandlers({ scale: 1.025 })}
+      >
+        {listingItem && onInspect ? (
+          <button
+            type="button"
+            className={s.offerArtButton}
+            aria-label={`Inspect ${line.name}`}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              onInspect(
+                listingItem,
+                computeZoomOrigin(
+                  rect,
+                  listingItem.kind === "pack"
+                    ? { aspectRatio: 1, maxWidth: 540 }
+                    : { aspectRatio: 0.717, maxWidth: 440 },
+                ),
+              );
+            }}
+          >
+            {artBox}
+          </button>
+        ) : (
+          artBox
+        )}
+
+        <span className={`${marketCss.productBody} ${s.offerBody}`}>
+          <span className={marketCss.productTitle} title={line.name}>
+            {line.kind === "coin"
+              ? `${line.quantity.toLocaleString("en-US")} Coins`
+              : line.name}
+          </span>
+          <span
+            className={s.offerPrintingLine}
+            title={
+              listingItem
+                ? [listingItem.setName, treatment].filter(Boolean).join(" · ")
+                : "Currency"
+            }
+          >
+            {listingItem ? (
+              <>
+                <SetBadge
+                  setCode={listingItem.setCode}
+                  setName={listingItem.setName}
+                  variant="full"
+                  size="sm"
+                />
+                {treatment && (
+                  <span className={s.offerTreatmentText}>
+                    {` · ${treatment}`}
+                  </span>
+                )}
+              </>
+            ) : (
+              "Currency"
+            )}
+          </span>
+
+          {editable && onSetQuantity && (
+            <div className={s.offerQuantityWrap}>
+              <QuantityControl
+                label={line.name}
+                treatment="joined"
+                value={line.quantity.toLocaleString("en-US")}
+                canDecrease
+                canIncrease={line.quantity < maxOwned}
+                removeOnDecrease={
+                  line.kind === "coin"
+                    ? line.quantity <= 100
+                    : line.quantity <= 1
+                }
+                onDecrease={() =>
+                  onSetQuantity(
+                    line.kind === "coin"
+                      ? Math.max(0, line.quantity - 100)
+                      : Math.max(0, line.quantity - 1),
+                  )
+                }
+                onIncrease={() =>
+                  onSetQuantity(
+                    line.kind === "coin"
+                      ? Math.min(maxOwned, line.quantity + 100)
+                      : Math.min(maxOwned, line.quantity + 1),
+                  )
+                }
+                edit={{
+                  draft: draft ?? String(line.quantity),
+                  onChange: (text) =>
+                    setDraft(text.replace(/[^0-9]/g, "")),
+                  onCommit: commitDraft,
+                  onCancel: () => setDraft(null),
+                }}
+              />
+            </div>
+          )}
+        </span>
+      </article>
+    </div>
+  );
+}
+
+/**
+ * Full-screen Concept C Trade Room:
+ * - Stacked You Receive (top), fixed-height Exchange & 5s Countdown Bar (middle), You Give (bottom)
+ * - Right 416px Panel: Conversation (exact shared Messages components) | Add Items
  */
 export function TradePage({
   source,
+  messaging,
   onBack,
   onFinish,
 }: {
   source: TradeSource;
+  messaging?: MessagingSource | undefined;
   /** Leaves the room open and returns to the surface that opened it. */
   onBack: () => void;
   /** Leaves a completed or closed room. */
   onFinish: () => void;
 }): ReactElement {
-  const ownPortrait = useOwnPortrait();
-  if (source.status !== "ready")
+  if (source.status !== "ready") {
     return (
       <section className={s.page} role="region" aria-label="Trade">
-        {source.status === "loading" ? (
-          <p className={s.opening} role="status">
-            <span className={s.spinner} aria-hidden="true" />
-            Opening trade…
-          </p>
-        ) : (
-          <div className={s.closed}>
+        <div className={s.centerState}>
+          {source.status === "loading" ? (
+            <EmblemLoader label="Opening trade" />
+          ) : (
             <TradeClosedNotice
               reason="unavailable"
               onBack={onBack}
               headingId={CLOSED_HEADING}
             />
-          </div>
-        )}
+          )}
+        </div>
       </section>
     );
+  }
   return (
     <Room
       source={source}
-      ownPortrait={ownPortrait}
+      messaging={messaging}
       onBack={onBack}
       onFinish={onFinish}
     />
@@ -166,91 +364,103 @@ export function TradePage({
 
 function Room({
   source,
-  ownPortrait,
+  messaging,
   onBack,
   onFinish,
 }: {
   source: ReadyTrade;
-  ownPortrait: Portrait | null;
+  messaging?: MessagingSource | undefined;
   onBack: () => void;
   onFinish: () => void;
 }): ReactElement {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [isPicking, setIsPicking] = useState(false);
-  const [isConfirmingEdit, setIsConfirmingEdit] = useState(false);
+  const accountSummary = useAccountSummary();
+  const [sideTab, setSideTab] = useState<"chat" | "add">("chat");
+  const [itemFilter, setItemFilter] = useState<"card" | "pack">("card");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(INVENTORY_PAGE_SIZE);
+  const [coinDraft, setCoinDraft] = useState<string | null>(null);
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
-  const addButton = useRef<HTMLButtonElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
+  const [zoomed, setZoomed] = useState<{
+    item: ListingItem;
+    origin: CardZoomOrigin;
+  } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const { stage, own, other, partner, pending } = source;
+  const chatScroll = useRef<HTMLDivElement>(null);
+  const inventoryListRef = useRef<HTMLDivElement>(null);
 
-  // A room that settles or closes while open hands focus to its result, when
-  // focus was in the room. A room that opens already finished leaves focus alone.
-  const ended = stage.kind === "complete" || stage.kind === "closed";
-  const page = useRef<HTMLElement>(null);
-  const wasOpen = useRef(!ended);
   useEffect(() => {
-    if (!ended) {
-      wasOpen.current = true;
-      return;
-    }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    const active = document.activeElement;
-    if (active && active !== document.body && !page.current?.contains(active))
-      return;
-    document
-      .getElementById(
-        stage.kind === "complete" ? RECEIPT_HEADING : CLOSED_HEADING,
-      )
-      ?.focus({ preventScroll: true });
-  }, [ended, stage.kind]);
+    setVisibleCount(INVENTORY_PAGE_SIZE);
+    inventoryListRef.current?.scrollTo({ top: 0 });
+  }, [itemFilter, search]);
 
-  // Returning to editing hands focus to Add items, unless it is elsewhere on purpose.
-  const wasEditing = useRef(own.status === "editing");
+  const { stage, own, other, partner, pending, countdownEndsAt, unevenTrade } =
+    source;
+
+  const isCountingDown =
+    stage.kind === "open" &&
+    own.status === "ready" &&
+    other.status === "ready" &&
+    countdownEndsAt !== null;
+
   useEffect(() => {
-    const isEditing = own.status === "editing";
-    if (isEditing && !wasEditing.current) {
-      const active = document.activeElement;
-      if (!active || active === document.body || page.current?.contains(active))
-        addButton.current?.focus({ preventScroll: true });
+    if (!isCountingDown) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [isCountingDown, countdownEndsAt]);
+
+  const remainingMs = useMemo(() => {
+    if (!isCountingDown || !countdownEndsAt) return 0;
+    const end = Date.parse(countdownEndsAt);
+    return Number.isFinite(end) ? Math.max(0, end - nowMs) : 0;
+  }, [isCountingDown, countdownEndsAt, nowMs]);
+
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  const progressPct = isCountingDown
+    ? Math.max(0, Math.min(100, (remainingMs / COUNTDOWN_TOTAL_MS) * 100))
+    : 0;
+
+  useToastFeedback(
+    stage.kind !== "complete" && stage.kind !== "closed" && source.notice
+      ? [
+          {
+            id: "trade-notice",
+            tone: "error",
+            text: source.notice,
+            onDismiss: source.dismissNotice,
+          },
+        ]
+      : [],
+  );
+
+  const ownIdentity = usePublicPlayerIdentity(
+    accountSummary.data?.accountId ?? null,
+  );
+  const ownPortrait = ownIdentity.portrait ?? CONNECTED_IDENTITY.portrait;
+  const ownSealId = ownIdentity.sealId;
+
+  const thread = messaging?.status === "ready" ? messaging.thread : null;
+  const lastMsgId = thread?.events[thread.events.length - 1]?.id ?? null;
+  const unreadChat =
+    sideTab !== "chat" &&
+    messaging?.status === "ready" &&
+    (messaging.friends.find((p) => p.id === partner.id)?.unread ?? 0) > 0;
+
+  useEffect(() => {
+    if (sideTab === "chat") {
+      chatScroll.current?.scrollTo({ top: chatScroll.current.scrollHeight });
     }
-    wasEditing.current = isEditing;
-  }, [own.status]);
+  }, [lastMsgId, sideTab, isCountingDown]);
 
-  const ownFace = <Face portrait={ownPortrait} />;
-  const otherFace = <Face portrait={partner.portrait} />;
-
-  if (stage.kind === "complete")
+  if (stage.kind === "closed") {
     return (
       <section
-        ref={page}
         className={s.page}
         role="region"
         aria-label={`Trade with ${partner.name}`}
       >
-        <div className={s.receipt}>
-          <TradeReceipt
-            headingId={RECEIPT_HEADING}
-            gave={{ portrait: ownFace, items: stage.gave.map(trayItem) }}
-            received={{
-              portrait: otherFace,
-              items: stage.received.map(trayItem),
-            }}
-            onDone={onFinish}
-          />
-        </div>
-      </section>
-    );
-  if (stage.kind === "closed")
-    return (
-      <section
-        ref={page}
-        className={s.page}
-        role="region"
-        aria-label={`Trade with ${partner.name}`}
-      >
-        <div className={s.closed}>
+        <div className={s.centerState}>
           <TradeClosedNotice
             reason={stage.reason}
             onBack={onFinish}
@@ -259,184 +469,777 @@ function Room({
         </div>
       </section>
     );
+  }
 
+  const isComplete = stage.kind === "complete";
   const isUnconfirmed = stage.kind === "unconfirmed";
-  const isEditing = own.status === "editing";
+  const isEditing = !isComplete && own.status === "editing";
+  const receivedLines = isComplete ? stage.received : other.lines;
+  const givenLines = isComplete ? stage.gave : own.lines;
   const missing = shortfalls(own.lines, source.holdings);
-  const owned = (id: string) =>
-    source.holdings.find((holding) => holding.id === id)?.owned ?? 0;
-  const draftOf = (line: OfferLine) => drafts[line.id] ?? String(line.quantity);
-  const forget = (id: string) =>
-    setDrafts((current) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)),
-    );
+  const ownedOf = (id: string) =>
+    source.holdings.find((h) => h.id === id)?.owned ?? 0;
+  const offeredOf = (id: string) =>
+    own.lines.find((l) => l.id === id)?.quantity ?? 0;
 
-  const ownTray = isEditing ? (
-    <TradeTray
-      kind="editable"
-      compact={own.lines.length > 3}
-      portrait={ownFace}
-      addButtonRef={addButton}
-      onAddItems={() => setIsPicking(true)}
-      items={own.lines.map((line) => ({
-        ...trayItem(line),
-        editor: (
-          <TradeQuantityEditor
-            label={`${line.name}${line.detail ? ` ${line.detail}` : ""} quantity`}
-            clearLabel={`Remove ${line.name}`}
-            quantity={line.quantity}
-            available={Math.max(owned(line.id), line.quantity)}
-            draft={draftOf(line)}
-            onDraftChange={(text) =>
-              setDrafts((current) => ({ ...current, [line.id]: text }))
-            }
-            onCommit={(quantity) => {
-              forget(line.id);
-              source.setQuantity(line.id, quantity);
-              // A removed row hands focus to Add items, which stays put.
-              if (quantity === 0)
-                requestAnimationFrame(() => addButton.current?.focus());
-            }}
-          />
-        ),
-      }))}
-    />
+  const coinsHolding = ownedOf(COINS_ID);
+  const offeredCoins = offeredOf(COINS_ID);
+  const displayedCoinInput =
+    coinDraft ?? (offeredCoins > 0 ? String(offeredCoins) : "");
+  const parsedCoinInput = Math.min(
+    coinsHolding,
+    Math.max(0, Math.floor(Number(displayedCoinInput) || 0)),
+  );
+  const coinUnchanged = parsedCoinInput === offeredCoins;
+  const coinActionLabel =
+    offeredCoins > 0
+      ? parsedCoinInput === 0
+        ? "Remove"
+        : coinUnchanged
+          ? "Added"
+          : "Update"
+      : "Add";
+
+  const commitCoins = (raw: string) => {
+    setCoinDraft(null);
+    const parsed = Math.max(0, Math.floor(Number(raw) || 0));
+    const clamped = Math.min(parsed, coinsHolding);
+    if (clamped !== offeredCoins) {
+      source.setQuantity(COINS_ID, clamped);
+    }
+  };
+
+  const searchTokens = search
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const filteredHoldings = source.holdings.filter((h) => {
+    if (h.kind !== itemFilter) return false;
+    if (searchTokens.length === 0) return true;
+    const treatment =
+      h.kind === "card" && h.finish
+        ? (formatDisplayTreatment(h.finish) ?? "")
+        : h.kind === "pack"
+          ? "sealed pack"
+          : "";
+    const haystack = [
+      h.name,
+      h.detail ?? "",
+      h.setCode ?? "",
+      h.setName ?? "",
+      treatment,
+      treatment.toLowerCase().includes("borderless") ? "full art fullart" : "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return searchTokens.every((token) => haystack.includes(token));
+  });
+
+  const canReadyNow =
+    !isUnconfirmed &&
+    !pending &&
+    canMarkReady(own.lines, other.lines, source.holdings, unevenTrade);
+
+  const exchangeHeadline = isComplete ? (
+    "Trade complete"
+  ) : isUnconfirmed ? (
+    "Checking trade status…"
+  ) : isCountingDown ? (
+    remainingSeconds > 0 ? (
+      <>
+        Finalizing in{" "}
+        <NumberFlow
+          value={remainingSeconds}
+          trend={-1}
+          suffix={remainingSeconds === 1 ? " second" : " seconds"}
+        />
+      </>
+    ) : (
+      "Finalizing trade…"
+    )
+  ) : unevenTrade ? (
+    "Uneven trade: adjust offers to enable Ready"
+  ) : missing.length > 0 ? (
+    missing.map((m) => m.reason).join(" ")
   ) : (
-    <TradeTray
-      kind="locked"
-      status={own.status === "confirmed" ? "confirmed" : "ready"}
-      portrait={ownFace}
-      items={own.lines.map(trayItem)}
-      editButtonRef={editButton}
-      onEditItems={() => {
-        if (!pending && !isUnconfirmed) setIsConfirmingEdit(true);
-      }}
-    />
+    (statusWords(own.status, other.status, partner.name) ??
+    "Add items or coins, then click Ready")
   );
 
-  const roomStatus = tradeRoomStatus(own.status, other.status);
-  const words = isUnconfirmed
-    ? null
-    : pending
-      ? PENDING_WORDS[pending]
-      : isEditing && missing.length > 0
-        ? missing.map((entry) => entry.reason).join(" ")
-        : statusWords(own.status, other.status, partner.name);
+  const handleCancelClick = () => {
+    // Safety: immediately stop any active 5s countdown before opening confirmation modal.
+    if (isCountingDown || own.status === "ready") {
+      source.editItems();
+    }
+    setIsConfirmingCancel(true);
+  };
+
+  const conversationTabContent = (
+    <div className={msgCss.main}>
+      <div
+        ref={chatScroll}
+        className={msgCss.body}
+        role="log"
+        aria-label={`Conversation with ${partner.name}`}
+      >
+        {messaging?.status !== "ready" || !thread ? (
+          <div className={msgCss.empty}>
+            <EmptyState
+              title={`Chat with ${partner.name}`}
+              illustration="conversation"
+            />
+          </div>
+        ) : thread.state === "loading" ? (
+          <div className={msgCss.empty} role="status">
+            <span className={msgCss.spinner} aria-hidden="true" />
+          </div>
+        ) : (
+          <>
+            {thread.hasOlder && (
+              <p className={msgCss.quiet}>
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={thread.loadOlder}
+                >
+                  Earlier messages
+                </ActionButton>
+              </p>
+            )}
+            {thread.events.length === 0 && (
+              <MessageSystemDivider>
+                Trade room open with {partner.name}
+              </MessageSystemDivider>
+            )}
+            {thread.events.map((event, idx) => {
+              if (event.kind !== "message") return null;
+              const prev = idx > 0 ? thread.events[idx - 1] : null;
+              const next =
+                idx + 1 < thread.events.length ? thread.events[idx + 1] : null;
+              const currMs = new Date(event.sentAt).getTime();
+              const prevMs = prev ? new Date(prev.sentAt).getTime() : null;
+              const nextMs = next ? new Date(next.sentAt).getTime() : null;
+              const showStamp =
+                prevMs === null || currMs - prevMs >= STAMP_GAP_MS;
+              const samePrev =
+                !showStamp &&
+                prev?.kind === "message" &&
+                prev.isMine === event.isMine &&
+                prevMs !== null &&
+                currMs - prevMs < GROUP_GAP_MS;
+              const sameNext =
+                next?.kind === "message" &&
+                next.isMine === event.isMine &&
+                nextMs !== null &&
+                nextMs - currMs < GROUP_GAP_MS;
+              const groupPos =
+                samePrev && sameNext
+                  ? "middle"
+                  : samePrev
+                    ? "last"
+                    : sameNext
+                      ? "first"
+                      : "solo";
+              return (
+                <div key={event.id}>
+                  {showStamp && (
+                    <MessageSystemDivider>
+                      {formatRelativeStamp(event.sentAt)}
+                    </MessageSystemDivider>
+                  )}
+                  <MessageBubble
+                    body={event.body}
+                    isMine={event.isMine}
+                    groupPos={groupPos}
+                    groupedWithNext={sameNext}
+                    title={exactTimeOf(event.sentAt)}
+                    avatar={
+                      !event.isMine && !sameNext ? (
+                        <Portrait
+                          portrait={partner.portrait}
+                          sealId={partner.sealId ?? undefined}
+                          diameter={30}
+                        />
+                      ) : undefined
+                    }
+                  />
+                </div>
+              );
+            })}
+            {isCountingDown && (
+              <MessageSystemDivider>
+                Both players ready ⸺ 5s countdown
+              </MessageSystemDivider>
+            )}
+            {isComplete && (
+              <MessageSystemDivider>
+                Trade complete, room closed
+              </MessageSystemDivider>
+            )}
+          </>
+        )}
+      </div>
+
+      {messaging?.status === "ready" && (
+        <MessageComposer
+          label={`Message ${partner.name}`}
+          placeholder={
+            isComplete ? "Trade room closed" : `Message ${partner.name}…`
+          }
+          value={isComplete ? "" : messaging.draft}
+          maxLength={MESSAGE_LIMIT * 2}
+          disabled={isComplete || (thread ? !thread.person.canContact : false)}
+          canSubmit={
+            !isComplete &&
+            canSend(messaging.draft) &&
+            messaging.delivery.state !== "unconfirmed"
+          }
+          isSending={messaging.delivery.state === "sending"}
+          onChange={messaging.setDraft}
+          onSend={messaging.send}
+        />
+      )}
+    </div>
+  );
+
+  const addItemsTabContent = (
+    <div className={s.pickerBody}>
+      <div className={s.pickerControls}>
+        <TextField
+          type="search"
+          label="Search your collection"
+          placeholder="Search cards, sealed…"
+          value={search}
+          onValueChange={setSearch}
+          hideLabel
+          treatment="compact-form"
+        />
+        <div
+          className={s.segmentedTrack}
+          role="group"
+          aria-label="Item category"
+        >
+          {(
+            [
+              { value: "card", label: "Cards" },
+              { value: "pack", label: "Sealed" },
+            ] as const
+          ).map((option) => {
+            const active = itemFilter === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                className={s.segmentedBtn}
+                aria-pressed={active}
+                onClick={() => setItemFilter(option.value)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="trade-picker-segment"
+                    className={s.segmentedPill}
+                    transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={s.segmentedLabel}>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        ref={inventoryListRef}
+        className={s.inventoryList}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          if (
+            visibleCount < filteredHoldings.length &&
+            el.scrollHeight - el.scrollTop - el.clientHeight < 260
+          ) {
+            setVisibleCount((current) =>
+              Math.min(filteredHoldings.length, current + INVENTORY_PAGE_SIZE),
+            );
+          }
+        }}
+      >
+        {source.holdingsState === "loading" ? (
+          <div className={s.emptyStateWrap}>
+            <EmptyState title="Loading your collection…" />
+          </div>
+        ) : filteredHoldings.length === 0 ? (
+          <div className={s.emptyStateWrap}>
+            <EmptyState
+              illustration="search"
+              title={
+                itemFilter === "card"
+                  ? "No matching cards"
+                  : "No matching sealed products"
+              }
+            />
+          </div>
+        ) : (
+          filteredHoldings.slice(0, visibleCount).map((item) => {
+            const added = offeredOf(item.id);
+            const available = Math.max(0, item.owned - added);
+            const treatment =
+              item.kind === "card" && item.finish
+                ? formatDisplayTreatment(item.finish)
+                : null;
+            const packLine =
+              item.kind === "pack"
+                ? classifyMtgjsonProductLine(undefined, undefined, item.name)
+                : null;
+            return (
+              <div
+                key={item.id}
+                className={s.inventoryRow}
+                data-added={added > 0 ? "true" : undefined}
+              >
+                <span
+                  className={item.kind === "pack" ? s.rowThumbPack : s.rowThumb}
+                >
+                  {item.kind === "card" && item.artUrl ? (
+                    <img
+                      className={s.rowThumbImg}
+                      src={item.artUrl}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                    />
+                  ) : item.kind === "pack" && packLine ? (
+                    <SealedProductStill
+                      className={s.packStillBox}
+                      setCode={item.setCode ?? "MTG"}
+                      setName={item.setName ?? item.name}
+                      title={item.name}
+                      productLine={packLine}
+                      modelKind={productLineToModelKind(packLine)}
+                    />
+                  ) : (
+                    <ReceiptArtwork asset={item} />
+                  )}
+                </span>
+                <span className={s.rowInfo}>
+                  <span className={s.rowName} title={item.name}>
+                    {item.name}
+                  </span>
+                  <span className={s.rowSub}>
+                    <SetBadge
+                      setCode={item.setCode}
+                      setName={item.setName ?? item.detail}
+                      variant="full"
+                      size="sm"
+                    />
+                    {treatment && <span>{` · ${treatment}`}</span>}
+                  </span>
+                </span>
+                <span className={s.rowTrailing}>
+                  {added > 0 ? (
+                    <div className={s.tileStepper}>
+                      <button
+                        type="button"
+                        className={s.stepperBtn}
+                        aria-label={
+                          added <= 1
+                            ? `Remove ${item.name}`
+                            : `Decrease ${item.name}`
+                        }
+                        onClick={() => source.setQuantity(item.id, added - 1)}
+                      >
+                        {added <= 1 ? (
+                          <Trash2 aria-hidden="true" />
+                        ) : (
+                          <Minus aria-hidden="true" />
+                        )}
+                      </button>
+                      <span className={s.stepperCount}>{added}</span>
+                      <button
+                        type="button"
+                        className={s.stepperBtn}
+                        aria-label={`Increase ${item.name}`}
+                        disabled={available <= 0}
+                        onClick={() => source.add(item.id)}
+                      >
+                        <Plus aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span
+                        className={s.rowAvail}
+                        aria-label={`${available} available`}
+                      >
+                        ×{available}
+                      </span>
+                      <button
+                        type="button"
+                        className={s.rowAddBtn}
+                        aria-label={`Add ${item.name}`}
+                        disabled={available <= 0}
+                        onClick={() => source.add(item.id)}
+                      >
+                        <Plus aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Pinned Coins Offer Footer */}
+      <form
+        className={s.coinFooter}
+        onSubmit={(e) => {
+          e.preventDefault();
+          commitCoins(displayedCoinInput);
+        }}
+      >
+        <div className={s.coinFooterHead}>
+          <span className={s.coinFooterTitle}>Coins</span>
+          <span className={s.coinBalance}>
+            {coinsHolding.toLocaleString("en-US")}
+          </span>
+        </div>
+        <div className={s.coinFooterControls}>
+          <div className={s.coinInputWrap}>
+            <input
+              type="text"
+              inputMode="numeric"
+              className={s.coinInput}
+              aria-label="Coins to offer"
+              placeholder="0"
+              value={displayedCoinInput}
+              disabled={coinsHolding <= 0}
+              onChange={(e) =>
+                setCoinDraft(e.currentTarget.value.replace(/[^0-9]/g, ""))
+              }
+            />
+            <img
+              className={s.coinFooterIcon}
+              src={COIN}
+              alt=""
+              draggable={false}
+            />
+          </div>
+          <button
+            type="submit"
+            className={s.coinActionBtn}
+            disabled={coinsHolding <= 0 || coinUnchanged}
+          >
+            {coinActionLabel}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 
   return (
     <section
-      ref={page}
       className={s.page}
       role="region"
       aria-label={`Trade with ${partner.name}`}
     >
-      <div className={s.head}>
-        <ActionButton
-          className={s.back}
-          icon={<ChevronLeft aria-hidden="true" />}
-          onClick={onBack}
-        >
-          Back
-        </ActionButton>
-        <h1 className={s.title}>Trade with {partner.name}</h1>
-      </div>
-      <div className={s.columns} data-dense={own.lines.length > 3 || undefined}>
-        <div className={s.slot} inert={isUnconfirmed || undefined}>
-          {ownTray}
-        </div>
-        <div className={s.slot}>
-          <TradeTray
-            kind="offer"
-            participant={partner.name}
-            status={other.status}
-            portrait={otherFace}
-            items={other.lines.map(trayItem)}
-          />
-        </div>
-      </div>
-      <div className={s.footer}>
-        {isUnconfirmed ? (
-          <div className={s.checking} role="status">
-            <span className={s.spinner} aria-hidden="true" />
-            <div className={s.checkingCopy}>
-              <h2 className={s.checkingTitle}>Checking trade</h2>
-              <p className={s.checkingText}>We couldn’t confirm the result.</p>
+      <header className={s.header}>
+        <div className={s.headerLeft}>
+          <button type="button" className={s.backButton} onClick={onBack}>
+            <ChevronLeft aria-hidden="true" />
+            Back
+          </button>
+          <div className={s.headerIdentity}>
+            <div className={s.headerPortraits} aria-hidden="true">
+              <Portrait
+                portrait={ownPortrait}
+                sealId={ownSealId}
+                diameter={44}
+              />
+              <span className={s.headerHandshake}>
+                <Handshake />
+              </span>
+              <Portrait
+                portrait={partner.portrait}
+                sealId={partner.sealId ?? undefined}
+                diameter={44}
+              />
             </div>
-            <ActionButton
-              className={s.check}
-              pending={stage.isChecking}
-              disabled={stage.isChecking}
-              onClick={source.checkStatus}
+            <h1 className={s.title}>Trade with {partner.name}</h1>
+          </div>
+        </div>
+        <div className={s.headerRight}>
+          {!isComplete && (
+            <button
+              ref={cancelButton}
+              type="button"
+              className={s.cancelButton}
+              disabled={pending === "cancel"}
+              onClick={handleCancelClick}
             >
-              Check status
-            </ActionButton>
+              Cancel trade
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className={s.split}>
+        <div className={s.leftColumn}>
+          {/* Top Offer Panel: You Receive */}
+          <section className={s.offerPanel} aria-label="You Receive">
+            <div className={s.panelHeader}>
+              <div className={s.panelHeaderLeft}>
+                <Portrait
+                  portrait={partner.portrait}
+                  sealId={partner.sealId ?? undefined}
+                  diameter={42}
+                />
+                <h2 className={s.panelTitle}>You Receive</h2>
+              </div>
+              <span
+                className={s.statusPill}
+                data-ready={
+                  isComplete || other.status !== "editing" ? "true" : undefined
+                }
+              >
+                <span className={s.statusDot} aria-hidden="true" />
+                {isComplete
+                  ? "Complete"
+                  : other.status === "editing"
+                    ? "Editing"
+                    : "Ready"}
+              </span>
+            </div>
+            {receivedLines.length === 0 ? (
+              <div className={s.stripEmptyCenter}>
+                <EmptyState title="No items offered" illustration="trade" />
+              </div>
+            ) : (
+              <div className={s.stripScroll}>
+                {receivedLines.map((line) => (
+                  <OfferCard
+                    key={line.id}
+                    line={line}
+                    editable={false}
+                    maxOwned={line.quantity}
+                    onInspect={(item, origin) => setZoomed({ item, origin })}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Middle Exchange & 5-Second Countdown Bar (Fixed 94px height) */}
+          <div
+            className={s.exchangeBar}
+            data-counting={!isComplete && isCountingDown ? "true" : undefined}
+            data-uneven={!isComplete && unevenTrade ? "true" : undefined}
+            data-complete={isComplete ? "true" : undefined}
+            role="status"
+            aria-live="polite"
+          >
+            <div className={s.exchangeLeft}>
+              <span className={s.exchangeIcon} aria-hidden="true">
+                {isComplete ? <Check /> : <ArrowLeftRight />}
+              </span>
+              <div className={s.exchangeCopy}>
+                <p className={s.exchangeText}>{exchangeHeadline}</p>
+              </div>
+            </div>
+
+            <div className={s.exchangeActions}>
+              {isComplete ? (
+                <button
+                  type="button"
+                  className={s.readyButton}
+                  onClick={onFinish}
+                >
+                  Done
+                </button>
+              ) : isUnconfirmed ? (
+                <ActionButton
+                  pending={stage.isChecking}
+                  disabled={stage.isChecking}
+                  onClick={source.checkStatus}
+                >
+                  Check status
+                </ActionButton>
+              ) : !isEditing ? (
+                <button
+                  type="button"
+                  className={s.unreadyButton}
+                  disabled={pending !== null}
+                  onClick={source.editItems}
+                >
+                  {pending === "edit" ? "Unreadying…" : "Unready"}
+                </button>
+              ) : unevenTrade ? (
+                <button type="button" className={s.unevenButton} disabled>
+                  Uneven trade
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={s.readyButton}
+                  disabled={!canReadyNow}
+                  onClick={source.ready}
+                >
+                  {pending === "ready" ? "Readying…" : "Ready"}
+                </button>
+              )}
+            </div>
+
+            {!isComplete && isCountingDown && (
+              <div className={s.countdownTrack}>
+                <div
+                  className={s.countdownFill}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            )}
           </div>
-        ) : (
-          <div className={s.status}>
-            <TradeStatusLine status={roomStatus} text={words} />
+
+          {/* Bottom Offer Panel: You Give */}
+          <section className={s.offerPanel} aria-label="You Give">
+            <div className={s.panelHeader}>
+              <div className={s.panelHeaderLeft}>
+                <Portrait
+                  portrait={ownPortrait}
+                  sealId={ownSealId}
+                  diameter={42}
+                />
+                <h2 className={s.panelTitle}>You Give</h2>
+              </div>
+              <span
+                className={s.statusPill}
+                data-ready={
+                  isComplete || own.status !== "editing" ? "true" : undefined
+                }
+              >
+                <span className={s.statusDot} aria-hidden="true" />
+                {isComplete
+                  ? "Complete"
+                  : own.status === "editing"
+                    ? "Editing"
+                    : "Ready"}
+              </span>
+            </div>
+            {!isEditing && givenLines.length === 0 ? (
+              <div className={s.stripEmptyCenter}>
+                <EmptyState title="No items offered" illustration="trade" />
+              </div>
+            ) : (
+              <div className={s.stripScroll}>
+                {givenLines.map((line) => (
+                  <OfferCard
+                    key={line.id}
+                    line={line}
+                    editable={isEditing && !isUnconfirmed}
+                    maxOwned={Math.max(ownedOf(line.id), line.quantity)}
+                    onSetQuantity={(qty) => source.setQuantity(line.id, qty)}
+                    onInspect={(item, origin) => setZoomed({ item, origin })}
+                  />
+                ))}
+                {isEditing && !isUnconfirmed && (
+                  <button
+                    type="button"
+                    className={s.addTile}
+                    data-active={sideTab === "add" ? "true" : undefined}
+                    onClick={() => setSideTab("add")}
+                  >
+                    <Plus aria-hidden="true" />
+                    Add items
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right 416px Dual-Mode Panel */}
+        <aside className={s.sidePanel} aria-label="Trade tools">
+          <div className={s.sideTabHeader}>
+            <TabBar
+              label="Trade panel"
+              layout="stretch"
+              bordered={false}
+              value={isComplete ? "chat" : sideTab}
+              onValueChange={setSideTab}
+              tabs={[
+                {
+                  value: "chat",
+                  label: "Conversation",
+                  dot: unreadChat ? "gold" : undefined,
+                  dotLabel: unreadChat ? "Unread messages" : undefined,
+                },
+                {
+                  value: "add",
+                  label: "Add Items",
+                  disabled: isComplete,
+                },
+              ]}
+            />
           </div>
-        )}
-        <TradeRoomActions
-          status={roomStatus}
-          canReady={
-            !isUnconfirmed &&
-            canMarkReady(own.lines, other.lines, source.holdings)
-          }
-          pending={pending !== null || isUnconfirmed}
-          onReady={source.ready}
-          onTrade={source.trade}
-          onCancel={() => setIsConfirmingCancel(true)}
-          cancelButtonRef={cancelButton}
-        />
+          <div className={s.sideTabPanel} role="tabpanel">
+            {isComplete || sideTab === "chat"
+              ? conversationTabContent
+              : addItemsTabContent}
+          </div>
+        </aside>
       </div>
-      <div className={s.notices}>
-        <FeedbackMessages
-          label="Trade messages"
-          presentation="toast"
-          items={
-            source.notice
-              ? [
-                  {
-                    id: "notice",
-                    tone: "warning",
-                    text: source.notice,
-                    onDismiss: source.dismissNotice,
-                  },
-                ]
-              : []
-          }
-        />
-      </div>
-      {isPicking && (
-        <TradeItemPicker
-          returnFocusRef={addButton}
-          items={source.holdings.map((holding) => {
-            const added =
-              own.lines.find((line) => line.id === holding.id)?.quantity ?? 0;
-            return {
-              id: holding.id,
-              kind: holding.kind,
-              name: holding.name,
-              ...(holding.detail ? { detail: holding.detail } : {}),
-              artwork: <Artwork asset={holding} />,
-              available: Math.max(0, holding.owned - added),
-              added,
-            };
-          })}
-          onAdd={source.add}
-          onClose={() => setIsPicking(false)}
-        />
-      )}
-      <ConfirmationDialog
-        {...editDecision}
-        open={isConfirmingEdit}
-        returnFocusRef={editButton}
-        onCancel={() => setIsConfirmingEdit(false)}
-        onConfirm={() => {
-          setIsConfirmingEdit(false);
-          source.editItems();
-        }}
-      />
+
+      <StageZoomOverlay
+        isOpen={zoomed !== null}
+        ariaLabel={
+          zoomed
+            ? zoomed.item.kind === "card"
+              ? zoomed.item.name
+              : zoomed.item.product
+            : "Inspect item"
+        }
+        origin={zoomed?.origin ?? null}
+        onClose={() => setZoomed(null)}
+      >
+        {zoomed ? (
+          zoomed.item.kind === "card" ? (
+            <CardFace
+              url={zoomed.item.faceUrl}
+              name={zoomed.item.name}
+              finish={zoomed.item.finish}
+              interactiveFoil
+              hideFinishTag
+              loading="eager"
+            />
+          ) : (
+            (() => {
+              const packLine = classifyMtgjsonProductLine(
+                undefined,
+                undefined,
+                zoomed.item.product,
+              );
+              return (
+                <div className={s.zoomPackStage}>
+                  <SealedPreviewStage
+                    setCode={zoomed.item.setCode ?? "MTG"}
+                    setName={zoomed.item.setName}
+                    title={zoomed.item.product}
+                    productLine={packLine}
+                    modelKind={productLineToModelKind(packLine)}
+                    artUrl={zoomed.item.keyArtUrl ?? null}
+                    size={zoomed.origin.width}
+                    interactive
+                    zoomable={false}
+                    framed={false}
+                  />
+                </div>
+              );
+            })()
+          )
+        ) : null}
+      </StageZoomOverlay>
+
       <ConfirmationDialog
         {...cancelDecision}
         open={isConfirmingCancel}

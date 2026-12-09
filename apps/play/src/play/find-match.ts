@@ -100,6 +100,7 @@ export function activeEntry(
 
 /** Why a search could not start, in the dialog's words. */
 export function enqueueFailure(errors: Record<string, unknown>): string {
+  if ("collection" in errors) return "This deck contains cards you don’t own.";
   if ("deck" in errors) return "Save this deck before finding a match.";
   if ("choice" in errors || "choices" in errors)
     return "This match isn’t available for this format.";

@@ -8,7 +8,6 @@ use crate::{
     },
     packet,
 };
-use sha2::{Digest, Sha256};
 use spellwake_card_programs::RESOLUTION_SELECTION_PROFILE;
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 use spellwake_engine::{
@@ -89,7 +88,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<SelectionInputs, String> {
     Ok(inputs)
 }
 pub(super) fn inputs(definitions: &[DefinitionInput]) -> Result<SelectionInputs, String> {
-    if format!("{:x}", Sha256::digest(INPUTS)) != INPUT_SHA256 {
+    if crate::ordinary_game::embedded_json_digest(INPUTS) != INPUT_SHA256 {
         return Err("compiled selection positive-input authority mismatch".into());
     }
     let inputs = parse(INPUTS)?;
@@ -118,7 +117,7 @@ fn validate_definitions(
 }
 
 pub(in crate::ordinary_game) fn recipe(case: SelectionCase) -> Result<SelectionInputCase, String> {
-    if format!("{:x}", Sha256::digest(INPUTS)) != INPUT_SHA256 {
+    if crate::ordinary_game::embedded_json_digest(INPUTS) != INPUT_SHA256 {
         return Err("compiled selection authority mismatch".into());
     }
     parse(INPUTS)?
@@ -652,6 +651,13 @@ impl SelectionSource {
                     combat_rules: CombatRules::UnrestrictedFreeForAll,
                     creature_vocabulary: vocabulary,
                     name_rules: names,
+                    table_variant: spellwake_engine::variants::TableVariant::StandardFfa,
+                    seat_teams: std::collections::BTreeMap::new(),
+                    range_of_influence: None,
+                    planechase: None,
+                    archenemy: None,
+                    emperor: None,
+                    kingdoms: None,
                 },
                 entropy: EntropyTape::new(vec![]),
             },

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 import {
+  identifierSchema,
   matchDetailSchema,
   matchListSchema,
 } from "@spellwake/application-contracts";
@@ -18,7 +20,20 @@ import {
   seatRows,
   type MatchSummary,
 } from "./history-read";
-import type { HistorySource } from "./history-sources";
+import type { HistorySeasonOption, HistorySource } from "./history-sources";
+import { seasonOf } from "./league-sources";
+
+const seasonPageSchema = z.object({
+  items: z.array(
+    z.object({
+      id: identifierSchema,
+      startAt: z.string(),
+      endAt: z.string(),
+      state: z.string(),
+    }),
+  ),
+  nextCursor: z.string().nullable(),
+});
 
 /** Matches shown at a time; each needs its own reads. */
 const SHOWN = 12;
@@ -42,17 +57,49 @@ export function useConnectedHistory(): HistorySource {
     [session],
   );
   const formatsRead = useDeckFormats();
-  const formatNames = useMemo(
+  const formatOptions = useMemo(
     () =>
-      new Map(
-        (formatsRead.data?.pages ?? []).flatMap((entry) =>
-          entry.items.map((item) => [item.id, item.name] as const),
-        ),
+      (formatsRead.data?.pages ?? []).flatMap((entry) =>
+        entry.items.map((item) => ({ id: item.id, name: item.name })),
       ),
     [formatsRead.data],
   );
+  const formatNames = useMemo(
+    () => new Map(formatOptions.map((item) => [item.id, item.name] as const)),
+    [formatOptions],
+  );
   const [shown, setShown] = useState(SHOWN);
   const [dismissed, setDismissed] = useState(false);
+
+  const seasonsRead = useQuery({
+    queryKey: ["league-seasons", owner?.accountId, owner?.sessionId],
+    enabled: !!owner && !!services,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return [];
+      const result = await services.api.seasons(
+        await ownerBearer(services, owner),
+        null,
+        20,
+        signal,
+      );
+      if (result.status !== "success") return [];
+      return seasonPageSchema.parse(result.data).items;
+    },
+  });
+  const seasonOptions: readonly HistorySeasonOption[] = useMemo(
+    () =>
+      [...(seasonsRead.data ?? [])]
+        .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
+        .map((item) => ({
+          id: item.id,
+          label: seasonOf(new Date(item.startAt)).label,
+          startAt: item.startAt,
+          endAt: item.endAt,
+          active: item.state === "active",
+        })),
+    [seasonsRead.data],
+  );
 
   const list = useQuery({
     queryKey: ["history-matches", owner?.accountId, owner?.sessionId],
@@ -116,6 +163,8 @@ export function useConnectedHistory(): HistorySource {
   if (list.isPending) return { status: "loading" };
   return {
     status: "ready",
+    formats: formatOptions,
+    seasons: seasonOptions,
     // A match whose own reads failed is left out rather than shown half known.
     entries: listed.flatMap((match, index) => {
       const row = rows[index];

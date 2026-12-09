@@ -588,6 +588,8 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
         mana: ManaCost::free(),
         exile: 1,
         entry_counters: 0,
+        min_card_types: 0,
+        extra_costs: Vec::new(),
     });
     for exile in [false, true] {
         let seize = free_instant(
@@ -621,6 +623,9 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
                 destination: PublicZoneDestination::Graveyard,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                exclude_from_zone: None,
+                cast_from_exile: false,
             });
             cards.push(seed(
                 5,
@@ -782,6 +787,7 @@ fn wurmcoil_larva_applies_deathtouch_and_lifelink_to_the_same_damage() {
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 )),
             );

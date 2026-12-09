@@ -465,9 +465,25 @@ pub(super) async fn billing_portal(State(state): State<ApiState>, request: Reque
         Err(resp) => return resp,
     };
     let parsed_url = match reqwest::Url::parse(&input.return_url) {
-        Ok(u) if matches!(u.scheme(), "https" | "http") && u.host_str().is_some() => u,
+        Ok(u)
+            if matches!(u.scheme(), "https" | "http")
+                && u.host_str().is_some()
+                && u.username().is_empty()
+                && u.password().is_none() =>
+        {
+            u
+        }
         _ => return fail(StatusCode::BAD_REQUEST, "returnUrl", "invalid"),
     };
+    let origin = parsed_url.origin().ascii_serialization();
+    let origin_allowed = state
+        .config
+        .origins
+        .iter()
+        .any(|allowed| allowed.to_str().ok() == Some(origin.as_str()));
+    if !origin_allowed {
+        return fail(StatusCode::BAD_REQUEST, "returnUrl", "invalid");
+    }
     let return_url = parsed_url.to_string();
     state
         .blocking(move |config| {
@@ -1089,7 +1105,7 @@ pub(super) async fn prediction_bet(
                 Err(_) => return unavailable(),
             };
             let result: Result<ApiResponse<Value>, _> = backend.rpc(
-                "execute_prediction_order",
+                "execute_prediction_command",
                 &json!({
                     "p_subject": actor.subject(),
                     "p_session": actor.session(),

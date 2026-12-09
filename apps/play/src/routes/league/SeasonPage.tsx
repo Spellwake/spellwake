@@ -1,101 +1,555 @@
-import type { ReactElement } from "react";
-import { motion } from "motion/react";
-import { CoinAmount, RankIdentity, RankProgress } from "@spellwake/ui";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import {
-  emblemUrl,
-  progressOf,
+  DEFAULT_UNBADGED_SEAL_ID,
+  parseRankTier,
+  pickHighestRank,
+} from "@spellwake/rank-emblem/spec";
+import {
+  CoinAmount,
+  Dialog,
+  EmptyState,
+} from "@spellwake/ui";
+import { InspectorStage } from "../../components/stage";
+import type { Portrait as PortraitData } from "../../account/account-sources";
+import { Portrait } from "../../account/Portrait";
+import { StageEmpty } from "../../components/StageEmpty";
+import {
+  highestSeasonPayout,
+  playedOf,
   ratingText,
-  recordLong,
+  recordShort,
   rewardOf,
+  seasonOf,
+  standingSealId,
+  STARTING_RATING,
+  tierLabelOf,
   tierOf,
+  TIERS,
   type FormatRank,
   type LeagueSource,
+  type TierSpec,
 } from "../../league/league-sources";
-import { useArrival, type ArrivalProps } from "../../lib/arrival";
-import { motionLanguage as m } from "../../lib/motion";
-import { COIN } from "../market/ListingDialogs";
-import { GAP_COPY, LeagueHead, LeagueNotice } from "./LeagueParts";
-import * as s from "./league.css";
+import { useShellLayout } from "../../lib/display-scale";
+import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
+import * as m from "../market/market.css";
+import { GAP_COPY, LeagueNotice } from "./LeagueParts";
+import * as s from "./season.css";
 
-function SeasonRow({
-  row,
-  arrival,
-  fillAfter,
-}: {
-  row: FormatRank;
-  arrival: ArrivalProps;
-  /** When this row starts arriving, or null once the table is at rest. */
-  fillAfter: number | null;
-}): ReactElement {
-  const tier = tierOf(row.rating);
-  const progress = progressOf(row.rating);
-  const reward = rewardOf(row.rating, row.record);
+const DIVISION_NUMERALS = [
+  { div: 4, label: "IV" },
+  { div: 3, label: "III" },
+  { div: 2, label: "II" },
+  { div: 1, label: "I" },
+] as const;
+
+type TierTone =
+  | "bronze"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "diamond"
+  | "mythic"
+  | "unranked";
+
+function isUnplayed(row: FormatRank): boolean {
   return (
-    <motion.div className={s.seasonRow} role="row" {...arrival}>
-      <span className={s.format} role="rowheader">
-        {row.format.name}
-      </span>
-      <span className={s.rankCell} role="cell">
-        <RankIdentity
-          presentation="season"
-          tier={tier.name}
-          emblemSrc={emblemUrl(tier.name)}
-          ratingLabel={`Rating ${ratingText(row.rating)}`}
-        />
-      </span>
-      <span className={s.progressCell} role="cell">
-        {progress.highest ? (
-          <RankProgress highest label={progress.label} />
-        ) : (
-          <RankProgress
-            rating={row.rating}
-            lowerBound={progress.lowerBound}
-            nextBound={progress.nextBound}
-            label={progress.label}
-            // The bar is the row's one hero move: it fills as the row lands.
-            {...(fillAfter !== null
-              ? {
-                  arrival: {
-                    delay: fillAfter + m.duration.settle,
-                    duration: m.duration.hero,
-                  },
-                }
-              : {})}
-          />
-        )}
-      </span>
-      <span className={s.recordCell} role="cell">
-        {recordLong(row.record)}
-      </span>
-      <span className={s.rewardCell} role="cell">
-        {reward === null ? (
-          <span className={s.none} aria-label="No season reward yet">
-            —
-          </span>
-        ) : (
-          <CoinAmount amount={reward} iconSrc={COIN} />
-        )}
-      </span>
-    </motion.div>
+    row.record !== null &&
+    playedOf(row.record) === 0 &&
+    row.rating === STARTING_RATING &&
+    !row.tier
   );
 }
 
-function SkeletonRows(): ReactElement {
+function tierToneOf(row: FormatRank, tier: TierSpec): TierTone {
+  if (isUnplayed(row)) return "unranked";
+  return tier.name.toLowerCase() as TierTone;
+}
+
+function sealForRow(row: FormatRank) {
+  if (isUnplayed(row)) return DEFAULT_UNBADGED_SEAL_ID;
+  return standingSealId(row.rating, row.tier);
+}
+
+function divisionOf(row: FormatRank, tier: TierSpec): number | null {
+  if (isUnplayed(row) || tier.name === "Mythic") return null;
+  const parsed = parseRankTier(tier.name);
+  if (!parsed) return null;
+  return pickHighestRank([{ tier: parsed, rating: row.rating }])?.division ?? 4;
+}
+
+function nextTierOf(tier: TierSpec): TierSpec | null {
+  const index = TIERS.findIndex((entry) => entry.name === tier.name);
+  return index >= 0 && index + 1 < TIERS.length ? TIERS[index + 1]! : null;
+}
+
+const DIVISION_BOUNDS: Record<
+  Exclude<TierTone, "mythic" | "unranked">,
+  readonly [number, number]
+> = {
+  bronze: [1000, 1100],
+  silver: [1100, 1300],
+  gold: [1300, 1500],
+  platinum: [1500, 1700],
+  diamond: [1700, 1900],
+};
+
+function divisionStepProgress(
+  row: FormatRank,
+  tier: TierSpec,
+): {
+  nextLabel: string | null;
+  current: number;
+  target: number;
+  percent: number;
+  highest: boolean;
+} {
+  if (isUnplayed(row)) {
+    return {
+      nextLabel: "Bronze IV",
+      current: 0,
+      target: tier.requiredMatches,
+      percent: 0,
+      highest: false,
+    };
+  }
+  const tone = tier.name.toLowerCase() as TierTone;
+  if (tone === "mythic" || tone === "unranked") {
+    return {
+      nextLabel: null,
+      current: row.rating,
+      target: row.rating,
+      percent: 100,
+      highest: true,
+    };
+  }
+  const division = divisionOf(row, tier) ?? 4;
+  const [tierLo, tierHi] = DIVISION_BOUNDS[tone];
+  const stepSize = (tierHi - tierLo) / 4;
+  const stepIndex = 4 - division; // 0 for IV, 1 for III, 2 for II, 3 for I
+  const divLo = Math.round(tierLo + stepIndex * stepSize);
+  const divHi = Math.round(tierLo + (stepIndex + 1) * stepSize);
+  const span = Math.max(1, divHi - divLo);
+  const percent = Math.max(
+    4,
+    Math.min(100, Math.round(((row.rating - divLo) / span) * 100)),
+  );
+  const nextTier = nextTierOf(tier);
+  const nextLabel =
+    division > 1
+      ? `${tier.name} ${DIVISION_NUMERALS.find((d) => d.div === division - 1)?.label ?? ""}`
+      : nextTier
+        ? nextTier.name === "Mythic"
+          ? "Mythic"
+          : `${nextTier.name} IV`
+        : null;
+  return {
+    nextLabel,
+    current: row.rating,
+    target: divHi,
+    percent,
+    highest: false,
+  };
+}
+
+function computeRemaining(targetMs: number): {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  const diff = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+  const days = Math.floor(diff / 86_400);
+  const hours = Math.floor((diff % 86_400) / 3_600);
+  const minutes = Math.floor((diff % 3_600) / 60);
+  const seconds = diff % 60;
+  return { days, hours, minutes, seconds };
+}
+
+export function SeasonCountdown({ endAt }: { endAt: string }): ReactElement {
+  const targetMs = useMemo(() => {
+    const parsed = Date.parse(endAt);
+    return Number.isFinite(parsed)
+      ? parsed
+      : Date.parse(seasonOf(new Date()).endAt);
+  }, [endAt]);
+
+  const [rem, setRem] = useState(() => computeRemaining(targetMs));
+
+  useEffect(() => {
+    setRem(computeRemaining(targetMs));
+    const timer = window.setInterval(() => {
+      setRem(computeRemaining(targetMs));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [targetMs]);
+
   return (
-    <div aria-hidden="true">
-      {[0, 1, 2, 3].map((index) => (
-        <div key={index} className={`${s.seasonRow} ${s.skeletonRow}`}>
-          <span className={s.skeleton} style={{ width: "70%" }} />
-          <span style={{ display: "flex", gap: 18, alignItems: "center" }}>
-            <span className={s.skeletonGem} />
-            <span className={s.skeleton} style={{ width: "50%" }} />
+    <div
+      className={s.countdownPill}
+      aria-label={`Season ends in ${rem.days} days, ${rem.hours} hours, ${rem.minutes} minutes, ${rem.seconds} seconds`}
+    >
+      <span className={s.countdownLabel}>Ends in</span>
+      <NumberFlowGroup>
+        <span className={s.countdownUnits}>
+          <span className={s.countdownUnit}>
+            <NumberFlow value={rem.days} trend={-1} />
+            <span className={s.countdownSuffix}>d</span>
           </span>
-          <span className={s.skeleton} style={{ width: "85%" }} />
-          <span className={s.skeleton} style={{ width: "70%" }} />
-          <span
-            className={s.skeletonDot}
-            style={{ width: 22, height: 22, justifySelf: "end" }}
+          <span className={s.countdownSep} aria-hidden="true">
+            :
+          </span>
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.hours}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>h</span>
+          </span>
+          <span className={s.countdownSep} aria-hidden="true">
+            :
+          </span>
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.minutes}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>m</span>
+          </span>
+          <span className={s.countdownSep} aria-hidden="true">
+            :
+          </span>
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.seconds}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>s</span>
+          </span>
+        </span>
+      </NumberFlowGroup>
+    </div>
+  );
+}
+
+function FormatCard({
+  row,
+  portrait,
+  isPeakFormat,
+  isSelected,
+  onSelect,
+}: {
+  row: FormatRank;
+  portrait: PortraitData | null;
+  isPeakFormat: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
+}): ReactElement {
+  const [hoverTilt, setHoverTilt] = useState<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+
+  const unplayed = isUnplayed(row);
+  const tier = tierOf(row.rating, row.tier);
+  const tone = tierToneOf(row, tier);
+  const step = divisionStepProgress(row, tier);
+  const reward = rewardOf(row.rating, row.record, row.tier);
+
+  return (
+    <button
+      type="button"
+      className={s.formatCard}
+      aria-pressed={isSelected}
+      data-unranked={unplayed || undefined}
+      onClick={onSelect}
+      onPointerMove={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        setHoverTilt({ x, y });
+      }}
+      onPointerLeave={() => {
+        if (hoverTilt !== null) setHoverTilt(null);
+      }}
+    >
+      <span className={s.formatCardStage} data-tier={tone}>
+        <span className={s.formatSealWrap}>
+          <Portrait
+            portrait={portrait}
+            sealId={sealForRow(row)}
+            diameter={204}
+            interactive3D="preview"
+            hoverTilt={hoverTilt}
           />
+        </span>
+      </span>
+
+      <span className={s.formatCardBody}>
+        <span className={s.formatTitleRow}>
+          <span className={s.formatCardName}>{row.format.name}</span>
+          <span className={s.tierPill} data-tier={tone}>
+            {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
+          </span>
+        </span>
+
+        {!unplayed && (
+          <span className={s.ladderMeter}>
+            <span className={s.ladderTrack}>
+              <span
+                className={s.ladderFill}
+                data-tier={tone}
+                style={{ width: `${step.percent}%` }}
+              />
+            </span>
+            <span className={s.ladderMetaRow}>
+              <span>
+                {step.highest
+                  ? "Mythic"
+                  : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+              </span>
+              {step.nextLabel && <span>{step.nextLabel}</span>}
+            </span>
+          </span>
+        )}
+
+        <span className={s.formatCardFoot}>
+          <span>{unplayed ? "No matches yet" : recordShort(row.record)}</span>
+          {!unplayed && (
+            <span
+              className={s.formatCardReward}
+              data-muted={!isPeakFormat && reward === null ? "true" : undefined}
+            >
+              <CoinAmount amount={reward ?? tier.reward} iconSrc={COIN} />
+            </span>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function FormatInspector({
+  row,
+  portrait,
+  isPeakFormat,
+  peak,
+}: {
+  row: FormatRank;
+  portrait: PortraitData | null;
+  isPeakFormat: boolean;
+  peak: ReturnType<typeof highestSeasonPayout>;
+}): ReactElement {
+  const unplayed = isUnplayed(row);
+  const tier = tierOf(row.rating, row.tier);
+  const tone = tierToneOf(row, tier);
+  const step = divisionStepProgress(row, tier);
+  const division = divisionOf(row, tier);
+
+  const qualifiedReward = rewardOf(row.rating, row.record, row.tier);
+  const displayCoins = qualifiedReward ?? tier.reward;
+  const earnedOnRankUp = Math.floor((displayCoins * 40) / 100);
+  const seasonCloseCoins = displayCoins - earnedOnRankUp;
+
+  const played = row.record ? playedOf(row.record) : null;
+  const isQualified = played === null || played >= tier.requiredMatches;
+
+  return (
+    <div className={m.inspectorBody}>
+      <div className={s.inspectorSealStage} data-tier={tone}>
+        <Portrait
+          portrait={portrait}
+          sealId={sealForRow(row)}
+          diameter={288}
+          interactive3D
+          label={`${row.format.name} rank portrait`}
+        />
+      </div>
+
+      <header className={m.inspectorHeader}>
+        <h2 className={m.inspectorTitle}>{row.format.name}</h2>
+        <div className={s.inspectorBadgeRow}>
+          <span className={s.tierPill} data-tier={tone}>
+            {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
+          </span>
+          {!unplayed && (
+            <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
+          )}
+          {row.format.category === "limited" && (
+            <span className={s.formatBadge} data-tone="limited">
+              Limited
+            </span>
+          )}
+        </div>
+      </header>
+
+      {unplayed ? (
+        <div className={m.bidAskCard}>
+          <span className={m.bidAskSub}>
+            No matches played this season.
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className={m.bidAskCard}>
+            <div className={m.bidAskHead}>
+              <span className={m.bidAskLabel}>
+                {step.highest ? "Mythic" : `Next · ${step.nextLabel ?? ""}`}
+              </span>
+              <span className={s.journeyDelta}>
+                {step.highest
+                  ? ratingText(row.rating)
+                  : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+              </span>
+            </div>
+
+            <div className={s.ladderTrack}>
+              <div
+                className={s.ladderFill}
+                data-tier={tone}
+                style={{ width: `${step.percent}%` }}
+              />
+            </div>
+
+            {division !== null && (
+              <div className={s.divisionSteps} aria-label="Division progress">
+                {DIVISION_NUMERALS.map((divStep) => {
+                  const state =
+                    divStep.div === division
+                      ? "current"
+                      : divStep.div > division
+                        ? "passed"
+                        : "upcoming";
+                  return (
+                    <span
+                      key={divStep.label}
+                      className={s.divisionStep}
+                      data-state={state}
+                    >
+                      {divStep.label}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className={s.ladderMetaStrip}>
+              <div className={s.ladderMetaCell}>
+                <span className={s.ladderMetaLabel}>Record</span>
+                <span
+                  className={s.ladderMetaStrong}
+                  data-muted={played === 0 ? "true" : undefined}
+                >
+                  {recordShort(row.record)}
+                </span>
+              </div>
+              <div className={s.ladderMetaCell}>
+                <span className={s.ladderMetaLabel}>Win Streak</span>
+                <span
+                  className={s.ladderMetaStrong}
+                  data-accent={tier.winStreakBonus ? "true" : undefined}
+                  data-muted={!tier.winStreakBonus ? "true" : undefined}
+                >
+                  {tier.winStreakBonus ? "2× bonus" : "Off"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={s.rewardCard}
+            data-qualified={isQualified ? "true" : undefined}
+          >
+            <div className={m.bidAskHead}>
+              <span className={m.bidAskLabel}>
+                {isQualified ? "Season Close Payout" : "Season Reward"}
+              </span>
+              {isPeakFormat ? (
+                <span className={s.formatBadge} data-tone="peak">
+                  Peak
+                </span>
+              ) : qualifiedReward !== null && peak ? (
+                <span className={s.formatBadge}>
+                  Covered · {peak.formatName}
+                </span>
+              ) : null}
+            </div>
+
+            <div className={s.rewardHeroRow}>
+              <CoinAmount
+                amount={isQualified ? seasonCloseCoins : displayCoins}
+                iconSrc={COIN}
+              />
+              {!isQualified && (
+                <span className={s.rewardQualRatio}>
+                  {played ?? 0} / {tier.requiredMatches}
+                </span>
+              )}
+            </div>
+
+            {isQualified ? (
+              <div className={s.nextMilestoneRow}>
+                <span>Earned on rank-up</span>
+                <span className={s.nextMilestoneRight}>
+                  <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
+                </span>
+              </div>
+            ) : (
+              <div className={s.qualBlock}>
+                <div className={s.qualHead}>
+                  <span>Qualification</span>
+                  <span className={s.qualValue}>
+                    {tier.requiredMatches - (played ?? 0)}{" "}
+                    {tier.requiredMatches - (played ?? 0) === 1
+                      ? "match"
+                      : "matches"}{" "}
+                    left
+                  </span>
+                </div>
+                <div className={s.qualTrack}>
+                  <div
+                    className={s.qualFill}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((played ?? 0) / Math.max(1, tier.requiredMatches)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SkeletonCards(): ReactElement {
+  return (
+    <div className={s.formatGrid} aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <div key={index} className={s.formatCardSkeleton}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              padding: "20px 0 8px",
+            }}
+          >
+            <span className={s.skeletonOrb} />
+          </div>
+          <span className={s.skeleton} style={{ width: "60%" }} />
+          <span className={s.skeleton} style={{ width: "100%", height: 6 }} />
+          <span className={s.skeleton} style={{ width: "45%" }} />
         </div>
       ))}
     </div>
@@ -103,57 +557,140 @@ function SkeletonRows(): ReactElement {
 }
 
 /**
- * League · This season, as approved (LS-01 to LS-05): every ranked format in
- * one read-only table, with its rank and rating, progress to the next tier,
- * the season's record and the reward its current tier would earn. More
- * formats than fit scroll inside the table under fixed headings.
+ * League · This season: 3-wide showcase grid of every competitive Constructed
+ * and Limited format framed around the player's own 3D portrait seal, paired
+ * with a live rolling season countdown and a frosted right-side inspector.
  */
-export function SeasonPage({ source }: { source: LeagueSource }): ReactElement {
+export function SeasonPage({
+  source,
+  portrait = null,
+}: {
+  source: LeagueSource;
+  portrait?: PortraitData | null | undefined;
+}): ReactElement {
+  const isCompact = useShellLayout() === "compact";
   const ranks = source.status === "ready" ? source.ranks : null;
-  const arrival = useArrival((ranks?.rows.length ?? 0) > 0);
-  let body: ReactElement;
-  if (source.status === "loading" || ranks?.state === "loading")
-    body = <SkeletonRows />;
-  else if (source.status === "signed-out" || source.status === "unregistered")
-    body = <p className={s.quiet}>{GAP_COPY[source.status]}</p>;
-  else if (source.status === "unavailable")
-    body = <p className={s.quiet}>Your ranks are unavailable.</p>;
-  else if (ranks && ranks.rows.length > 0)
-    body = (
-      <div role="rowgroup">
-        {ranks.rows.map((row, index) => (
-          <SeasonRow
-            key={row.format.id}
-            row={row}
-            arrival={arrival.item(index)}
-            fillAfter={arrival.delayOf(index)}
-          />
-        ))}
-      </div>
-    );
-  // A failed first read leaves the body neutral; the notice says why.
-  else body = <div className={s.neutral} />;
+  const rows = useMemo(() => {
+    const raw = ranks?.rows ?? [];
+    return [...raw].sort((a, b) => a.format.name.localeCompare(b.format.name));
+  }, [ranks?.rows]);
+  const peak = useMemo(() => highestSeasonPayout(rows), [rows]);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isInspecting, setIsInspecting] = useState(false);
+
+  const selected = useMemo(() => {
+    if (rows.length === 0) return null;
+    if (selectedId) {
+      const hit = rows.find((entry) => entry.format.id === selectedId);
+      if (hit) return hit;
+    }
+    if (peak) {
+      const peakRow = rows.find((entry) => entry.format.name === peak.formatName);
+      if (peakRow) return peakRow;
+    }
+    return rows[0] ?? null;
+  }, [rows, selectedId, peak]);
+
+  useEffect(() => {
+    if (!selected && isInspecting) setIsInspecting(false);
+  }, [selected, isInspecting]);
+
+  const isLoading =
+    source.status === "loading" || ranks?.state === "loading";
+  const showDesktopInspector = !isCompact && selected !== null;
+  const seasonEndAt =
+    source.status === "ready"
+      ? (source.season.endAt ?? seasonOf(new Date()).endAt)
+      : null;
+
   return (
-    <section className={s.root} aria-label="This season" role="region">
-      <LeagueHead title="League" source={source} />
-      <div className={s.panel} role="table" aria-label="Your ranks this season">
-        <div className={s.headRow} data-table="season" role="row">
-          <span role="columnheader">Format</span>
-          <span role="columnheader">Rank</span>
-          <span role="columnheader">Progress</span>
-          <span role="columnheader">Record</span>
-          <span
-            role="columnheader"
-            className={s.end}
-            aria-description="The reward your current rank would earn this season"
+    <section className={m.ledgerPage} aria-label="Ranking" role="region">
+      <header className={s.seasonHeader}>
+        <h1 className={s.seasonTitle}>
+          {source.status === "ready"
+            ? `Season ${source.season.label}`
+            : "This Season"}
+        </h1>
+
+        <div className={s.headerRight}>
+          {rows.length > 0 && peak && (
+            <div className={s.seasonPeakPill}>
+              <span className={s.seasonPeakLabel}>
+                Peak · {peak.formatName}
+              </span>
+              <CoinAmount amount={peak.totalCoins} iconSrc={COIN} />
+            </div>
+          )}
+          {seasonEndAt && <SeasonCountdown endAt={seasonEndAt} />}
+        </div>
+      </header>
+
+      <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
+        <div className={m.productScroll}>
+          {isLoading ? (
+            <SkeletonCards />
+          ) : source.status === "signed-out" ||
+            source.status === "unregistered" ? (
+            <StageEmpty>
+              <EmptyState title={GAP_COPY[source.status]} />
+            </StageEmpty>
+          ) : source.status === "unavailable" ? (
+            <StageEmpty>
+              <EmptyState title="Your ranks are unavailable." />
+            </StageEmpty>
+          ) : rows.length > 0 ? (
+            <div className={s.formatGrid}>
+              {rows.map((row) => (
+                <FormatCard
+                  key={row.format.id}
+                  row={row}
+                  portrait={portrait}
+                  isPeakFormat={peak?.formatName === row.format.name}
+                  isSelected={selected?.format.id === row.format.id}
+                  onSelect={() => {
+                    setSelectedId(row.format.id);
+                    if (isCompact) setIsInspecting(true);
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div style={{ minHeight: 220 }} />
+          )}
+        </div>
+
+        {showDesktopInspector && selected && (
+          <InspectorStage
+            label="Selected format"
+            backdropArtUrl={portrait?.artUrl ?? null}
+            selectionKey={selected.format.id}
           >
-            Season reward
-          </span>
-        </div>
-        <div className={s.body} tabIndex={0} aria-label="Formats">
-          {body}
-        </div>
+            <FormatInspector
+              row={selected}
+              portrait={portrait}
+              isPeakFormat={peak?.formatName === selected.format.name}
+              peak={peak}
+            />
+          </InspectorStage>
+        )}
       </div>
+
+      {isCompact && selected && (
+        <Dialog
+          open={isInspecting}
+          title={selected.format.name}
+          onClose={() => setIsInspecting(false)}
+        >
+          <FormatInspector
+            row={selected}
+            portrait={portrait}
+            isPeakFormat={peak?.formatName === selected.format.name}
+            peak={peak}
+          />
+        </Dialog>
+      )}
+
       <LeagueNotice source={source} />
     </section>
   );

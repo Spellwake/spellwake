@@ -9,6 +9,201 @@ use crate::{
 use std::collections::BTreeSet;
 
 impl EffectWindow {
+    #[inline(never)]
+    fn execute_delay_exile_spell(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        counter_kind: CounterKind,
+        count: &crate::program::ValueExpr,
+    ) -> Result<StepOutcome, EffectError> {
+        let target_entry_id =
+            entry
+                .targets()
+                .targets()
+                .iter()
+                .find_map(|b| match b.choice().target {
+                    TargetRef::Stack(id) => Some(id),
+                    TargetRef::Object(obj) => self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| self.window.spell_object(s) == Some(obj))
+                        .map(StackEntry::id),
+                    TargetRef::Player(_) => None,
+                });
+        let amount = self
+            .resolve_value_expr(entry.controller(), count)?
+            .max(RulesInteger::from(0));
+        if let Some(target_id) = target_entry_id
+            && let Some(target_entry) = self
+                .window
+                .entries()
+                .iter()
+                .find(|s| s.id() == target_id)
+                .cloned()
+        {
+            let target_controller = target_entry.controller();
+            let spell_obj_before = self.window.spell_object(&target_entry);
+            let before_game_obj = spell_obj_before
+                .and_then(|id| self.window.cards().get(id))
+                .cloned();
+            let snapshot = DelayedExiledSpell {
+                controller: target_controller,
+                counter_kind,
+                original_entry: Box::new(target_entry.clone()),
+                split_half: before_game_obj.as_ref().and_then(GameObject::split_half),
+                siege_back: before_game_obj
+                    .as_ref()
+                    .is_some_and(GameObject::transformed),
+                prototype: before_game_obj.as_ref().is_some_and(GameObject::prototype),
+                adventure: before_game_obj
+                    .as_ref()
+                    .is_some_and(GameObject::is_adventure),
+                payload: self.payloads.get(&target_id).cloned(),
+            };
+            let before_snap = self.rules_snapshot(None)?;
+            let (next_window, exit_opt) = self
+                .window
+                .counter_captured_entry_to(target_id, ObjectDestination::Exile)?;
+            self.window = next_window;
+            self.payloads.remove(&target_id);
+            if let Some(exit) = exit_opt {
+                if let crate::stack_window::StackExit::Object(movement) = &exit
+                    && movement.after.zone() == ObjectZone::Exile
+                {
+                    let exiled_id = movement.after.id();
+                    if amount.is_positive()
+                        && let Some(map) = self
+                            .characteristics
+                            .named_permanent_counters_mut(counter_kind)
+                    {
+                        let cur = map
+                            .entry(exiled_id)
+                            .or_insert_with(|| RulesInteger::from(0));
+                        *cur = cur.plus(&amount);
+                    }
+                    self.delayed_exiled_spells.insert(exiled_id, snapshot);
+                    let after_snap = self.rules_snapshot(None)?;
+                    if let Some(trigger_source) = after_snap.view().appearance(exiled_id) {
+                        // CR 603.7d: the delayed triggered ability is controlled by the
+                        // controller of the spell/ability that created it (`entry.controller()`),
+                        // while triggering on `target_controller`'s upkeeps.
+                        self.triggers.schedule_delay_spell_tick(
+                            trigger_source,
+                            entry.controller(),
+                            exiled_id,
+                            target_controller,
+                        );
+                    }
+                }
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before_snap,
+                    None,
+                    ctx.append,
+                    |before, after, controllers| {
+                        Ok(vec![super::super::occurrence_flow::exit_occurrence_at(
+                            before,
+                            after,
+                            exit.clone(),
+                            crate::occurrence::ZoneReason::ExiledByEffect,
+                            controllers,
+                        )?])
+                    },
+                )?;
+            }
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
+    }
+
+    #[inline(never)]
+    fn execute_tick_delayed_exiled_spell(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        exiled_id: ObjectId,
+    ) -> Result<StepOutcome, EffectError> {
+        let still_exiled = self
+            .window
+            .cards()
+            .get(exiled_id)
+            .is_some_and(|c| c.zone() == ObjectZone::Exile);
+        if let Some(record) = still_exiled
+            .then(|| self.delayed_exiled_spells.get(&exiled_id).cloned())
+            .flatten()
+        {
+            let before_count = self
+                .characteristics
+                .permanent_counter_count(exiled_id, record.counter_kind);
+            if before_count.is_positive()
+                && let Some(map) = self
+                    .characteristics
+                    .named_permanent_counters_mut(record.counter_kind)
+            {
+                let next_val = before_count.minus(&RulesInteger::from(1));
+                if next_val.is_positive() {
+                    map.insert(exiled_id, next_val);
+                } else {
+                    map.remove(&exiled_id);
+                }
+            }
+            let remaining = self
+                .characteristics
+                .permanent_counter_count(exiled_id, record.counter_kind);
+            if !remaining.is_positive() {
+                self.delayed_exiled_spells.remove(&exiled_id);
+                self.triggers.remove_delay_spell_tick(exiled_id);
+                let before_snap = self.rules_snapshot(None)?;
+                let (next_window, new_entry_id, movement) =
+                    self.window.put_exiled_card_on_stack_as_copy(
+                        self.window.revision(),
+                        record.controller,
+                        exiled_id,
+                        entry.id(),
+                        &record.original_entry,
+                        record.split_half,
+                        record.siege_back,
+                        record.prototype,
+                        record.adventure,
+                    )?;
+                self.window = next_window;
+                if let Some(payload) = record.payload {
+                    self.payloads.insert(new_entry_id, payload);
+                }
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before_snap,
+                    None,
+                    ctx.append,
+                    |before, after, controllers| {
+                        Ok(vec![super::super::occurrence_flow::zone_occurrence_at(
+                            before,
+                            after,
+                            &movement,
+                            crate::occurrence::ZoneReason::ResolutionExit,
+                            controllers,
+                        )?])
+                    },
+                )?;
+            }
+        } else {
+            self.delayed_exiled_spells.remove(&exiled_id);
+            self.triggers.remove_delay_spell_tick(exiled_id);
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
+    }
+
     pub(super) fn execute_non_targeted_stack_op(
         &mut self,
         ctx: &mut RuleStepContext<'_>,
@@ -17,6 +212,32 @@ impl EffectWindow {
         spec: &StackOpSpec,
     ) -> Result<StepOutcome, EffectError> {
         match (&spec.target, &spec.op) {
+            (
+                StackTargetSelector::Targeted,
+                StackOpKind::DelayExileSpell {
+                    counter_kind,
+                    count,
+                },
+            ) => self.execute_delay_exile_spell(ctx, entry, index, *counter_kind, count),
+            (StackTargetSelector::Source, StackOpKind::TickDelayedExiledSpell(exiled_id)) => {
+                self.execute_tick_delayed_exiled_spell(ctx, entry, index, *exiled_id)
+            }
+            (
+                StackTargetSelector::Source,
+                StackOpKind::RegisterTurnFaceUpBeforeEvents { flags },
+            ) => {
+                if !flags.is_empty()
+                    && let Some(cast_entry_id) = self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.cast_stack_entries_this_resolution.last().copied())
+                {
+                    self.characteristics
+                        .pending_turn_face_up_before_events
+                        .insert(cast_entry_id, *flags);
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
             (
                 StackTargetSelector::Triggering,
                 StackOpKind::Counter {
@@ -33,11 +254,122 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
+                StackTargetSelector::Triggering,
+                StackOpKind::Retarget {
+                    single_target_only,
+                    new_target,
+                    new_target_player,
+                    ..
+                },
+            ) if new_target
+                .as_deref()
+                .is_some_and(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }))
+                || new_target_player.is_some() =>
+            {
+                let target_id = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|m| match &m.related {
+                        TriggerRelated::TargetingEntry(id)
+                        | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                        TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                        _ => None,
+                    });
+                let fixed_obj = new_target
+                    .as_deref()
+                    .filter(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }));
+                let mut changed = false;
+                if let Some(original) = target_id
+                    && let Some(changes) = self.resolve_fixed_retarget(
+                        entry,
+                        original,
+                        *single_target_only,
+                        fixed_obj,
+                        new_target_player.as_deref(),
+                    )?
+                {
+                    let before_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.window.change_targets(original, changes)?;
+                    let after_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    if before_targets != after_targets {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_snap,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                        entry: original,
+                                        actor: entry.controller(),
+                                        before: before_targets.clone(),
+                                        after: after_targets.clone(),
+                                        suppress_source_name: None,
+                                    },
+                                ])
+                            },
+                        )?;
+                        changed = true;
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from(if changed { 1 } else { 0 }));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (StackTargetSelector::Bound(binding), StackOpKind::Counter { .. }) => {
+                let target_ids = self
+                    .resolution_cursor()
+                    .map(|c| c.env.target_stack_entries(*binding))
+                    .unwrap_or_default();
+                let mut countered_count = 0usize;
+                for target_id in target_ids {
+                    if target_id != entry.id()
+                        && self.counter_captured_stack_entry(
+                            entry.id(),
+                            index,
+                            target_id,
+                            ctx.append,
+                        )?
+                    {
+                        countered_count += 1;
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = countered_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(countered_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
                 StackTargetSelector::Matching {
                     filter,
                     include_spells,
                     include_abilities,
                     opponents_only,
+                    controlled_only,
                 },
                 StackOpKind::Counter { .. },
             ) => {
@@ -50,6 +382,7 @@ impl EffectWindow {
                     .rev()
                     .filter(|s| s.id() != entry.id())
                     .filter(|s| !*opponents_only || s.controller() != resolver)
+                    .filter(|s| !*controlled_only || s.controller() == resolver)
                     .filter(|s| match s.kind() {
                         StackKind::CardSpell(obj_id) => {
                             if !*include_spells {
@@ -116,6 +449,432 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
+                StackTargetSelector::Source,
+                StackOpKind::Copy {
+                    count,
+                    interactive_retarget,
+                    copy_controller,
+                    ..
+                },
+            ) => {
+                let copies = self
+                    .resolve_value_expr(entry.controller(), count)?
+                    .max(0.into())
+                    .to_usize()
+                    .unwrap_or(0)
+                    .min(64);
+                let source_obj = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                let copy_ctrl = match copy_controller {
+                    Some(selector) => self
+                        .eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            selector,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| entry.controller()),
+                    None => entry.controller(),
+                };
+                let program = source_obj
+                    .and_then(|id| self.window.cards().get(id))
+                    .and_then(GameObject::card_id)
+                    .and_then(|cid| self.programs.get(&cid))
+                    .cloned();
+                if let (Some(src_id), Some(program)) = (source_obj, program)
+                    && let crate::program::ProgramKind::Spell(spell) = &program.kind
+                    && copies > 0
+                {
+                    let legal_targets: Vec<TargetRef> = if spell.body.target
+                        != crate::program::BodyTarget::None
+                        && !spell.body.target.is_multi_target()
+                    {
+                        let snap = self.rules_snapshot(None)?;
+                        let app = snap.view().appearance(src_id);
+                        self.trigger_target_domain(&spell.body, copy_ctrl, app.as_ref())?
+                    } else {
+                        Vec::new()
+                    };
+                    let chosen_target: Option<TargetRef> =
+                        if *interactive_retarget && !legal_targets.is_empty() {
+                            if let Some(idx) = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take())
+                            {
+                                legal_targets.get(usize::from(idx)).copied()
+                            } else {
+                                let labels: Vec<String> = legal_targets
+                                    .iter()
+                                    .map(|t| match t {
+                                        TargetRef::Player(seat) => format!("Player {}", seat.0),
+                                        TargetRef::Object(oid) => format!("Object {oid:?}"),
+                                        TargetRef::Stack(sid) => format!("Stack {sid:?}"),
+                                    })
+                                    .collect();
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    copy_ctrl,
+                                    labels,
+                                )?));
+                            }
+                        } else {
+                            legal_targets.into_iter().next()
+                        };
+                    let traits = CopiableSpellTraits::from_program(&program);
+                    let mut created = 0usize;
+                    for _ in 0..copies {
+                        let before = self.rules_snapshot(None)?;
+                        let (mut next_window, copy_id) = self.window.push_card_spell_copy(
+                            self.window.revision(),
+                            entry.id(),
+                            copy_ctrl,
+                        )?;
+                        let mut target_choices = Vec::new();
+                        if let Some(target_ref) = chosen_target {
+                            let clause_id = crate::targets::TargetClauseId(0);
+                            let target_id = crate::TargetId(1);
+                            next_window.bind_targets(
+                                copy_id,
+                                vec![crate::targets::TargetClause {
+                                    id: clause_id,
+                                    minimum: 1,
+                                    maximum: 1,
+                                }],
+                                vec![crate::targets::TargetChoice {
+                                    id: target_id,
+                                    clause: clause_id,
+                                    target: target_ref,
+                                }],
+                            )?;
+                            target_choices.push(crate::targets::TargetChoice {
+                                id: target_id,
+                                clause: clause_id,
+                                target: target_ref,
+                            });
+                        }
+                        let mut payload =
+                            StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+                        if let StackPayload::Instructions(p) = &mut payload {
+                            p.copied_mana_value = Some(program.mana_value());
+                        }
+                        self.window = next_window;
+                        self.payloads.insert(copy_id, payload);
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![crate::occurrence::RulesOccurrence::CopyCreated {
+                                    copiable_card_types: traits.card_types.clone(),
+                                    copiable_creature_subtypes: traits.creature_subtypes.clone(),
+                                    copiable_spell_subtypes: traits.spell_subtypes.clone(),
+                                    copiable_artifact_subtypes: traits.artifact_subtypes.clone(),
+                                    copiable_enchantment_subtypes: traits
+                                        .enchantment_subtypes
+                                        .clone(),
+                                    copiable_names: traits.names.clone(),
+                                    copiable_supertypes: traits.supertypes.clone(),
+                                    copiable_keywords: traits.keywords.clone(),
+                                    copiable_triggered: traits.triggered.clone(),
+                                    entry: copy_id,
+                                    original: entry.id(),
+                                    controller: copy_ctrl,
+                                    targets: target_choices.clone(),
+                                }])
+                            },
+                        )?;
+                        created += 1;
+                    }
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = created > 0;
+                        cursor.results.last_action_count = Some(RulesInteger::from(created as i64));
+                    }
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
+                StackTargetSelector::Source,
+                StackOpKind::Retarget {
+                    single_target_only,
+                    new_target,
+                    new_target_player,
+                    ..
+                },
+            ) => {
+                let source_obj = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                let target_id = source_obj.and_then(|obj_id| {
+                    self.window
+                        .entries()
+                        .iter()
+                        .find(|s| matches!(s.kind(), StackKind::CardSpell(cid) if *cid == obj_id))
+                        .map(|s| s.id())
+                });
+                let fixed_obj = new_target
+                    .as_deref()
+                    .filter(|q| !matches!(q, crate::toolbox::ObjectQuery::ZoneScan { .. }));
+                let mut changed = false;
+                if let Some(original) = target_id
+                    && (fixed_obj.is_some() || new_target_player.is_some())
+                    && let Some(changes) = self.resolve_fixed_retarget(
+                        entry,
+                        original,
+                        *single_target_only,
+                        fixed_obj,
+                        new_target_player.as_deref(),
+                    )?
+                {
+                    let before_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.window.change_targets(original, changes)?;
+                    let after_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    if before_targets != after_targets {
+                        changed = true;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_snap,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                        entry: original,
+                                        actor: entry.controller(),
+                                        before: before_targets.clone(),
+                                        after: after_targets.clone(),
+                                        suppress_source_name: None,
+                                    },
+                                ])
+                            },
+                        )?;
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(usize::from(changed)));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
+                StackTargetSelector::Targeted | StackTargetSelector::Triggering,
+                StackOpKind::RetargetAtRandom {
+                    exclude_controller_and_controlled,
+                    include_recent_copies,
+                    single_target_only,
+                },
+            ) => {
+                let mut entry_ids: Vec<StackEntryId> = Vec::new();
+                match &spec.target {
+                    StackTargetSelector::Triggering => {
+                        if let Some(trig_id) = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::TargetingEntry(id)
+                                | crate::occurrence::TriggerRelated::SpellCopied {
+                                    entry: id,
+                                    ..
+                                } => Some(*id),
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    Some(cast.entry())
+                                }
+                                _ => None,
+                            })
+                        {
+                            entry_ids.push(trig_id);
+                        }
+                    }
+                    _ => {
+                        if let Ok(bound) = self.instruction_target(entry)
+                            && let TargetRef::Stack(orig_id) = bound.choice().target
+                        {
+                            entry_ids.push(orig_id);
+                        }
+                    }
+                }
+                if *include_recent_copies && let Some(cursor) = self.resolution_cursor() {
+                    for &copy_id in &cursor.results.copied_stack_entries_this_resolution {
+                        if !entry_ids.contains(&copy_id) {
+                            entry_ids.push(copy_id);
+                        }
+                    }
+                }
+                let mut changed_count = 0usize;
+                let mut selected_any_random_target = false;
+                for target_id in entry_ids {
+                    let Some(target_entry) = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == target_id)
+                        .cloned()
+                    else {
+                        continue;
+                    };
+                    let bound_targets = target_entry.targets().targets();
+                    if bound_targets.is_empty() || (*single_target_only && bound_targets.len() != 1)
+                    {
+                        continue;
+                    }
+                    let evaluated = self.evaluated_characteristics()?;
+                    let source = self.spell_or_ability_source(&target_entry, &evaluated);
+                    let mut new_choices: Vec<TargetChoice> =
+                        bound_targets.iter().map(|b| b.choice()).collect();
+                    let mut any_slot_chosen = false;
+                    let mut seed = self.revision
+                        ^ u64::from(entry.controller().0).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ (changed_count as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    for (slot_idx, bound) in bound_targets.iter().enumerate() {
+                        let current = bound.choice();
+                        let mut legal: Vec<TargetRef> = Vec::new();
+                        for &seat in self.window.participants() {
+                            if *exclude_controller_and_controlled && seat == entry.controller() {
+                                continue;
+                            }
+                            let proposed = TargetChoice {
+                                target: TargetRef::Player(seat),
+                                ..current
+                            };
+                            if self.existing_entry_target_legal_with_primary(
+                                &target_entry,
+                                proposed,
+                                &evaluated,
+                                &source,
+                                None,
+                            )? {
+                                legal.push(TargetRef::Player(seat));
+                            }
+                        }
+                        for (&obj_id, obj_view) in &evaluated.objects {
+                            if *exclude_controller_and_controlled
+                                && obj_view.zone == ObjectZone::Battlefield
+                                && obj_view.controller == Some(entry.controller())
+                            {
+                                continue;
+                            }
+                            let proposed = TargetChoice {
+                                target: TargetRef::Object(obj_id),
+                                ..current
+                            };
+                            if self.existing_entry_target_legal_with_primary(
+                                &target_entry,
+                                proposed,
+                                &evaluated,
+                                &source,
+                                None,
+                            )? {
+                                legal.push(TargetRef::Object(obj_id));
+                            }
+                        }
+                        if !legal.is_empty() {
+                            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                            let pick = usize::try_from(seed % (legal.len() as u64)).unwrap_or(0);
+                            new_choices[slot_idx].target = legal[pick];
+                            any_slot_chosen = true;
+                        }
+                    }
+                    if any_slot_chosen {
+                        selected_any_random_target = true;
+                        let before_targets: Vec<TargetChoice> =
+                            bound_targets.iter().map(|b| b.choice()).collect();
+                        let before_snap = self.rules_snapshot(None)?;
+                        self.window.change_targets(target_id, new_choices)?;
+                        let after_targets: Vec<TargetChoice> = self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|s| s.id() == target_id)
+                            .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                            .unwrap_or_default();
+                        if before_targets != after_targets {
+                            changed_count += 1;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before_snap,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![
+                                        crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                            entry: target_id,
+                                            actor: entry.controller(),
+                                            before: before_targets.clone(),
+                                            after: after_targets.clone(),
+                                            suppress_source_name: None,
+                                        },
+                                    ])
+                                },
+                            )?;
+                        }
+                    }
+                }
+                if selected_any_random_target {
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_snap,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![
+                                crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                                    player: entry.controller(),
+                                    action:
+                                        crate::program::PlayerTriggerAction::SelectedTargetsAtRandom,
+                                },
+                            ])
+                        },
+                    )?;
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(changed_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
                 StackTargetSelector::CopyTarget(copy_target),
                 StackOpKind::Copy {
                     count,
@@ -123,6 +882,9 @@ impl EffectWindow {
                     interactive_retarget,
                     ability_mode,
                     copy_controller,
+                    exceptions,
+                    forced_target,
+                    forced_target_player,
                 },
             ) => {
                 if *interactive_retarget
@@ -150,8 +912,12 @@ impl EffectWindow {
                     .to_usize()
                     .unwrap_or(0)
                     .min(64);
-                let target_entry_id = match copy_target {
-                    StackCopyTarget::ResolvingSpell => Some(entry.id()),
+                let target_entry_ids: Vec<StackEntryId> = match copy_target {
+                    StackCopyTarget::ResolvingSpell => vec![entry.id()],
+                    StackCopyTarget::CastThisResolution => self
+                        .resolution_cursor()
+                        .map(|c| c.results.cast_stack_entries_this_resolution.clone())
+                        .unwrap_or_default(),
                     StackCopyTarget::TargetSpell
                     | StackCopyTarget::TargetAbility
                     | StackCopyTarget::TargetSpellOrAbility => self
@@ -160,7 +926,9 @@ impl EffectWindow {
                         .and_then(|bound| match bound.choice().target {
                             TargetRef::Stack(id) => Some(id),
                             _ => None,
-                        }),
+                        })
+                        .into_iter()
+                        .collect(),
                     StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility => self
                         .execution_bindings(entry.id())
                         .and_then(|b| b.trigger.as_ref())
@@ -169,41 +937,69 @@ impl EffectWindow {
                             TriggerRelated::SpellCast(cast) => Some(cast.entry()),
                             TriggerRelated::TargetingEntry(id)
                             | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            TriggerRelated::ManaSource(src_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .rev()
+                                .find(|e| {
+                                    e.id() != entry.id()
+                                        && matches!(
+                                            e.kind(),
+                                            StackKind::ActivatedAbility { source }
+                                                if source.id() == *src_id
+                                        )
+                                })
+                                .map(StackEntry::id),
                             _ => None,
                         })
-                        .filter(|&id| id != entry.id()),
+                        .filter(|&id| id != entry.id())
+                        .into_iter()
+                        .collect(),
                 };
                 let mut created_count = 0usize;
-                if copies > 0
-                    && let Some(target_id) = target_entry_id
-                    && let Some(target_entry) = self
+                let single_target = target_entry_ids.len() == 1;
+                for target_id in target_entry_ids {
+                    if copies == 0 {
+                        break;
+                    }
+                    let Some(target_entry) = self
                         .window
                         .entries()
                         .iter()
                         .chain(self.window.resolving())
                         .find(|e| e.id() == target_id)
                         .cloned()
-                {
+                    else {
+                        continue;
+                    };
                     let is_spell = matches!(
                         target_entry.kind(),
                         StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
                     );
-                    let copy_prohibited = is_spell
-                        && self
-                            .window
-                            .spell_object(&target_entry)
-                            .and_then(|obj| self.copiable_program(obj))
-                            .is_some_and(|program| program.cannot_be_copied);
-                    if !copy_prohibited
+                    let copy_prohibited = target_entry.cannot_be_copied
+                        || (is_spell
+                            && self
+                                .window
+                                .spell_object(&target_entry)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied));
+                    if single_target
+                        && !copy_prohibited
                         && *interactive_retarget
                         && *may_choose_new_targets
                         && !*ability_mode
                         && copy_controller.is_none()
                         && is_spell
                         && !target_entry.targets().targets().is_empty()
-                        && let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
+                        && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
                     {
-                        self.start_copy_run(entry.id(), copy_src, copies)?;
+                        let effective_copies = self.copy_spell_count(entry.controller(), copies)?;
+                        if effective_copies == 0 {
+                            return Ok(StepOutcome::Continue);
+                        }
+                        copy_src.copy_exceptions = exceptions.clone();
+                        self.start_copy_run(entry.id(), copy_src, effective_copies)?;
                         if self.progress_copy_run(entry, index, ctx.append)? {
                             return Ok(StepOutcome::Pending(
                                 crate::effects::EffectDecision::CopyTargets(
@@ -214,7 +1010,7 @@ impl EffectWindow {
                         if let Some(cursor) = self.resolution_cursor_mut() {
                             cursor.results.last_action_succeeded = true;
                             cursor.results.last_action_count =
-                                Some(RulesInteger::from_usize(copies));
+                                Some(RulesInteger::from_usize(effective_copies));
                         }
                         return Ok(StepOutcome::Continue);
                     }
@@ -251,22 +1047,41 @@ impl EffectWindow {
                             None => vec![entry.controller()],
                         };
                         'copy_seats: for copy_seat in copy_controllers {
-                            for _ in 0..copies {
+                            let effective_copies = if is_spell {
+                                self.copy_spell_count(copy_seat, copies)?
+                            } else {
+                                copies
+                            };
+                            for _ in 0..effective_copies {
+                                let changes =
+                                    if forced_target.is_some() || forced_target_player.is_some() {
+                                        self.resolve_fixed_retarget(
+                                            entry,
+                                            target_id,
+                                            false,
+                                            forced_target.as_deref(),
+                                            forced_target_player.as_ref(),
+                                        )?
+                                        .unwrap_or_default()
+                                    } else {
+                                        vec![]
+                                    };
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
-                                    let Ok(copy_src) =
+                                    let Ok(mut copy_src) =
                                         self.capture_copy_source(target_id, 0.into())
                                     else {
                                         break 'copy_seats;
                                     };
-                                    self.create_copy(&copy_src, copy_seat, vec![])?
+                                    copy_src.copy_exceptions = exceptions.clone();
+                                    self.create_copy(&copy_src, copy_seat, changes)?
                                 } else if let Some(payload) = self.payloads.get(&target_id).cloned()
                                 {
                                     self.create_ability_copy(
                                         &target_entry,
                                         payload,
                                         copy_seat,
-                                        vec![],
+                                        changes,
                                     )?
                                 } else {
                                     break 'copy_seats;
@@ -281,6 +1096,15 @@ impl EffectWindow {
                                     ctx.append,
                                     |_, _, _| Ok(vec![occ]),
                                 )?;
+                                if let Some(copy_id) =
+                                    self.window.entries().last().map(StackEntry::id)
+                                    && let Some(cursor) = self.resolution_cursor_mut()
+                                {
+                                    cursor
+                                        .results
+                                        .copied_stack_entries_this_resolution
+                                        .push(copy_id);
+                                }
                                 created_count += 1;
                             }
                         }
@@ -294,10 +1118,1554 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)
             }
+            (
+                StackTargetSelector::Matching {
+                    filter,
+                    include_spells,
+                    include_abilities,
+                    opponents_only,
+                    controlled_only,
+                },
+                StackOpKind::Copy {
+                    count,
+                    copy_controller,
+                    exceptions,
+                    forced_target,
+                    forced_target_player,
+                    ..
+                },
+            ) => {
+                let copies = self
+                    .resolve_value_expr(entry.controller(), count)?
+                    .max(0.into())
+                    .to_usize()
+                    .unwrap_or(0)
+                    .min(64);
+                let evaluated = self.evaluated_characteristics()?;
+                let resolver = entry.controller();
+                let matching_entries: Vec<StackEntry> = self
+                    .window
+                    .entries()
+                    .iter()
+                    .filter(|s| s.id() != entry.id())
+                    .filter(|s| !*opponents_only || s.controller() != resolver)
+                    .filter(|s| !*controlled_only || s.controller() == resolver)
+                    .filter(|s| match s.kind() {
+                        StackKind::CardSpell(obj_id) => {
+                            if !*include_spells {
+                                return false;
+                            }
+                            match filter.as_deref() {
+                                None => true,
+                                Some(sf) => evaluated.get(*obj_id).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        sf.object,
+                                        view,
+                                        resolver,
+                                        None,
+                                        &BTreeSet::new(),
+                                        &evaluated,
+                                    )
+                                }),
+                            }
+                        }
+                        StackKind::SpellCopy { .. } => *include_spells && filter.is_none(),
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => {
+                            if !*include_abilities {
+                                return false;
+                            }
+                            match filter.as_deref() {
+                                None => true,
+                                Some(sf) => evaluated.get(source.id()).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        sf.object,
+                                        view,
+                                        resolver,
+                                        None,
+                                        &BTreeSet::new(),
+                                        &evaluated,
+                                    )
+                                }),
+                            }
+                        }
+                        StackKind::Speed
+                        | StackKind::Monarch
+                        | StackKind::DelayedCopy { .. }
+                        | StackKind::Emblem { .. } => *include_abilities && filter.is_none(),
+                    })
+                    .cloned()
+                    .collect();
+                let copy_controllers: Vec<SeatId> = match copy_controller {
+                    Some(selector) => {
+                        let resolved: BTreeSet<SeatId> = self
+                            .eval_player_selector_at(
+                                resolver,
+                                Some(entry),
+                                selector,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .collect();
+                        self.window
+                            .apnap_players()?
+                            .filter(|seat| resolved.contains(seat))
+                            .collect()
+                    }
+                    None => vec![resolver],
+                };
+                let mut created_count = 0usize;
+                if copies > 0 {
+                    for target_entry in &matching_entries {
+                        let target_id = target_entry.id();
+                        let is_spell = matches!(
+                            target_entry.kind(),
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                        );
+                        let copy_prohibited = target_entry.cannot_be_copied
+                            || (is_spell
+                                && self
+                                    .window
+                                    .spell_object(target_entry)
+                                    .and_then(|obj| self.copiable_program(obj))
+                                    .is_some_and(|program| program.cannot_be_copied));
+                        if copy_prohibited {
+                            continue;
+                        }
+                        'seat_loop: for &copy_seat in &copy_controllers {
+                            let effective_copies = if is_spell {
+                                self.copy_spell_count(copy_seat, copies)?
+                            } else {
+                                copies
+                            };
+                            for _ in 0..effective_copies {
+                                let changes =
+                                    if forced_target.is_some() || forced_target_player.is_some() {
+                                        self.resolve_fixed_retarget(
+                                            entry,
+                                            target_id,
+                                            false,
+                                            forced_target.as_deref(),
+                                            forced_target_player.as_ref(),
+                                        )?
+                                        .unwrap_or_default()
+                                    } else {
+                                        vec![]
+                                    };
+                                let before = self.rules_snapshot(None)?;
+                                let occ = if is_spell {
+                                    let Ok(mut copy_src) =
+                                        self.capture_copy_source(target_id, 0.into())
+                                    else {
+                                        break 'seat_loop;
+                                    };
+                                    copy_src.copy_exceptions = exceptions.clone();
+                                    self.create_copy(&copy_src, copy_seat, changes)?
+                                } else if let Some(payload) = self.payloads.get(&target_id).cloned()
+                                {
+                                    self.create_ability_copy(
+                                        target_entry,
+                                        payload,
+                                        copy_seat,
+                                        changes,
+                                    )?
+                                } else {
+                                    break 'seat_loop;
+                                };
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(vec![occ]),
+                                )?;
+                                if let Some(copy_id) =
+                                    self.window.entries().last().map(StackEntry::id)
+                                    && let Some(cursor) = self.resolution_cursor_mut()
+                                {
+                                    cursor
+                                        .results
+                                        .copied_stack_entries_this_resolution
+                                        .push(copy_id);
+                                }
+                                created_count += 1;
+                            }
+                        }
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = created_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(created_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
+                StackTargetSelector::CopyTarget(copy_target),
+                StackOpKind::CopyForEachOther {
+                    filter,
+                    include_players,
+                    include_stack_entries,
+                    include_non_battlefield_cards,
+                    copy_controller,
+                },
+            ) => {
+                let target_entry_id = match copy_target {
+                    StackCopyTarget::ResolvingSpell => Some(entry.id()),
+                    StackCopyTarget::CastThisResolution => self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.cast_stack_entries_this_resolution.last().copied()),
+                    StackCopyTarget::TargetSpell
+                    | StackCopyTarget::TargetAbility
+                    | StackCopyTarget::TargetSpellOrAbility => self
+                        .instruction_target(entry)
+                        .ok()
+                        .and_then(|bound| match bound.choice().target {
+                            TargetRef::Stack(id) => Some(id),
+                            _ => None,
+                        }),
+                    StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility => self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|member| match &member.related {
+                            TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                            TriggerRelated::TargetingEntry(id)
+                            | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            TriggerRelated::ManaSource(src_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .rev()
+                                .find(|e| {
+                                    e.id() != entry.id()
+                                        && matches!(
+                                            e.kind(),
+                                            StackKind::ActivatedAbility { source }
+                                                if source.id() == *src_id
+                                        )
+                                })
+                                .map(StackEntry::id),
+                            _ => None,
+                        })
+                        .filter(|&id| id != entry.id()),
+                };
+                let mut created_count = 0usize;
+                if let Some(target_id) = target_entry_id
+                    && let Some(target_entry) = self
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(self.window.resolving())
+                        .find(|e| e.id() == target_id)
+                        .cloned()
+                {
+                    let is_spell = matches!(
+                        target_entry.kind(),
+                        StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                    );
+                    let copy_prohibited = target_entry.cannot_be_copied
+                        || (is_spell
+                            && self
+                                .window
+                                .spell_object(&target_entry)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied));
+                    let bound_targets = target_entry.targets().targets();
+                    if !copy_prohibited && bound_targets.len() == 1 {
+                        let current_choice = bound_targets[0].choice();
+                        let copy_seat = match copy_controller {
+                            Some(sel) => self
+                                .eval_player_selector_at(
+                                    entry.controller(),
+                                    Some(entry),
+                                    sel,
+                                    self.resolution_cursor(),
+                                )?
+                                .first()
+                                .copied()
+                                .unwrap_or(entry.controller()),
+                            None => entry.controller(),
+                        };
+                        let evaluated = self.evaluated_characteristics()?;
+                        let source = self.spell_or_ability_source(&target_entry, &evaluated);
+                        let obj_candidates = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            &crate::toolbox::ObjectQuery::zone(
+                                crate::toolbox::QueryZone::Battlefield,
+                                **filter,
+                            ),
+                            self.resolution_cursor(),
+                        )?;
+                        let mut candidates: Vec<TargetRef> =
+                            obj_candidates.into_iter().map(TargetRef::Object).collect();
+                        if *include_stack_entries {
+                            for stack_entry in self.window.entries() {
+                                if stack_entry.id() != target_id && stack_entry.id() != entry.id() {
+                                    candidates.push(TargetRef::Stack(stack_entry.id()));
+                                }
+                            }
+                        }
+                        if *include_non_battlefield_cards {
+                            for obj in self.window.cards().iter() {
+                                if !matches!(
+                                    obj.zone(),
+                                    ObjectZone::Battlefield | ObjectZone::Stack
+                                ) {
+                                    candidates.push(TargetRef::Object(obj.id()));
+                                }
+                            }
+                        }
+                        if *include_players {
+                            for seat in self.window.apnap_players()? {
+                                candidates.push(TargetRef::Player(seat));
+                            }
+                        }
+                        for cand_ref in candidates {
+                            if cand_ref == current_choice.target {
+                                continue;
+                            }
+                            let proposed = TargetChoice {
+                                target: cand_ref,
+                                ..current_choice
+                            };
+                            if !self.existing_entry_target_legal_with_primary(
+                                &target_entry,
+                                proposed,
+                                &evaluated,
+                                &source,
+                                None,
+                            )? {
+                                continue;
+                            }
+                            let changes = vec![proposed];
+                            let before = self.rules_snapshot(None)?;
+                            let occ = if is_spell {
+                                let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
+                                else {
+                                    break;
+                                };
+                                self.create_copy(&copy_src, copy_seat, changes)?
+                            } else if let Some(payload) = self.payloads.get(&target_id).cloned() {
+                                self.create_ability_copy(
+                                    &target_entry,
+                                    payload,
+                                    copy_seat,
+                                    changes,
+                                )?
+                            } else {
+                                break;
+                            };
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| Ok(vec![occ]),
+                            )?;
+                            created_count += 1;
+                        }
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = created_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(created_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (StackTargetSelector::Source, StackOpKind::ImmediateCast(imm)) => {
+                self.execute_immediate_cast(ctx, entry, index, imm)
+            }
+            (StackTargetSelector::Source, StackOpKind::CreateNamedCardCopy(copy_spec)) => {
+                self.execute_create_named_card_copy(ctx, entry, index, copy_spec)
+            }
             _ => {
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)
             }
         }
+    }
+
+    fn allocate_mana_from_pool(
+        &self,
+        actor: SeatId,
+        cost: &crate::mana::ManaCost,
+    ) -> Option<Option<crate::mana::ManaPayment>> {
+        if cost.generic == 0.into() && cost.required.values().all(|amt| *amt == 0.into()) {
+            return Some(None);
+        }
+        let mut available: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for mt in crate::mana::ManaType::ALL {
+            let amt = self.mana(actor, mt);
+            if amt.is_positive() {
+                available.insert(mt, amt);
+            }
+        }
+        let mut spend_map: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for (&mt, req) in &cost.required {
+            if !req.is_positive() {
+                continue;
+            }
+            let avail = available.get_mut(&mt)?;
+            if *avail < *req {
+                return None;
+            }
+            *avail = avail.minus(req);
+            let slot = spend_map.entry(mt).or_insert_with(|| 0.into());
+            *slot = slot.plus(req);
+        }
+        let mut generic_left = cost.generic.clone();
+        if generic_left.is_positive() {
+            // Spend colorless first, then WUBRG deterministically.
+            let order = [
+                crate::mana::ManaType::Colourless,
+                crate::mana::ManaType::White,
+                crate::mana::ManaType::Blue,
+                crate::mana::ManaType::Black,
+                crate::mana::ManaType::Red,
+                crate::mana::ManaType::Green,
+            ];
+            for mt in order {
+                if !generic_left.is_positive() {
+                    break;
+                }
+                if let Some(avail) = available.get_mut(&mt)
+                    && avail.is_positive()
+                {
+                    let take = if *avail < generic_left {
+                        avail.clone()
+                    } else {
+                        generic_left.clone()
+                    };
+                    *avail = avail.minus(&take);
+                    generic_left = generic_left.minus(&take);
+                    let slot = spend_map.entry(mt).or_insert_with(|| 0.into());
+                    *slot = slot.plus(&take);
+                }
+            }
+            if generic_left.is_positive() {
+                return None;
+            }
+        }
+        let spend = spend_map
+            .into_iter()
+            .filter(|(_, amt)| amt.is_positive())
+            .map(|(mana_type, amount)| crate::mana::ManaSpend { mana_type, amount })
+            .collect();
+        Some(Some(crate::mana::ManaPayment {
+            from_lots: BTreeMap::new(),
+            spend,
+        }))
+    }
+
+    fn immediate_cast_candidate_playable(
+        &self,
+        card_id: ObjectId,
+        caster: SeatId,
+        spec: &crate::toolbox::ImmediateCastSpec,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<bool, EffectError> {
+        let Some(card) = self.window.cards().get(card_id) else {
+            return Ok(false);
+        };
+        if matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Stack) {
+            return Ok(false);
+        }
+        let Some(program) = card.card_id().and_then(|c| self.programs.get(&c)) else {
+            return Ok(false);
+        };
+        if program.has_type(CardType::Land) {
+            if !spec.allow_lands || caster != self.window.active_player() {
+                return Ok(false);
+            }
+            let cant_play = self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && active.resolved_players.contains(&caster)
+                    && (matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::CantPlayLands { filter: None, .. }
+                    ) || (matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                            ..
+                        }
+                    ) && matches!(card.zone(), ObjectZone::Hand(_))))
+            }) || self
+                .land_play_prohibited_by_temp_rule(evaluated, card_id, caster);
+            if cant_play {
+                return Ok(false);
+            }
+            let used = RulesInteger::from_usize(usize::from(
+                self.characteristics
+                    .lands_played_this_turn
+                    .get(&caster)
+                    .copied()
+                    .unwrap_or(0),
+            ));
+            return Ok(used < self.land_play_allowance(caster)?);
+        }
+        if !spec.without_paying_mana_cost
+            && !spec.pay_suspend_cost
+            && matches!(&program.kind, crate::program::ProgramKind::Spell(s) if s.uncastable_mana_cost)
+        {
+            return Ok(false);
+        }
+        if spec.pay_life_equal_to_mv {
+            let mv = program.mana_value();
+            if mv.is_positive() {
+                let life = self.life.get(caster).cloned().unwrap_or_else(|| 0.into());
+                if life < mv {
+                    return Ok(false);
+                }
+            }
+        }
+        let mut price = if spec.without_paying_mana_cost {
+            crate::mana::ManaCost::free()
+        } else if spec.pay_suspend_cost {
+            let Some(suspend_cost) = program
+                .exile_action
+                .as_ref()
+                .and_then(crate::program::ExileAction::suspend_mana_cost)
+            else {
+                return Ok(false);
+            };
+            suspend_cost.clone()
+        } else {
+            program
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(crate::mana::ManaCost::free)
+        };
+        if let Some(extra) = &spec.extra_mana_cost {
+            price.generic = price.generic.plus(&extra.generic);
+            for (&color, amount) in &extra.required {
+                let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                *slot = slot.plus(amount);
+            }
+        }
+        if let Some(red) = &spec.cost_reduction {
+            price.generic = price.generic.minus(&red.generic).max(0.into());
+            for (&color, amount) in &red.required {
+                if let Some(slot) = price.required.get_mut(&color) {
+                    *slot = slot.minus(amount).max(0.into());
+                    if !slot.is_positive() {
+                        price.required.remove(&color);
+                    }
+                }
+            }
+        }
+        if self.allocate_mana_from_pool(caster, &price).is_none()
+            && (!spec.land_mana_abilities_only
+                || self
+                    .plan_land_mana_for_cost(caster, &price, evaluated)
+                    .is_none())
+        {
+            return Ok(false);
+        }
+        // Check target availability for targeted spells.
+        if let crate::program::ProgramKind::Spell(spell) = &program.kind {
+            if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                let Some(view) = evaluated.get(card_id) else {
+                    return Ok(false);
+                };
+                let prot = protection::ProtectionSource::from(view).with_controller(caster);
+                let src_ctx = TargetSourceContext {
+                    id: Some(card_id),
+                    names: Some(&view.current_names),
+                    related_player: None,
+                };
+                let empty_kicker_counts = BTreeMap::new();
+                if self
+                    .multi_target_slot_domains(
+                        ms,
+                        caster,
+                        src_ctx,
+                        &prot,
+                        None,
+                        0,
+                        &empty_kicker_counts,
+                        evaluated,
+                        None,
+                    )?
+                    .is_none()
+                {
+                    return Ok(false);
+                }
+            } else if spell.body.target != crate::program::BodyTarget::None {
+                let snap = self.rules_snapshot(None)?;
+                let app = snap.view().appearance(card_id);
+                let domain = self.trigger_target_domain(&spell.body, caster, app.as_ref())?;
+                if domain.is_empty() {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn execute_immediate_cast(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        spec: &crate::toolbox::ImmediateCastSpec,
+    ) -> Result<StepOutcome, EffectError> {
+        let caster = self
+            .eval_player_selector_at(
+                entry.controller(),
+                Some(entry),
+                &spec.caster,
+                self.resolution_cursor(),
+            )?
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| entry.controller());
+        let raw_candidates = self.eval_object_query_at(
+            entry.controller(),
+            Some(entry),
+            &spec.query,
+            self.resolution_cursor(),
+        )?;
+        let evaluated = self.evaluated_characteristics()?;
+        let mut eligible = Vec::new();
+        for id in raw_candidates {
+            if !eligible.contains(&id)
+                && self.immediate_cast_candidate_playable(id, caster, spec, &evaluated)?
+            {
+                eligible.push(id);
+            }
+        }
+        if eligible.is_empty() {
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = false;
+                cursor.results.last_action_count = Some(0.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+
+        let mut chosen_mode_indices: Option<Vec<u8>> = None;
+        let chosen_id: Option<ObjectId> = if let Some(saved_card) = self
+            .resolution_cursor_mut()
+            .and_then(|c| c.results.pending_immediate_cast_card.take())
+        {
+            let reply = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.pending_prompt_reply.take())
+                .ok_or(EffectError::WrongDecisionKind)?;
+            let crate::toolbox::PromptChoiceReply::Options(idxs) = reply else {
+                return Err(EffectError::WrongDecisionKind);
+            };
+            chosen_mode_indices = Some(idxs);
+            Some(saved_card)
+        } else if let Some(reply) = self
+            .resolution_cursor_mut()
+            .and_then(|c| c.pending_prompt_reply.take())
+        {
+            let crate::toolbox::PromptChoiceReply::Objects(ids) = reply else {
+                return Err(EffectError::WrongDecisionKind);
+            };
+            ids.into_iter().next()
+        } else if spec.optional || eligible.len() > 1 {
+            let min = usize::from(!spec.optional);
+            let frame = crate::toolbox::PromptChoiceFrame {
+                revision: self.revision,
+                entry: entry.id(),
+                instruction: index,
+                chooser: caster,
+                category: crate::toolbox::ChoiceCategory::Generic,
+                domain: crate::toolbox::ResolvedPromptDomain::Objects {
+                    candidates: eligible,
+                    min,
+                    max: 1,
+                    hidden: false,
+                },
+            };
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.pending_prompt_frame = Some(frame.clone());
+            }
+            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+        } else {
+            eligible.into_iter().next()
+        };
+
+        let Some(card_id) = chosen_id else {
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = false;
+                cursor.results.last_action_count = Some(0.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        };
+
+        let is_land = self
+            .window
+            .cards()
+            .get(card_id)
+            .and_then(GameObject::card_id)
+            .and_then(|c| self.programs.get(&c))
+            .is_some_and(|p| p.has_type(CardType::Land));
+
+        if is_land && spec.allow_lands {
+            let before = self.rules_snapshot(None)?;
+            let (window, record) = self.window.record_land_play_during_resolution(
+                self.window.revision(),
+                caster,
+                card_id,
+                ObjectDestination::Battlefield { controller: caster },
+            )?;
+            self.window = window;
+            let count = self
+                .characteristics
+                .lands_played_this_turn
+                .entry(caster)
+                .or_insert(0);
+            *count = count.saturating_add(1);
+            let movement = crate::object_identity::ObjectMovement {
+                before: record.before.clone(),
+                after: record.after.clone(),
+            };
+            self.characteristics
+                .register_battlefield_entry(record.after.id())?;
+            self.emit_from(
+                EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before,
+                None,
+                ctx.append,
+                |previous, current, controllers| {
+                    Ok(vec![zone_occurrence_at(
+                        previous,
+                        current,
+                        &movement,
+                        crate::occurrence::ZoneReason::LandPlay,
+                        controllers,
+                    )?])
+                },
+            )?;
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = true;
+                cursor.results.last_action_count = Some(1.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+
+        // Spell cast (CR 608.2g)
+        let program = self
+            .window
+            .cards()
+            .get(card_id)
+            .and_then(GameObject::card_id)
+            .and_then(|c| self.programs.get(&c))
+            .cloned()
+            .ok_or(EffectError::NotCastableSpell)?;
+        let mut price = if spec.without_paying_mana_cost {
+            crate::mana::ManaCost::free()
+        } else {
+            program
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(crate::mana::ManaCost::free)
+        };
+        if let Some(extra) = &spec.extra_mana_cost {
+            price.generic = price.generic.plus(&extra.generic);
+            for (&color, amount) in &extra.required {
+                let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                *slot = slot.plus(amount);
+            }
+        }
+        if let Some(red) = &spec.cost_reduction {
+            price.generic = price.generic.minus(&red.generic).max(0.into());
+            for (&color, amount) in &red.required {
+                if let Some(slot) = price.required.get_mut(&color) {
+                    *slot = slot.minus(amount).max(0.into());
+                    if !slot.is_positive() {
+                        price.required.remove(&color);
+                    }
+                }
+            }
+        }
+        let mana_payment = match self.allocate_mana_from_pool(caster, &price) {
+            Some(payment) => payment,
+            None if spec.land_mana_abilities_only => {
+                let Some(plan) = self.plan_land_mana_for_cost(caster, &price, &evaluated) else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                self.activate_planned_land_mana(entry.id(), index, caster, &plan, ctx.append)?;
+                let Some(payment) = self.allocate_mana_from_pool(caster, &price) else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                payment
+            }
+            None => {
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = false;
+                    cursor.results.last_action_count = Some(0.into());
+                    if let Some(slot) = spec.bind_succeeded {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                    if let Some(slot) = spec.bind_cast_as_spell {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+        };
+        let mut cast_modes: Vec<crate::mana::CastMode> = Vec::new();
+        if let crate::program::ProgramKind::Spell(spell) = &program.kind
+            && let Some(modal) = &spell.modes
+        {
+            let total_modes = 1usize.saturating_add(modal.additional.len());
+            let boosted_max =
+                usize::from(modal.maximum).saturating_add(usize::from(spec.bonus_max_modes));
+            let capped_max = if modal.allow_repeat {
+                boosted_max
+            } else {
+                boosted_max.min(total_modes)
+            };
+            let min_modes = usize::from(modal.minimum).min(capped_max);
+            let Some(idxs) = chosen_mode_indices.take() else {
+                let labels = (1..=total_modes)
+                    .map(|n| format!("Mode {n}"))
+                    .collect::<Vec<_>>();
+                let frame = crate::toolbox::PromptChoiceFrame {
+                    revision: self.revision,
+                    entry: entry.id(),
+                    instruction: index,
+                    chooser: caster,
+                    category: crate::toolbox::ChoiceCategory::Modal,
+                    domain: crate::toolbox::ResolvedPromptDomain::Options {
+                        labels,
+                        min: u8::try_from(min_modes).unwrap_or(1),
+                        max: u8::try_from(capped_max).unwrap_or(u8::MAX),
+                        allow_repeat: modal.allow_repeat,
+                    },
+                };
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.pending_immediate_cast_card = Some(card_id);
+                    cursor.pending_prompt_frame = Some(frame.clone());
+                }
+                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+            };
+            let snap = self.rules_snapshot(None)?;
+            let app = snap.view().appearance(card_id);
+            for raw_idx in idxs {
+                let mode_body = if raw_idx == 0 {
+                    Some(&spell.body)
+                } else {
+                    modal.additional.get(usize::from(raw_idx - 1))
+                };
+                let mode_target = if let Some(body) = mode_body
+                    && body.target != crate::program::BodyTarget::None
+                    && !body.target.is_multi_target()
+                {
+                    self.trigger_target_domain(body, caster, app.as_ref())?
+                        .into_iter()
+                        .next()
+                } else {
+                    None
+                };
+                cast_modes.push(crate::mana::CastMode {
+                    mode: raw_idx,
+                    target: mode_target,
+                    targets: Vec::new(),
+                });
+            }
+        }
+        let auto_target = match &program.kind {
+            crate::program::ProgramKind::Spell(spell)
+                if spell.modes.is_none()
+                    && spell.body.target != crate::program::BodyTarget::None
+                    && !spell.body.target.is_multi_target() =>
+            {
+                let snap = self.rules_snapshot(None)?;
+                let app = snap.view().appearance(card_id);
+                self.trigger_target_domain(&spell.body, caster, app.as_ref())?
+                    .into_iter()
+                    .next()
+            }
+            _ => None,
+        };
+        let payment = crate::mana::CastingPayment {
+            mana: mana_payment,
+            modes: cast_modes,
+            ..Default::default()
+        };
+        if spec.copy_card {
+            // CR 707.12: Create a copy of the card and cast the copy, leaving the original card in its zone.
+            let spend: Vec<crate::mana::ManaSpend> = payment
+                .mana
+                .as_ref()
+                .map(|p| p.spend.clone())
+                .unwrap_or_default();
+            if !spend.is_empty() {
+                self.spend_mana_lots(caster, &spend, &[], None)?;
+                self.debit_mana(caster, &spend);
+            }
+            let before = self.rules_snapshot(None)?;
+            let (mut next_window, copy_id) =
+                self.window
+                    .push_card_spell_copy(self.window.revision(), entry.id(), caster)?;
+            let mut target_choices = Vec::new();
+            let traits = CopiableSpellTraits::from_program(&program);
+            let payload = match &program.kind {
+                crate::program::ProgramKind::Spell(spell) => {
+                    if let Some(target_ref) = auto_target {
+                        let clause_id = crate::targets::TargetClauseId(0);
+                        let target_id = crate::TargetId(1);
+                        next_window.bind_targets(
+                            copy_id,
+                            vec![crate::targets::TargetClause {
+                                id: clause_id,
+                                minimum: 1,
+                                maximum: 1,
+                            }],
+                            vec![crate::targets::TargetChoice {
+                                id: target_id,
+                                clause: clause_id,
+                                target: target_ref,
+                            }],
+                        )?;
+                        target_choices.push(crate::targets::TargetChoice {
+                            id: target_id,
+                            clause: clause_id,
+                            target: target_ref,
+                        });
+                    }
+                    let mut payload =
+                        StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+                    if let StackPayload::Instructions(p) = &mut payload {
+                        p.copied_mana_value = Some(program.mana_value());
+                    }
+                    payload
+                }
+                crate::program::ProgramKind::Permanent(_) => {
+                    next_window.give_copy_permanent_definition(copy_id, program.clone())?;
+                    StackPayload::Permanent
+                }
+            };
+            self.window = next_window;
+            self.payloads.insert(copy_id, payload);
+            self.emit_from(
+                EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before,
+                None,
+                ctx.append,
+                |_, _, _| {
+                    Ok(vec![crate::occurrence::RulesOccurrence::CopyCreated {
+                        copiable_card_types: traits.card_types.clone(),
+                        copiable_creature_subtypes: traits.creature_subtypes.clone(),
+                        copiable_spell_subtypes: traits.spell_subtypes.clone(),
+                        copiable_artifact_subtypes: traits.artifact_subtypes.clone(),
+                        copiable_enchantment_subtypes: traits.enchantment_subtypes.clone(),
+                        copiable_names: traits.names.clone(),
+                        copiable_supertypes: traits.supertypes.clone(),
+                        copiable_keywords: traits.keywords.clone(),
+                        copiable_triggered: traits.triggered.clone(),
+                        entry: copy_id,
+                        original: entry.id(),
+                        controller: caster,
+                        targets: target_choices.clone(),
+                    }])
+                },
+            )?;
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = true;
+                cursor.results.last_action_count = Some(1.into());
+                cursor
+                    .results
+                    .cast_stack_entries_this_resolution
+                    .push(copy_id);
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
+                if let Some(slot) = spec.bind_cast_as_spell {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        let ov = suspend::ImmediateCastOverride {
+            without_paying_mana_cost: spec.without_paying_mana_cost,
+            extra_mana_cost: spec.extra_mana_cost.clone(),
+            cost_reduction: spec.cost_reduction.clone(),
+            pay_life_equal_to_mv: spec.pay_life_equal_to_mv,
+            pay_suspend_cost: spec.pay_suspend_cost,
+            exile_if_would_go_to_graveyard: spec.exile_if_would_go_to_graveyard,
+            bonus_max_modes: spec.bonus_max_modes,
+        };
+        let (cast_state, _, journal) = if spec.face_down_creature {
+            let mut announced = self.clone();
+            announced.window.set_orientation(
+                card_id,
+                Some(crate::face_down::FaceDownKind::FaceDownCreature),
+            )?;
+            announced
+                .cast_in_context(
+                    announced.revision,
+                    caster,
+                    card_id,
+                    None,
+                    payment,
+                    None,
+                    Some(suspend::ResolvingCast {
+                        parent: entry.id(),
+                        kind: suspend::ExileCastAbility::ImmediateCast,
+                        mana_abilities: &[],
+                        immediate_override: Some(&ov),
+                    }),
+                )?
+                .into_parts()
+        } else {
+            self.cast_in_context(
+                self.revision,
+                caster,
+                card_id,
+                auto_target,
+                payment,
+                None,
+                Some(suspend::ResolvingCast {
+                    parent: entry.id(),
+                    kind: suspend::ExileCastAbility::ImmediateCast,
+                    mana_abilities: &[],
+                    immediate_override: Some(&ov),
+                }),
+            )?
+            .into_parts()
+        };
+        let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
+        *self = cast_state;
+        ctx.append.append(journal);
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.results.last_action_succeeded = true;
+            cursor.results.last_action_count = Some(1.into());
+            if let Some(cast_entry_id) = cast_entry_id {
+                cursor
+                    .results
+                    .cast_stack_entries_this_resolution
+                    .push(cast_entry_id);
+            }
+            if let Some(slot) = spec.bind_succeeded {
+                cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+            }
+            if let Some(slot) = spec.bind_cast_as_spell {
+                cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+            }
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
+    }
+
+    /// Plan a minimal set of untapped lands controlled by `caster` whose tap mana abilities
+    /// (combined with `caster`'s existing floating mana pool) pay `price`.
+    /// Strictly excludes nonland mana sources and taps no excess lands (Word of Command).
+    fn plan_land_mana_for_cost(
+        &self,
+        caster: SeatId,
+        price: &crate::mana::ManaCost,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<Vec<(ObjectId, crate::mana::ManaType, RulesInteger)>> {
+        let mut pool: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for mt in crate::mana::ManaType::ALL {
+            let amt = self.mana(caster, mt);
+            if amt.is_positive() {
+                pool.insert(mt, amt);
+            }
+        }
+        let mut need_req: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        for (&mt, req) in &price.required {
+            if !req.is_positive() {
+                continue;
+            }
+            let from_pool = pool.get(&mt).cloned().unwrap_or_else(|| 0.into());
+            if from_pool >= *req {
+                let rem = from_pool.minus(req);
+                if rem.is_positive() {
+                    pool.insert(mt, rem);
+                } else {
+                    pool.remove(&mt);
+                }
+            } else {
+                pool.remove(&mt);
+                need_req.insert(mt, req.minus(&from_pool));
+            }
+        }
+        let pool_total: RulesInteger = pool
+            .values()
+            .fold(RulesInteger::from(0), |acc, v| acc.plus(v));
+        let mut need_gen = price.generic.minus(&pool_total).max(0.into());
+        if need_req.is_empty() && !need_gen.is_positive() {
+            return Some(Vec::new());
+        }
+
+        // Collect untapped lands controlled by `caster` with simple tap mana abilities.
+        let mut land_sources: Vec<(ObjectId, Vec<(crate::mana::ManaType, RulesInteger)>)> =
+            Vec::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield
+                || perm.controller != Some(caster)
+                || perm.tapped != Some(false)
+                || !perm.has_type(CardType::Land)
+                || self.window.cards().phased_out_under(perm.object).is_some()
+            {
+                continue;
+            }
+            if perm.has_type(CardType::Creature)
+                && !perm.has_keyword(KeywordAbility::Haste)
+                && self
+                    .window
+                    .cards()
+                    .get(perm.object)
+                    .is_some_and(|c| c.has_continuous_control_since_turn_start() != Some(true))
+            {
+                continue;
+            }
+            let mut options: Vec<(crate::mana::ManaType, RulesInteger)> = Vec::new();
+            for ab_ref in perm.mana_abilities() {
+                match ab_ref {
+                    crate::mana::ManaAbilityRef::BasicLand(basic) => {
+                        let mt = match basic {
+                            crate::land::BasicLandType::Plains => crate::mana::ManaType::White,
+                            crate::land::BasicLandType::Island => crate::mana::ManaType::Blue,
+                            crate::land::BasicLandType::Swamp => crate::mana::ManaType::Black,
+                            crate::land::BasicLandType::Mountain => crate::mana::ManaType::Red,
+                            crate::land::BasicLandType::Forest => crate::mana::ManaType::Green,
+                        };
+                        if !options.iter().any(|(t, _)| *t == mt) {
+                            options.push((mt, 1.into()));
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::GrantedAnyColor(_) => {
+                        for mt in [
+                            crate::mana::ManaType::White,
+                            crate::mana::ManaType::Blue,
+                            crate::mana::ManaType::Black,
+                            crate::mana::ManaType::Red,
+                            crate::mana::ManaType::Green,
+                        ] {
+                            if !options.iter().any(|(t, _)| *t == mt) {
+                                options.push((mt, 1.into()));
+                            }
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::GrantedFixedColor(_, mt) => {
+                        if !options.iter().any(|(t, _)| *t == mt) {
+                            options.push((mt, 1.into()));
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::Printed(ab_id) => {
+                        if let Some(ab) = perm.printed_text.mana.iter().find(|a| a.id == ab_id) {
+                            match &ab.output {
+                                crate::mana::ManaOutput::Fixed(map) if map.len() == 1 => {
+                                    if let Some((&mt, amt)) = map.iter().next()
+                                        && amt.is_positive()
+                                    {
+                                        options.push((mt, amt.clone()));
+                                    }
+                                }
+                                crate::mana::ManaOutput::ChooseColor { amount, colors }
+                                    if amount.is_positive() =>
+                                {
+                                    for mt in colors {
+                                        options.push((*mt, amount.clone()));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    crate::mana::ManaAbilityRef::Inherited(_)
+                    | crate::mana::ManaAbilityRef::PayLifeRule(_)
+                    | crate::mana::ManaAbilityRef::Emblem(_, _) => {}
+                }
+            }
+            if !options.is_empty() {
+                land_sources.push((perm.object, options));
+            }
+        }
+        // Prefer single-option lands before multi-option lands so dual lands stay flexible.
+        land_sources.sort_by_key(|(id, opts)| (opts.len(), *id));
+
+        let mut used = BTreeSet::new();
+        let mut plan: Vec<(ObjectId, crate::mana::ManaType, RulesInteger)> = Vec::new();
+
+        // 1. Satisfy required colors first.
+        let req_colors: Vec<crate::mana::ManaType> = need_req.keys().copied().collect();
+        for mt in req_colors {
+            while let Some(rem) = need_req.get(&mt).cloned() {
+                if !rem.is_positive() {
+                    need_req.remove(&mt);
+                    break;
+                }
+                let picked = land_sources.iter().find_map(|(id, opts)| {
+                    if used.contains(id) {
+                        return None;
+                    }
+                    opts.iter()
+                        .find(|(t, _)| *t == mt)
+                        .map(|(_, amt)| (*id, amt.clone()))
+                });
+                let (land_id, amt) = picked?;
+                used.insert(land_id);
+                plan.push((land_id, mt, amt.clone()));
+                if amt >= rem {
+                    let overflow = amt.minus(&rem);
+                    need_req.remove(&mt);
+                    need_gen = need_gen.minus(&overflow).max(0.into());
+                } else {
+                    need_req.insert(mt, rem.minus(&amt));
+                }
+            }
+        }
+
+        // 2. Satisfy remaining generic mana.
+        while need_gen.is_positive() {
+            let picked = land_sources.iter().find_map(|(id, opts)| {
+                if used.contains(id) {
+                    return None;
+                }
+                opts.first().map(|(mt, amt)| (*id, *mt, amt.clone()))
+            });
+            let (land_id, mt, amt) = picked?;
+            used.insert(land_id);
+            plan.push((land_id, mt, amt.clone()));
+            need_gen = need_gen.minus(&amt).max(0.into());
+        }
+
+        Some(plan)
+    }
+
+    fn activate_planned_land_mana(
+        &mut self,
+        entry_id: crate::stack_window::StackEntryId,
+        index: usize,
+        caster: SeatId,
+        plan: &[(ObjectId, crate::mana::ManaType, RulesInteger)],
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        if plan.is_empty() {
+            return Ok(());
+        }
+        let before = self.rules_snapshot(None)?;
+        let land_ids: Vec<ObjectId> = plan.iter().map(|(id, _, _)| *id).collect();
+        let (window, changes) = self.window.tap_for_effect(entry_id, &land_ids)?;
+        self.window = window;
+        for (_, mt, amt) in plan {
+            let slot = self.mana.entry((caster, *mt)).or_insert_with(|| 0.into());
+            *slot = slot.plus(amt);
+        }
+        let occs =
+            occurrence_flow::status_occurrences(changes, crate::occurrence::StatusReason::Effect);
+        self.emit_from(
+            EventCause::Instruction {
+                entry: entry_id,
+                instruction: index,
+            },
+            &before,
+            None,
+            append,
+            |_, _, _| Ok(occs),
+        )?;
+        Ok(())
+    }
+
+    /// Execute [`StackOpKind::CreateNamedCardCopy`] (CR 707.13, e.g. Garth One-Eye).
+    fn execute_create_named_card_copy(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        spec: &crate::toolbox::NamedCardCopySpec,
+    ) -> Result<StepOutcome, EffectError> {
+        let controller = entry.controller();
+        let cursor_snap = self.resolution_cursor().cloned();
+        let caster = self
+            .eval_player_selector_at(controller, Some(entry), &spec.caster, cursor_snap.as_ref())?
+            .into_iter()
+            .next()
+            .unwrap_or(controller);
+
+        let chosen_idx = cursor_snap
+            .as_ref()
+            .and_then(|c| c.env.get(spec.choice_binding))
+            .and_then(|v| match v {
+                crate::toolbox::ExecValue::OptionIndex(i) => Some(usize::from(*i)),
+                crate::toolbox::ExecValue::Int(n) => n.to_usize(),
+                _ => None,
+            })
+            .or_else(|| {
+                cursor_snap
+                    .as_ref()
+                    .and_then(|c| c.results.chosen_option_index)
+                    .map(usize::from)
+            });
+
+        let Some(chosen_name) = chosen_idx.and_then(|i| spec.labels.get(i)) else {
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = false;
+                cursor.results.last_action_count = Some(0.into());
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        };
+
+        let Some(program) = spec
+            .templates
+            .iter()
+            .find(|(n, _)| n == chosen_name)
+            .map(|(_, p)| p.clone())
+        else {
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = false;
+                cursor.results.last_action_count = Some(0.into());
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        };
+
+        let price = if spec.without_paying_mana_cost {
+            crate::mana::ManaCost::free()
+        } else {
+            program
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(crate::mana::ManaCost::free)
+        };
+
+        // Check mana affordability and legal target availability before prompting.
+        let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price) else {
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = false;
+                cursor.results.last_action_count = Some(0.into());
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        };
+
+        let auto_target = match &program.kind {
+            crate::program::ProgramKind::Spell(spell)
+                if spell.body.target != crate::program::BodyTarget::None
+                    && !spell.body.target.is_multi_target() =>
+            {
+                let domain = self.trigger_target_domain(&spell.body, caster, None)?;
+                let Some(first) = domain.into_iter().next() else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                Some(first)
+            }
+            _ => None,
+        };
+
+        if spec.optional {
+            if let Some(reply) = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.pending_prompt_reply.take())
+            {
+                let crate::toolbox::PromptChoiceReply::Options(selected) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                if selected.first().copied() != Some(0) {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+            } else {
+                let frame = crate::toolbox::PromptChoiceFrame {
+                    revision: self.revision,
+                    entry: entry.id(),
+                    instruction: index,
+                    chooser: caster,
+                    category: crate::toolbox::ChoiceCategory::Generic,
+                    domain: crate::toolbox::ResolvedPromptDomain::Options {
+                        labels: vec![format!("Cast {chosen_name}"), "Decline".to_owned()],
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    },
+                };
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.pending_prompt_frame = Some(frame.clone());
+                }
+                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+            }
+        }
+
+        let spend: Vec<crate::mana::ManaSpend> = mana_payment
+            .as_ref()
+            .map(|p| p.spend.clone())
+            .unwrap_or_default();
+        if !spend.is_empty() {
+            self.spend_mana_lots(caster, &spend, &[], None)?;
+            self.debit_mana(caster, &spend);
+        }
+
+        let before = self.rules_snapshot(None)?;
+        let (mut next_window, copy_id) =
+            self.window
+                .push_card_spell_copy(self.window.revision(), entry.id(), caster)?;
+        let mut target_choices = Vec::new();
+        let traits = CopiableSpellTraits::from_program(&program);
+        let payload = match &program.kind {
+            crate::program::ProgramKind::Spell(spell) => {
+                if let Some(target_ref) = auto_target {
+                    let clause_id = crate::targets::TargetClauseId(0);
+                    let target_id = crate::TargetId(1);
+                    next_window.bind_targets(
+                        copy_id,
+                        vec![crate::targets::TargetClause {
+                            id: clause_id,
+                            minimum: 1,
+                            maximum: 1,
+                        }],
+                        vec![crate::targets::TargetChoice {
+                            id: target_id,
+                            clause: clause_id,
+                            target: target_ref,
+                        }],
+                    )?;
+                    target_choices.push(crate::targets::TargetChoice {
+                        id: target_id,
+                        clause: clause_id,
+                        target: target_ref,
+                    });
+                }
+                let mut payload = StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+                if let StackPayload::Instructions(p) = &mut payload {
+                    p.copied_mana_value = Some(program.mana_value());
+                }
+                payload
+            }
+            crate::program::ProgramKind::Permanent(_) => {
+                next_window.give_copy_permanent_definition(copy_id, program.clone())?;
+                StackPayload::Permanent
+            }
+        };
+        self.window = next_window;
+        self.payloads.insert(copy_id, payload);
+        self.emit_from(
+            EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            },
+            &before,
+            None,
+            ctx.append,
+            |_, _, _| {
+                Ok(vec![crate::occurrence::RulesOccurrence::CopyCreated {
+                    copiable_card_types: traits.card_types.clone(),
+                    copiable_creature_subtypes: traits.creature_subtypes.clone(),
+                    copiable_spell_subtypes: traits.spell_subtypes.clone(),
+                    copiable_artifact_subtypes: traits.artifact_subtypes.clone(),
+                    copiable_enchantment_subtypes: traits.enchantment_subtypes.clone(),
+                    copiable_names: traits.names.clone(),
+                    copiable_supertypes: traits.supertypes.clone(),
+                    copiable_keywords: traits.keywords.clone(),
+                    copiable_triggered: traits.triggered.clone(),
+                    entry: copy_id,
+                    original: entry.id(),
+                    controller: caster,
+                    targets: target_choices.clone(),
+                }])
+            },
+        )?;
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.results.last_action_succeeded = true;
+            cursor.results.last_action_count = Some(1.into());
+            cursor
+                .results
+                .cast_stack_entries_this_resolution
+                .push(copy_id);
+        }
+        self.advance_instruction()?;
+        Ok(StepOutcome::Continue)
     }
 }

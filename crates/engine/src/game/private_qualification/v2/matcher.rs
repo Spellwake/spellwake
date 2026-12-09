@@ -71,6 +71,11 @@ fn zone(value: ObjectZone) -> &'static str {
         ObjectZone::Command => "Command",
         ObjectZone::Library(_) => "Library",
         ObjectZone::Stack => "Stack",
+        ObjectZone::Ante => "Ante",
+        ObjectZone::OutsideTheGame(_) => "OutsideTheGame",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+            "AbsolutelyRemovedFromTheFreakingGameForever"
+        }
     }
 }
 

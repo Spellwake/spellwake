@@ -77,7 +77,11 @@ impl Vocabulary {
                 map.insert(low, canonical.to_string());
                 map.insert(plural, canonical.to_string());
             };
-        for name in members {
+        for name in members
+            .iter()
+            .map(String::as_str)
+            .chain(EXTRA_CREATURE_SUBTYPES.iter().copied())
+        {
             let low = name.to_ascii_lowercase();
             if low.contains('\u{2019}') {
                 insert_with_plural(&mut subtypes, low.replace('\u{2019}', "'"), name);
@@ -164,6 +168,8 @@ pub fn lookup_supertype(lower_tok: &str) -> Option<SupertypeMask> {
         "snow" => Some(SupertypeMask::SNOW),
         "world" => Some(SupertypeMask::WORLD),
         "historic" => Some(SupertypeMask::HISTORIC),
+        "elite" => Some(SupertypeMask::ELITE),
+        "host" | "hosts" => Some(SupertypeMask::HOST),
         _ => None,
     }
 }
@@ -243,6 +249,103 @@ pub fn parse_number_word(lower_tok: &str) -> Option<i32> {
     }
 }
 
+/// Additional paper-legal black-border creature subtypes (post-CR-20260925 sets such as `trk`/`trc`),
+/// canonical PvE challenge creature subtypes (`tfth`/`tdag`), and official Un-set / playtest
+/// creature subtypes automatically expanded with plurals.
+pub const EXTRA_CREATURE_SUBTYPES: &[&str] = &[
+    "Doctor",
+    "Officer",
+    "Klingon",
+    "Borg",
+    "Vulcan",
+    "Android",
+    "Ferengi",
+    "Betazoid",
+    "Bajoran",
+    "Trill",
+    "Tribble",
+    "Cardassian",
+    "Q",
+    "Romulan",
+    "Gorn",
+    "El-Aurian",
+    "Orion",
+    "Vau-N'Akat",
+    "Excalbian",
+    "Tamarian",
+    "Caitian",
+    "Edosian",
+    "Ocampa",
+    "Kelpien",
+    "Brikar",
+    "Talaxian",
+    "Denobulan",
+    "Jem'Hadar",
+    "Tellarite",
+    "Tosk",
+    "Lanthanite",
+    "Illyrian",
+    "Vorta",
+    "Tholian",
+    "Bolian",
+    "Kwejian",
+    "Hirogen",
+    "Xindi",
+    "Melkotian",
+    "Medusan",
+    "Andorian",
+    "Talosian",
+    "Na'kuhl",
+    "Aenar",
+    // PvE Challenge Decks (`tfth` / `tdag`)
+    "Head",
+    "Reveler",
+    // Official Un-sets & Mystery Booster playtest
+    "Alicorn",
+    "Automaton",
+    "Brainiac",
+    "Bureaucrat",
+    "Chicken",
+    "Clamfolk",
+    "Cow",
+    "Cyborg",
+    "Decoy",
+    "Designer",
+    "Donkey",
+    "Elves",
+    "Esq",
+    "Expansion-Symbol",
+    "Familiar",
+    "Gamer",
+    "Gorilla",
+    "Half",
+    "Hatificer",
+    "Hound",
+    "Impersonator",
+    "Killbot",
+    "Lady",
+    "Locus",
+    "Mime",
+    "Mindless-One",
+    "Naga",
+    "Paratrooper",
+    "Pony",
+    "Athlete",
+    "Camarid",
+    "Cephalid",
+    "Nautilid",
+    "Rukh",
+    "Sculpture",
+    "Sketch",
+    "Shrimp",
+    "Spuzzem",
+    "Teddy",
+    "Urzan",
+    "Vampyre",
+    "Waiter",
+    "Wrestler",
+];
+
 const EXTRA_SUBTYPES: &[(&str, &str)] = &[
     // Irregular creature plurals & groupings
     ("hero", "Hero"),
@@ -273,6 +376,12 @@ const EXTRA_SUBTYPES: &[(&str, &str)] = &[
     ("rune", "Rune"),
     ("runes", "Rune"),
     ("ring-bearer", "Ring-bearer"),
+    ("boss", "Boss"),
+    ("bosses", "Boss"),
+    ("event", "Event"),
+    ("events", "Event"),
+    ("dimension", "Dimension"),
+    ("dimensions", "Dimension"),
     ("basri", "Basri"),
     ("urza's", "Urza's"),
     ("elves", "Elf"),
@@ -402,6 +511,14 @@ const EXTRA_SUBTYPES: &[(&str, &str)] = &[
     ("walker", "Walker"),
     ("brainiac", "Brainiac"),
     ("brainiacs", "Brainiac"),
+    ("communicator", "Communicator"),
+    ("communicators", "Communicator"),
+    ("plane", "Plane"),
+    ("planes", "Plane"),
+    ("scheme", "Scheme"),
+    ("schemes", "Scheme"),
+    ("dimension", "Dimension"),
+    ("dimensions", "Dimension"),
     // Planeswalker subtypes
     ("ajani", "Ajani"),
     ("angrath", "Angrath"),

@@ -1,18 +1,19 @@
-import { useCallback, type ReactElement } from "react";
+import { lazy, Suspense, useCallback, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAccount } from "../auth/AccountProvider";
 import { MatchPage } from "../routes/match/MatchPage";
 import { useConnectedMatch } from "./connected-match";
-import { useDemoMatch } from "./demo-match";
 
-function PreviewMatch(): ReactElement {
-  const navigate = useNavigate();
-  const leave = useCallback(
-    () => void navigate("/collection/decks"),
-    [navigate],
-  );
-  return <MatchPage source={useDemoMatch(leave)} />;
-}
+/**
+ * DEMO_DATA_MUST_DELETE: DEV-only lazy import for the 3D tabletop game engine
+ * harness. Completely omitted from production builds (`import.meta.env.DEV` is
+ * statically replaced with `false` by Vite).
+ */
+const DevDemoMatch = import.meta.env.DEV
+  ? lazy(async () => ({
+      default: (await import("./DevDemoMatch_MUST_DELETE")).DevDemoMatch,
+    }))
+  : null;
 
 function ConnectedMatch(): ReactElement {
   const navigate = useNavigate();
@@ -34,11 +35,19 @@ function ConnectedMatch(): ReactElement {
   return <MatchPage source={source} />;
 }
 
-/** Live match route. Uses the local preview match only in an unconfigured build. */
+/**
+ * Live match route. Production builds always use `ConnectedMatch`.
+ * Local DEV builds without an API fall back to `DevDemoMatch` (DEMO_DATA_MUST_DELETE)
+ * for 3D tabletop engine iteration only.
+ */
 export function MatchRoute(): ReactElement {
-  return useAccount().state.status === "unconfigured" ? (
-    <PreviewMatch />
-  ) : (
-    <ConnectedMatch />
-  );
+  const { state } = useAccount();
+  if (import.meta.env.DEV && DevDemoMatch && state.status === "unconfigured") {
+    return (
+      <Suspense fallback={null}>
+        <DevDemoMatch />
+      </Suspense>
+    );
+  }
+  return <ConnectedMatch />;
 }

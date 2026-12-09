@@ -37,9 +37,20 @@ pub enum ChoiceCategory {
     Dilemma,
     Vote,
     PileSplit,
+    Guess,
     Search,
     Tribute,
     Clash,
+    /// Permanent choice that establishes the ability source's persistent `entry_chosen_permanent`
+    /// for linked abilities (CR 607.2a, e.g. Zenos yae Galvus).
+    SourceChosenPermanent,
+    /// Interactive Tabletop Honor System prompt strictly isolated to non-deterministic
+    /// Un-set / Acorn / casual tabletop cards (never emitted for black-border base formats).
+    TabletopHonorSystem,
+    /// CR 725: Subgame outcome prompt (`Shahrazad`).
+    Subgame,
+    /// Honor-system physical dexterity flip prompt (`Chaos Orb`, `Falling Star`).
+    PhysicalFlip,
     Custom(u16),
 }
 
@@ -48,6 +59,8 @@ pub enum ChoiceCategory {
 pub enum SubtypeChoiceKind {
     Creature,
     BasicLand,
+    NonbasicLand,
+    Land,
     Planeswalker,
 }
 
@@ -61,6 +74,7 @@ pub enum PromptDomain {
         max: Box<ValueExpr>,
         constraint: Option<SelectionConstraint>,
         max_total_power: Option<Box<ValueExpr>>,
+        min_total_power: Option<Box<ValueExpr>>,
         hidden: bool,
         /// When true, append chosen/unchosen objects into `bind_to`/`bind_unchosen` across loop
         /// iterations instead of overwriting previous iterations.
@@ -72,6 +86,8 @@ pub enum PromptDomain {
         min: u8,
         max: u8,
         random: bool,
+        /// Optional binding slot to append chosen players into across loop iterations.
+        append_to: Option<BindingId>,
     },
     /// Choose `min..=max` labeled options.
     Options {
@@ -79,6 +95,9 @@ pub enum PromptDomain {
         min: u8,
         max: u8,
         allow_repeat: bool,
+        secret: bool,
+        exclude_used_on_source: bool,
+        dynamic_count: Option<Box<crate::program::DynamicModalCount>>,
     },
     /// Choose an integer in `min..=max`.
     Number {
@@ -88,7 +107,12 @@ pub enum PromptDomain {
     /// Choose one color from `allowed` (or all five WUBRG colors when empty).
     Color { allowed: ColorMask },
     /// Choose one card type from `allowed` (or the 7 standard types when empty).
-    CardType { allowed: Vec<CardType> },
+    /// When `shared_among_linked_min` is `Some(k)`, restrict to card types shared by at least `k`
+    /// exiled cards linked to the source (e.g. Apex Observatory).
+    CardType {
+        allowed: Vec<CardType>,
+        shared_among_linked_min: Option<u8>,
+    },
     /// Choose a subtype from a typed family.
     Subtype {
         kind: SubtypeChoiceKind,
@@ -97,6 +121,10 @@ pub enum PromptDomain {
     },
     /// Choose a card name (optionally nonland only).
     CardName { nonland_only: bool },
+    /// Choose an artist name (e.g. Fascist Art Director).
+    Artist,
+    /// Choose an artist name other than the excluded artist (e.g. Persecute Artist).
+    ArtistExcluding(String),
     /// Partition all objects from `query` into `pile_count` disjoint piles (e.g. Fact or Fiction,
     /// Raging River, Space Beleren).
     Partition {
@@ -109,10 +137,66 @@ pub enum PromptDomain {
     ManaPayment {
         fixed: crate::mana::ManaCost,
         extra_generic: Box<ValueExpr>,
+        snow_required: Option<Box<ValueExpr>>,
+        paid_destination: usize,
+        declined_destination: usize,
+        from_object: Option<ObjectQuery>,
+        /// Optional scaled colored/generic mana cost (`unit * max(0, count)`), e.g. Cyclone.
+        scaled_mana: Option<(crate::mana::ManaCost, Box<ValueExpr>)>,
+    },
+    /// Attempt to pay `amount` snow mana (`{S}`) from the chooser's mana pool,
+    /// jumping to `paid_destination` if paid or `declined_destination` if unable to pay.
+    SnowManaPayment {
+        amount: Box<ValueExpr>,
         paid_destination: usize,
         declined_destination: usize,
     },
+    /// Choose one counter kind currently present on any object matching `query`, binding
+    /// `ExecValue::CounterKind(kind)` into `bind_to` (or leaving it unbound if none exist).
+    CounterKindOn { query: ObjectQuery },
+    /// Choose one player or planeswalker currently being attacked by a creature controlled by
+    /// a player in `attacker_controller`, binding `ExecValue::Players([seat])` or
+    /// `ExecValue::Objects([pw_id])` into `bind_to`.
+    AttackedDefenders {
+        attacker_controller: Box<PlayerSelector>,
+    },
+    /// Choose an English alphabet letter (`A`..=`Z`, or consonants only with `Y` included when
+    /// `consonants_only` is true), binding its 1-based alphabet index (`1..=26`) as `ExecValue::Int`.
+    Letter { consonants_only: bool },
+    /// Choose any printed permanent counter kind (`CounterKind::PERMANENT`), binding
+    /// `ExecValue::CounterKind(kind)` into `bind_to`.
+    PrintedCounterKind,
+    /// Interactive Yes/No attestation prompt carrying an explicit question label.
+    /// Resolves to a 2-option `ResolvedPromptDomain::Options` (`[Yes, No]`), binding
+    /// `ExecValue::Bool(accepted)` into `bind_to` and setting `last_action_succeeded = accepted`.
+    YesNo {
+        prompt: String,
+        against: Option<PlayerSelector>,
+    },
+    /// Freeform text input prompt carrying an explicit instruction label.
+    /// Resolves to `ResolvedPromptDomain::Text`, binding `ExecValue::Text(value)` into `bind_to`.
+    Text { prompt: String },
+    /// Uniformly select one option at random from `labels` via the deterministic `EntropyTape`,
+    /// binding `ExecValue::OptionIndex(idx)` into `bind_to` and recording `chosen_option_index`.
+    RandomOption { labels: Vec<String> },
 }
+
+/// English alphabet consonant labels (`Y` counts as a consonant per Unfinity rules).
+pub const CONSONANT_LABELS: [&str; 21] = [
+    "B", "C", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "S", "T", "V", "W", "X",
+    "Y", "Z",
+];
+
+/// 1-based English alphabet indices corresponding to [`CONSONANT_LABELS`].
+pub const CONSONANT_ALPHABET_INDICES: [u8; 21] = [
+    2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26,
+];
+
+/// All 26 English alphabet letter labels (`A`..=`Z`).
+pub const ALL_LETTER_LABELS: [&str; 26] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
+    "T", "U", "V", "W", "X", "Y", "Z",
+];
 
 impl PromptDomain {
     /// Choose one of the five MTG colors.
@@ -135,6 +219,7 @@ impl PromptDomain {
             min: 1,
             max: 1,
             random: false,
+            append_to: None,
         }
     }
 
@@ -150,13 +235,17 @@ impl PromptDomain {
             min: 1,
             max: 1,
             random: true,
+            append_to: None,
         }
     }
 
     /// Choose one card type from `allowed` (or the 7 standard types when empty).
     #[must_use]
     pub const fn card_type(allowed: Vec<CardType>) -> Self {
-        Self::CardType { allowed }
+        Self::CardType {
+            allowed,
+            shared_among_linked_min: None,
+        }
     }
 
     /// Choose one of the five basic land types.
@@ -164,6 +253,16 @@ impl PromptDomain {
     pub fn basic_land_type() -> Self {
         Self::Subtype {
             kind: SubtypeChoiceKind::BasicLand,
+            excluding: BTreeSet::new(),
+            legacy_slot: None,
+        }
+    }
+
+    /// Choose one of the nonbasic land types (CR 205.3i).
+    #[must_use]
+    pub fn nonbasic_land_type() -> Self {
+        Self::Subtype {
+            kind: SubtypeChoiceKind::NonbasicLand,
             excluding: BTreeSet::new(),
             legacy_slot: None,
         }
@@ -186,6 +285,9 @@ impl PromptDomain {
             min: 1,
             max: 1,
             allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
         }
     }
 
@@ -193,6 +295,32 @@ impl PromptDomain {
     #[must_use]
     pub const fn card_name(nonland_only: bool) -> Self {
         Self::CardName { nonland_only }
+    }
+
+    /// Issue a Yes/No attestation prompt with an explicit question label.
+    #[must_use]
+    pub fn yes_no(prompt: impl Into<String>) -> Self {
+        Self::YesNo {
+            prompt: prompt.into(),
+            against: None,
+        }
+    }
+
+    /// Issue a yes/no prompt involving another participant (e.g. a targeted opponent in a contest).
+    #[must_use]
+    pub fn yes_no_against(prompt: impl Into<String>, against: PlayerSelector) -> Self {
+        Self::YesNo {
+            prompt: prompt.into(),
+            against: Some(against),
+        }
+    }
+
+    /// Issue a freeform text input prompt with an explicit instruction label.
+    #[must_use]
+    pub fn text(prompt: impl Into<String>) -> Self {
+        Self::Text {
+            prompt: prompt.into(),
+        }
     }
 
     /// Whether any part of this domain depends on an announced target.
@@ -204,6 +332,7 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.uses_target()
@@ -212,16 +341,44 @@ impl PromptDomain {
                     || max_total_power
                         .as_deref()
                         .is_some_and(ValueExpr::uses_target)
+                    || min_total_power
+                        .as_deref()
+                        .is_some_and(ValueExpr::uses_target)
             }
             Self::Players { selector, .. } => selector.uses_target(),
             Self::Number { min, max } => min.uses_target() || max.uses_target(),
             Self::Partition { query, .. } => query.uses_target(),
-            Self::ManaPayment { extra_generic, .. } => extra_generic.uses_target(),
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                scaled_mana,
+                ..
+            } => {
+                extra_generic.uses_target()
+                    || snow_required.as_deref().is_some_and(ValueExpr::uses_target)
+                    || scaled_mana
+                        .as_ref()
+                        .is_some_and(|(_, count)| count.uses_target())
+            }
+            Self::SnowManaPayment { amount, .. } => amount.uses_target(),
+            Self::CounterKindOn { query } => query.uses_target(),
+            Self::AttackedDefenders {
+                attacker_controller,
+            } => attacker_controller.uses_target(),
             Self::Options { .. }
             | Self::Color { .. }
             | Self::CardType { .. }
             | Self::Subtype { .. }
-            | Self::CardName { .. } => false,
+            | Self::CardName { .. }
+            | Self::Artist
+            | Self::ArtistExcluding(_)
+            | Self::Letter { .. }
+            | Self::PrintedCounterKind
+            | Self::Text { .. }
+            | Self::RandomOption { .. } => false,
+            Self::YesNo { against, .. } => {
+                against.as_ref().is_some_and(PlayerSelector::uses_target)
+            }
         }
     }
 
@@ -235,6 +392,7 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.validate_vocabulary(vocabulary)?;
@@ -243,6 +401,11 @@ impl PromptDomain {
                 max.validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 if let Some(limit) = max_total_power {
+                    limit
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some(limit) = min_total_power {
                     limit
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -277,8 +440,27 @@ impl PromptDomain {
                 }
                 query.validate_vocabulary(vocabulary)?;
             }
-            Self::ManaPayment { extra_generic, .. } => {
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                scaled_mana,
+                ..
+            } => {
                 extra_generic
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(snow) = snow_required {
+                    snow.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some((_, count)) = scaled_mana {
+                    count
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+            }
+            Self::SnowManaPayment { amount, .. } => {
+                amount
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
             }
@@ -292,7 +474,28 @@ impl PromptDomain {
                     return Err(DefinitionError::EmptyCreatureTypeDomain);
                 }
             }
-            Self::Color { .. } | Self::CardType { .. } | Self::CardName { .. } => {}
+            Self::Color { .. }
+            | Self::CardType { .. }
+            | Self::CardName { .. }
+            | Self::Artist
+            | Self::ArtistExcluding(_)
+            | Self::Letter { .. }
+            | Self::PrintedCounterKind
+            | Self::YesNo { .. }
+            | Self::Text { .. } => {}
+            Self::RandomOption { labels } => {
+                if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+            }
+            Self::CounterKindOn { query } => {
+                query.validate_vocabulary(vocabulary)?;
+            }
+            Self::AttackedDefenders {
+                attacker_controller,
+            } => {
+                attacker_controller.validate_vocabulary(vocabulary)?;
+            }
         }
         Ok(())
     }
@@ -374,6 +577,9 @@ impl PromptChoiceSpec {
                 min: 1,
                 max: 1,
                 allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
             },
             category: ChoiceCategory::Modal,
             bind_to: BindingId(0),
@@ -399,6 +605,34 @@ impl PromptChoiceSpec {
             domain: PromptDomain::ManaPayment {
                 fixed,
                 extra_generic: Box::new(extra_generic),
+                snow_required: None,
+                paid_destination,
+                declined_destination,
+                from_object: None,
+                scaled_mana: None,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: BindingId(0),
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        }
+    }
+
+    /// Construct a snow mana payment step attempting to debit `amount` snow mana from `payer`,
+    /// jumping to `paid_destination` on success or `declined_destination` if insufficient snow mana.
+    #[must_use]
+    pub fn pay_snow_mana(
+        payer: crate::program::ResolvingPlayer,
+        amount: ValueExpr,
+        paid_destination: usize,
+        declined_destination: usize,
+    ) -> Self {
+        Self {
+            chooser: PlayerSelector::Resolving(payer),
+            domain: PromptDomain::SnowManaPayment {
+                amount: Box::new(amount),
                 paid_destination,
                 declined_destination,
             },
@@ -408,6 +642,33 @@ impl PromptChoiceSpec {
             tag_partition: None,
             auto_resolve_trivial: false,
             option_branches: Vec::new(),
+        }
+    }
+
+    /// Require `snow` mana from snow sources (`{S}`, CR 107.4h) as part of this mana payment prompt.
+    #[must_use]
+    pub fn with_snow_required(mut self, snow: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { snow_required, .. } = &mut self.domain {
+            *snow_required = Some(Box::new(snow));
+        }
+        self
+    }
+
+    /// Add `unit * max(0, count)` (including colored mana symbols) to this mana payment prompt.
+    #[must_use]
+    pub fn with_scaled_mana(mut self, unit: crate::mana::ManaCost, count: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { scaled_mana, .. } = &mut self.domain {
+            *scaled_mana = Some((unit, Box::new(count)));
+        }
+        self
+    }
+
+    /// Inspect the optional snow-mana requirement on a `PromptDomain::ManaPayment` spec.
+    #[must_use]
+    pub fn mana_payment_snow_required(&self) -> Option<&ValueExpr> {
+        match &self.domain {
+            PromptDomain::ManaPayment { snow_required, .. } => snow_required.as_deref(),
+            _ => None,
         }
     }
 
@@ -431,6 +692,7 @@ impl PromptChoiceSpec {
             extra_generic,
             paid_destination,
             declined_destination,
+            ..
         } = &self.domain
         else {
             return None;
@@ -525,6 +787,9 @@ impl PromptChoiceSpec {
                 filter,
             ),
             SourceZoneFilter::CommandZone => ObjectQuery::zone(QueryZone::Command, filter),
+            SourceZoneFilter::OutsideTheGame => {
+                ObjectQuery::zone(QueryZone::OutsideTheGame(Box::new(actor)), filter)
+            }
         }
     }
 
@@ -547,6 +812,7 @@ impl PromptChoiceSpec {
                 max: Box::new(max),
                 constraint: distinct_powers.then_some(SelectionConstraint::DistinctPowers),
                 max_total_power: max_total_power.map(Box::new),
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -693,10 +959,21 @@ pub enum ResolvedPromptDomain {
     CardName {
         nonland_only: bool,
     },
+    Artist,
+    ArtistExcluding(String),
     Partition {
         candidates: Vec<ObjectId>,
         pile_count: u8,
         min_per_pile: u8,
+    },
+    /// Divide `total` units (e.g. damage or counters) as chooser chooses among any number of `candidates`.
+    Distribute {
+        candidates: Vec<ObjectId>,
+        total: u16,
+    },
+    /// Freeform non-empty text input prompt.
+    Text {
+        prompt: String,
     },
 }
 
@@ -732,7 +1009,10 @@ pub enum PromptChoiceReply {
     BasicLandType(LandType),
     PlaneswalkerType(PlaneswalkerSubtype),
     CardName(String),
+    Artist(String),
     Partition(Vec<Vec<ObjectId>>),
+    Distribution(std::collections::BTreeMap<ObjectId, u16>),
+    Text(String),
 }
 
 /// Immutable history record appended whenever a [`PromptChoiceSpec`] resolves.
@@ -756,7 +1036,15 @@ pub fn validate_prompt_reply(
     frame: &PromptChoiceFrame,
     reply: &PromptChoiceReply,
 ) -> Result<(), EffectError> {
-    match (&frame.domain, reply) {
+    validate_prompt_domain_reply(&frame.domain, reply)
+}
+
+/// Validate a [`PromptChoiceReply`] directly against a [`ResolvedPromptDomain`].
+pub fn validate_prompt_domain_reply(
+    domain: &ResolvedPromptDomain,
+    reply: &PromptChoiceReply,
+) -> Result<(), EffectError> {
+    match (domain, reply) {
         (
             ResolvedPromptDomain::Objects {
                 candidates,
@@ -872,6 +1160,19 @@ pub fn validate_prompt_reply(
             }
             Ok(())
         }
+        (ResolvedPromptDomain::Artist, PromptChoiceReply::Artist(artist)) => {
+            if artist.trim().is_empty() {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            Ok(())
+        }
+        (ResolvedPromptDomain::ArtistExcluding(excluded), PromptChoiceReply::Artist(artist)) => {
+            let trimmed = artist.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(excluded.trim()) {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            Ok(())
+        }
         (
             ResolvedPromptDomain::Partition {
                 candidates,
@@ -900,6 +1201,29 @@ pub fn validate_prompt_reply(
             }
             if assigned.len() != expected.len() {
                 return Err(EffectError::InvalidSelectionCount);
+            }
+            Ok(())
+        }
+        (
+            ResolvedPromptDomain::Distribute { candidates, total },
+            PromptChoiceReply::Distribution(dist),
+        ) => {
+            let allowed: BTreeSet<ObjectId> = candidates.iter().copied().collect();
+            let mut sum: u32 = 0;
+            for (&id, &share) in dist {
+                if !allowed.contains(&id) {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+                sum = sum.saturating_add(u32::from(share));
+            }
+            if sum != u32::from(*total) {
+                return Err(EffectError::InvalidSelectionCount);
+            }
+            Ok(())
+        }
+        (ResolvedPromptDomain::Text { .. }, PromptChoiceReply::Text(text)) => {
+            if text.trim().is_empty() {
+                return Err(EffectError::SelectionOutsideDomain);
             }
             Ok(())
         }

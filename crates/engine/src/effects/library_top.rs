@@ -285,6 +285,14 @@ impl LibraryTopFrame {
     pub fn domain_top_first(&self) -> &[ObjectId] {
         &self.domain_top_first
     }
+    /// True when this frame is a genuine library search (not a top-N look) of `actor`'s own library.
+    #[must_use]
+    pub fn is_own_library_search(&self, actor: SeatId) -> bool {
+        self.kind == LibraryChoiceKind::Search
+            && !self.look_top
+            && self.chooser == actor
+            && self.search_exile_owner.unwrap_or(self.chooser) == actor
+    }
 }
 /// Both Scry vectors are top-to-bottom; Surveil's graveyard vector selects only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -501,7 +509,7 @@ impl EffectWindow {
             | Instruction::SideDeckOp(_)
             | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }
@@ -908,7 +916,10 @@ impl EffectWindow {
         mut amount: RulesInteger,
     ) -> Result<RulesInteger, EffectError> {
         if !amount.is_positive()
-            || !matches!(kind, LibraryActionKind::Scry | LibraryActionKind::Mill)
+            || !matches!(
+                kind,
+                LibraryActionKind::Scry | LibraryActionKind::Surveil | LibraryActionKind::Mill
+            )
         {
             return Ok(amount);
         }
@@ -935,6 +946,10 @@ impl EffectWindow {
                     crate::characteristics::ReplaceableEvent::Scry { player: rel },
                 )
                 | (
+                    LibraryActionKind::Surveil,
+                    crate::characteristics::ReplaceableEvent::Surveil { player: rel },
+                )
+                | (
                     LibraryActionKind::Mill,
                     crate::characteristics::ReplaceableEvent::Mill { player: rel },
                 ) => Some(rel),
@@ -942,13 +957,20 @@ impl EffectWindow {
             };
             if let Some(rel) = rel_opt {
                 let applies = match rel {
+                    crate::program::AffectedPlayers::BoundSlot(_) => false,
                     crate::program::AffectedPlayers::One(
                         crate::program::ResolvingPlayer::Controller,
                     ) => player == ctrl,
                     crate::program::AffectedPlayers::EachOpponent
                     | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::YourTeam => {
+                        crate::variants::are_teammates(&self.seat_teams, ctrl, player)
+                    }
+                    crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
                     crate::program::AffectedPlayers::EachPlayer
-                    | crate::program::AffectedPlayers::One(_) => true,
+                    | crate::program::AffectedPlayers::One(_)
+                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                 };
                 if applies {
                     match action {
@@ -969,6 +991,37 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::Skip => {
                             *skip = true;
                         }
+                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
+                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
+                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
+                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
+                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
+                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {
@@ -1349,7 +1402,15 @@ impl EffectWindow {
                     LibraryActionKind::Mill => ZoneReason::Mill {
                         player: work.player,
                     },
-                    LibraryActionKind::Scry => return Ok(values),
+                    LibraryActionKind::Scry => {
+                        for _ in bottom_top_first {
+                            values.push(RulesOccurrence::KeywordActionPerformed {
+                                player: work.player,
+                                action: crate::program::PlayerTriggerAction::ScryToBottom,
+                            });
+                        }
+                        return Ok(values);
+                    }
                 };
                 for row in &batch.logical {
                     values.push(zone_occurrence_at(

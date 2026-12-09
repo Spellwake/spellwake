@@ -38,6 +38,10 @@ impl StackEntryId {
     pub(crate) const fn entry_replacement_creator() -> Self {
         Self(0)
     }
+
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
 }
 
 /// Minimal source evidence only, not a complete ability program or last-known state.
@@ -94,6 +98,9 @@ pub struct StackEntry {
     pub(crate) granted_replicate: BTreeMap<crate::characteristics::EffectInstanceKey, usize>,
     sunburst_colors: u8,
     pub(crate) cast_summary: crate::mana::CastManaSummary,
+    triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
+    pub(crate) cannot_be_copied: bool,
+    pub(crate) entry_chosen_permanent: Option<ObjectId>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -106,10 +113,13 @@ pub(crate) enum ExileCast {
     JumpStart,
     Aftermath,
     IfGraveyard,
+    BeamMeUp,
 }
 impl ExileCast {
     fn destination(self, proposed: ObjectDestination) -> ObjectDestination {
-        if self != Self::IfGraveyard || proposed == ObjectDestination::Graveyard {
+        if !matches!(self, Self::IfGraveyard | Self::BeamMeUp)
+            || proposed == ObjectDestination::Graveyard
+        {
             ObjectDestination::Exile
         } else {
             proposed
@@ -120,6 +130,10 @@ impl StackEntry {
     /// Original stack entry for an ability copy. The copy retains the ability’s source.
     pub fn ability_copy_of(&self) -> Option<StackEntryId> {
         self.ability_copy_of
+    }
+    /// Triggered ability definition that created this stack entry, when applicable.
+    pub(crate) fn triggered_ability_id(&self) -> Option<crate::program::TriggeredAbilityId> {
+        self.triggered_ability_id
     }
     /// Chosen X is shared by every X symbol on this spell and its copies.
     pub fn chosen_x(&self) -> Option<&RulesInteger> {
@@ -188,7 +202,14 @@ impl StackEntry {
     }
     /// True only on the physical spell cast using jump-start.
     pub fn exiles_if_put_into_graveyard(&self) -> bool {
-        self.exile_cast == Some(ExileCast::IfGraveyard)
+        matches!(
+            self.exile_cast,
+            Some(ExileCast::IfGraveyard | ExileCast::BeamMeUp)
+        )
+    }
+    /// True only on the physical spell cast using a granted beam me up ability.
+    pub fn cast_with_beam_me_up(&self) -> bool {
+        self.exile_cast == Some(ExileCast::BeamMeUp)
     }
     pub fn cast_with_jump_start(&self) -> bool {
         self.exile_cast == Some(ExileCast::JumpStart)
@@ -293,6 +314,7 @@ pub struct StackWindow {
     active: SeatId,
     cards: GameObjects,
     stack: Vec<StackEntry>,
+    max_distinct_stack_sources_this_turn: u32,
     copies: BTreeMap<StackEntryId, SpellCopyObject>,
     status: Status,
 }
@@ -305,6 +327,7 @@ pub(crate) struct DrawBatch<'a> {
     revision: u64,
     cards: GameObjects,
     player: SeatId,
+    library_owner: SeatId,
     remaining: RulesInteger,
     journal: DrawJournal,
 }
@@ -331,10 +354,49 @@ impl<'a> DrawBatch<'a> {
     }
     /// Consuming the local batch ensures an error cannot leave a finishable
     /// tentative prefix. Nothing is published outside the enclosing transaction.
-    pub(crate) fn next_draw(mut self) -> Result<DrawBatchProgress<'a>, StackWindowError> {
+    #[cfg(test)]
+    pub(crate) fn next_draw(self) -> Result<DrawBatchProgress<'a>, StackWindowError> {
+        self.next_draw_with_bottom(false)
+    }
+
+    /// Draw the next card in the batch, from the bottom of the library when `from_bottom` is true.
+    pub(crate) fn next_draw_specific(
+        mut self,
+        target: ObjectId,
+    ) -> Result<DrawBatchProgress<'a>, StackWindowError> {
         if self.remaining > 0.into() {
             let before = self.cards().clone();
-            if let Some(movement) = self.cards.draw_card_in_place(self.player)? {
+            let drawn = self.cards.draw_specific_card_from_library_in_place(
+                self.player,
+                self.library_owner,
+                target,
+            )?;
+            if let Some(movement) = drawn {
+                self.journal.record_draw(self.player, &movement);
+                self.remaining = self.remaining.minus(&1.into());
+                return Ok(DrawBatchProgress::Drawn {
+                    before,
+                    next: self,
+                    movement,
+                });
+            }
+        }
+        self.next_draw_with_bottom(false)
+    }
+    pub(crate) fn next_draw_with_bottom(
+        mut self,
+        from_bottom: bool,
+    ) -> Result<DrawBatchProgress<'a>, StackWindowError> {
+        if self.remaining > 0.into() {
+            let before = self.cards().clone();
+            let drawn = if from_bottom {
+                self.cards
+                    .draw_card_from_bottom_of_library_in_place(self.player, self.library_owner)?
+            } else {
+                self.cards
+                    .draw_card_from_library_in_place(self.player, self.library_owner)?
+            };
+            if let Some(movement) = drawn {
                 self.journal.record_draw(self.player, &movement);
                 self.remaining = self.remaining.minus(&1.into());
                 return Ok(DrawBatchProgress::Drawn {
@@ -534,6 +596,7 @@ impl StackWindow {
             active,
             cards,
             stack: Vec::new(),
+            max_distinct_stack_sources_this_turn: 0,
             copies: BTreeMap::new(),
             status: Status::Priority(round),
         })
@@ -576,6 +639,30 @@ impl StackWindow {
     /// Fixed turn order, including departed seats, for rotation and result provenance.
     pub fn original_participants(&self) -> &[SeatId] {
         &self.original_order
+    }
+    /// Reverse the game's turn order (CR 800.4 / Aeon Engine), flipping both active and
+    /// original seating orders so subsequent turns, priority rounds, and APNAP checks proceed
+    /// in the opposite direction.
+    pub(crate) fn reverse_turn_order(&mut self) {
+        self.order.reverse();
+        self.original_order.reverse();
+    }
+    /// Return the active participant immediately to the left (`left == true`, next in turn order)
+    /// or right (`left == false`, previous in turn order) of `seat`, or `None` if fewer than 2
+    /// active participants remain or `seat` is not active.
+    #[must_use]
+    pub fn seating_neighbor(&self, seat: SeatId, left: bool) -> Option<SeatId> {
+        let seats = &self.order;
+        if seats.len() < 2 {
+            return None;
+        }
+        let at = seats.iter().position(|&s| s == seat)?;
+        let next = if left {
+            (at + 1) % seats.len()
+        } else {
+            (at + seats.len() - 1) % seats.len()
+        };
+        Some(seats[next])
     }
     pub(crate) fn original_turn_order_from(
         &self,
@@ -701,23 +788,101 @@ impl StackWindow {
         Ok(self.cards.phase_out(objects, attachments)?)
     }
 
+    pub(crate) fn phase_in(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<Vec<ObjectId>, StackWindowError> {
+        Ok(self.cards.phase_in(objects)?)
+    }
+
     pub(crate) fn phase_at_untap(
         &mut self,
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
+        locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, TargetRef>,
+        allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), StackWindowError> {
-        Ok(self
-            .cards
-            .phase_at_untap(self.active, roots, skipped_turns, attachments)?)
+        Ok(self.cards.phase_at_untap(
+            self.active,
+            roots,
+            skipped_turns,
+            locked,
+            attachments,
+            allow_phase_in,
+        )?)
     }
 
     pub fn cards(&self) -> &GameObjects {
         &self.cards
     }
+    /// Conjure a newly registered real card (`ObjectOrigin::Card`) into `destination`.
+    pub(crate) fn conjure_card(
+        &mut self,
+        card: crate::object_identity::CardId,
+        owner: SeatId,
+        destination: ObjectDestination,
+        daybound: bool,
+    ) -> Result<GameObject, StackWindowError> {
+        let mut change = self
+            .cards
+            .seed_card(self.cards.revision(), card, owner, destination)?;
+        if daybound {
+            change.next.daybound_cards.insert(card);
+        }
+        self.cards = change.next;
+        Ok(change.after)
+    }
     /// Canonical internal entries, bottom-to-top. Not a seat-safe projection.
     pub fn entries(&self) -> &[StackEntry] {
         &self.stack
+    }
+
+    /// Peak count of spells and abilities from distinct sources simultaneously on the stack this turn.
+    #[must_use]
+    pub fn max_distinct_stack_sources_this_turn(&self) -> u32 {
+        self.max_distinct_stack_sources_this_turn
+    }
+
+    /// Reset the turn-scoped simultaneous distinct stack source peak counter at turn start.
+    pub(crate) fn reset_turn_stack_peak(&mut self) {
+        self.max_distinct_stack_sources_this_turn = self.distinct_stack_source_count();
+    }
+
+    fn distinct_stack_source_count(&self) -> u32 {
+        #[derive(PartialEq, Eq, PartialOrd, Ord)]
+        enum StackSourceKey {
+            Object(ObjectId),
+            Emblem(crate::emblem::EmblemId),
+            SpellCopy(StackEntryId),
+            DelayedCopy(StackEntryId),
+            Speed,
+            Monarch,
+        }
+        let mut seen = BTreeSet::new();
+        for entry in &self.stack {
+            let key = match entry.kind() {
+                StackKind::CardSpell(id) => StackSourceKey::Object(*id),
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    StackSourceKey::Object(source.id())
+                }
+                StackKind::Emblem { emblem } => StackSourceKey::Emblem(*emblem),
+                StackKind::SpellCopy { .. } => StackSourceKey::SpellCopy(entry.id()),
+                StackKind::DelayedCopy { original } => StackSourceKey::DelayedCopy(*original),
+                StackKind::Speed => StackSourceKey::Speed,
+                StackKind::Monarch => StackSourceKey::Monarch,
+            };
+            seen.insert(key);
+        }
+        u32::try_from(seen.len()).unwrap_or(u32::MAX)
+    }
+
+    fn push_stack_entry(&mut self, entry: StackEntry) {
+        self.stack.push(entry);
+        let distinct = self.distinct_stack_source_count();
+        if distinct > self.max_distinct_stack_sources_this_turn {
+            self.max_distinct_stack_sources_this_turn = distinct;
+        }
     }
     /// Canonical non-card copy objects, including exited copies pending SBA.
     pub fn spell_copies(&self) -> &BTreeMap<StackEntryId, SpellCopyObject> {
@@ -765,6 +930,7 @@ impl StackWindow {
             active: self.active,
             cards,
             stack: self.stack.clone(),
+            max_distinct_stack_sources_this_turn: self.max_distinct_stack_sources_this_turn,
             copies: self.copies.clone(),
             status: self.status.clone(),
         }
@@ -840,7 +1006,8 @@ impl StackWindow {
     /// Trusted actual turn-start continuation, independent from the untap action.
     pub(crate) fn record_turn_start(&self, expected: u64) -> Result<Self, StackWindowError> {
         let revision = self.next_revision(expected)?;
-        if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork) {
+        if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork | Status::Priority(_))
+        {
             return Err(StackWindowError::NotInTurnWork);
         }
         if !self.order.contains(&self.active) {
@@ -898,6 +1065,29 @@ impl StackWindow {
     ) -> Result<(Self, EntropyTape, ShuffleRecord), StackWindowError> {
         if !matches!(self.status, Status::Resolving { .. }) {
             return Err(StackWindowError::NotResolving);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let shuffled = self
+            .cards
+            .shuffle_library(self.cards.revision(), player, entropy)?;
+        Ok((
+            Self {
+                revision,
+                cards: shuffled.next,
+                ..self.clone()
+            },
+            shuffled.entropy,
+            shuffled.record,
+        ))
+    }
+    /// Shuffle `player`'s library immediately after a spell finishes resolving (e.g. CR 720.3d Omen).
+    pub(crate) fn post_resolution_shuffle(
+        &self,
+        player: SeatId,
+        entropy: &EntropyTape,
+    ) -> Result<(Self, EntropyTape, ShuffleRecord), StackWindowError> {
+        if !self.order.contains(&player) {
+            return Err(StackWindowError::UnknownPlayer);
         }
         let revision = self.next_revision(self.revision)?;
         let shuffled = self
@@ -1036,6 +1226,40 @@ impl StackWindow {
         next.revision = revision;
         Ok((next, movements))
     }
+
+    pub(crate) fn opening_exile_with_movements(
+        &self,
+        expected: u64,
+        player: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<(Self, Vec<crate::object_identity::ObjectMovement>), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if self.phase() != WindowPhase::Opening {
+            return Err(StackWindowError::NotInTurnWork);
+        }
+        if !self.order.contains(&player) {
+            return Err(StackWindowError::UnknownPlayer);
+        }
+        let mut next = self.clone();
+        let mut movements = Vec::with_capacity(objects.len());
+        for &object in objects {
+            if next.cards.get(object).map(GameObject::zone) != Some(ObjectZone::Hand(player)) {
+                return Err(StackWindowError::InvalidCheckMove);
+            }
+            let moved = next
+                .cards
+                .apply_zone_move(next.cards.revision(), object, ObjectDestination::Exile)?
+                .require_moved()?;
+            let before = moved.before.ok_or(StackWindowError::InvalidCheckMove)?;
+            movements.push(crate::object_identity::ObjectMovement {
+                before,
+                after: moved.after,
+            });
+            next.cards = moved.next;
+        }
+        next.revision = revision;
+        Ok((next, movements))
+    }
     /// Receipt-dropping primitive adapter; executor publication retains status pairs.
     #[cfg(test)]
     pub(crate) fn untap_active(&self, expected: u64) -> Result<Self, StackWindowError> {
@@ -1075,12 +1299,33 @@ impl StackWindow {
         actor: SeatId,
         objects: &[ObjectId],
     ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
+        self.record_declaration_taps_inner(expected, actor, objects, true)
+    }
+
+    /// Tap untapped permanents controlled by `actor` to pay a combat declaration cost
+    /// (attackers for the active player, or blockers for a defending player per CR 508.1i/509.1d).
+    pub(crate) fn record_combat_cost_taps(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
+        self.record_declaration_taps_inner(expected, actor, objects, false)
+    }
+
+    fn record_declaration_taps_inner(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        objects: &[ObjectId],
+        require_active: bool,
+    ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
         let revision = self.next_revision(expected)?;
         if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork) {
             return Err(StackWindowError::NotInTurnWork);
         }
         self.validate_player(actor)?;
-        if actor != self.active {
+        if require_active && actor != self.active {
             return Err(StackWindowError::WrongController);
         }
         for &object in objects {
@@ -1146,10 +1391,21 @@ impl StackWindow {
     /// Reserve the outer revision once, retaining the existing work/player/count
     /// checks even when no physical card will move. Every advance uses the actual
     /// one-card registry primitive, with no intermediate priority or check work.
+    #[cfg(test)]
     pub(crate) fn begin_draw_batch(
         &self,
         expected: u64,
         player: SeatId,
+        amount: RulesInteger,
+    ) -> Result<DrawBatch<'_>, StackWindowError> {
+        self.begin_draw_batch_from_library(expected, player, player, amount)
+    }
+    /// Begin a draw batch where `player` draws `amount` cards from `library_owner`'s library.
+    pub(crate) fn begin_draw_batch_from_library(
+        &self,
+        expected: u64,
+        player: SeatId,
+        library_owner: SeatId,
         amount: RulesInteger,
     ) -> Result<DrawBatch<'_>, StackWindowError> {
         let revision = self.validate_draw(expected, player, &amount)?;
@@ -1158,6 +1414,7 @@ impl StackWindow {
             revision,
             cards: self.cards.clone(),
             player,
+            library_owner,
             remaining: amount,
             journal: DrawJournal::default(),
         })
@@ -1255,6 +1512,9 @@ impl StackWindow {
             granted_replicate: BTreeMap::new(),
             sunburst_colors: 0,
             cast_summary: crate::mana::CastManaSummary::default(),
+            triggered_ability_id: None,
+            cannot_be_copied: false,
+            entry_chosen_permanent: None,
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -1262,6 +1522,20 @@ impl StackWindow {
         };
         self.next_entry = next;
         Ok(entry)
+    }
+
+    /// Mark an existing stack entry as unable to be copied (CR 707.10).
+    pub(crate) fn mark_entry_cannot_be_copied(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cannot_be_copied = true;
+        }
+    }
+
+    /// Snapshot the permanent chosen as the source entered the battlefield (CR 607.2d / 400.7).
+    pub(crate) fn record_entry_chosen_permanent(&mut self, id: StackEntryId, chosen: ObjectId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.entry_chosen_permanent = Some(chosen);
+        }
     }
     /// Trusted continuation only after the caller actually settles checks/triggers.
     pub fn finish_checks(&self, expected: u64) -> Result<Self, StackWindowError> {
@@ -1277,24 +1551,42 @@ impl StackWindow {
         let round = round.finish_checks(round.revision())?;
         Ok(Self {
             revision,
-            status: self.status_after_passes(round),
+            status: self.status_after_passes(round, false),
             ..self.clone()
         })
     }
+    pub(crate) fn set_persistent_token_owners(&mut self, owners: BTreeSet<SeatId>) {
+        self.cards.persistent_token_owners = owners;
+    }
+
     pub fn pass(&self, expected: u64, player: SeatId) -> Result<Self, StackWindowError> {
+        self.pass_with_order(expected, player, false)
+    }
+
+    pub(crate) fn pass_with_order(
+        &self,
+        expected: u64,
+        player: SeatId,
+        fifo: bool,
+    ) -> Result<Self, StackWindowError> {
         let revision = self.next_revision(expected)?;
         let round = self.priority()?;
         let round = round.pass(round.revision(), player)?;
         Ok(Self {
             revision,
-            status: self.status_after_passes(round),
+            status: self.status_after_passes(round, fifo),
             ..self.clone()
         })
     }
 
-    fn status_after_passes(&self, round: PriorityRound) -> Status {
+    fn status_after_passes(&self, round: PriorityRound, fifo: bool) -> Status {
         if round.phase() == PriorityPhase::AllPassed {
-            match self.stack.last() {
+            let next_entry = if fifo {
+                self.stack.first()
+            } else {
+                self.stack.last()
+            };
+            match next_entry {
                 Some(entry) if !entry.targets.targets().is_empty() => {
                     Status::CheckingTargets(entry.clone())
                 }
@@ -1320,6 +1612,26 @@ impl StackWindow {
         let round = self.priority()?;
         let round = round.record_action(round.revision(), actor)?;
         let changed = self.source_cost_change(actor, source, SourceCost::Tap, false)?;
+        Ok(Self {
+            revision,
+            cards: changed.next,
+            status: Status::Priority(round),
+            ..self.clone()
+        })
+    }
+    /// Reserve a priority mana tap action on a permanent controlled by `source_controller`
+    /// when `actor` has permission to tap it for mana (e.g. Piracy).
+    pub(crate) fn record_external_tap_action(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        source_controller: SeatId,
+        source: ObjectId,
+    ) -> Result<Self, StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let round = self.priority()?;
+        let round = round.record_action(round.revision(), actor)?;
+        let changed = self.source_cost_change(source_controller, source, SourceCost::Tap, false)?;
         Ok(Self {
             revision,
             cards: changed.next,
@@ -1488,6 +1800,77 @@ impl StackWindow {
             },
         ))
     }
+    /// Move a card from the actor's hand to `destination` (typically graveyard, or a CR 614
+    /// replacement destination such as exile) as a special action while retaining priority (CR 116.2; Circling Vultures).
+    pub(crate) fn discard_hand_special_action(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        destination: ObjectDestination,
+    ) -> Result<(Self, ObjectMovement), StackWindowError> {
+        let current = self.priority()?;
+        let round = current.record_action(current.revision(), actor)?;
+        let revision = self.next_revision(self.revision)?;
+        let before = self
+            .cards
+            .get(source)
+            .filter(|c| c.zone() == ObjectZone::Hand(actor) && c.card_id().is_some())
+            .ok_or(StackWindowError::NotOwnHand)?
+            .clone();
+        let moved = self
+            .cards
+            .apply_zone_move(self.cards.revision(), source, destination)?
+            .require_moved()?;
+        let next = Self {
+            cards: moved.next,
+            revision,
+            status: Status::Priority(round),
+            ..self.clone()
+        };
+        Ok((
+            next,
+            ObjectMovement {
+                before,
+                after: moved.after,
+            },
+        ))
+    }
+
+    pub(crate) fn exile_library_top_special_action(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+    ) -> Result<(Self, ObjectMovement), StackWindowError> {
+        let current = self.priority()?;
+        let round = current.record_action(current.revision(), actor)?;
+        let revision = self.next_revision(self.revision)?;
+        if self.cards.library(actor).first() != Some(&source) {
+            return Err(StackWindowError::NotOwnHand);
+        }
+        let before = self
+            .cards
+            .get(source)
+            .filter(|c| c.zone() == ObjectZone::Library(actor) && c.card_id().is_some())
+            .ok_or(StackWindowError::NotOwnHand)?
+            .clone();
+        let moved = self
+            .cards
+            .apply_zone_move(self.cards.revision(), source, ObjectDestination::Exile)?
+            .require_moved()?;
+        let next = Self {
+            cards: moved.next,
+            revision,
+            status: Status::Priority(round),
+            ..self.clone()
+        };
+        Ok((
+            next,
+            ObjectMovement {
+                before,
+                after: moved.after,
+            },
+        ))
+    }
     /// Trusted ordinary land special action after program, timing and allowance
     /// validation by the enclosing owners. No stack identity is allocated.
     #[cfg(test)]
@@ -1523,8 +1906,18 @@ impl StackWindow {
         if before.zone() != ObjectZone::Hand(actor)
             && !(permitted_outside_hand
                 && (before.zone() == ObjectZone::Exile
-                    || before.zone() == ObjectZone::Library(actor)
-                        && self.cards.library(actor).first() == Some(&land)))
+                    || matches!(
+                        before.zone(),
+                        ObjectZone::Hand(_)
+                            | ObjectZone::Graveyard(_)
+                            | ObjectZone::Ante
+                            | ObjectZone::OutsideTheGame(_)
+                    )
+                    || matches!(
+                        before.zone(),
+                        ObjectZone::Library(owner)
+                            if self.cards.library(owner).first() == Some(&land)
+                    )))
         {
             return Err(StackWindowError::NotOwnHand);
         }
@@ -1555,6 +1948,42 @@ impl StackWindow {
                 revision,
                 cards,
                 status: Status::Priority(round),
+                ..self.clone()
+            },
+            record,
+        ))
+    }
+
+    /// Play a land as part of a resolving spell or ability's `ImmediateCast` instruction
+    /// (CR 305.1 / CR 608.2g, e.g. Brilliant Ultimatum). Preserves the active resolving status.
+    pub(crate) fn record_land_play_during_resolution(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        land: ObjectId,
+        destination: ObjectDestination,
+    ) -> Result<(Self, crate::actions::LandPlayRecord), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let before = self
+            .cards
+            .get(land)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if before.card_id().is_none() {
+            return Err(ObjectIdentityError::NotCard.into());
+        }
+        let changed = self
+            .cards
+            .apply_zone_move(self.cards.revision(), land, destination)?
+            .require_moved()?;
+        let record = crate::actions::LandPlayRecord {
+            player: actor,
+            before: before.clone(),
+            after: changed.after,
+        };
+        Ok((
+            Self {
+                revision,
+                cards: changed.next,
                 ..self.clone()
             },
             record,
@@ -1950,6 +2379,8 @@ impl StackWindow {
                     ObjectDestination::Hand
                         | ObjectDestination::Graveyard
                         | ObjectDestination::Exile
+                        | ObjectDestination::LibraryTop
+                        | ObjectDestination::LibraryBottom
                 )
                 || !match action {
                     crate::program::ZoneActionKind::MillCost => {
@@ -1966,6 +2397,11 @@ impl StackWindow {
                     }
                     crate::program::ZoneActionKind::SacrificeCost => {
                         object.zone() == ObjectZone::Battlefield
+                            && object.controller() == Some(actor)
+                    }
+                    crate::program::ZoneActionKind::ReturnToHand => {
+                        *destination == ObjectDestination::Hand
+                            && object.zone() == ObjectZone::Battlefield
                             && object.controller() == Some(actor)
                     }
                     _ => false,
@@ -2018,7 +2454,9 @@ impl StackWindow {
             let round = self.priority()?;
             Some(round.record_action(round.revision(), actor)?)
         };
-        if self.cards.get(card).is_some_and(GameObject::is_token) {
+        if self.cards.get(card).is_some_and(|o| {
+            o.is_token() && !self.cards.persistent_token_owners.contains(&o.owner())
+        }) {
             return Err(ObjectIdentityError::NotCard.into());
         }
         let moved = self
@@ -2054,13 +2492,103 @@ impl StackWindow {
             .is_some_and(|c| c.zone() == ObjectZone::Exile);
         entry.cast_summary.cast_from_outside_hand = entry.cast_from_hand != Some(actor);
 
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.cards = moved.next;
         if let Some(round) = round {
             next.status = Status::Priority(round);
         }
         next.revision = revision;
         Ok(next)
+    }
+
+    /// Put an exiled card directly onto the stack as a copy of its original spell WITHOUT
+    /// casting it (e.g. Ertai's Meddling after its last delay counter is removed), preserving
+    /// all CR 707.10 copyable spell choices from `original_entry`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn put_exiled_card_on_stack_as_copy(
+        &self,
+        expected: u64,
+        controller: SeatId,
+        exiled_card: ObjectId,
+        resolving: StackEntryId,
+        original_entry: &StackEntry,
+        split_half: Option<crate::program::SplitHalf>,
+        siege_back: bool,
+        prototype: bool,
+        adventure: bool,
+    ) -> Result<(Self, StackEntryId, ObjectMovement), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if self.resolving().map(StackEntry::id) != Some(resolving) {
+            return Err(StackWindowError::WrongResolution);
+        }
+        let Some(before_obj) = self.cards.get(exiled_card) else {
+            return Err(ObjectIdentityError::NotCard.into());
+        };
+        if before_obj.is_token() || before_obj.zone() != ObjectZone::Exile {
+            return Err(ObjectIdentityError::NotCard.into());
+        }
+        let moved = self
+            .cards
+            .apply_zone_move(
+                self.cards.revision(),
+                exiled_card,
+                ObjectDestination::Stack { controller },
+            )?
+            .require_moved()?;
+        let after_id = moved.after.id();
+        let movement = ObjectMovement {
+            before: before_obj.clone(),
+            after: moved.after,
+        };
+        let mut next = self.clone();
+        let mut entry = next.allocate(controller, StackKind::CardSpell(after_id))?;
+        // Explicitly NOT cast: caster stays None so "when you cast" triggers do not fire.
+        entry.caster = None;
+        entry.chosen_x.clone_from(&original_entry.chosen_x);
+        entry.attacking_defender = original_entry.attacking_defender;
+        entry.conditional_cost = original_entry.conditional_cost;
+        entry.bargained = original_entry.bargained;
+        entry.buyback = original_entry.buyback;
+        entry.kicked = original_entry.kicked.clone();
+        entry.replicated = original_entry.replicated.clone();
+        entry.cast_summary.chosen_x = original_entry.cast_summary.chosen_x.clone();
+        entry.cast_summary.bargained = original_entry.cast_summary.bargained;
+        entry.cast_summary.gift_promised = original_entry.cast_summary.gift_promised;
+        entry.cast_summary.cleaved = original_entry.cast_summary.cleaved;
+        entry.cast_summary.evidence_collected = original_entry.cast_summary.evidence_collected;
+        entry.cast_summary.paid_alternative = original_entry.cast_summary.paid_alternative;
+        entry.cast_summary.additional_cost_paid = original_entry.cast_summary.additional_cost_paid;
+        entry.cast_summary.static_entering_counters =
+            original_entry.cast_summary.static_entering_counters.clone();
+        entry.cast_summary.squad_count = original_entry.cast_summary.squad_count;
+        entry.targets = original_entry.targets.clone();
+        let entry_id = entry.id;
+        next.push_stack_entry(entry);
+        next.cards = moved.next;
+        if let Some(half) = split_half {
+            next.select_split_half(after_id, half)?;
+        }
+        if siege_back {
+            next.select_siege_back(after_id)?;
+        }
+        if prototype {
+            next.select_prototype_spell(after_id)?;
+        }
+        if adventure {
+            next.select_adventure_spell(entry_id)?;
+        }
+        next.revision = revision;
+        Ok((next, entry_id, movement))
+    }
+    pub(crate) fn mark_cast_with_madness(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cast_summary.cast_with_madness = true;
+        }
+    }
+    pub(crate) fn mark_cast_with_flash_extra_cost(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cast_summary.cast_with_flash_extra_cost = true;
+        }
     }
     /// Admit a castable spell copy (such as a prepared permanent's spell) directly onto the stack.
     pub(crate) fn admit_prepared_spell_copy(
@@ -2077,7 +2605,7 @@ impl StackWindow {
         let mut entry = next.allocate(actor, StackKind::CardSpell(copy_id))?;
         entry.caster = Some(actor);
         entry.cast_original_object = Some(copy_id);
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(round);
         next.revision = revision;
         Ok(next)
@@ -2117,7 +2645,13 @@ impl StackWindow {
         let actor = self
             .stack
             .last()
-            .filter(|value| value.id() == entry && matches!(value.kind(), StackKind::CardSpell(_)))
+            .filter(|value| {
+                value.id() == entry
+                    && matches!(
+                        value.kind(),
+                        StackKind::CardSpell(_) | StackKind::ActivatedAbility { .. }
+                    )
+            })
             .ok_or(StackWindowError::InconsistentStack)?
             .controller();
         if objects.iter().any(|id| {
@@ -2166,6 +2700,50 @@ impl StackWindow {
         self.cards.set_orientation(object, kind)?;
         Ok(())
     }
+    pub(crate) fn set_owner(
+        &mut self,
+        object: ObjectId,
+        new_owner: SeatId,
+    ) -> Result<(), StackWindowError> {
+        self.cards.set_owner(object, new_owner)?;
+        Ok(())
+    }
+    pub(crate) fn exchange_ownership(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+    ) -> Result<(), StackWindowError> {
+        self.cards.exchange_ownership(first, second)?;
+        Ok(())
+    }
+    pub(crate) fn exchange_player_zones(
+        &mut self,
+        seat_a: SeatId,
+        seat_b: SeatId,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
+    ) -> Result<(), StackWindowError> {
+        self.cards.exchange_player_zones(
+            seat_a,
+            seat_b,
+            include_hands,
+            include_libraries,
+            include_graveyards,
+        )?;
+        Ok(())
+    }
+    /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets
+    /// the priority round to `actor` without placing a stack entry.
+    pub(crate) fn record_special_action(&self, actor: SeatId) -> Result<Self, StackWindowError> {
+        let current = self.priority()?;
+        let round = current.record_action(current.revision(), actor)?;
+        let mut next = self.clone();
+        next.revision = self.next_revision(self.revision)?;
+        next.status = Status::Priority(round);
+        Ok(next)
+    }
+
     pub(crate) fn record_turn_face_up(
         &self,
         actor: SeatId,
@@ -2218,6 +2796,8 @@ impl StackWindow {
             | crate::mana::CastResource::Escape(_)
             | crate::mana::CastResource::Delve(_) => Some(ObjectDestination::Exile),
             crate::mana::CastResource::Emerge(_)
+            | crate::mana::CastResource::Offering(_)
+            | crate::mana::CastResource::Casualty(_)
             | crate::mana::CastResource::Bargain(_)
             | crate::mana::CastResource::SacrificeForSpell(_)
             | crate::mana::CastResource::FlashbackSacrifice(_)
@@ -2337,14 +2917,13 @@ impl StackWindow {
         &mut self,
         id: StackEntryId,
         spend: &[crate::mana::ManaSpend],
-        snow: RulesInteger,
-        treasure: RulesInteger,
-        creature: RulesInteger,
+        source_traits: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+        source_objects: BTreeMap<ObjectId, RulesInteger>,
     ) -> Result<(), StackWindowError> {
         if let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == id) {
             entry
                 .cast_summary
-                .record_spend(spend, snow, treasure, creature);
+                .record_spend(spend, source_traits, source_objects);
         }
         Ok(())
     }
@@ -2385,6 +2964,40 @@ impl StackWindow {
         };
         entry.chosen_x = Some(x);
         Ok(())
+    }
+    /// CR 107.3c: Double the chosen value of X on a spell currently on the stack (e.g. Unbound Flourishing).
+    pub(crate) fn double_spell_chosen_x(&mut self, spell_object: ObjectId) -> bool {
+        let Some(index) = self
+            .stack
+            .iter()
+            .rposition(|entry| self.spell_object(entry) == Some(spell_object))
+        else {
+            return false;
+        };
+        let entry = &mut self.stack[index];
+        let Some(current_x) = entry.chosen_x.clone() else {
+            return false;
+        };
+        let doubled = current_x.times(&2.into());
+        entry.cast_summary.chosen_x = Some(doubled.clone());
+        entry.chosen_x = Some(doubled);
+        true
+    }
+    /// CR 107.3c: Set the chosen value of X on a spell or activated ability currently on the stack.
+    pub(crate) fn set_stack_entry_chosen_x(
+        &mut self,
+        entry_id: StackEntryId,
+        new_x: RulesInteger,
+    ) -> bool {
+        let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == entry_id) else {
+            return false;
+        };
+        if entry.chosen_x.is_none() {
+            return false;
+        }
+        entry.cast_summary.chosen_x = Some(new_x.clone());
+        entry.chosen_x = Some(new_x);
+        true
     }
     pub(crate) fn mark_sunburst_colors(
         &mut self,
@@ -2457,6 +3070,32 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = true;
         Ok(())
     }
+    pub(crate) fn set_static_entering_counters(
+        &mut self,
+        id: StackEntryId,
+        counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.additional_cost_paid = true;
+        entry.cast_summary.static_entering_counters = counters;
+        Ok(())
+    }
+    pub(crate) fn mark_evidence_collected(
+        &mut self,
+        id: StackEntryId,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.evidence_collected = true;
+        Ok(())
+    }
     /// Mark the freshly announced physical spell. Copies allocate their own entry.
     pub(crate) fn mark_exile_cast(
         &mut self,
@@ -2485,6 +3124,19 @@ impl StackWindow {
             return Err(StackWindowError::StaleRevision);
         }
         self.resolving().ok_or(StackWindowError::NotResolving)?;
+        self.record_event_token_creations(expected, tokens, vocabulary)
+    }
+    /// Trusted token creation for replacement/prevention effects that may occur outside stack
+    /// resolution (e.g. combat damage prevention followups like Inkshield).
+    pub(crate) fn record_event_token_creations(
+        &self,
+        expected: u64,
+        tokens: Vec<(SeatId, crate::program::Program)>,
+        vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    ) -> Result<(Self, Vec<GameObject>), StackWindowError> {
+        if expected != self.revision {
+            return Err(StackWindowError::StaleRevision);
+        }
         for (creator, _) in &tokens {
             self.validate_player(*creator)?;
         }
@@ -2543,7 +3195,7 @@ impl StackWindow {
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
-        next.stack.push(copy.clone());
+        next.push_stack_entry(copy.clone());
         copy.targets = source.targets.copy_with_changes(&next, id, changes)?;
         *next
             .stack
@@ -2581,7 +3233,7 @@ impl StackWindow {
                 owner: controller,
             },
         )?;
-        next.stack.push(entry.clone());
+        next.push_stack_entry(entry.clone());
         entry.chosen_x.clone_from(&source.chosen_x);
         entry.attacking_defender = source.attacking_defender;
         entry.conditional_cost = source.conditional_cost;
@@ -2592,6 +3244,8 @@ impl StackWindow {
         entry.cast_summary.evidence_collected = source.cast_summary.evidence_collected;
         entry.cast_summary.paid_alternative = source.cast_summary.paid_alternative;
         entry.cast_summary.additional_cost_paid = source.cast_summary.additional_cost_paid;
+        entry.cast_summary.static_entering_counters =
+            source.cast_summary.static_entering_counters.clone();
         entry.cast_summary.squad_count = source.cast_summary.squad_count;
         entry.buyback = buyback;
         entry.kicked = kicked;
@@ -2613,6 +3267,41 @@ impl StackWindow {
         );
         next.revision = revision;
         Ok(next)
+    }
+    /// Push a spell copy created directly from a card in a non-stack zone (CR 707.12, e.g. God-Eternal Kefnet).
+    pub(crate) fn push_card_spell_copy(
+        &self,
+        expected: u64,
+        parent: StackEntryId,
+        controller: SeatId,
+    ) -> Result<(Self, StackEntryId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        self.validate_player(controller)?;
+        let mut next = self.clone();
+        let entry = next.allocate(
+            controller,
+            StackKind::SpellCopy {
+                copied_from: parent,
+                owner: controller,
+            },
+        )?;
+        let id = entry.id;
+        next.push_stack_entry(entry);
+        next.copies.insert(
+            id,
+            SpellCopyObject {
+                permanent_object: None,
+                id,
+                owner: controller,
+                controller: Some(controller),
+                zone: ObjectZone::Stack,
+            },
+        );
+        next.revision = revision;
+        Ok((next, id))
     }
     pub(crate) fn give_copy_permanent_definition(
         &mut self,
@@ -2884,7 +3573,7 @@ impl StackWindow {
         self.validate_source(&source)?;
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::ActivatedAbility { source })?;
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(round);
         next.revision = revision;
         Ok(next)
@@ -2902,7 +3591,7 @@ impl StackWindow {
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::Emblem { emblem })?;
         let id = entry.id();
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(round);
         next.revision = revision;
         Ok((next, id))
@@ -2932,7 +3621,7 @@ impl StackWindow {
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::Speed)?;
         let id = entry.id();
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
@@ -2950,7 +3639,7 @@ impl StackWindow {
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::DelayedCopy { original })?;
         let id = entry.id();
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
@@ -2967,7 +3656,7 @@ impl StackWindow {
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::Monarch)?;
         let id = entry.id();
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
@@ -2985,7 +3674,7 @@ impl StackWindow {
         let mut next = self.clone();
         let entry = next.allocate(actor, StackKind::Emblem { emblem })?;
         let id = entry.id();
-        next.stack.push(entry);
+        next.push_stack_entry(entry);
         next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
@@ -3017,7 +3706,7 @@ impl StackWindow {
                 },
             )?;
             entries.push(entry.id());
-            next.stack.push(entry);
+            next.push_stack_entry(entry);
         }
         next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
         next.revision = revision;
@@ -3025,6 +3714,20 @@ impl StackWindow {
             window: next,
             entries,
         })
+    }
+    /// Record the triggered ability definition id on an allocated trigger stack entry.
+    pub(crate) fn set_triggered_ability_id(
+        &mut self,
+        entry_id: StackEntryId,
+        ability_id: crate::program::TriggeredAbilityId,
+    ) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id() == entry_id) {
+            entry.triggered_ability_id = Some(ability_id);
+        }
+    }
+    /// Look up a live stack entry by id.
+    pub(crate) fn stack_entry_by_id(&self, entry_id: StackEntryId) -> Option<&StackEntry> {
+        self.stack.iter().find(|e| e.id() == entry_id)
     }
     /// Select the alternate characteristics in an isolated prospective cast window.
     pub(crate) fn select_siege_back(&mut self, spell: ObjectId) -> Result<(), StackWindowError> {
@@ -3038,6 +3741,13 @@ impl StackWindow {
     }
     pub(crate) fn enter_transformed(&mut self, id: ObjectId) -> Result<(), StackWindowError> {
         Ok(self.cards.enter_transformed(id)?)
+    }
+    pub(crate) fn set_transformed_in_zone(
+        &mut self,
+        id: ObjectId,
+        transformed: bool,
+    ) -> Result<(), StackWindowError> {
+        Ok(self.cards.set_transformed_in_zone(id, transformed)?)
     }
     pub(crate) fn preview_adventure(&mut self, spell: ObjectId) -> Result<(), StackWindowError> {
         Ok(self.cards.select_adventure(spell)?)
@@ -3165,6 +3875,26 @@ impl StackWindow {
         }
         self.apply_recorded_zone_moves(revision, &moves)
     }
+    /// Mill the top `count` cards of `player`'s library to their graveyard for a CR 725.1
+    /// radiation precombat main phase trigger.
+    pub(crate) fn record_radiation_mill_moves(
+        &self,
+        expected: u64,
+        player: SeatId,
+        count: usize,
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let library = self.cards.library(player);
+        let take = count.min(library.len());
+        if take == 0 {
+            return Ok((self.clone(), Vec::new()));
+        }
+        let moves: Vec<(ObjectId, ObjectDestination)> = library[..take]
+            .iter()
+            .map(|&card| (card, ObjectDestination::Graveyard))
+            .collect();
+        self.apply_recorded_zone_moves(revision, &moves)
+    }
     /// Destroy an Aura with Umbra armor (CR 702.89a) during destruction replacement resolution.
     pub(crate) fn destroy_umbra_aura(
         &self,
@@ -3177,6 +3907,21 @@ impl StackWindow {
         let (next, mut moves) =
             self.apply_recorded_zone_moves(revision, &[(aura, ObjectDestination::Graveyard)])?;
         Ok((next, moves.pop()))
+    }
+    /// Exile cards from a library during a `PayLife` -> `ExileTopInstead` replacement
+    /// (CR 119.4 / 614.1a, e.g. Ashiok, Wicked Manipulator), valid in both cost-payment
+    /// and resolution phases.
+    pub(crate) fn exile_library_cards_for_replacement(
+        &self,
+        ids: &[ObjectId],
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        let revision = self.next_revision(self.revision())?;
+        let moves: Vec<(ObjectId, ObjectDestination)> = ids
+            .iter()
+            .copied()
+            .map(|id| (id, ObjectDestination::Exile))
+            .collect();
+        self.apply_recorded_zone_moves(revision, &moves)
     }
     /// Apply the eligible commanders selected by their owners during CR 903.9a checks.
     pub(crate) fn return_commanders(
@@ -3485,6 +4230,37 @@ impl StackWindow {
             }),
         ))
     }
+    /// CR 725: Restart the game, keeping `preserved_exile` cards in exile and keeping the
+    /// resolving `entry` on the stack so follow-up instructions (CR 725.4, e.g. Karn Liberated
+    /// putting preserved cards onto the battlefield) execute before the restarted game begins.
+    pub(crate) fn restart_game(
+        &self,
+        entry: StackEntryId,
+        starting_player: SeatId,
+        preserved_exile: &BTreeSet<ObjectId>,
+    ) -> Result<Self, StackWindowError> {
+        if self.resolving().is_none_or(|actual| actual.id() != entry) {
+            return Err(StackWindowError::WrongResolution);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let mut next = self.clone();
+        next.stack.retain(|item| item.id() == entry);
+        next.copies.clear();
+        next.active = starting_player;
+        next.cards.restart_game_objects(preserved_exile)?;
+        // CR 725.2 / CR 103.5: Each living player draws a fresh opening hand of 7 cards.
+        let seats = next.order.clone();
+        for seat in seats {
+            for _ in 0..7 {
+                if next.cards.draw_card_in_place(seat)?.is_none() {
+                    break;
+                }
+            }
+        }
+        next.revision = revision;
+        Ok(next)
+    }
+
     /// CR 724.1b removes every entry together, retaining card and copy incarnations in exile.
     pub(crate) fn exile_stack_to_end_turn(
         &self,
@@ -3880,6 +4656,23 @@ impl StackWindow {
         self.revision = revision;
         Ok(())
     }
+    /// Combine two exiled physical meld cards into a single battlefield permanent
+    /// with their combined back face (CR 701.37a, 712.4).
+    pub(crate) fn meld_exiled_pair(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+        owner: SeatId,
+        controller: SeatId,
+        definition: crate::program::Program,
+    ) -> Result<crate::object_identity::GameObject, StackWindowError> {
+        let revision = self.next_revision(self.revision)?;
+        let melded = self
+            .cards
+            .meld_exiled_pair(first, second, owner, controller, definition)?;
+        self.revision = revision;
+        Ok(melded)
+    }
     /// Bestow and mutate explicitly continue resolving as an untargeted permanent
     /// spell when the only announced target is illegal (CR 702.103e and 702.140b).
     pub(crate) fn resolve_as_untargeted_permanent(
@@ -3890,6 +4683,24 @@ impl StackWindow {
             return Err(StackWindowError::NotResolving);
         };
         if entry.id != id || self.spell_object(entry).is_none() {
+            return Err(StackWindowError::WrongResolution);
+        }
+        self.status = Status::Resolving {
+            entry: entry.clone(),
+            targets: targets.clone(),
+        };
+        Ok(())
+    }
+    /// Transition an `AllTargetsIllegal` entry into `Resolving` when the card's rules text
+    /// explicitly states that it still resolves if its target becomes illegal (Gilded Drake).
+    pub(crate) fn resolve_despite_illegal_targets(
+        &mut self,
+        id: StackEntryId,
+    ) -> Result<(), StackWindowError> {
+        let Status::AllTargetsIllegal { entry, targets } = &self.status else {
+            return Err(StackWindowError::NotResolving);
+        };
+        if entry.id != id {
             return Err(StackWindowError::WrongResolution);
         }
         self.status = Status::Resolving {
@@ -3941,6 +4752,14 @@ impl StackWindow {
         &self,
         id: StackEntryId,
     ) -> Result<(Self, Option<StackExit>), StackWindowError> {
+        self.counter_captured_entry_to(id, ObjectDestination::Graveyard)
+    }
+
+    pub(crate) fn counter_captured_entry_to(
+        &self,
+        id: StackEntryId,
+        dest: ObjectDestination,
+    ) -> Result<(Self, Option<StackExit>), StackWindowError> {
         let resolving = self.resolving().ok_or(StackWindowError::NotResolving)?;
         if id == resolving.id || !self.stack_precedes(id, resolving.id) {
             return Err(StackWindowError::IllegalTarget);
@@ -3953,7 +4772,7 @@ impl StackWindow {
         let revision = self.next_revision(self.revision)?;
         match entry.kind() {
             StackKind::CardSpell(card) => {
-                let (next, exit) = self.move_card(revision, *card, ObjectDestination::Graveyard)?;
+                let (next, exit) = self.move_card(revision, *card, dest)?;
                 Ok((next, Some(exit)))
             }
             StackKind::SpellCopy { .. } => {
@@ -3962,7 +4781,7 @@ impl StackWindow {
                     .get(&id)
                     .ok_or(StackWindowError::InconsistentStack)?
                     .clone();
-                let next = self.move_copy(revision, id, ObjectDestination::Graveyard)?;
+                let next = self.move_copy(revision, id, dest)?;
                 let after = next
                     .copies
                     .get(&id)

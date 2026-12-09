@@ -200,6 +200,14 @@ pub struct MatchResult {
     pub winner_seat_ids: Option<Vec<Uuid>>,
     pub terminal_kind: TerminalKind,
 }
+/// Ranked rating transition recorded for the viewer in `app.competitive_result`.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MatchRatingChange {
+    pub before: Amount,
+    pub delta: String,
+    pub after: Amount,
+}
 /// Original caller and target are checked independently of any paged roster.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -212,6 +220,14 @@ pub struct MatchDetail {
     pub own_seat_id: Uuid,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub result: Option<MatchResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_deck_name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub own_rating: Option<MatchRatingChange>,
 }
 /// Per-game normalized outcome, omitting event/proof/private payload references.
 #[derive(Debug, Serialize, Deserialize)]
@@ -261,6 +277,18 @@ pub struct SeatSummary {
     pub person: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub clock: Option<ClockSummary>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub card_art_profile: Option<crate::profile_art::CardArtProfile>,
+    #[serde(default)]
+    pub selected_badge: Option<String>,
+    #[serde(default)]
+    pub supporter: bool,
+    #[serde(default)]
+    pub supporter_tier: Option<String>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub highest_rank: Option<crate::profile_art::PortraitRankSnapshot>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub format_rank: Option<crate::profile_art::PortraitRankSnapshot>,
 }
 /// The caller’s decision metadata; reply/qualification sources remain private.
 #[derive(Debug, Serialize, Deserialize)]
@@ -510,6 +538,21 @@ impl MatchDetail {
             }
             validate_winners(result.outcome, &result.winner_seat_ids)?;
         }
+        if let Some(deck_name) = &self.own_deck_name
+            && !source_text(deck_name, 120)
+        {
+            return Err("invalid deck name");
+        }
+        if let Some(rating) = &self.own_rating {
+            let digits = rating.delta.strip_prefix('-').unwrap_or(&rating.delta);
+            let valid_delta = !digits.is_empty()
+                && digits.len() <= 78
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && (digits == "0" || !digits.starts_with('0'));
+            if !valid_delta {
+                return Err("invalid rating delta");
+            }
+        }
         Ok(())
     }
 }
@@ -536,6 +579,22 @@ impl SeatSummary {
         }
         if let Some(person) = &self.person {
             person.validate()?;
+            if person.is_deleted
+                && (self.card_art_profile.is_some()
+                    || self.supporter
+                    || self.supporter_tier.is_some()
+                    || self.selected_badge.is_some()
+                    || self.highest_rank.is_some()
+                    || self.format_rank.is_some())
+            {
+                return Err("invalid match seat");
+            }
+        }
+        if let Some(rank) = &self.highest_rank {
+            rank.validate()?;
+        }
+        if let Some(rank) = &self.format_rank {
+            rank.validate()?;
         }
         if let Some(clock) = &self.clock
             && (!source_text(&clock.policy_ref, 2048))

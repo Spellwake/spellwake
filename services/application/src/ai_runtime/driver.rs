@@ -12,6 +12,9 @@ use super::{
     affordances::{PriorityAffordances, auto_tap_plan, diagnose_rejection, fallback_command},
     compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
     knowledge::SeatKnowledgeView,
+    langfuse::{
+        AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
+    },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     provider::{AiDecisionProvider, AiModelRequest},
     scheduler::{AiScheduler, ScheduleDecision},
@@ -22,11 +25,11 @@ use crate::{
     native_game::{
         NativeControllerViewOutcome, NativeGameRuntime, NativeHostOwner, NativeSourceRepository,
     },
-    player_wire::{PlayerAction, PlayerCommand, PlayerSnapshot, PlayerViewRequest},
+    player_wire::{PlayerAction, PlayerCommand, PlayerPhase, PlayerSnapshot, PlayerViewRequest},
 };
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tokio::sync::watch;
@@ -51,6 +54,8 @@ pub struct AiRuntimeService {
     runtime: Arc<NativeGameRuntime>,
     registry: Arc<AiControllerRegistry>,
     provider: Arc<dyn AiDecisionProvider>,
+    langfuse_config: Option<LangfuseConfig>,
+    langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
     active_tasks: Mutex<HashSet<Uuid>>,
 }
 
@@ -62,13 +67,38 @@ impl AiRuntimeService {
         registry: Arc<AiControllerRegistry>,
         provider: Arc<dyn AiDecisionProvider>,
     ) -> Self {
+        let langfuse_config = LangfuseConfig::from_env(&config.runner_label);
         Self {
             config,
             runtime,
             registry,
             provider,
+            langfuse_config,
+            langfuse: OnceLock::new(),
             active_tasks: Mutex::new(HashSet::new()),
         }
+    }
+
+    fn langfuse(&self) -> Option<&Arc<LangfuseRecorder>> {
+        let cfg = self.langfuse_config.as_ref()?;
+        if tokio::runtime::Handle::try_current().is_err() {
+            return None;
+        }
+        self.langfuse
+            .get_or_init(|| match LangfuseRecorder::spawn(cfg.clone()) {
+                Ok(recorder) => {
+                    tracing::info!(
+                        runner = %self.config.runner_label,
+                        "Langfuse AI telemetry enabled"
+                    );
+                    Some(Arc::new(recorder))
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Failed to start Langfuse AI telemetry");
+                    None
+                }
+            })
+            .as_ref()
     }
 
     /// Construct a standalone `AiRuntimeService` from environment variables.
@@ -353,8 +383,9 @@ impl AiRuntimeService {
                 continue;
             }
 
-            // Deterministic <1 ms fast-pass: when holding priority with zero legal land plays,
-            // zero castable spells, and zero activatable non-mana abilities, passing is forced.
+            // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
+            // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
+            // land play, spell from any zone, activated ability, or special action.
             if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
                 let cmd = PlayerCommand {
                     request_id: Uuid::new_v4(),
@@ -470,6 +501,23 @@ impl AiRuntimeService {
             snapshot.basis.game_id,
             seat.seat_id
         );
+        let boundary = if !snapshot.decisions.is_empty() {
+            "required_decision"
+        } else {
+            "priority"
+        };
+        let turn_number = snapshot
+            .turn
+            .as_ref()
+            .and_then(|t| String::from(t.number.clone()).parse::<u64>().ok());
+        let phase = snapshot.turn.as_ref().map(|t| match t.phase {
+            PlayerPhase::Beginning => "beginning".to_owned(),
+            PlayerPhase::PrecombatMain => "precombat-main".to_owned(),
+            PlayerPhase::Combat => "combat".to_owned(),
+            PlayerPhase::PostcombatMain => "postcombat-main".to_owned(),
+            PlayerPhase::Ending => "ending".to_owned(),
+        });
+        let langfuse = self.langfuse();
         let mut feedback: Option<String> = None;
 
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
@@ -482,6 +530,7 @@ impl AiRuntimeService {
             ) else {
                 return false;
             };
+            let logged_prompt = langfuse.is_some().then(|| prompt.clone());
             let req = AiModelRequest {
                 tier: seat.ai_tier,
                 game_id: snapshot.basis.game_id,
@@ -501,6 +550,28 @@ impl AiRuntimeService {
                         error = %err,
                         "AI model call failed"
                     );
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: "provider-error".to_owned(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: 0,
+                            input_tokens: 0,
+                            cached_input_tokens: 0,
+                            output_tokens: 0,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: String::new(),
+                            level: LangfuseLevel::Error,
+                            status_message: Some(err.to_string()),
+                            committed_action: None,
+                            delegate_pass: None,
+                        });
+                    }
                     if !err.is_retryable() {
                         break;
                     }
@@ -529,6 +600,28 @@ impl AiRuntimeService {
                         error = %err,
                         "AI reply codec expansion rejected"
                     );
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Warning,
+                            status_message: Some(format!("codec_rejected: {err}")),
+                            committed_action: None,
+                            delegate_pass: None,
+                        });
+                    }
                     feedback = Some(format!("previous reply rejected before commit: {err}"));
                     continue;
                 }
@@ -540,6 +633,7 @@ impl AiRuntimeService {
                 &affordances.mana_sources,
                 &snapshot.basis,
             );
+            let action_summary = summarize_plan(&plan);
 
             let commit_result = match &plan {
                 AiActionPlan::Single(cmd) => self.runtime.controller_command(
@@ -560,6 +654,28 @@ impl AiRuntimeService {
 
             match commit_result {
                 Ok(ApiResponse::Success { .. }) => {
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Default,
+                            status_message: None,
+                            committed_action: Some(action_summary.clone()),
+                            delegate_pass: Some(expanded.delegate_pass),
+                        });
+                    }
                     let post_snap = match self.runtime.controller_view_with_actions(
                         repository,
                         self.registry.secrets(),
@@ -571,8 +687,7 @@ impl AiRuntimeService {
                     };
                     if let Ok(mut map) = state_map.lock() {
                         let st = map.entry(seat.seat_id).or_default();
-                        let summary = summarize_plan(&plan);
-                        st.push_recent(summary);
+                        st.push_recent(action_summary);
                         if let Some(post) = post_snap {
                             st.scheduler.record_model_acceptance(
                                 expanded.delegate_pass,
@@ -592,6 +707,28 @@ impl AiRuntimeService {
                         .map(|(k, v)| format!("{k}: {v}"))
                         .collect::<Vec<_>>()
                         .join("; ");
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Warning,
+                            status_message: Some(format!("engine_rejected: {msg}")),
+                            committed_action: Some(action_summary),
+                            delegate_pass: Some(expanded.delegate_pass),
+                        });
+                    }
                     if msg.contains("stale") {
                         return true;
                     }
@@ -624,6 +761,17 @@ impl AiRuntimeService {
                 &self.config.host_owner,
                 &cmd,
             ) {
+                if let Some(lf) = langfuse {
+                    lf.record_fallback(AiFallbackRecord {
+                        game_id: snapshot.basis.game_id,
+                        seat_id: seat.seat_id,
+                        tier: seat.ai_tier.as_str(),
+                        boundary,
+                        turn_number,
+                        phase,
+                        action_summary: summarize_action(&cmd.action),
+                    });
+                }
                 if let Ok(mut map) = state_map.lock() {
                     let st = map.entry(seat.seat_id).or_default();
                     st.scheduler.revoke();
@@ -668,17 +816,47 @@ pub fn seat_must_act(snapshot: &PlayerSnapshot) -> bool {
         .is_some_and(|t| t.priority_seat_ids.contains(&snapshot.viewer_seat_id))
 }
 
+fn summarize_action(action: &PlayerAction) -> String {
+    match action {
+        PlayerAction::Pass {} => "pass".to_owned(),
+        PlayerAction::PlayLand { .. }
+        | PlayerAction::PlayLandWithEntryColor { .. }
+        | PlayerAction::PlayLandWithEntryReveal { .. } => "play-land".to_owned(),
+        PlayerAction::ActivateMana { .. }
+        | PlayerAction::ActivateManaWithCostObjects { .. }
+        | PlayerAction::ActivateManaForPlayer { .. }
+        | PlayerAction::ActivateManaWithPayment { .. }
+        | PlayerAction::ActivateHybridMana { .. }
+        | PlayerAction::ActivateManaWithBundle { .. } => "activate-mana".to_owned(),
+        PlayerAction::CastUntargeted { .. } => "cast-untargeted".to_owned(),
+        PlayerAction::CastTargeted { .. } => "cast-targeted".to_owned(),
+        PlayerAction::CastWithResources { .. } => "cast-with-resources".to_owned(),
+        PlayerAction::CastFaceDown { .. } => "cast-face-down".to_owned(),
+        PlayerAction::TurnFaceUp { .. } => "turn-face-up".to_owned(),
+        PlayerAction::Plot { .. } => "plot".to_owned(),
+        PlayerAction::Foretell { .. } => "foretell".to_owned(),
+        PlayerAction::Suspend { .. } => "suspend".to_owned(),
+        PlayerAction::Cycle { .. } => "cycle".to_owned(),
+        PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
+        PlayerAction::Transmute { .. } => "transmute".to_owned(),
+        PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
+        PlayerAction::ActivateAbility { .. }
+        | PlayerAction::ActivateUntargetedAbility { .. }
+        | PlayerAction::ActivateWithCreatures { .. }
+        | PlayerAction::ActivateWithCostObjects { .. }
+        | PlayerAction::ActivateEmblem { .. }
+        | PlayerAction::ActivatePermanentTargets { .. }
+        | PlayerAction::ActivateUntargetedX { .. }
+        | PlayerAction::ActivateLoyaltyX { .. }
+        | PlayerAction::ActivateModalAbility { .. } => "activate-ability".to_owned(),
+        PlayerAction::Choose { .. } => "choose".to_owned(),
+        PlayerAction::Concede {} => "concede".to_owned(),
+    }
+}
+
 fn summarize_plan(plan: &AiActionPlan) -> String {
     match plan {
-        AiActionPlan::Single(cmd) => match &cmd.action {
-            PlayerAction::Pass {} => "pass".to_owned(),
-            PlayerAction::PlayLand { .. } => "play-land".to_owned(),
-            PlayerAction::ActivateMana { .. } => "activate-mana".to_owned(),
-            PlayerAction::CastUntargeted { .. } => "cast-untargeted".to_owned(),
-            PlayerAction::CastTargeted { .. } => "cast-targeted".to_owned(),
-            PlayerAction::Choose { .. } => "choose".to_owned(),
-            _ => "action".to_owned(),
-        },
+        AiActionPlan::Single(cmd) => summarize_action(&cmd.action),
         AiActionPlan::CastBatch(cmds) => format!("cast-batch({} steps)", cmds.len()),
     }
 }

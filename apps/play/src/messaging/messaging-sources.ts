@@ -32,12 +32,15 @@ export type ThreadEvent =
   | {
       kind: "trade";
       id: string;
-      state: "open" | "declined" | "expired";
+      isMine?: boolean;
+      state: "open" | "completed" | "canceled" | "declined" | "expired";
       sentAt: string;
     }
   | {
       kind: "game";
       id: string;
+      /** Optional room identifier for joining the exact invited lobby. */
+      roomId?: string;
       /** "Modern · 2v2" */
       detail: string;
       state: "open" | "declined" | "expired";

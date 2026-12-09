@@ -97,3 +97,60 @@ test("pack shop rejects foreign owner, wrong quantity, missing nullable total an
   );
   expect((await api?.packProducts("caller", account))?.status).toBe("error");
 });
+
+test("buySealedProduct accepts both current throttled-epoch and legacy command receipt envelopes", async () => {
+  const currentApi = ApplicationApi.create("https://api.example", async () =>
+    Response.json({
+      status: "success",
+      data: {
+        operationId: "00000000-0000-0000-0000-000000000001",
+        poolId: "00000000-0000-0000-0000-000000000002",
+        sealedProductId: "00000000-0000-0000-0000-000000000003",
+        quantity: "1",
+        totalCoins: "9269",
+        remainingPackUnits: "399",
+      },
+    }),
+  );
+  const currentRes = await currentApi?.buySealedProduct("caller", {
+    requestId: "00000000-0000-0000-0000-000000000004",
+    poolId: "00000000-0000-0000-0000-000000000002",
+    sealedProductId: "00000000-0000-0000-0000-000000000003",
+    quantity: 1,
+    maxTotalCoins: "9269",
+  });
+  expect(currentRes).toEqual({
+    status: "success",
+    data: {
+      operationId: "00000000-0000-0000-0000-000000000001",
+      poolId: "00000000-0000-0000-0000-000000000002",
+      sealedProductId: "00000000-0000-0000-0000-000000000003",
+      quantity: 1,
+      totalCoins: "9269",
+      remainingPackUnits: 399,
+    },
+  });
+
+  const legacyApi = ApplicationApi.create("https://api.example", async () =>
+    Response.json({
+      status: "success",
+      data: {
+        operationId: "00000000-0000-0000-0000-000000000005",
+        assetDefinitionId: "00000000-0000-0000-0000-000000000006",
+        skuKey: "st_beginner_box",
+        quantity: "2",
+        totalCoins: "18538",
+        unitsDeducted: "12",
+        remainingPackUnits: "387",
+      },
+    }),
+  );
+  const legacyRes = await legacyApi?.buySealedProduct("caller", {
+    requestId: "00000000-0000-0000-0000-000000000007",
+    poolId: "00000000-0000-0000-0000-000000000002",
+    sealedProductId: "00000000-0000-0000-0000-000000000003",
+    quantity: 2,
+    maxTotalCoins: "18538",
+  });
+  expect(legacyRes?.status).toBe("success");
+});

@@ -17,11 +17,11 @@ const ID_4 = "44444444-4444-4444-8444-444444444444";
 const ID_5 = "55555555-5555-4555-8555-555555555555";
 
 describe("sealed product catalog & container_unpack contracts", () => {
-  test("covers all 22 product lines, 11 physical 3D models, 3 legality scopes, and 11 foil shaders", () => {
+  test("covers all 22 product lines, 11 physical 3D models, 3 legality scopes, and 18 foil shaders", () => {
     expect(sealedProductLineSchema.options).toHaveLength(22);
     expect(sealedPhysicalModelKindSchema.options).toHaveLength(11);
     expect(sealedLegalityScopeSchema.options).toHaveLength(3);
-    expect(sealedFinishKindSchema.options).toHaveLength(11);
+    expect(sealedFinishKindSchema.options).toHaveLength(18);
   });
 
   test("validates container_unpack economy command and rejects extra authority fields", () => {

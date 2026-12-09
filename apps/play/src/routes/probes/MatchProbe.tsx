@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { CircleUserRound, LogOut, MessageCircle, Settings } from "lucide-react";
+import { CircleUserRound, LogOut, MessageCircle, Settings } from "@spellwake/ui/icons";
 import {
   designPixels,
   MatchActions,

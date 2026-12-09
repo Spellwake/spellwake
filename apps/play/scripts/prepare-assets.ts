@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { appAssets } from "./app-assets";
@@ -14,12 +15,76 @@ const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
 const source = tableAssetSource();
 const output = resolve(import.meta.dir, "../public");
 
+async function prepareCardFrameAndFontAssets(
+  candidateFrameSources: readonly string[],
+  candidateCardFontSources: readonly string[],
+): Promise<void> {
+  let cardFramesPrepared = false;
+  for (const frameSource of candidateFrameSources) {
+    try {
+      await cp(frameSource, resolve(output, "card-frames"), {
+        recursive: true,
+        filter: (p) =>
+          p === frameSource ||
+          p.endsWith(".webp") ||
+          p.endsWith(".png") ||
+          p.endsWith("manifest.json") ||
+          statSync(p).isDirectory(),
+      });
+      console.info(`Prepared canonical MTG card-frame masters from ${frameSource}.`);
+      cardFramesPrepared = true;
+      break;
+    } catch {
+      // Try fallback path if primary source is absent.
+    }
+  }
+  if (!cardFramesPrepared) {
+    console.info("Canonical card-frame masters absent locally; procedural SVG fallback active.");
+  }
+
+  let cardFontsPrepared = false;
+  for (const fontSource of candidateCardFontSources) {
+    try {
+      await cp(fontSource, resolve(output, "fonts/cards"), {
+        recursive: true,
+        filter: (p) =>
+          p === fontSource ||
+          p.endsWith(".woff2") ||
+          p.endsWith("manifest.json") ||
+          statSync(p).isDirectory(),
+      });
+      console.info(`Prepared custom card typography fonts from ${fontSource}.`);
+      cardFontsPrepared = true;
+      break;
+    } catch {
+      // Try fallback path if primary source is absent.
+    }
+  }
+  if (!cardFontsPrepared) {
+    console.info("Private card typography pack absent locally; fallback card fonts active.");
+  }
+}
+
+const localCacheRoot = resolve(
+  process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
+  ".cache/sw-app-runtime",
+);
 await rm(output, { recursive: true, force: true });
 await Promise.all(
   runtimeAssets.map(async (asset) => {
     const destination = resolve(output, asset);
     await mkdir(dirname(destination), { recursive: true });
-    await copyFile(resolve(source, asset), destination);
+    const primary = resolve(source, asset);
+    try {
+      await copyFile(primary, destination);
+    } catch (error) {
+      if (release) throw error;
+      try {
+        await copyFile(resolve(localCacheRoot, asset), destination);
+      } catch {
+        // Optional in local dev when Vite serves from ~/.cache/sw-app-runtime.
+      }
+    }
   }),
 );
 if (release) {
@@ -32,6 +97,19 @@ if (release) {
       await copyFile(resolve(packagedApp, asset), destination);
     }),
   ]);
+  // Also copy canonical card-frame masters and private card fonts when packaged in the
+  // release asset snapshot (or local runtime cache) so release builds never drop to SVG fallback.
+  const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
+  await prepareCardFrameAndFontAssets(
+    [
+      resolve(packagedApp, "card-frames"),
+      resolve(homeDir, ".cache/sw-app-runtime/card-frames"),
+    ],
+    [
+      resolve(packagedApp, "fonts/cards"),
+      resolve(homeDir, ".cache/sw-app-runtime/fonts/cards"),
+    ],
+  );
   console.info(
     `Prepared ${runtimeAssets.length + appAssets.length + 1} release application assets.`,
   );
@@ -117,8 +195,54 @@ await Promise.all(
     await copyFile(asset.from, destination);
   }),
 );
-console.info(
-  `Prepared ${applicationAssets.length} application preview assets.`,
+  console.info(
+    `Prepared ${applicationAssets.length} application preview assets.`,
+  );
+
+// Locked 27-seal portrait frames (baked 2D WebPs + normalized 3D GLBs) from local working exports.
+const localSeal2d = resolve(workspace, "work/portrait-seals-2d");
+const localSealGlb = resolve(workspace, "work/portrait-seals-glb");
+try {
+  await cp(localSeal2d, resolve(output, "seals/2d"), {
+    recursive: true,
+    filter: (p) => p === localSeal2d || p.endsWith(".webp") || p.endsWith("manifest.json"),
+  });
+  await cp(localSealGlb, resolve(output, "seals/glb"), {
+    recursive: true,
+    filter: (p) => p === localSealGlb || p.endsWith(".glb"),
+  });
+  console.info("Prepared 27 locked portrait seals (2D WebP + 3D GLB).");
+} catch {
+  // Optional in code-only checkouts without local work/portrait-seals-* exports.
+}
+
+// Baked 3D sealed product base models (booster_openable.glb, booster_box.glb + shared 2K PBR maps).
+const cachedSealedModels = resolve(
+  process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
+  ".cache/sw-app-runtime/models/sealed",
+);
+try {
+  await cp(cachedSealedModels, resolve(output, "models/sealed"), {
+    recursive: true,
+    filter: (p) =>
+      p === cachedSealedModels || p.endsWith(".glb") || p.endsWith(".png"),
+  });
+  console.info("Prepared baked 3D sealed models (booster_pack + booster_box).");
+} catch {
+  // Optional in code-only checkouts without local ~/.cache/sw-app-runtime/models/sealed.
+}
+
+// Normalized canonical MTG card-frame masters (1062x1482 WebP + PNG alpha blend masks)
+// and private card typography fonts synced from local runtime cache (~/.cache/sw-app-runtime/).
+const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
+await prepareCardFrameAndFontAssets(
+  [
+    resolve(homeDir, ".cache/sw-app-runtime/card-frames"),
+    resolve(workspace, "work/card-frame-masters"),
+  ],
+  [
+    resolve(homeDir, ".cache/sw-app-runtime/fonts/cards"),
+  ],
 );
 
 // Deck builder preview cards: the review fixtures' real printings, art crops and mana symbols.
@@ -172,11 +296,6 @@ await Promise.all(
     ),
   ),
 );
-// Official set symbols, as Scryfall serves them, for the pack wrappers.
-await cp(resolve(assetRoot, "set-symbols"), resolve(output, "sets"), {
-  recursive: true,
-  filter: (path) => !path.endsWith(".ts") && !path.endsWith(".md"),
-});
 await writeFile(
   resolve(builderOutput, "catalog.json"),
   JSON.stringify(

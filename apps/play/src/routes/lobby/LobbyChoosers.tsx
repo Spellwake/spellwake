@@ -1,12 +1,14 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared @spellwake/ui selectors/dialogs and Sonner toast (remove FeedbackMessages).
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Check, Circle, CircleCheck, Sparkle } from "lucide-react";
+import { Check, Circle, CircleCheck, Sparkle } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
-  FeedbackMessages,
   TextField,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { Portrait } from "../../account/Portrait";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import type { Outcome } from "../../decks/deck-sources";
 import {
   RANDOM_DECK,
@@ -47,6 +49,7 @@ export function ChooseDeckDialog({
   const list = useRef<HTMLDivElement>(null);
   const command = useCommand();
   const notice = useNotice();
+  useToastFeedback(notice.items, "error");
   const needle = query.trim().toLowerCase();
   const shown = decks.items.filter((deck) =>
     deck.name.toLowerCase().includes(needle),
@@ -134,10 +137,7 @@ export function ChooseDeckDialog({
         aria-busy={decks.state === "loading" || undefined}
       >
         {decks.state === "loading" ? (
-          <p className={s.listState} role="status">
-            <span className={s.spinner} aria-hidden="true" />
-            Loading decks…
-          </p>
+          <EmblemLoader label="Loading decks" size="sm" />
         ) : decks.state === "failed" ? (
           <div className={s.listState}>
             Couldn’t load your decks.
@@ -187,11 +187,6 @@ export function ChooseDeckDialog({
           </>
         )}
       </div>
-      <FeedbackMessages
-        label="Choose Deck messages"
-        presentation="inline"
-        items={notice.items}
-      />
     </Dialog>
   );
 }
@@ -217,6 +212,7 @@ export function InviteDialog({
   const [attempt, setAttempt] = useState(0);
   const command = useCommand();
   const notice = useNotice();
+  useToastFeedback(notice.items, "error");
   useEffect(() => {
     let isCurrent = true;
     setResults("searching");
@@ -313,11 +309,6 @@ export function InviteDialog({
           ))
         )}
       </div>
-      <FeedbackMessages
-        label="Invite messages"
-        presentation="inline"
-        items={notice.items}
-      />
     </Dialog>
   );
 }

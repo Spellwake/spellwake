@@ -10,7 +10,7 @@ fn double_count(
     current: &crate::characteristics::EvaluatedCharacteristics,
     controller: SeatId,
 ) -> usize {
-    current.controlled_rules(controller, |ability| {
+    let base = current.controlled_rules(controller, |ability| {
         matches!(
             ability,
             crate::characteristics::StaticContinuousAbility::Modifier {
@@ -18,7 +18,29 @@ fn double_count(
                 ..
             }
         )
-    })
+    });
+    if base == 0 {
+        return 0;
+    }
+    let meta = current
+        .objects
+        .values()
+        .filter(|p| p.zone == ObjectZone::Battlefield)
+        .map(|p| {
+            p.active_battlefield_rules()
+                .filter(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                            ..
+                        }
+                    )
+                })
+                .count()
+        })
+        .sum::<usize>();
+    base.saturating_mul(meta.saturating_add(1))
 }
 
 fn doubling_factor(count: usize) -> RulesInteger {
@@ -102,36 +124,22 @@ impl EffectWindow {
                 .plus(&doubling_factor(doublers - doublers_before_addition));
         }
         if counters.plus_one.is_positive() {
-            counters.plus_one = if self.permanent_counter_prevented(
+            counters.plus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::PlusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::PlusOne,
-                    counters.plus_one,
-                )
-            };
+                counters.plus_one,
+                entering,
+            );
         }
         if counters.minus_one.is_positive() {
-            counters.minus_one = if self.permanent_counter_prevented(
+            counters.minus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::MinusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::MinusOne,
-                    counters.minus_one,
-                )
-            };
+                counters.minus_one,
+                entering,
+            );
         }
         Ok(counters)
     }
@@ -142,16 +150,29 @@ impl EffectWindow {
         object: ObjectId,
         kind: CounterKind,
         mut amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
     ) -> RulesInteger {
-        if !amount.is_positive()
-            || self.permanent_counter_prevented(battlefield_before, object, kind)
+        if !amount.is_positive() {
+            return 0.into();
+        }
+        let selector_eval = if let Some(entering_obj) = entering
+            && !battlefield_before.objects.contains_key(&object)
         {
+            let mut with_entering = battlefield_before.clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
+        } else {
+            std::borrow::Cow::Borrowed(battlefield_before)
+        };
+        if self.permanent_counter_prevented(&selector_eval, object, kind) {
             return 0.into();
         }
         let mut total_add = 0i64;
         let mut factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
-        let target_ctrl = battlefield_before.get(object).and_then(|p| p.controller);
+        let target_ctrl = entering
+            .or_else(|| battlefield_before.get(object))
+            .and_then(|p| p.controller);
         for source in battlefield_before
             .objects
             .values()
@@ -195,7 +216,7 @@ impl EffectWindow {
                     && counter_kind.is_none_or(|k| k == kind)
                     && crate::characteristics::selector_matches_permanent(
                         self.window.cards(),
-                        battlefield_before,
+                        &selector_eval,
                         source.object,
                         source_ctrl,
                         selector,
@@ -210,11 +231,57 @@ impl EffectWindow {
                 }
             }
         }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
+            else {
+                continue;
+            };
+            let source_ctrl = active.controller;
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
+                ..
+            } = ability.as_ref()
+                && target_ctrl.is_some_and(|c| c != source_ctrl)
+            {
+                halve_count += 1;
+            }
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ModifyCounters {
+                        selector,
+                        counter_kind,
+                        add,
+                        multiply,
+                    },
+                ..
+            } = ability.as_ref()
+                && counter_kind.is_none_or(|k| k == kind)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    &selector_eval,
+                    active.source_object.unwrap_or(object),
+                    source_ctrl,
+                    selector,
+                    object,
+                    &self.name_rules,
+                )
+            {
+                total_add = total_add.saturating_add(i64::from(*add));
+                if *multiply > 1 {
+                    factors.push(*multiply);
+                }
+            }
+        }
+        let double_doublers = self.count_double_doubling_effects(&selector_eval);
         if total_add > 0 {
             amount = amount.plus(&RulesInteger::from(total_add));
         }
         for factor in factors {
-            amount = amount.times(&RulesInteger::from(i64::from(factor)));
+            let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
+            amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
         }
         for _ in 0..halve_count {
             amount = amount.nonnegative_half_rounded_down();
@@ -278,6 +345,7 @@ impl EffectWindow {
                 destination,
                 kind,
                 multiplied,
+                None,
             );
             if !added.is_positive() {
                 continue;
@@ -380,13 +448,33 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let _ = self.place_divided_counters_recorded(kind, selected, cause, append)?;
+        Ok(())
+    }
+
+    pub(super) fn place_divided_counters_recorded(
+        &mut self,
+        kind: CounterKind,
+        selected: Vec<(ObjectId, RulesInteger)>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Vec<(ObjectId, RulesInteger)>, EffectError> {
         let selected: Vec<(ObjectId, RulesInteger)> = selected
             .into_iter()
             .filter(|(_, amount)| amount.is_positive())
             .collect();
         if selected.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        let cause_source = match cause {
+            EventCause::Instruction { entry: eid, .. } => self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == eid)
+                .and_then(|e| self.entry_source_object(Some(e))),
+            _ => None,
+        };
         let before = self.rules_snapshot(None)?;
         if matches!(kind, CounterKind::PlusOne | CounterKind::MinusOne) {
             let selected = selected
@@ -413,8 +501,35 @@ impl EffectWindow {
                 .collect();
             for (object, added) in &selected {
                 self.characteristics.place_counters(*object, added)?;
+                if let Some(src) = cause_source {
+                    if added.plus_one.is_positive() {
+                        self.characteristics.record_counter_put_by_source(
+                            src,
+                            CounterKind::PlusOne,
+                            *object,
+                        );
+                    }
+                    if added.minus_one.is_positive() {
+                        self.characteristics.record_counter_put_by_source(
+                            src,
+                            CounterKind::MinusOne,
+                            *object,
+                        );
+                    }
+                }
             }
-            return self.emit_from(cause, &before, None, append, |old, new, _| {
+            let recorded: Vec<(ObjectId, RulesInteger)> = selected
+                .iter()
+                .filter_map(|(object, added)| {
+                    let amt = if kind == CounterKind::PlusOne {
+                        &added.plus_one
+                    } else {
+                        &added.minus_one
+                    };
+                    amt.is_positive().then(|| (*object, amt.clone()))
+                })
+                .collect();
+            self.emit_from(cause, &before, None, append, |old, new, _| {
                 selected
                     .into_iter()
                     .map(|(object, added)| {
@@ -434,27 +549,45 @@ impl EffectWindow {
                         })
                     })
                     .collect()
-            });
+            })?;
+            return Ok(recorded);
         }
         let mut occurrences = Vec::with_capacity(selected.len());
+        let mut recorded = Vec::with_capacity(selected.len());
         for (object, amount) in selected {
             let old = self.counters_of_kind(object, kind);
             let multiplied =
                 effect_counter_multiplier(&before.view().evaluated, object).times(&amount);
-            let added = self.apply_static_counter_modifiers(
+            let mut added = self.apply_static_counter_modifiers(
                 &before.view().evaluated,
                 object,
                 kind,
                 multiplied,
+                None,
             );
+            if let Some(max) =
+                self.permanent_counter_max_cap(&before.view().evaluated, object, kind)
+            {
+                let room = RulesInteger::from(i64::from(max)).minus(&old);
+                if !room.is_positive() {
+                    added = 0.into();
+                } else if added > room {
+                    added = room;
+                }
+            }
             if !added.is_positive() {
                 continue;
             }
+            recorded.push((object, added.clone()));
             let after = old.plus(&added);
             self.characteristics
                 .named_permanent_counters_mut(kind)
                 .ok_or(EffectError::InconsistentProgram)?
                 .insert(object, after.clone());
+            if let Some(src) = cause_source {
+                self.characteristics
+                    .record_counter_put_by_source(src, kind, object);
+            }
             if kind.keyword_counter_ability().is_some()
                 && let EventCause::Instruction { entry: eid, .. } = cause
             {
@@ -476,6 +609,7 @@ impl EffectWindow {
                 }
             });
         }
-        self.emit_from(cause, &before, None, append, |_, _, _| Ok(occurrences))
+        self.emit_from(cause, &before, None, append, |_, _, _| Ok(occurrences))?;
+        Ok(recorded)
     }
 }

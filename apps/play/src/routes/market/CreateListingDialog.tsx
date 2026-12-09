@@ -1,53 +1,64 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type RefObject,
 } from "react";
-import { ChevronLeft } from "lucide-react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { formatCoinText } from "../../lib/coin-text";
+import { friendlyErrorMessage } from "../../lib/friendly-errors";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { ChevronLeft } from "@spellwake/ui/icons";
 import {
-  ActionButton,
   Dialog,
   EmptyState,
-  OwnedItemPicker,
-  PanelTabs,
-  QuantityControl,
+  QuantityStepper,
   TextField,
+  toast,
 } from "@spellwake/ui";
 import {
+  displayListingName,
   listingName,
+  marketplaceFeeCoins,
   readWhole,
-  termsProblems,
   type ListableAsset,
+  type ListingItem,
   type Operation,
 } from "../../market/listing-sources";
-import { ListingArt, COIN } from "./ListingDialogs";
+import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
+import { SetBadge } from "../../components/SetBadge";
+import type { BuyOrderTarget } from "./BuyOrderDialog";
+import {
+  COIN,
+  formatDisplayTreatment,
+  formatQuantity,
+  ListingArt,
+  SplitShowcase,
+} from "./ListingDialogs";
 import * as s from "./market.css";
 
-type Tab = "cards" | "packs";
-const detailOf = (asset: ListableAsset): { detail?: string } => {
-  const detail = assetDetail(asset);
-  return detail ? { detail } : {};
-};
-const assetDetail = (asset: ListableAsset): string | undefined =>
-  asset.item.kind === "card"
-    ? `${asset.item.setCode ?? asset.item.setName} · ${asset.item.finish}`
-    : undefined;
-
 /**
- * Create listing, as approved: first one owned card printing or pack product,
- * then its quantity and the total asking price. Back keeps the choice and the
- * unsent terms; X, Escape or a press outside discards the draft. Create
- * listing is the final step and holds the dialog open until the outcome is
- * known. Only what can be listed now is offered and counted.
+ * Unified 3-step "+ New order" modal:
+ * 1. Choose intent: side-by-side Sell / Buy boxes (minimal, X top-right only)
+ * 2. Select product: Two-Tone Split Stage with live 3D preview & single-box search
+ * 3. Set price & confirm: Two-Tone Split Stage with auto-cross hint, ledger,
+ *    warm-ivory primary CTA, and quiet text-only Cancel.
  */
 export function CreateListingDialog({
   open,
   assets,
+  buyTargets = [],
+  balance = null,
+  topBidByAsset,
+  lowestAskByAsset,
   operation,
   canTrade,
+  tradeRestricted = false,
+  activeListingCount = 0,
   onCreate,
+  onPlaceBuyOrder,
   onCheck,
   onDismissRejection,
   onClose,
@@ -56,248 +67,331 @@ export function CreateListingDialog({
   open: boolean;
   /** Null while what you own is being read. */
   assets: readonly ListableAsset[] | null;
+  buyTargets?: readonly BuyOrderTarget[];
+  balance?: number | null;
+  topBidByAsset?: ReadonlyMap<string, number>;
+  lowestAskByAsset?: ReadonlyMap<string, number>;
   operation: Operation | null;
   canTrade: boolean;
+  tradeRestricted?: boolean;
+  activeListingCount?: number;
   onCreate: (assetId: string, quantity: number, total: number) => void;
+  onPlaceBuyOrder?: (input: {
+    assetId: string;
+    quantity: number;
+    unitPriceCoins: number;
+  }) => Promise<{ ok: true; orderId: string } | { ok: false; message: string }>;
   onCheck: () => void;
   onDismissRejection: () => void;
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 }): ReactElement {
-  const [stage, setStage] = useState<"pick" | "terms">("pick");
-  const [tab, setTab] = useState<Tab>("cards");
-  const [queries, setQueries] = useState<Record<Tab, string>>({
-    cards: "",
-    packs: "",
-  });
+  const canBuyOrder = Boolean(onPlaceBuyOrder);
+  const [mode, setMode] = useState<"sell" | "buy">("sell");
+  const [stage, setStage] = useState<"intent" | "pick" | "terms">("intent");
+  const [query, setQuery] = useState("");
+  const pickerListRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(pickerListRef, `${mode}|${query}`);
+  const [visibleBuyCount, setVisibleBuyCount] = useState(32);
   const [chosenId, setChosenId] = useState<string | null>(null);
-  const [termsFor, setTermsFor] = useState<string | null>(null);
-  const [quantity, setQuantity] = useState("1");
-  const [total, setTotal] = useState("");
-  const [isTotalTouched, setIsTotalTouched] = useState(false);
+  const [quantity, setQuantity] = useState(1);
+  const [unitPrice, setUnitPrice] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [buyPending, setBuyPending] = useState(false);
 
-  // Each opening starts fresh at Cards with nothing chosen.
   useEffect(() => {
     if (!open) return;
-    setStage("pick");
-    setTab("cards");
-    setQueries({ cards: "", packs: "" });
+    setMode("sell");
+    setStage(canBuyOrder ? "intent" : "pick");
+    setQuery("");
+    setVisibleBuyCount(32);
     setChosenId(null);
-    setTermsFor(null);
-    setQuantity("1");
-    setTotal("");
-    setIsTotalTouched(false);
-  }, [open]);
+    setQuantity(1);
+    setUnitPrice("");
+    setTouched(false);
+    setBuyPending(false);
+  }, [open, canBuyOrder]);
 
   const held = operation?.kind === "create" ? operation : null;
   const stageKind = held?.stage.kind ?? null;
-  const isFrozen = stageKind === "pending" || stageKind === "unconfirmed";
+  useToastFeedback(
+    open && (stageKind === "unconfirmed" || stageKind === "rejected")
+      ? [
+          {
+            id: "create-listing-stage",
+            tone: "error",
+            text:
+              held?.stage.kind === "rejected"
+                ? held.stage.message
+                : "Listing not confirmed.",
+          },
+        ]
+      : [],
+  );
+  const isFrozen =
+    stageKind === "pending" || stageKind === "unconfirmed" || buyPending;
+  const isUnconfirmed = stageKind === "unconfirmed";
+
   const listable = useMemo(
-    () => (assets ?? []).filter((asset) => asset.available > 0),
+    () =>
+      (assets ?? [])
+        .filter((asset) => asset.available > 0)
+        .sort((a, b) =>
+          listingName(a.item).localeCompare(listingName(b.item)),
+        ),
     [assets],
   );
-  const chosen =
-    held?.asset ?? listable.find((asset) => asset.id === chosenId) ?? null;
-  const shownStage = held ? "terms" : stage;
 
-  const next = () => {
-    if (!chosen) return;
-    // A different asset starts its terms afresh; the same one keeps them.
-    if (termsFor !== chosen.id) {
-      setTermsFor(chosen.id);
-      setQuantity("1");
-      setTotal("");
-      setIsTotalTouched(false);
+  const needle = query.trim().toLowerCase();
+
+  const sampleCard = useMemo(
+    () =>
+      listable.find((a) => a.item.kind === "card" && a.item.faceUrl)?.item ??
+      buyTargets.find((t) => t.item.kind === "card" && t.item.faceUrl)?.item ??
+      null,
+    [listable, buyTargets],
+  );
+  const samplePack = useMemo(
+    () =>
+      listable.find((a) => a.item.kind === "pack")?.item ??
+      buyTargets.find((t) => t.item.kind === "pack")?.item ??
+      null,
+    [listable, buyTargets],
+  );
+
+  const tokens = needle.split(/\s+/).filter(Boolean);
+  const matchesItem = (item: ListingItem): boolean => {
+    if (tokens.length === 0) return true;
+    const treatment =
+      item.kind === "card"
+        ? (formatDisplayTreatment(item.finish) ?? "")
+        : "sealed pack";
+    const haystack = [
+      listingName(item),
+      item.setName,
+      item.setCode ?? "",
+      treatment,
+      treatment.toLowerCase().includes("borderless") ? "full art fullart" : "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  };
+
+  const shownSell = useMemo(
+    () => listable.filter((asset) => matchesItem(asset.item)),
+    [listable, needle],
+  );
+
+  const catalogSearch = useScryfallCatalogSearch(
+    query,
+    open && !held && mode === "buy",
+  );
+
+  const shownBuy = useMemo(() => {
+    const localMatches = buyTargets.filter((target) =>
+      matchesItem(target.item),
+    );
+    const seenKeys = new Set<string>();
+    const combined: BuyOrderTarget[] = [];
+    for (const target of localMatches) {
+      const key =
+        target.item.kind === "card"
+          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
+          : target.assetId;
+      seenKeys.add(key);
+      combined.push(target);
+    }
+    for (const target of catalogSearch.results) {
+      const key =
+        target.item.kind === "card"
+          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
+          : target.assetId;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      combined.push(target);
+    }
+    return combined;
+  }, [buyTargets, catalogSearch.results, needle]);
+
+  useEffect(() => {
+    setVisibleBuyCount(32);
+  }, [query, mode]);
+
+  const visibleBuy = useMemo(
+    () => shownBuy.slice(0, visibleBuyCount),
+    [shownBuy, visibleBuyCount],
+  );
+
+  const chosenSell =
+    held?.asset ??
+    listable.find((asset) => asset.id === chosenId) ??
+    shownSell[0] ??
+    null;
+  const chosenBuy =
+    shownBuy.find((target) => target.assetId === chosenId) ??
+    shownBuy[0] ??
+    null;
+
+  const shownStage = held ? "terms" : stage;
+  const effectiveMode = held ? "sell" : mode;
+  const activeItem =
+    effectiveMode === "sell"
+      ? (chosenSell?.item ?? null)
+      : (chosenBuy?.item ?? null);
+  const activeAssetId =
+    effectiveMode === "sell"
+      ? (chosenSell?.id ?? null)
+      : (chosenBuy?.assetId ?? null);
+
+  const available = chosenSell?.available ?? 0;
+  const activeQty = held
+    ? held.quantity
+    : effectiveMode === "sell"
+      ? Math.max(1, Math.min(Math.max(1, available), quantity))
+      : Math.max(1, quantity);
+
+  const parsedUnit = readWhole(unitPrice);
+  const unitInvalid =
+    parsedUnit === "invalid" || parsedUnit === null || parsedUnit < 1;
+  const grossTotal = held
+    ? held.total
+    : !unitInvalid
+      ? activeQty * parsedUnit
+      : null;
+
+  const fee =
+    effectiveMode === "sell" && grossTotal !== null
+      ? marketplaceFeeCoins(activeQty, grossTotal)
+      : null;
+  const netProceeds =
+    grossTotal !== null && fee !== null ? grossTotal - fee : null;
+  const shortOfCoins =
+    effectiveMode === "buy" &&
+    grossTotal !== null &&
+    balance !== null &&
+    grossTotal > balance;
+
+  const topBid = activeAssetId ? (topBidByAsset?.get(activeAssetId) ?? null) : null;
+  const lowestAsk = activeAssetId
+    ? (lowestAskByAsset?.get(activeAssetId) ??
+      (effectiveMode === "buy" ? (chosenBuy?.referenceUnitPrice ?? null) : null))
+    : null;
+  const refPrice =
+    effectiveMode === "sell"
+      ? (topBid ?? lowestAsk)
+      : (lowestAsk ?? topBid);
+  const restrictedBand =
+    tradeRestricted && refPrice !== null && refPrice > 0
+      ? {
+          min: Math.max(1, Math.floor(refPrice * 0.6)),
+          max: Math.max(1, Math.ceil(refPrice * 1.4)),
+        }
+      : null;
+  const outOfBand =
+    !unitInvalid &&
+    restrictedBand !== null &&
+    (parsedUnit < restrictedBand.min || parsedUnit > restrictedBand.max);
+  const atListingCap = Boolean(
+    tradeRestricted && effectiveMode === "sell" && activeListingCount >= 5,
+  );
+
+  const sellCrossesBid =
+    effectiveMode === "sell" &&
+    !unitInvalid &&
+    topBid !== null &&
+    parsedUnit <= topBid;
+  const buyCrossesAsk =
+    effectiveMode === "buy" &&
+    !unitInvalid &&
+    lowestAsk !== null &&
+    parsedUnit >= lowestAsk;
+
+  const enterPick = (nextMode: "sell" | "buy") => {
+    setMode(nextMode);
+    setQuery("");
+    setChosenId(
+      nextMode === "sell"
+        ? (listable[0]?.id ?? null)
+        : (buyTargets[0]?.assetId ?? null),
+    );
+    setQuantity(1);
+    setUnitPrice("");
+    setTouched(false);
+    setStage("pick");
+  };
+
+  const enterTerms = (id: string) => {
+    setChosenId(id);
+    setQuantity(1);
+    setTouched(false);
+    if (mode === "buy") {
+      const target = shownBuy.find((t) => t.assetId === id);
+      const hint =
+        target?.highestBidPrice != null
+          ? target.highestBidPrice + 1
+          : target?.referenceUnitPrice;
+      setUnitPrice(hint ? String(hint) : "");
+    } else {
+      const bid = topBidByAsset?.get(id) ?? null;
+      setUnitPrice(bid ? String(bid) : "");
     }
     setStage("terms");
   };
 
-  const available = chosen?.available ?? 0;
-  const shownQuantity = held ? String(held.quantity) : quantity;
-  const shownTotal = held ? String(held.total) : total;
-  const problems = termsProblems(shownQuantity, shownTotal, available);
-  const count = readWhole(shownQuantity);
-  const step = typeof count === "number" ? count : 0;
-  const isUnconfirmed = stageKind === "unconfirmed";
-
-  const body =
-    shownStage === "pick" ? (
-      <PanelTabs
-        label="Item type"
-        treatment="pill"
-        value={tab}
-        onValueChange={(value) => setTab(value as Tab)}
-        tabs={(["cards", "packs"] as const).map((kind) => {
-          const plural = kind === "cards" ? "cards" : "packs";
-          const needle = queries[kind].trim().toLowerCase();
-          const ofKind = listable.filter((asset) =>
-            kind === "cards"
-              ? asset.item.kind === "card"
-              : asset.item.kind === "pack",
-          );
-          const shown = ofKind.filter((asset) =>
-            [
-              listingName(asset.item),
-              asset.item.setName,
-              asset.item.setCode ?? "",
-            ]
-              .join(" ")
-              .toLowerCase()
-              .includes(needle),
-          );
-          return {
-            value: kind,
-            label: kind === "cards" ? "Cards" : "Packs",
-            content: (
-              <div className={s.pickerBody}>
-                <TextField
-                  type="search"
-                  label={`Search ${plural}`}
-                  placeholder={`Search ${plural}`}
-                  hideLabel
-                  treatment="compact-form"
-                  value={queries[kind]}
-                  onValueChange={(value) =>
-                    setQueries((current) => ({ ...current, [kind]: value }))
-                  }
-                />
-                <div className={s.pickerList}>
-                  {assets === null ? (
-                    <p className={s.pickerQuiet} role="status">
-                      <span className={s.spinner} aria-hidden="true" />
-                      Loading your {plural}…
-                    </p>
-                  ) : shown.length > 0 ? (
-                    <OwnedItemPicker
-                      mode="select"
-                      label={`Your ${plural}`}
-                      selectedId={chosenId}
-                      onSelect={setChosenId}
-                      items={shown.map((asset) => ({
-                        id: asset.id,
-                        name: listingName(asset.item),
-                        kind: asset.item.kind,
-                        ...detailOf(asset),
-                        available: asset.available,
-                        artwork: <ListingArt item={asset.item} />,
-                      }))}
-                    />
-                  ) : (
-                    <div className={s.pickerQuiet}>
-                      <EmptyState
-                        treatment="contained"
-                        title={
-                          needle && ofKind.length > 0
-                            ? `No matching ${plural}`
-                            : `No available ${plural}`
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            ),
-          };
-        })}
-      />
-    ) : chosen ? (
-      <div className={s.terms}>
-        <button
-          type="button"
-          className={s.backLink}
-          disabled={isFrozen}
-          onClick={() => setStage("pick")}
-        >
-          <ChevronLeft aria-hidden="true" />
-          Back
-        </button>
-        <div className={s.termsItem}>
-          <span className={s.termsArt} aria-hidden="true">
-            <ListingArt item={chosen.item} />
-          </span>
-          <div className={s.termsCopy}>
-            <h3 className={s.termsName}>{listingName(chosen.item)}</h3>
-            {chosen.item.kind === "card" && <p>{assetDetail(chosen)}</p>}
-            <p>{available} available</p>
-          </div>
-        </div>
-        <div className={s.field}>
-          <span className={s.fieldLabel} id="listing-quantity-label">
-            Quantity
-          </span>
-          <div className={s.fieldControl}>
-            <QuantityControl
-              label="Quantity"
-              value={step}
-              treatment="joined"
-              disabled={isFrozen}
-              canDecrease={step > 1}
-              canIncrease={step < available}
-              onDecrease={() => setQuantity(String(Math.max(1, step - 1)))}
-              onIncrease={() =>
-                setQuantity(String(Math.min(available, step + 1)))
-              }
-              edit={{
-                draft: shownQuantity,
-                onChange: setQuantity,
-                ...(problems.quantity ? { error: problems.quantity } : {}),
-              }}
-            />
-            {problems.quantity && (
-              <p className={s.fieldError} role="alert">
-                {problems.quantity}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className={s.field}>
-          <span className={s.fieldLabel}>Total price</span>
-          <div className={s.fieldControl}>
-            <span className={s.priceField}>
-              <img className={s.priceCoin} src={COIN} alt="" />
-              <TextField
-                label="Total price"
-                hideLabel
-                inputMode="numeric"
-                treatment="compact-form"
-                value={shownTotal}
-                disabled={isFrozen}
-                onValueChange={setTotal}
-                onBlur={() => setIsTotalTouched(true)}
-                {...(isTotalTouched && problems.total
-                  ? { error: problems.total }
-                  : {})}
-              />
-            </span>
-          </div>
-        </div>
-        {(stageKind === "unconfirmed" || stageKind === "rejected") && (
-          <p
-            className={s.stageLine}
-            data-tone={isUnconfirmed ? "unknown" : "known"}
-            role="status"
-          >
-            {held?.stage.kind === "rejected"
-              ? held.stage.message
-              : "Listing not confirmed."}
-          </p>
-        )}
-      </div>
-    ) : null;
-
-  const create = () => {
-    if (!chosen || problems.quantity || problems.total || !canTrade) {
-      setIsTotalTouched(true);
+  const submitSell = () => {
+    if (!chosenSell || unitInvalid || grossTotal === null || !canTrade) {
+      setTouched(true);
       return;
     }
-    onCreate(chosen.id, step, Number(shownTotal));
+    onCreate(chosenSell.id, activeQty, grossTotal);
   };
+
+  const submitBuy = async () => {
+    if (
+      !chosenBuy ||
+      !onPlaceBuyOrder ||
+      unitInvalid ||
+      shortOfCoins ||
+      grossTotal === null
+    ) {
+      setTouched(true);
+      return;
+    }
+    setBuyPending(true);
+    try {
+      const res = await onPlaceBuyOrder({
+        assetId: chosenBuy.assetId,
+        quantity: activeQty,
+        unitPriceCoins: parsedUnit,
+      });
+      if (res.ok) {
+        onClose();
+      } else {
+        toast.error(
+          formatCoinText(
+            friendlyErrorMessage(res.message, "Couldn’t place buy order."),
+          ),
+        );
+      }
+    } finally {
+      setBuyPending(false);
+    }
+  };
+
+  const dialogClass =
+    shownStage === "intent"
+      ? s.intentDialog
+      : shownStage === "pick"
+        ? s.splitDialogWide
+        : `${s.splitDialog} ${s.splitDialogNoClose}`;
+
   return (
     <Dialog
       open={open}
-      title="Create listing"
-      size="standard"
-      className={s.createDialog}
+      title="New listing"
+      chrome="bare"
+      className={dialogClass}
       busy={isFrozen}
       returnFocusRef={returnFocusRef}
       onClose={() => {
@@ -305,43 +399,494 @@ export function CreateListingDialog({
         if (stageKind === "rejected") onDismissRejection();
         onClose();
       }}
-      actions={
-        shownStage === "pick" ? (
-          <ActionButton
-            treatment="compact-form"
-            disabled={!chosen}
-            onClick={next}
-          >
-            Next
-          </ActionButton>
-        ) : (
-          <ActionButton
-            treatment="compact-form"
-            emphasis="primary"
-            pending={
-              stageKind === "pending" ||
-              (held?.stage.kind === "unconfirmed" && held.stage.isChecking)
-            }
-            disabled={
-              !isUnconfirmed &&
-              (!canTrade ||
-                !!problems.quantity ||
-                (isTotalTouched && !!problems.total))
-            }
-            onClick={() => {
-              if (isUnconfirmed) onCheck();
-              else {
-                if (stageKind === "rejected") onDismissRejection();
-                create();
-              }
-            }}
-          >
-            {isUnconfirmed ? "Check status" : "Create listing"}
-          </ActionButton>
-        )
-      }
     >
-      {body}
+      {shownStage === "intent" ? (
+        <div className={s.intentBody}>
+          <div className={s.splitHeader}>
+            <h3 className={s.splitTitle}>New listing</h3>
+            <p className={s.splitSubtitle}>What would you like to do?</p>
+          </div>
+          <div className={s.intentGrid}>
+            <button
+              type="button"
+              className={s.intentCard}
+              disabled={!canBuyOrder}
+              onClick={() => enterPick("buy")}
+            >
+              <span className={s.intentStage} aria-hidden="true">
+                <span className={s.intentGlow} />
+                <img className={s.intentBuyCoinEcho} src={COIN} alt="" />
+                <span className={s.intentBuyCardSilhouette}>
+                  <span className={s.intentSilhouetteArt} />
+                  <span className={s.intentSilhouetteLines} />
+                </span>
+                <img className={s.intentBuyCoinPrimary} src={COIN} alt="" />
+              </span>
+              <span className={s.intentCardCopy}>
+                <span className={s.intentCardTitle}>Buy</span>
+                <span className={s.intentCardSub}>Bid on any product</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={s.intentCard}
+              disabled={!canTrade}
+              onClick={() => enterPick("sell")}
+            >
+              <span className={s.intentStage} aria-hidden="true">
+                <span className={s.intentGlow} />
+                {sampleCard && sampleCard.kind === "card" && sampleCard.faceUrl ? (
+                  <span className={s.intentSellBackCard}>
+                    <img
+                      className={s.pickerThumbImg}
+                      src={sampleCard.faceUrl}
+                      alt=""
+                      loading="eager"
+                    />
+                  </span>
+                ) : (
+                  <span className={s.intentBuyCardSilhouette}>
+                    <span className={s.intentSilhouetteArt} />
+                    <span className={s.intentSilhouetteLines} />
+                  </span>
+                )}
+                {samplePack && (
+                  <span className={s.intentSellFrontPack}>
+                    <ListingArt item={samplePack} hideFinishTag />
+                  </span>
+                )}
+              </span>
+              <span className={s.intentCardCopy}>
+                <span className={s.intentCardTitle}>Sell</span>
+                <span className={s.intentCardSub}>List items you own</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : shownStage === "pick" ? (
+        <div className={s.splitStageGrid}>
+          <SplitShowcase item={activeItem} />
+          <div className={s.splitControls}>
+            {canBuyOrder && (
+              <div className={s.splitTopNav}>
+                <button
+                  type="button"
+                  className={s.splitBackBtn}
+                  onClick={() => setStage("intent")}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  Back
+                </button>
+              </div>
+            )}
+
+            <div className={s.splitHeader}>
+              <h3 className={s.splitTitle}>Select product</h3>
+            </div>
+
+            <div className={s.modalPickerSearch}>
+              <TextField
+                type="search"
+                label="Search products"
+                placeholder="Search cards, foils, sealed…"
+                hideLabel
+                treatment="compact-form"
+                value={query}
+                onValueChange={setQuery}
+                data-autofocus=""
+              />
+            </div>
+
+            <div
+              ref={pickerListRef}
+              className={s.splitPickerList}
+              role="listbox"
+              aria-label={
+                effectiveMode === "sell"
+                  ? "Listable items in your collection"
+                  : "Products available for buy orders"
+              }
+              onScroll={(event) => {
+                if (effectiveMode !== "buy") return;
+                const el = event.currentTarget;
+                if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
+                  if (visibleBuyCount < shownBuy.length) {
+                    setVisibleBuyCount((c) => Math.min(shownBuy.length, c + 32));
+                  } else if (catalogSearch.loadMore) {
+                    catalogSearch.loadMore();
+                  }
+                }
+              }}
+            >
+              {effectiveMode === "sell" ? (
+                assets === null ? (
+                  <p className={s.pickerQuiet} role="status">
+                    <span className={s.spinner} aria-hidden="true" />
+                    Loading your collection…
+                  </p>
+                ) : shownSell.length > 0 ? (
+                  shownSell.map((asset) => {
+                    const selected = chosenSell?.id === asset.id;
+                    const treatment =
+                      asset.item.kind === "card"
+                        ? formatDisplayTreatment(asset.item.finish)
+                        : null;
+                    return (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={s.modalPickerRow}
+                        onClick={() => setChosenId(asset.id)}
+                        onDoubleClick={() => enterTerms(asset.id)}
+                      >
+                        <span className={s.modalPickerThumb} aria-hidden="true">
+                          <ListingArt item={asset.item} hideFinishTag />
+                        </span>
+                        <span className={s.myMarketRowBody}>
+                          <span className={s.myMarketRowTitleLine}>
+                            <span className={s.myMarketRowName}>
+                              {displayListingName(asset.item)}
+                            </span>
+                          </span>
+                          <span className={s.myMarketRowMeta}>
+                            <SetBadge
+                              setCode={asset.item.setCode}
+                              setName={asset.item.setName}
+                              variant="full"
+                              size="sm"
+                            />
+                            {treatment && <span>{` · ${treatment}`}</span>}
+                          </span>
+                        </span>
+                        <span
+                          className={s.pickerQtyBadge}
+                          aria-label={formatQuantity(
+                            asset.item.kind,
+                            asset.available,
+                          )}
+                        >
+                          ×{asset.available}
+                        </span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className={s.myMarketEmpty}>
+                    <EmptyState
+                      title={
+                        needle && listable.length > 0
+                          ? "No matching items."
+                          : "No listable items in your collection."
+                      }
+                    />
+                  </div>
+                )
+              ) : visibleBuy.length > 0 ? (
+                visibleBuy.map((target) => {
+                  const selected = chosenBuy?.assetId === target.assetId;
+                  const treatment =
+                    target.item.kind === "card"
+                      ? formatDisplayTreatment(target.item.finish)
+                      : null;
+                  const thumbSrc =
+                    target.thumbUrl ??
+                    (target.item.kind === "card" ? target.item.faceUrl : null);
+                  return (
+                    <button
+                      key={target.assetId}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className={s.modalPickerRow}
+                      onClick={() => setChosenId(target.assetId)}
+                      onDoubleClick={() => enterTerms(target.assetId)}
+                    >
+                      <span className={s.modalPickerThumb} aria-hidden="true">
+                        {target.item.kind === "card" && thumbSrc ? (
+                          <img
+                            className={s.pickerThumbImg}
+                            src={thumbSrc}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ) : (
+                          <ListingArt item={target.item} hideFinishTag />
+                        )}
+                      </span>
+                      <span className={s.myMarketRowBody}>
+                        <span className={s.myMarketRowTitleLine}>
+                          <span className={s.myMarketRowName}>
+                            {displayListingName(target.item)}
+                          </span>
+                        </span>
+                        <span className={s.myMarketRowMeta}>
+                          <SetBadge
+                            setCode={target.item.setCode}
+                            setName={target.item.setName}
+                            variant="full"
+                            size="sm"
+                          />
+                          {treatment && <span>{` · ${treatment}`}</span>}
+                        </span>
+                      </span>
+                      <span className={s.modalPickerEnd}>
+                        {target.referenceUnitPrice !== null ? (
+                          <>
+                            {target.referenceUnitPrice.toLocaleString("en-US")}
+                            <img className={s.inlineCoin} src={COIN} alt="" />
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className={s.myMarketEmpty}>
+                  <EmptyState title="No matching products." />
+                </div>
+              )}
+            </div>
+
+            <div className={s.splitFooter}>
+              <button
+                type="button"
+                className={s.splitPrimaryBtn}
+                disabled={
+                  effectiveMode === "sell" ? !chosenSell : !chosenBuy
+                }
+                onClick={() => {
+                  const nextId =
+                    effectiveMode === "sell"
+                      ? chosenSell?.id
+                      : chosenBuy?.assetId;
+                  if (nextId) enterTerms(nextId);
+                }}
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : activeItem ? (
+        <div className={s.splitStageGrid}>
+          <SplitShowcase item={activeItem} />
+
+          <div className={s.splitControls}>
+            {!held && (
+              <div className={s.splitTopNav}>
+                <button
+                  type="button"
+                  className={s.splitBackBtn}
+                  disabled={isFrozen}
+                  onClick={() => setStage("pick")}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  Back
+                </button>
+              </div>
+            )}
+
+            <div className={s.splitHeader}>
+              <h3 className={s.splitTitle}>{displayListingName(activeItem)}</h3>
+              <p className={s.splitSubtitle}>
+                <SetBadge
+                  setCode={activeItem.setCode}
+                  setName={activeItem.setName}
+                  variant="full"
+                  size="sm"
+                />
+                {effectiveMode === "sell" ? (
+                  <span>
+                    {`· ${formatQuantity(activeItem.kind, available)} owned`}
+                  </span>
+                ) : (
+                  balance !== null && (
+                    <>
+                      <span>{`· Balance ${balance.toLocaleString("en-US")}`}</span>
+                      <img className={s.inlineCoin} src={COIN} alt="" />
+                    </>
+                  )
+                )}
+              </p>
+            </div>
+
+            {(effectiveMode === "buy" || available > 1) && (
+              <QuantityStepper
+                label="Quantity"
+                ariaLabel="Quantity"
+                treatment="pill"
+                value={activeQty}
+                min={1}
+                max={effectiveMode === "sell" ? available : undefined}
+                disabled={isFrozen}
+                onChange={setQuantity}
+              />
+            )}
+
+            <div className={s.splitPriceField}>
+              <div className={s.splitFieldLabelRow}>
+                <label
+                  className={s.splitFieldLabel}
+                  htmlFor="new-order-unit-price"
+                >
+                  {effectiveMode === "sell" ? "Price each" : "Offer each"}
+                </label>
+                {outOfBand && restrictedBand && (
+                  <span className={s.splitFieldRangeHint}>
+                    {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
+                  </span>
+                )}
+              </div>
+              <div
+                className={s.splitPriceInputWrap}
+                data-invalid={
+                  outOfBand || (touched && (unitInvalid || shortOfCoins))
+                    ? "true"
+                    : undefined
+                }
+              >
+                <input
+                  id="new-order-unit-price"
+                  className={s.modalPriceInput}
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={
+                    held
+                      ? String(
+                          Math.round(held.total / Math.max(1, held.quantity)),
+                        )
+                      : unitPrice
+                  }
+                  disabled={isFrozen}
+                  aria-invalid={
+                    outOfBand || (touched && (unitInvalid || shortOfCoins))
+                      ? true
+                      : undefined
+                  }
+                  onChange={(event) => setUnitPrice(event.currentTarget.value)}
+                  onBlur={() => setTouched(true)}
+                />
+                <img className={s.inlineCoin} src={COIN} alt="" />
+              </div>
+
+              {!outOfBand && sellCrossesBid && topBid !== null && (
+                <div className={s.splitAutoCrossPill}>
+                  {`Top bid ${topBid.toLocaleString("en-US")}`}
+                  <img className={s.inlineCoin} src={COIN} alt="" />
+                  <span>· fills immediately</span>
+                </div>
+              )}
+
+              {!outOfBand && buyCrossesAsk && lowestAsk !== null && (
+                <div className={s.splitAutoCrossPill}>
+                  {`Matches ask ${lowestAsk.toLocaleString("en-US")}`}
+                  <img className={s.inlineCoin} src={COIN} alt="" />
+                  <span>· fills immediately</span>
+                </div>
+              )}
+            </div>
+
+            <div className={s.splitLedger}>
+              {effectiveMode === "sell" && fee !== null && fee > 0 && (
+                <div className={s.splitLedgerRow}>
+                  <span>3% fee</span>
+                  <span>{`-${fee.toLocaleString("en-US")}`}</span>
+                </div>
+              )}
+              <div className={s.splitLedgerDivider} aria-hidden="true" />
+              <div className={s.splitTotalRow}>
+                <span>
+                  {effectiveMode === "sell" ? "You receive" : "Total"}
+                </span>
+                <span className={s.splitTotalVal}>
+                  {effectiveMode === "sell" ? (
+                    netProceeds !== null ? (
+                      <>
+                        {netProceeds.toLocaleString("en-US")}
+                        <img className={s.inlineCoin} src={COIN} alt="" />
+                      </>
+                    ) : (
+                      "—"
+                    )
+                  ) : grossTotal !== null ? (
+                    <>
+                      {grossTotal.toLocaleString("en-US")}
+                      <img className={s.inlineCoin} src={COIN} alt="" />
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div className={s.splitFooter}>
+              <button
+                type="button"
+                className={s.splitPrimaryBtn}
+                disabled={
+                  !isUnconfirmed &&
+                  (isFrozen ||
+                    atListingCap ||
+                    outOfBand ||
+                    (effectiveMode === "sell" && !canTrade) ||
+                    (touched && (unitInvalid || shortOfCoins)))
+                }
+                onClick={() => {
+                  if (isUnconfirmed) {
+                    onCheck();
+                  } else if (effectiveMode === "sell") {
+                    if (stageKind === "rejected") onDismissRejection();
+                    submitSell();
+                  } else {
+                    void submitBuy();
+                  }
+                }}
+              >
+                {isUnconfirmed ? (
+                  "Check status"
+                ) : atListingCap ? (
+                  "5 / 5 active listings"
+                ) : effectiveMode === "sell" ? (
+                  grossTotal !== null ? (
+                    <>
+                      {`List ${activeQty} for ${grossTotal.toLocaleString("en-US")}`}
+                      <img className={s.inlineCoinBtn} src={COIN} alt="" />
+                    </>
+                  ) : (
+                    "List item"
+                  )
+                ) : grossTotal !== null ? (
+                  <>
+                    {`Place bid · ${grossTotal.toLocaleString("en-US")}`}
+                    <img className={s.inlineCoinBtn} src={COIN} alt="" />
+                  </>
+                ) : (
+                  "Place bid"
+                )}
+              </button>
+              {!isUnconfirmed && (
+                <button
+                  type="button"
+                  className={s.splitCancelLink}
+                  disabled={isFrozen}
+                  onClick={() => {
+                    if (stageKind === "rejected") onDismissRejection();
+                    onClose();
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </Dialog>
   );
 }

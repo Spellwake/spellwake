@@ -33,6 +33,7 @@ fn nullable_rules<'de, D: serde::Deserializer<'de>>(
 pub enum PlayerManaSpendEffect {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
+    CommanderCastCountScry,
     RetainUntilCleanup,
     RetainUntilEndOfCombat,
     CantBeCountered,
@@ -482,7 +483,10 @@ impl PlayerZone {
     fn valid(&self, roster: &[Uuid], ordered: &BTreeSet<PlayerHandle>) -> bool {
         let personal = matches!(
             self.zone_type(),
-            PlayerZoneKind::Library | PlayerZoneKind::Hand | PlayerZoneKind::Graveyard
+            PlayerZoneKind::Library
+                | PlayerZoneKind::Hand
+                | PlayerZoneKind::Graveyard
+                | PlayerZoneKind::OutsideTheGame
         );
         let ownership = if personal {
             self.owner_seat_id().is_some_and(|x| roster.contains(&x))
@@ -804,7 +808,8 @@ impl PlayerSnapshot {
         if !list(&self.visible_objects)
             || !list(&self.stack)
             || !list(&self.decisions)
-            || self.zones.len() != 3 * f.roster.len() + 4
+            || self.zones.len() < 3 * f.roster.len() + 4
+            || self.zones.len() > 4 * f.roster.len() + 6
             || !unique(f.visible_objects.iter())
             || !unique(f.known_identities.iter())
             || !unique(f.ordered_zones.iter())

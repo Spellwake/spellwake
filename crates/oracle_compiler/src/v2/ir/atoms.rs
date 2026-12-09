@@ -58,6 +58,8 @@ pub struct CompiledFaceV2 {
     pub spell_effects: Vec<Effect>,
     pub statics: Vec<StaticAbility>,
     pub replacements: Vec<Replacement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleave_unbracketed_effects: Vec<Effect>,
     pub errors: Vec<ParseError>,
 }
 
@@ -80,12 +82,24 @@ pub enum ManaSymbol {
     Colorless,
     Snow,
     Generic(u16),
+    /// Unhinged fractional half-generic mana symbol `{½}`.
+    HalfGeneric,
+    /// Unhinged fractional half-red mana symbol `{HR}`.
+    HalfRed,
+    /// Unhinged infinite colorless mana symbol `{∞}`.
+    Infinity,
+    /// Playtest land-drop payment symbol `{D}` (`Boulder Jockey`).
+    LandDrop,
+    /// Playtest multicolor-source mana symbol `{Z}` (`Experiment Five`).
+    MulticolorSource,
     VariableX,
     Tap,
     Untap,
     Energy,
     Ticket,
     Pawprint,
+    Chaos,
+    Acorn,
     AnyPhyrexian,
     Hybrid(Box<ManaSymbol>, Box<ManaSymbol>),
     Phyrexian(Box<ManaSymbol>),
@@ -300,7 +314,139 @@ pub enum KeywordKind {
     Storied,
     Tiered,
     WebSlinging,
+    BeamMeUp,
     Epic,
+    // --- Stage 4C Final 422 ---
+    StickerKicker,
+    SpaceSculptor,
+    BandsWithOther,
+    DoubleAgenda,
+    /// Unstable combat damage step keyword: deals first-strike, regular, and last-strike combat damage.
+    TripleStrike,
+    /// Unstable combat damage step keyword: deals combat damage in the last-strike combat damage step.
+    LastStrike,
+    /// Unstable keyword: damage dealt by this creature also causes you to create that many 1/1 green Squirrel tokens.
+    Squirrellink,
+    /// Unstable keyword (`Augment <cost>`): reveal from hand to combine with target host.
+    Augment,
+    /// Unstable (`Over My Dead Bodies`): damage dealt to a creature card exiles it instead.
+    Undeathtouch,
+    /// Unsanctioned (`Syr Cadian, Knight Owl`): damage dealt by Knights you control also causes you to gain that much life.
+    Knightlifelink,
+    /// Playtest (`Immersturm Battlefield`): `Host <cost>` keyword on Realm enchantments.
+    Host,
+    /// Playtest (`Hish of the Snake Cult`): creature with daunt can't be blocked by creatures with power 2 or less.
+    Daunt,
+    /// Playtest (`Maestros' Totally Safe Hideout`): `Land casualty N` keyword.
+    LandCasualty,
+    /// Playtest (`Bear with Set's Mechanic`): grants an additional combat phase for aggressive creatures.
+    Aggressive,
+    /// Playtest (`Can't Quite Recall`): cannot be included in your starting deck.
+    Forbidden,
+    /// Playtest (`Friarball`): copy spell for each different mana value among other spells/lands played this turn.
+    Coststorm,
+    /// Playtest (`Memory Bank`): exile until end of match; castable in another game this match.
+    Bank,
+    /// Playtest (`Muraganda Eldrazi`): counts as having no abilities.
+    Deworded,
+    /// Playtest (`Night of the Flying Merfolk`): Saga enters without lore counter; gains lore at end step.
+    BedtimeStory,
+    /// Playtest (`Seasoned Weaponsmith`): can be attacked directly.
+    Tasty,
+    /// Playtest (`Sliver of Hope`): prevent all damage that would be dealt to attacking creatures with hope.
+    Hope,
+    /// Playtest (`Toddler's Rage`, `Oddric, Lunar Marquis`): trample for blocking.
+    Tantrum,
+    /// Playtest (`Vazal, the Compleat`): your deck can have only one copy of this card.
+    Megalegendary,
+    /// Playtest (`Weaponized Scrap`): enters covering another artifact you control.
+    Upgrade,
+    /// Playtest (`Dairy Cow`): enters with five milk counters for each Forest and/or Plant you control.
+    GrazingType,
+    /// Playtest (`Avacyn's Collar, the Symbol of Her Church`): `Shackle {cost}`.
+    Shackle,
+    /// Playtest (`Biting Remark`): `Scrycast {cost}`.
+    Scrycast,
+    /// Playtest (`Boltfire`): `Flashforward {cost}`.
+    Flashforward,
+    /// Playtest (`Cleaver Blow`): `Multicleave {cost}`.
+    Multicleave,
+    /// Playtest (`Lazier Goblin`): `Motivate {cost}`.
+    Motivate,
+    /// Playtest (`Mirrored Lotus`): `Reflect {cost}`.
+    Reflect,
+    /// Playtest (`Panglacial Shinobi`): `Library ninjutsu {cost}`.
+    LibraryNinjutsu,
+    /// Playtest (`Pyromancy 101`): `Teach {cost}`.
+    Teach,
+    /// Playtest (`Spellmorph Raise Dead`): `Spellmorph {cost}`.
+    Spellmorph,
+    /// Playtest (`Sunimret`): `Reverse miracle {cost}`.
+    ReverseMiracle,
+    /// Playtest (`Arcanum Things`): `Equipment swap {cost}`.
+    EquipmentSwap,
+    /// Playtest (`Flavor Disaster`): `Negamorph {cost}`.
+    Negamorph,
+    /// Playtest (`All-Star Kicker`): `Assist kicker {cost}`.
+    AssistKicker,
+    /// Playtest (`Phyrexian Seedling`): proliferate when dealing damage.
+    Proliferatelink,
+    /// Playtest (`Kozilek, Compleated`): annihilator + infect hybrid.
+    Annihinfect,
+    /// Playtest (`Brigid, Who's Seen Some Stuff`): nimble keyword.
+    Nimble,
+    /// Playtest (`Brigid, Who's Seen Some Stuff`): thoughtweft keyword.
+    Thoughtweft,
+    /// Playtest (`Defender of the Queue`): positioning keyword.
+    Positioning,
+    /// Playtest (`Interplanar Brushwagg`): interplanar keyword.
+    Interplanar,
+    /// Playtest (`Blood Poet`): spark keyword.
+    Spark,
+    /// Un-set (`Jetpack Janitor`, `Aardwolf's Advantage`): alpha strike combat keyword.
+    AlphaStrike,
+    /// Un-set (`Blurry Beeble`): blurry evasion keyword.
+    Blurry,
+    /// Un-set (`Hurloon Wrangler`): denimwalk evasion keyword.
+    Denimwalk,
+    /// Un-set (`Nearby Planet`): has every land type (rangeling).
+    Rangeling,
+    /// Un-set (`Rocket-Powered Turbo Slug`): super haste keyword.
+    SuperHaste,
+    /// Un-set (`Garbage Elemental`): art menace keyword.
+    ArtMenace,
+    /// Un-set (`Our Market Research Shows...`): `Art rampage N` keyword.
+    ArtRampage,
+    /// Playtest (`Throat Wolf`): deals combat damage before creatures with first strike.
+    FirstestStrike,
+    /// Playtest (`Alberix, the Trade Planet`): exiles top five cards of your library as resources on entry.
+    Planet,
+    /// Playtest (`Champion of the Hareish`): writes one of this creature's creature types onto your buddy list on entry.
+    BuddyList,
+    /// Playtest (`Vuzzle Spaceship`): enters with N +1/+1 counters, removes counters instead of damage, activates threshold abilities.
+    Spaceship,
+    /// Playtest (`Loopy Lobster`): cycles through four printed stages whenever this permanent becomes tapped.
+    FourFaced,
+    /// Playtest (`Built Bear`, `Gold Mine`): deckbuilding / persistent cross-game legacy mechanic.
+    Legacy,
+    /// Unhinged (`Greater Morphling`): landwalk of your choice.
+    LandwalkOfChoice,
+    /// Unhinged (`Greater Morphling`): protection from a color of your choice.
+    ProtectionFromColorOfChoice,
+    /// Unfinity (`Blue Ribbon`): best in show keyword.
+    BestInShow,
+    /// Unstable (`Slaying Mantis`): just a second keyword (players can't move permanents while on stack).
+    JustASecond,
+}
+
+/// Typed sticker category (`name`, `art`, `ability`, `power and toughness`, or any).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StickerKind {
+    Any,
+    Name,
+    Art,
+    Ability,
+    PowerToughness,
 }
 
 /// Typed Bloomburrow Gift kind (`Gift a card`, `Gift a Treasure`, `Gift a tapped Fish`, etc.).
@@ -312,6 +458,7 @@ pub enum GiftKind {
     TappedFish,
     Octopus,
     ExtraTurn,
+    Monarchy,
 }
 
 /// Optional typed parameter on a keyword (e.g. `Equip {2}`, `Ward {1}`, `Protection from red`).
@@ -334,6 +481,55 @@ pub enum KeywordParam {
     PartnerName(String),
     // --- Stage 4B Pillar 5 ---
     FilterAndNumber(Box<ObjectFilter>, ValueExpr),
+    // --- Stage 4C Final 422 ---
+    ChosenCardType,
+    ChosenSubtype,
+    /// `from each color among <filter>` (distinct from `Filter` so e.g. Empty-Shrine Kannushi
+    /// is never conflated with "protection from permanents you control").
+    ColorsAmong(Box<ObjectFilter>),
+    /// Structured payload for `Craft with <materials> <cost>` (CR 702.167).
+    Craft {
+        cost: Vec<Cost>,
+        materials: Vec<CraftMaterialSpec>,
+    },
+    /// Unhinged (`Fascist Art Director`): protection from the artist of your choice.
+    ArtistOfYourChoice,
+    /// Unstable (`Knight of the Kitchen Sink`): protection from watermarks.
+    Watermarks,
+    /// Unstable (`Knight of the Kitchen Sink`): protection from cards with an exact word count in their name.
+    WordCountInName(u8),
+    /// Unstable (`Knight of the Kitchen Sink`): protection from even or odd collector numbers.
+    CollectorNumberParity {
+        even: bool,
+    },
+    /// Unstable (`Animate Library`): enchant a specific player's zone (e.g. `Enchant your library`).
+    EnchantZone(ZoneRef),
+    /// Playtest (`Zone of Flame`): `Enchant zone` (any zone).
+    EnchantAnyZone,
+    /// Playtest (`Soulmates`): `Enchant two creatures` (exact count of objects).
+    EnchantMultiple {
+        count: u8,
+        filter: Box<ObjectFilter>,
+    },
+    /// Unfinity (`Proper Laboratory Attire`): protection from die rolls.
+    DieRolls,
+    /// Playtest (`Frenemy of the Guildpact`): protection from enemy-colored multicolored.
+    EnemyColoredMulticolored,
+    /// Unstable (`Knight of the Kitchen Sink`): protection from black borders.
+    BlackBorders,
+    /// Unfinity (`Knight in _____ Armor`): protection from names that start with the same letter as a name sticker on it.
+    NamesStartingWithStickerLetter,
+}
+
+/// One material requirement of a `Craft with <materials> <cost>` keyword (CR 702.167).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CraftMaterialSpec {
+    /// Minimum number of matching permanents/graveyard cards to exile.
+    pub min_count: u8,
+    /// Maximum number (`Some(n)` for exact count `n`; `None` for `"<n> or more"`).
+    pub max_count: Option<u8>,
+    /// Filter describing the required material (default `ObjectFilter` = any other permanent/card).
+    pub filter: ObjectFilter,
 }
 
 /// Typed keyword ability specification.
@@ -366,8 +562,32 @@ pub enum CounterKind {
     Pt(i8, i8),
     /// Explicitly unspecified counter kind (e.g. `Move a counter from ...`).
     Any,
+    /// Unsanctioned (`Acornelia, Fashionable Filcher`): `{A}` acorn counter.
+    Acorn,
+    /// Chosen counter kind (e.g. `By Gnome Means`: `one of that counter`).
+    Chosen,
+    /// Counter kind referenced in the rules text of a permanent (`Everythingamajig`: `one of those counters`).
+    ReferencedByObject,
+    /// Playtest (`Two by Four`): base power N counter.
+    BasePower(i16),
+    /// Playtest (`Two by Four`): base toughness N counter.
+    BaseToughness(i16),
     /// Single-word named custom counter (validated non-article, no spaces).
     Named(String),
+}
+
+/// Automated challenge-deck opponent identity in Theros PvE Challenge formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChallengeDeckPlayer {
+    Hydra,
+    Horde,
+    Xenagos,
+    /// Co-op PvE boss team (`the bosses`, `the boss team`).
+    Bosses,
+    /// Co-op PvE hero team (`the heroes`).
+    Heroes,
+    /// Each individual player on the hero team (`each hero`).
+    EachHero,
 }
 
 /// Typed player reference.
@@ -417,6 +637,88 @@ pub enum PlayerRef {
     EachPlayerOnYourTeam,
     AnotherOpponent,
     NextOpponentInTurnOrder,
+    // --- Stage 4C Final 422 ---
+    OtherChosenPlayer,
+    NotedPlayer,
+    AnyOtherPlayer,
+    PlayerWhoseTurnItIs,
+    NextPlayerInChosenDirection,
+    TiedPlayers,
+    EachPlayerWithFewest,
+    EachPlayerWithHighest,
+    EachPlayerNotLowest,
+    EachDefendingPlayer,
+    Targeted {
+        scope: PlayerTargetScope,
+        count: PlayerTargetCount,
+        filter: PlayerTargetFilter,
+    },
+    ThosePlayers,
+    ThoseOpponents,
+    TargetSpellController,
+    /// The player who exiled the current object (e.g. "the player who exiled it").
+    ExilerOfIt,
+    /// Named PvE challenge-deck opponent (`the Hydra`, `the Horde`, `Xenagos`).
+    ChallengeDeck(ChallengeDeckPlayer),
+    /// Your team as a collective unit (e.g. Two-Headed Giant `your team attacks with...`).
+    YourTeam,
+    /// The winner of the just-completed Magic subgame (`The winner`).
+    SubgameWinner,
+    /// Each player who didn't win the just-completed Magic subgame (`Each player who doesn't win the subgame`).
+    EachSubgameNonWinner,
+    /// A player who didn't win the just-completed Magic subgame (`a player who didn't win the subgame`).
+    SubgameNonWinner,
+    /// Owner of the card exiled by the source (`the exiled card's owner`).
+    ExiledCardOwner,
+    /// Unglued (`Ricochet`): the player with the lowest die-roll result.
+    PlayerWithLowestDieResult,
+    /// Unglued (`Team Spirit`): target player's team.
+    TargetPlayersTeam,
+    /// Unglued (`Get a Life`): each of that player's teammates.
+    ThatPlayersTeammates,
+    /// Un-set (`Defective Detective`, `Subcontract`, `Sacrifice Play`, `Kindslaver`, `Better Than One`): a person outside the game.
+    PersonOutsideTheGame,
+    /// Un-set (`Gobsmacked`, `Kindslaver`): the chosen person outside the game (`the chosen person`, `that person`).
+    ChosenPersonOutsideTheGame,
+    /// Un-set cross-game player reference (`Side Quest`, `Exit Through the Grift Shop`, `Gimme Five`).
+    UnGamePlayer {
+        targeted: bool,
+        qualifier: UnGamePlayerQualifier,
+    },
+    /// Unhinged (`Stone-Cold Basilisk`): players currently turned to stone.
+    StonedPlayers,
+}
+
+/// Cross-game qualifier for `PlayerRef::UnGamePlayer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum UnGamePlayerQualifier {
+    VisibleFromSeat,
+    CanHearYou,
+    HighFivedYou,
+}
+
+/// Scope for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetScope {
+    AnyPlayer,
+    Opponent,
+}
+
+/// Cardinality for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetCount {
+    One,
+    UpToOne,
+    AnyNumber,
+    YouAndAnother,
+}
+
+/// Additional relation/turn filter for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetFilter {
+    Any,
+    WhoseTurnItIs,
+    OtherThanThatPlayer,
 }
 
 /// Typed zone category.
@@ -430,6 +732,22 @@ pub enum ZoneKind {
     CommandZone,
     Stack,
     OutsideTheGame,
+    // --- Stage 4C Final 422 ---
+    PlanarDeck,
+    DraftPool,
+    BoosterPack,
+    /// CR 407: The ante zone.
+    Ante,
+    /// Player's sideboard (`Seek Bolas's Counsel`: `from your sideboard`).
+    Sideboard,
+    /// Unstable (`The Grand Calcutron`): ordered revealed program zone replacing a player's hand.
+    Program,
+    /// Playtest (`Zone of Flame`): the zone enchanted by this Aura.
+    EnchantedZone,
+    /// Unhinged (`AWOL`): the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
+    /// Playtest (`Whammy Burn`): the 5-card basic-land whammy deck zone.
+    WhammyDeck,
 }
 
 /// Typed zone ownership qualifier.
@@ -440,7 +758,13 @@ pub enum ZoneOwner {
     Opponent,
     Opponents,
     TargetOpponent,
+    /// Up to one target opponent's zone (`up to one target opponent's graveyard`).
+    UpToOneTargetOpponent,
     TargetPlayer,
+    /// Multi-target player zones (e.g. "two target players' libraries").
+    TargetPlayers(u8),
+    /// Multi-target opponent zones (e.g. "two target opponents' libraries").
+    TargetOpponents(u8),
     DefendingPlayer,
     ThatPlayer,
     EachPlayer,
@@ -448,7 +772,23 @@ pub enum ZoneOwner {
     All,
     ItsOwner,
     TheirOwners,
+    ItsController,
+    TheirControllers,
     ThatCreatureOwner,
+    // --- Stage 4C Final 422 ---
+    ThoseOpponents,
+    ThosePlayers,
+    EnchantedPlayer,
+    /// Named PvE challenge-deck opponent's zone (`the Hydra's library`, `Xenagos's graveyard`).
+    ChallengeDeck(ChallengeDeckPlayer),
+    /// Zone owned by the player seated to the actor's right (`the library of the player to their right`).
+    PlayerToRight,
+    /// Zone owned by the player seated to the actor's left (`the library of the player to their left`).
+    PlayerToLeft,
+    /// Unstable (`X`): zone owned by an opponent of the source object's owner (`~'s owner's opponent's hand`).
+    SelfOwnersOpponent,
+    /// Unstable (`X`): the hand zone currently containing the source object (`the hand ~ is in`).
+    HandContainingSelf,
 }
 
 /// Typed zone reference (zone + owner).
@@ -491,7 +831,17 @@ pub struct EntryModifiers {
     pub tapped: bool,
     pub attacking: bool,
     pub face_down: bool,
+    #[serde(default)]
+    pub cloak: bool,
+    #[serde(default)]
+    pub airbend: bool,
     pub transformed: bool,
+    /// Unstable (`Grusilda, Monster Masher`): multiple cards enter combined into one creature.
+    #[serde(default)]
+    pub combined_into_one: bool,
+    /// Playtest (`Lich's Duel Mastery`): exiled face-down cards are marked as shields.
+    #[serde(default)]
+    pub as_shields: bool,
     pub with_counter: Option<(CounterKind, u16)>,
     pub attached_to: Option<Box<SubjectRef>>,
 }
@@ -561,6 +911,7 @@ pub enum PriorActionKind {
     RevealedThisWay,
     ReturnedThisWay,
     MilledThisWay,
+    DrawnThisWay,
     TappedThisWay,
     DealtDamageThisWay,
     DamagePreventedThisWay,
@@ -589,6 +940,8 @@ pub enum PriorActionKind {
     PhasedOutThisWay,
     PutIntoHandThisWay,
     PlayedOrCastThisWay,
+    // --- Stage 4C Final 422 ---
+    BecameCreatureThisWay,
 }
 
 /// Shared characteristic property for relational predicates.
@@ -603,6 +956,35 @@ pub enum SharedProperty {
     ManaValue,
     Power,
     Toughness,
+    /// Card artist credit (`that shares an artist with ...`).
+    Artist,
+    /// Card watermark (`that shares a watermark with ...`).
+    Watermark,
+}
+
+/// Typed card border / Un-set stamp category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CardBorder {
+    Black,
+    White,
+    Silver,
+    SilverOrAcorn,
+}
+
+/// Typed artist selector for art-credit predicates and mutations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArtistSpec {
+    Chosen,
+    OfYourChoice,
+    Named(String),
+}
+
+/// Typed watermark selector for watermark predicates and counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WatermarkSpec {
+    Any,
+    Chosen,
+    Named(String),
 }
 
 /// Stat bound predicate.
@@ -611,6 +993,10 @@ pub struct StatBound {
     pub stat: StatKind,
     pub op: CompareOp,
     pub value: Box<ValueExpr>,
+    /// True when the bound constrains the *combined total* across multiple chosen objects
+    /// (e.g. "with total mana value 10 or less") rather than each object individually.
+    #[serde(default)]
+    pub total: bool,
 }
 
 /// Structured relational predicate on `ObjectFilter`.
@@ -618,6 +1004,9 @@ pub struct StatBound {
 pub enum FilterPredicate {
     AnyOf(Vec<ObjectFilter>),
     AttachedTo(Box<SubjectRef>),
+    /// Candidate permanent has an attachment matching the inner filter attached to it
+    /// (e.g. "a creature with a Communicator attached to it").
+    HasAttached(Box<ObjectFilter>),
     SharesPropertyWith {
         property: SharedProperty,
         reference: Box<SubjectRef>,
@@ -631,6 +1020,8 @@ pub enum FilterPredicate {
     DealtDamageToPlayerThisTurn(PlayerRef),
     ControlledByDifferentPlayers,
     FromOutsideHand,
+    /// Permanent or spell that was not cast from its controller's/owner's hand (including not cast at all).
+    NotCastFromHand,
     NotOwnedByController,
     NotManaAbility,
     HasCounterKind(CounterKind),
@@ -639,6 +1030,10 @@ pub enum FilterPredicate {
     HasBasicLandType,
     HasNameSticker,
     AmongPriorCards,
+    /// Permanent or object assimilated by the source object (CR 607.2 linked ability).
+    AssimilatedWithSelf,
+    /// Card in any zone other than the battlefield or the stack (hand, graveyard, library, exile, command).
+    NotOnBattlefieldOrStack,
     OfChosenPlayer(PlayerRef),
     OfChosenColor,
     OfChosenCreatureType,
@@ -648,6 +1043,7 @@ pub enum FilterPredicate {
     DrawnThisTurn,
     NamedSelf,
     Named(String),
+    NameContains(String),
     DealtDamageBySelfThisTurn,
     KickedWith(ManaCost),
     Modal,
@@ -669,6 +1065,7 @@ pub enum FilterPredicate {
     ManaValueParity {
         odd: bool,
     },
+    ExactCopyCount(u8),
     ManaValueOfChosenQuality,
     MinCardTypes(u8),
     MinCreatureTypes(u8),
@@ -767,6 +1164,7 @@ pub enum FilterPredicate {
     NotExactColorCount(u8),
     EnteredSinceLastTurnEnded(PlayerRef),
     MilledThisTurn,
+    IsSaddled,
     WithTapActivatedAbility,
     AttackingSameTargetAs {
         reference: Box<SubjectRef>,
@@ -780,6 +1178,335 @@ pub enum FilterPredicate {
     ExactlyThoseColors,
     IsTheCopy,
     FromSource(Box<ObjectFilter>),
+    // --- Stage 4C Final 422 ---
+    WithSticker {
+        kind: StickerKind,
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+        starts_with_chosen_letter: bool,
+        max_ticket_cost: Option<Box<ValueExpr>>,
+    },
+    OriginallyPrintedInExpansion(String),
+    BlockedOrWasBlockedThisTurn {
+        by: Option<Box<ObjectFilter>>,
+        only_by: Option<Box<SubjectRef>>,
+        negated_other_blocker: bool,
+    },
+    OfNotedCharacteristic {
+        kind: super::CharacteristicKind,
+        for_cards_named: Option<String>,
+    },
+    ExiledWithCardsNamed(String),
+    DraftedNotInDeck,
+    InSectorOfChoice,
+    InSameSector,
+    InPileWithChosenLabel,
+    CouldProduceAnyManaOf(Box<SubjectRef>),
+    TappedToPayForAbilitiesThisTurn(Box<SubjectRef>),
+    CycledOrDiscardedThisTurn(PlayerRef),
+    CounterPutNotRemovedWithSelf(CounterKind),
+    CausedGuessOrPileThisTurn,
+    NotPhasedOutWithSelf,
+    NotAttackedBySelfLastCombat,
+    /// Restricts an `is_ability` filter to activated abilities only (excluding triggered abilities).
+    ActivatedAbilityOnly,
+    BlockedBySubjectThisTurn(Box<SubjectRef>),
+    DealtDamageBySelfThisGame,
+    CanBlockAdditionalCreatures,
+    ManaCostPayableBySpentX,
+    ExactColorsPlusOne,
+    PowerOfChosenQuality,
+    WithVotesAtLeast(u8),
+    DidntAttackExceptSummoningSick,
+    ChosenForOpponent,
+    PlayerStatComparison {
+        stat: PlayerStatKind,
+        op: CompareOp,
+        reference: PlayerRef,
+    },
+    PlayerFilterCountComparison {
+        filter: Box<ObjectFilter>,
+        op: CompareOp,
+        reference: PlayerRef,
+        is_opponent: bool,
+    },
+    PlayerCoinOutcome {
+        heads: bool,
+    },
+    PlayerChoseNumber {
+        highest: bool,
+        lowest: bool,
+        negated: bool,
+        exact_that_number: bool,
+    },
+    PlayerChoseOption(String),
+    PlayerRevealedExtremeItems {
+        fewest: bool,
+    },
+    PlayerExiledGreatestManaValue {
+        revealed: bool,
+    },
+    PlayerDiscardedSharedCardType,
+    PlayerWhoDid,
+    PlayerNotedForCardsNamed(String),
+    PlayerDraftedCardsNamed(String),
+    AttackingSameTargetAsOpponent,
+    CastBeforeThisTurn(PlayerRef),
+    ManaValueEqualToChosenNumber,
+    CardOfEachColor {
+        nonland: bool,
+    },
+    WithNotedCounters,
+    WithFirstChosenType,
+    DraftColorsForCardsNamed(String),
+    HasNonbasicLandType,
+    InEachSector,
+    DealtDamageToSubjectThisTurn(Box<SubjectRef>),
+    OfChosenPlaneswalkerType,
+    OfChosenKind,
+    LoyaltyAbility,
+    OrCouldProduceMana(ManaSymbol),
+    IsRingBearer,
+    IsOpponentOfThatPlayer,
+    HistoricalBlockerZoneOwner {
+        controlled: Box<SubjectRef>,
+        blocker: Box<SubjectRef>,
+    },
+    CouldNotAttack,
+    NotTargetedBy(Box<ObjectFilter>),
+    /// Card(s) revealed during this resolution by the specified player.
+    RevealedBy(PlayerRef),
+    /// Object dealt damage to `player` during this combat phase (`this combat`).
+    DealtDamageToPlayerThisCombat {
+        player: PlayerRef,
+        combat_only: bool,
+    },
+    /// Permanent controlled by a player whose last named choice was the given option.
+    ControlledByPlayerWhoLastChose(String),
+    /// Disjunctive filter alternatives (e.g. `spell, permanent, card not on the battlefield`).
+    AnyOfFilters(Vec<ObjectFilter>),
+    /// Object is not in the specified zone (e.g. `card not on the battlefield`).
+    NotInZone(ZoneKind),
+    /// Double agenda: matches one of the card names chosen for the source (`with one of the chosen names`).
+    HasOneOfChosenNames,
+    /// Double agenda: matches the other chosen card name (`with the other chosen name`).
+    HasOtherChosenName,
+    /// Stack-object filter also includes Attraction visit abilities (`spell, ability, or Attraction visit`).
+    OrAttractionVisit,
+    /// Stack object that caused the specified player to roll that die (`that caused you to roll that die`).
+    CausedDieRoll {
+        roller: PlayerRef,
+    },
+    /// Unstable: permanent is combined (augmented/combined creature).
+    IsCombined,
+    /// Permanent was not put onto the battlefield with this ability this turn (`Ordinary Pony`).
+    NotPutOntoBattlefieldWithThisAbilityThisTurn,
+    /// Card has or lacks flavor text (`with flavor text` / `without flavor text`).
+    HasFlavorText(bool),
+    /// Card is on top of a library (`cards on top of a library`).
+    OnTopOfLibrary,
+    /// Card contains the chosen word in the specified text fields (`Bicycle Elemental`).
+    HasChosenWordInText {
+        name: bool,
+        type_line: bool,
+        rules_text: bool,
+    },
+    /// Unhinged (`Fraction Jackson`): card has a `½` printed on it.
+    HasHalfFraction,
+    /// Card has art by the specified artist (`with art by the chosen artist`, `with art by the artist of your choice`).
+    HasArtBy(ArtistSpec),
+    /// Plural objects share an artist with each other (`that share an artist`, `with the same artist`).
+    ShareAnArtist,
+    /// Card has the specified watermark (`with a watermark`, `with the chosen watermark`, `with a <Faction> watermark`).
+    HasWatermark(WatermarkSpec),
+    /// Card has the specified border or acorn security stamp (`silver-bordered`, `black-bordered`, `white-bordered`, `silver-bordered or acorn`).
+    HasBorder(CardBorder),
+    /// Card has the border chosen for the source (`with the chosen border`).
+    HasChosenBorder,
+    /// Card has the rarity chosen for the source (`with the chosen rarity`).
+    HasChosenRarity,
+    /// Card has the specified number of words in its name (`with exactly one word in its name`, `with exactly the chosen number of words in its name`).
+    WordsInNameCount {
+        count: Box<ValueExpr>,
+        exact: bool,
+    },
+    /// Unstable/Unsanctioned (`Alexander Clamilton`, `Frazzled Editor`): card is wordy (4+ lines of rules text).
+    IsWordy,
+    /// Card has the specified feature depicted in its art (`with a squirrel in its art`, `with a smile in its art`).
+    HasInArt(String),
+    /// Card's collector number equals the chosen number (`Ineffable Blessing`).
+    CollectorNumberEqualsChosenValue,
+    /// Playtest (`Immersturm Battlefield`): creature is hosted at a Realm.
+    IsHosted,
+    /// Playtest (`Kaya, Ghost Haunter`): creature is haunted.
+    IsHaunted,
+    /// Spell targets a single player (`Ricochet`).
+    TargetsSinglePlayer,
+    /// Playtest (`High Troller`): spell or ability has one or more targets (`targeted spells and abilities`).
+    IsTargeted,
+    /// Unhinged (`Duh`): card has italicized reminder text printed on it.
+    HasReminderText,
+    /// Unstable (`Old Guard`): card does not have reminder text printed on it.
+    WithoutReminderText,
+    /// Un-set (`Rare-B-Gone`, `Lila, Hospitality Hostess`): object has one of the specified printed rarities.
+    HasRarity(Vec<CardRarity>),
+    /// Un-set (`Alpha Guard`, `Monkey Monkey Monkey`, `Katerina of Myra's Marvels`): name starts with the chosen letter.
+    NameStartsWithChosenLetter,
+    /// Un-set (`Gray Merchant of Alphabet`): name contains the chosen letter.
+    NameContainsChosenLetter,
+    /// Unhinged (`Zzzyxas's Abyss`): object with the first name alphabetically among `filter`.
+    FirstAlphabeticallyAmong(Box<ObjectFilter>),
+    /// Un-set (`Lexivore`): object with the most lines of text in its text box.
+    MostLinesInTextBox,
+    /// Unhinged (`First Come, First Served`): object with the lowest collector number among `filter`.
+    LowestCollectorNumberAmong(Box<ObjectFilter>),
+    /// Unstable (`Kindly Cognician`): object whose rules text refers to `filter`.
+    RefersToInRulesText(Box<ObjectFilter>),
+    /// Playtest (`Naturalize 2`): also matches emblems and gameplay trackers.
+    OrEmblemOrGameplayTracker,
+    /// Unstable (`Spike, Tournament Grinder`): card has been banned or restricted in a Constructed format.
+    BannedOrRestrictedInConstructed,
+    /// Unfinity (`Hardy of Myra's Marvels`): card has the specified number of lines of flavor text.
+    FlavorTextLinesCount(Box<ValueExpr>),
+    /// Unhinged (`Meddling Kids`, `Tainted Monkey`): card has the chosen word in its text box.
+    HasChosenWordInTextBox,
+    /// Un-set (`Urza's Hot Tub`, `Everythingamajig`): card shares a complete word in its name with `subject`.
+    SharesCompleteWordInNameWith(Box<SubjectRef>),
+    /// Unstable (`Sly Spy`): card with the longest name among the relevant collection.
+    LongestNameAmong,
+    /// Unfinity (`Decisions, Decisions`): card has the chosen letter in the first word of its name.
+    ChosenLetterInFirstWordOfName,
+    /// Playtest (`Scaled Destruction`): creature size category by total power and toughness (small <= 4, medium 5..=8, large >= 9).
+    CreatureSize(CreatureSizeCategory),
+    /// Playtest (`Defender of the Queue`): permanent adjacent to the left or right of `subject` in positioned order.
+    AdjacentTo(Box<SubjectRef>),
+    /// Unstable (`Sly Spy`): creature facing a specific horizontal direction in its art.
+    FacingInArt(ArtFacingDirection),
+    /// Playtest (`Problematic Volcano`): creature on the opposite side of the battlefield partition from the blocker.
+    OnOtherSideOfSource,
+    /// Unstable (`Oddly Uneven`): object with an odd (`odd: true`) or even (`odd: false`) number of words in its name.
+    NameWordCountParity {
+        odd: bool,
+    },
+    /// Unfinity (`Main Event Horizon`): object whose name begins with a letter in the chosen alphabetical range.
+    NameBeginsWithLetterInChosenRange,
+    /// Unfinity (`Treacherous Trapezist`): object whose name is alliterative (two or more capitalized words starting with the same letter).
+    Alliterative,
+    /// Unhinged (`Super Secret Tech`): premium (foil) spell or permanent.
+    Premium,
+    /// Unsanctioned (`Stet, Draconic Proofreader`): object whose name begins with the same letter as the exiled card.
+    NameBeginsWithSameLetterAsExiled,
+    /// Unhinged (`World-Bottling Kit`): permanent with the chosen Magic set's expansion symbol.
+    HasChosenSetExpansionSymbol,
+    /// Unfinity (`Ignacio of Myra's Marvels`): spell or permanent with the chosen object depicted in its art.
+    ChosenObjectInArt,
+    /// Unfinity (`Park Map`): card that doesn't share art with any permanent you control.
+    DoesNotShareArtWithControlledPermanent,
+    /// Unfinity (`Don't Try This at Home`): card or source depicting hot things (fire, explosions, etc.) in its art.
+    HotArt,
+    /// Unfinity (`Vorthos, Steward of Myth`): spell or permanent featuring the chosen Magic character in its name, flavor text, or art.
+    ChosenCharacterInNameFlavorOrArt,
+    /// Unfinity (`Goblin Haberdasher`, `T.A.P.P.E.R.`, `Goblin Girder Gang`): object wearing/having a hat in its art or via hat sticker (negated for `without a hat`).
+    HasHat {
+        negated: bool,
+    },
+    /// Unfinity (`Jermane, Pride of the Circus`): creature depicted with at least `count` legs in its art.
+    HasLegsAtLeast(u32),
+    /// Unfinity (`Leading Performance`): object whose name begins with either of the chosen letters.
+    NameBeginsWithEitherChosenLetter,
+    /// Unfinity (`Killer Cosplay`): card name with an identical mana cost to the attached creature.
+    IdenticalManaCostToAttached,
+    /// Unfinity (`Standard Procedure`): card currently legal in the named Magic format (e.g. `Standard`).
+    CurrentlyLegalInFormat(String),
+    /// Playtest (`Metagamer`): card in the winning deck(s) of the latest named event.
+    InWinningDeckOfEvent(String),
+    /// Unstable (`Baron Von Count`): spell with the source's indicated numeral in its mana cost, text box, power, or toughness.
+    IndicatedNumeralInCharacteristics,
+    /// Playtest (`Bucket List`): spell of a card type currently showing (unmarked) on the source permanent.
+    OfTypeShowingOnSource,
+    /// Unhinged (`S.N.O.T.`): cards stuck together to form the source creature.
+    StuckTogetherFormingSelf,
+    /// Un-set (`Ass Whuppin'`): permanent in any game you can see from your seat.
+    InAnyGameVisibleFromSeat,
+    /// Playtest (`Inspirational Antelope`): spell or permanent with the chosen keyword or ability word written in the blank (`__________`).
+    WithChosenKeywordOrAbilityWord,
+    /// Un-set / Collector (`Chaos Orb`, `Falling Star`, `Chaos Confetti`, `Slaying Mantis`, `Cramped Bunker`):
+    /// permanent physically touched (or not touched when `negated: true`) by `source`.
+    TouchedBy {
+        source: Box<SubjectRef>,
+        negated: bool,
+        as_entered: bool,
+    },
+    /// Unfinity (`Scavenger Hunt`): card with the chosen item in its art.
+    WithChosenItemInArt,
+    /// Casual / Un-set (`Fluttershy`, `Bar Entry`): object with a specified art/physical feature.
+    HasArtFeature(ArtFeature),
+    /// Unglued (`Prismatic Wardrobe`): permanent that doesn't share a color with clothing worn by its controller.
+    DoesNotShareColorWithControllerClothing,
+    /// Unhinged (`Ladies' Knight`): spell cast by a player wearing at least `min_items` items of `clothing`.
+    CastByPlayerWearing {
+        clothing: super::ClothingKind,
+        min_items: u32,
+    },
+    /// Unstable (`Ol' Buzzbark`): permanent physically touched by the current rolled die.
+    TouchedByPhysicalDie,
+    /// Unfinity (`Knife and Death`): permanent physically touched by the current thrown card.
+    TouchedByThrownCard,
+    /// Unglued (`Landfill`): permanent completely covered by the dropped cards.
+    CompletelyCoveredByDroppedCards,
+    /// Unhinged (`Stone-Cold Basilisk`): object whose name letter count satisfies `op` relative to `reference`.
+    NameLetterCountCompare {
+        op: CompareOp,
+        reference: Box<SubjectRef>,
+    },
+    /// Promo (`Convention Maro`): object matches the deck-construction choice selected for `slot` (e.g. `'A'`).
+    MatchesDeckChoiceSlot(char),
+}
+
+/// Art or physical card-illustration feature (`Fluttershy`, `Bar Entry`, `Knight of the Kitchen Sink`, `D00-DL, Caricaturist`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArtFeature {
+    Tail,
+    HeadHigherThanBar,
+    OpenMouthLooseLips,
+    Wings,
+    Sword,
+    Shield,
+    MeanEyes,
+    Horns,
+    Claws,
+    Fangs,
+    Footwear,
+}
+
+/// Physical body part tracked by Un-set cards (`The Fallen Apart`, `Farewell to Arms`, `Sly Spy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BodyPartKind {
+    Arm,
+    Leg,
+    Hand,
+    Finger,
+}
+
+/// Required physical posture/position for a chosen body part (`Farewell to Arms`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PhysicalBodyPosition {
+    BehindOwnersBack,
+}
+
+/// Playtest (`Scaled Destruction`): creature size bucket by total power and toughness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CreatureSizeCategory {
+    Small,
+    Medium,
+    Large,
+}
+
+/// Unstable (`Sly Spy`): horizontal direction a creature faces in its art.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArtFacingDirection {
+    Left,
+    Right,
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).
@@ -814,6 +1541,10 @@ pub struct ObjectFilter {
     pub any_card: bool,
     pub any_spell: bool,
     pub is_ability: bool,
+    #[serde(default)]
+    pub is_triggered_ability: bool,
+    #[serde(default)]
+    pub is_source: bool,
 }
 
 impl ObjectFilter {
@@ -852,9 +1583,13 @@ impl ObjectFilter {
 pub enum TargetCount {
     Exact(u16),
     UpTo(u16),
+    Range(u16, u16),
+    OneOrMore,
     VariableX,
     UpToX,
     AnyNumber,
+    /// Un-set (`The Ultimate Nightmare of Wizards of the Coast® Customer Service`): named variable count (`Y`, `Z`).
+    NamedVariable(char),
 }
 
 /// Strictly-typed anaphoric reference (zero arbitrary prose strings!).
@@ -894,6 +1629,22 @@ pub enum AnaphoraRef {
     FirstCreature,
     SecondCreature,
     ChosenObject,
+    // --- Stage 4C Final 422 ---
+    ThoseTokens,
+    /// Reference to the currently resolving ability (`copy this ability`).
+    ThisAbility,
+    /// Anaphoric reference to the second permanent named in a prior clause (`the second permanent`).
+    SecondPermanent,
+    /// Anaphoric reference to a counter moved by a prior clause (`the moved counter`).
+    MovedCounter,
+    /// Anaphoric reference to an enchanted library (`enchanted library`).
+    EnchantedLibrary,
+    /// Playtest (`Chatzuk, Mighty Guitarist`): each creature in the triggering attacking band.
+    EachCreatureInThatBand,
+    /// Playtest (`Soulmates`): one of the objects enchanted by a multi-enchant Aura.
+    OneOfEnchantedObjects,
+    /// Playtest (`Soulmates`): the other object enchanted by a multi-enchant Aura.
+    OtherEnchantedObject,
 }
 
 /// Strictly-typed subject/target reference.
@@ -927,6 +1678,12 @@ pub enum SubjectRef {
         count: CountSpec,
     },
     Compound(Vec<SubjectRef>),
+    /// Disjunctive (`or`, `and_or == false`) or optional-conjunctive (`and/or`, `and_or == true`)
+    /// multi-item indefinite subject list, distinct from mandatory conjunctive `Compound` (`and`).
+    CompoundChoice {
+        items: Vec<SubjectRef>,
+        and_or: bool,
+    },
     PlayersDealtCombatDamageBy {
         player: PlayerRef,
         source: Box<ObjectFilter>,
@@ -952,8 +1709,20 @@ pub enum SubjectRef {
         of: Box<SubjectRef>,
     },
     TopCardOf(ZoneRef),
+    BottomCardOf(ZoneRef),
     LastChosenCard,
     ExiledCardsUsedToCraft,
+    LastDamageSourceController {
+        source: Box<ObjectFilter>,
+        recipient: PlayerRef,
+        combat_only: bool,
+    },
+    /// Unglued (`Landfill`): the cards you dropped onto the playing area.
+    DroppedCards,
+    /// Unhinged (`Pointy Finger of Doom`): the closest permanent the finger points to.
+    ClosestPermanentPointedTo,
+    /// Unfinity (`Plate Spinning`): a card from outside the game.
+    CardFromOutsideGame,
 }
 
 /// Dynamic variable identifier (`X`, `Y`).
@@ -1065,6 +1834,7 @@ pub enum ValueExpr {
         rounding: Rounding,
     },
     CoinsHeadsCount,
+    CoinsTailsCount,
     VotesCount {
         option_name: Option<String>,
         for_player: Option<PlayerRef>,
@@ -1095,6 +1865,14 @@ pub enum ValueExpr {
         event: TurnEventKind,
     },
     HighestOpponentLife,
+    /// Lowest life total among your opponents (`the lowest life total among your opponents`).
+    LowestOpponentLife,
+    /// Player-scoped count of objects/events affected by a prior action in this resolution
+    /// (e.g. `the number of cards that player discarded`).
+    PlayerPriorActionCount {
+        player: PlayerRef,
+        action: PriorActionKind,
+    },
     CountersPutThisTurn {
         player: Option<PlayerRef>,
         kind: CounterKind,
@@ -1112,6 +1890,10 @@ pub enum ValueExpr {
         filter: Box<ObjectFilter>,
     },
     DieRollDistinctResults,
+    /// Fresh die roll evaluated inline as a numeric value (`the result of a six-sided die roll`).
+    FreshDieRoll {
+        sides: u8,
+    },
     PriorDifference,
     HighBid,
     PlayersBeingAttackedCount {
@@ -1164,6 +1946,7 @@ pub enum ValueExpr {
         include_players: bool,
     },
     SpellsCastOutsideHandThisTurn(PlayerRef),
+    CrimesCommittedThisTurn(PlayerRef),
     SharedCardTypesWithExiledBySelf,
     DistinctCardTypesSacrificedThisTurn {
         player: PlayerRef,
@@ -1213,6 +1996,204 @@ pub enum ValueExpr {
         player: PlayerRef,
         lost: bool,
     },
+    // --- Stage 4C Final 422 ---
+    Pow {
+        base: i32,
+        exp: Box<ValueExpr>,
+    },
+    Min(Box<ValueExpr>, Box<ValueExpr>),
+    UniqueVowelsOnSticker,
+    LetterCountInNameStickers {
+        subject: Box<SubjectRef>,
+        letter: char,
+    },
+    StickerStatTotal {
+        filter: Box<ObjectFilter>,
+        stat: StatKind,
+    },
+    HighestNotedNumberForCardsNamed(String),
+    CardsRemovedFromDraftWithCardsNamed(String),
+    GreatestStoredResultsOfSameValue(Box<SubjectRef>),
+    DieRollResultIndex(u8),
+    DieRollMatchingCount {
+        parity_even: Option<bool>,
+        exact: Option<u8>,
+    },
+    LifeTotalAtTurnStart(PlayerRef),
+    LifeLostWhenEntered(Box<SubjectRef>),
+    LastNotedLifeTotal,
+    ManaProducedBySubject(Box<SubjectRef>),
+    CappedBy {
+        expr: Box<ValueExpr>,
+        caps: Vec<ValueExpr>,
+    },
+    LifeTotalBeforeDamage(Box<SubjectRef>),
+    LoyaltyBeforeDamage(Box<SubjectRef>),
+    ItemsRevealed(PlayerRef),
+    NumberGuessed(PlayerRef),
+    CreaturesChosenBeforeIt,
+    AdditionalCostPaidCount(ManaCost),
+    TimesRegeneratedThisTurn(Box<SubjectRef>),
+    /// Amount of damage currently marked on the referenced permanent (CR 120.6).
+    DamageMarkedOn(Box<SubjectRef>),
+    ThoseCardTypesCount,
+    NotedTypesCount {
+        card_name: Option<String>,
+        subject: Option<Box<SubjectRef>>,
+    },
+    PlayerStatDifferenceFromMax {
+        player: PlayerRef,
+        stat: PlayerStatKind,
+    },
+    CountersChangedThisWay {
+        kind: CounterKind,
+        removed: bool,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    DamageDealtBySourceThisTurn {
+        source: Box<ObjectFilter>,
+        single_source: bool,
+    },
+    StickerCountOn {
+        subject: Box<SubjectRef>,
+        kind: StickerKind,
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+        starts_with_chosen_letter: bool,
+    },
+    DilemmasFacedThisTurn,
+    /// Unhinged exact half-integer quantity (in half-units: `1` = `½`, `3` = `1½`, `5` = `2½`).
+    HalfUnits(i32),
+    /// Number of words in the specified object's name (`for each word in that spell's name`).
+    WordsInName(Box<SubjectRef>),
+    /// Amount of mana paid for the triggering tax (`Tax Taker`).
+    ManaPaidForTax,
+    /// Number of lines of rules text of the specified card (`Alexander Clamilton`).
+    LinesOfRulesText(Box<SubjectRef>),
+    /// Count of matching watermarks among objects matching `filter` (`Druid of the Sacred Beaker`).
+    CountWatermarks {
+        watermark: WatermarkSpec,
+        filter: Box<ObjectFilter>,
+    },
+    /// The number chosen for the source object (`the chosen number`).
+    ChosenNumber,
+    /// Playtest (`Chatzuk, Mighty Guitarist`): number of creatures in the triggering attacking band.
+    CountInThatBand,
+    /// Playtest (`Control Win Condition`): number of turns `player` has taken this game.
+    TurnsTakenThisGame(PlayerRef),
+    /// Playtest (`Subgoyf`): number of different non-creature subtypes among cards in `zone`.
+    DistinctNonCreatureSubtypesInZone(ZoneRef),
+    /// Unstable (`Busted!`): maximum word count in the name among objects matching `filter`.
+    MaxWordsInNameAmong(Box<ObjectFilter>),
+    /// Unfinity (`Disemvowel`): number of unique vowels in `subject`'s name.
+    UniqueVowelsInName(Box<SubjectRef>),
+    /// Unfinity (`Meet and Greet "Sisay"`): number of lines of flavor text on `subject`.
+    LinesOfFlavorText(Box<SubjectRef>),
+    /// Un-set (`Just Desserts`, `Pie-roclasm`): mathematical constant π.
+    Pi,
+    /// Un-set (`capital offense`): number of times a capital letter appears in `subject`'s rules text.
+    CapitalLettersInRulesText(Box<SubjectRef>),
+    /// Unhinged (`Punctuate`): number of punctuation marks in `subject`'s text box.
+    PunctuationMarksInTextBox(Box<SubjectRef>),
+    /// Unhinged (`When Fluffy Bunnies Attack`): number of times the letter of your choice appears in `subject`'s name.
+    LetterCountInName(Box<SubjectRef>),
+    /// Unhinged (`Pygmy Giant`): a number printed in `subject`'s text box.
+    NumberInTextBox(Box<SubjectRef>),
+    /// Unhinged (`Symbol Status`): number of different expansion symbols among objects matching `filter`.
+    DistinctExpansionSymbols(Box<ObjectFilter>),
+    /// Playtest (`Geometric Weird`): greatest number of objects matching `filter` from different sources on the stack simultaneously that turn.
+    MaxSimultaneousDistinctStackSourcesThisTurn(Box<ObjectFilter>),
+    /// Unhinged (`B-I-N-G-O`): number of sets of three numbers in a row with `CounterKind` counters on them.
+    BingoRowsWithCounter(CounterKind),
+    /// Unfinity (`Staff of the Letter Magus`): number of times the chosen letter appears in the triggering spell's name.
+    ChosenLetterOccurrencesInSpellName,
+    /// Unfinity (`Goblin Girder Gang`): number of die roll results stored on the source permanent.
+    StoredDieResultsOnSource,
+    /// Unhinged (`Elvish House Party`): current wall-clock hour using the twelve-hour system.
+    CurrentHourTwelveHour,
+    /// Unhinged (`S.N.O.T.`): mathematical square of an inner numeric expression.
+    Squared(Box<ValueExpr>),
+    /// Unfinity (`Goblin Cruciverbalist`): number of letters in the word just spelled.
+    LettersInSpelledWord,
+    /// Unglued (`Gus`): number of Magic games you have lost to an opponent since you last won a game against them.
+    GamesLostToOpponentSinceLastWin,
+    /// Unstable/Black-border (`Infernius Spawnington III, Esq.`): number of cards `player` has revealed this turn.
+    CardsRevealedThisTurn {
+        player: PlayerRef,
+    },
+    /// Unhinged (`Granny's Payback`): `player`'s real-world age in years.
+    PlayerAge {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Octo Opus`): number of folds on permanents with the given name (e.g. `Contortionist`).
+    FoldsOnNamedPermanent {
+        name: String,
+    },
+    /// Unfinity (`Amped Up`, `Mistakes Were Made`, `Now You See Me . . .`, `Questionable Cuisine`, `Super-Duper Lost`):
+    /// count of a physical room item visible from the player's seat.
+    VisibleFromSeatCount {
+        item: VisibleSeatItem,
+    },
+    /// Unfinity (`Boomstacker`): number of dice stacked on `target`.
+    DiceInStack {
+        target: Box<SubjectRef>,
+    },
+    /// Unfinity (`Carnival Barker`): number of people outside the game who applauded.
+    OutsidePeopleWhoApplauded,
+    /// Unfinity (`Autograph Book`): number of people who have signed `subject`.
+    CountPeopleWhoSigned {
+        subject: Box<SubjectRef>,
+    },
+    /// Unhinged (`Avatar of Me`): number of ten-year periods `player` has been alive.
+    PlayerAgeInDecades {
+        player: PlayerRef,
+    },
+    /// Unhinged (`Avatar of Me`): `player`'s height in feet (optionally rounded to the nearest ½).
+    PlayerHeightInFeet {
+        player: PlayerRef,
+        round_to_nearest_half: bool,
+    },
+    /// Unhinged (`Avatar of Me`): `player`'s American shoe size (optionally rounded to the nearest ½).
+    PlayerAmericanShoeSize {
+        player: PlayerRef,
+        round_to_nearest_half: bool,
+    },
+    /// Unfinity (`Souvenir T-Shirt`): number of Magic-branded items `player` is wearing.
+    MagicBrandedItemsWorn {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Souvenir T-Shirt`): the `index`-th (1-based) chosen die result.
+    ChosenDieResult {
+        index: u32,
+    },
+    /// Unfinity (`Squirrel Stack`): number of dice `player` stacked above `threshold`.
+    DiceStackedAbove {
+        player: PlayerRef,
+        threshold: u32,
+    },
+    /// Unfinity (`Juggletron`): number of items in `subject`'s art not touching `subject`, another item, or the card frame.
+    UntouchedItemsInArt {
+        subject: Box<SubjectRef>,
+    },
+    /// Unstable (`Gimme Five`): number of people who high-five `player` within `seconds` seconds.
+    PeopleWhoHighFived {
+        player: PlayerRef,
+        seconds: u16,
+    },
+    /// Promo (`Convention Maro`): numeric count evaluated from the deck-construction choice selected for `slot` (e.g. `'B'`).
+    DeckChoiceSlotCount(char),
+    /// Distinct artists among objects matching `filter` (`Convention Maro` B3).
+    DistinctArtists(Box<ObjectFilter>),
+}
+
+/// Real-world room item counted via line-of-sight from the player's seat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VisibleSeatItem {
+    ElectricalSocketInWallOrFloor,
+    FireExtinguisher,
+    MirrorOnWall,
+    TrashCan,
+    Door,
 }
 
 /// Signed power/toughness delta atom (`+2`, `-1`, `+X`, `+0`).
@@ -1221,6 +2202,11 @@ pub enum PtDelta {
     Fixed(i16),
     PlusX,
     MinusX,
+    // --- Stage 4C Final 422 ---
+    PlusY,
+    MinusY,
+    /// Unhinged signed half-integer P/T delta (in half-units: `+3½` = `7`, `+1½` = `3`, `-½` = `-1`).
+    HalfUnits(i16),
 }
 
 /// Typed object state predicate for conditions (`~ is tapped`, `~ is untapped`, etc.).
@@ -1230,9 +2216,12 @@ pub enum ObjectStateKind {
     Untapped,
     Attacking,
     Blocking,
+    AttackingOrBlocking,
     Blocked,
     Unblocked,
     Equipped,
+    /// Playtest (`Kaya, Ghost Haunter`): creature is currently haunted.
+    Haunted,
     Enchanted,
     Modified,
     FaceDown,
@@ -1265,6 +2254,7 @@ pub enum ConditionFlag {
     ManaSpentNoColor,
     FirstTimeEachTurn,
     IsFirstCombatPhase,
+    PaidEmergeCost,
     ControlsSelf,
     IsYourTurn,
     IsDay,
@@ -1303,6 +2293,8 @@ pub enum ConditionFlag {
     YouControlAllListed,
     NoOnePutCardOntoBattlefield,
     IsFirstSpellCastThisGame,
+    /// Another player spent mana to cast the spell via CR 702.132 Assist (e.g. Yume, Chronicler of Valor).
+    AnotherPlayerSpentManaToCast,
     NotStartingPlayer,
     CardsPutIntoExileThisTurn,
     AllExiledCardsChosen,
@@ -1317,6 +2309,38 @@ pub enum ConditionFlag {
     NotDealtCombatDamageSinceLastTurn,
     StartedTurnUntapped,
     AttackedPlayerIsPoisoned,
+    // --- Stage 4C Final 422 ---
+    BothCoinsHeads,
+    BothCoinsTails,
+    WonBidding,
+    ChoicesMatch,
+    NoCreatureGotVotes,
+    IsFirstEndStepOfTurn,
+    IsYourCombatPhase,
+    BothTargetsStillLegal,
+    PlayerDoesEither,
+    FaceUpDuringDraft,
+    WasEmbalmed,
+    YouAreOneOfThosePlayers,
+    ThatPlayerIsYou,
+    PlayersTiedForFewest,
+    CardsTiedForGreatest,
+    SpellOrAbilityHasXInCost,
+    /// Conspiracy (`Worldknit`): every card in your card pool started the game in your library or command zone.
+    EveryCardInPoolStartedInLibraryOrCommandZone,
+    /// Dice roll produced matching results (`If they roll doubles` / `If both results are the same`).
+    RolledDoubles,
+    /// You were the starting player / went first this game (`Patient Turtle`, `Forsaken Crossroads`).
+    WasStartingPlayer,
+    /// Rolled die total matches an earlier total rolled this turn for this ability (`Free-Range Chicken`).
+    DieRollTotalMatchesEarlierRollThisTurn,
+    TwoCreaturesPutOntoBattlefieldThisWay,
+    TwoOrMoreExiledSameName,
+    TwoOrMorePlayersTiedForGreatest,
+    /// Intervening-if check that an entering permanent was not put onto the battlefield with this ability.
+    NotPutOntoBattlefieldWithThisAbility,
+    IsCombatPhase,
+    IsMainPhase,
 }
 
 /// Player-scoped boolean condition predicate.
@@ -1334,6 +2358,7 @@ pub enum PlayerConditionKind {
     CastSpellFromHandThisTurn,
     ControlsCommander,
     CommittedCrimeThisTurn,
+    HasBegunExtraTurnThisGame,
     LostLifeLastTurn,
     LostLifeThisTurn,
     PlayedLandThisTurn,
@@ -1344,6 +2369,7 @@ pub enum PlayerConditionKind {
     DealtDamageThisTurn {
         combat_only: bool,
     },
+    DealtDamageThisWay,
     LifeAboveStarting {
         margin: i32,
     },
@@ -1392,12 +2418,24 @@ pub enum PlayerConditionKind {
     PlayedOrCastThisWay {
         land_allowed: bool,
     },
+    // --- Stage 4C Final 422 ---
+    CoinOutcome {
+        heads: bool,
+    },
+    /// Player cast a spell since your last turn ended.
+    CastSpellSinceYourLastTurnEnded,
+    /// Player planeswalked to this plane this turn.
+    PlaneswalkedToSelfThisTurn,
+    /// Player drew a card last turn.
+    DrewCardLastTurn,
 }
 
 /// Subject-scoped boolean condition predicate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubjectConditionKind {
     RemainsExiled,
+    /// Subject card is currently on top of the specified player's library (e.g. `Commander Spock`).
+    OnTopOfLibrary(ZoneOwner),
     NotCastOrNoManaSpent,
     EnteredThisTurn,
     HadCountersOnIt,
@@ -1407,6 +2445,8 @@ pub enum SubjectConditionKind {
     AttackedBattleThisTurn,
     DealtDamageThisTurn {
         combat_only: bool,
+        #[serde(default)]
+        to_opponent_only: bool,
     },
     AttackedThisCombat {
         or_blocked: bool,
@@ -1418,6 +2458,7 @@ pub enum SubjectConditionKind {
     DamageDealtThisTurn {
         min_damage: u16,
     },
+    DealtExcessDamageThisTurn,
     // --- Stage 4B Pillar 5 ---
     AttackedLastTurn,
     AttackedOrBlockedSinceLastUpkeep,
@@ -1465,6 +2506,8 @@ pub enum SubjectConditionKind {
         min_count: u8,
         directly: bool,
     },
+    // --- Stage 4C Final 422 ---
+    AttackedThisTurn,
 }
 
 /// Zone-level diversity or emptiness metric kind.
@@ -1483,6 +2526,7 @@ pub enum FilterConditionKind {
     ColorsAmong,
     CountersAmong,
     OpponentControlsMoreBy,
+    AllShareCardType,
 }
 
 /// Spell/cost/turn event condition check kind.
@@ -1765,6 +2809,14 @@ pub enum ConditionExpr {
         op: CompareOp,
         count: u16,
     },
+    /// `<player> put <op> <count> [<kind>] counters [on <filter>] this way` (counts counters placed).
+    PutCountersCountThisWay {
+        player: PlayerRef,
+        kind: Option<CounterKind>,
+        filter: Box<ObjectFilter>,
+        op: CompareOp,
+        count: u16,
+    },
     PutObjectsIntoZoneThisWay {
         player: PlayerRef,
         filter: Box<ObjectFilter>,
@@ -1786,6 +2838,425 @@ pub enum ConditionExpr {
         dest: ZoneDest,
     },
     CastAnotherSpellNamedThisGame(String),
+    // --- Stage 4C Final 422 ---
+    RolledExactValueCount {
+        player: PlayerRef,
+        value: u8,
+        exact_count: u8,
+    },
+    PlayerCycledThisTurn {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    CycledCardNamedThisGame {
+        player: PlayerRef,
+        name: String,
+        min_count: u16,
+    },
+    PlayerRemovedLoyaltyCountersToActivate {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    SourcesDealtNoncombatDamageThisTurn {
+        filter: Box<ObjectFilter>,
+        min_damage: u16,
+    },
+    SubjectHasAnotherActivatedAbility(Box<SubjectRef>),
+    CreatureLeftBattlefieldUnderControlThisTurn(PlayerRef),
+    PlayerWasDealtCombatDamageThisTurn {
+        player: PlayerRef,
+        min_damage: u16,
+    },
+    AnySubjectStatEqualsChosenNumber {
+        subjects: Box<SubjectRef>,
+        power: bool,
+        toughness: bool,
+    },
+    BlockingComposition {
+        target: Box<SubjectRef>,
+        required: Box<ObjectFilter>,
+        forbidden: Box<ObjectFilter>,
+    },
+    EachCouldExchangeBlockers {
+        subject: Box<SubjectRef>,
+        as_attackers: bool,
+    },
+    EachOpponentChoseOption(String),
+    SubjectAttackingOrBlockingAlone(Box<SubjectRef>),
+    EntersAsFilter(Box<ObjectFilter>),
+    SubjectBlockedOrBeenBlockedSinceLastUpkeep(Box<SubjectRef>),
+    SubjectExploited(Box<SubjectRef>, Box<SubjectRef>),
+    SubjectRegeneratedThisTurn(Box<SubjectRef>),
+    SubjectHasMinColoredManaSymbols {
+        subject: Box<SubjectRef>,
+        min_count: u8,
+    },
+    SubjectAndOthersAttackedThisCombat {
+        subject: Box<SubjectRef>,
+        min_others: u8,
+    },
+    LibraryContainsExactChosenCount {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    PlayerPaidOnlyCost {
+        player: PlayerRef,
+        cost: Box<Cost>,
+    },
+    SubjectUnattachedFrom(Box<ObjectFilter>),
+    SubjectHadFilter(Box<SubjectRef>, Box<ObjectFilter>),
+    SubjectIsOnlyControllerChosenColor(Box<SubjectRef>),
+    PlayerGuessedForCardsNamed {
+        player: PlayerRef,
+        name: String,
+    },
+    RemovedFromDraftWithCardsNamed {
+        player: PlayerRef,
+        name: String,
+        filter: Box<ObjectFilter>,
+    },
+    /// Intervening-if condition checking whether at least one recipient of the triggering
+    /// damage event was dealt exactly `amount` of that damage.
+    DamageEventRecipientDealtExact {
+        amount: u32,
+    },
+    SubjectNotTurnedFaceUp(Box<SubjectRef>),
+    CostPaidTimesAtLeast {
+        player: PlayerRef,
+        min_times: u8,
+    },
+    RevealedExactChosenCount {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    FilteredCardsLeftGraveyardThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    PutIntoZoneUntilFilterOrCount {
+        filter: Box<ObjectFilter>,
+        max_cards: Box<ValueExpr>,
+        zone: ZoneRef,
+    },
+    CantPerformAction {
+        player: PlayerRef,
+        sacrifice: bool,
+        subject: Box<SubjectRef>,
+    },
+    /// Named entry mode chosen for this permanent (e.g. `Khans`, `Dragons`, `Abzan`, `Mardu`).
+    ChosenModeLabel(String),
+    /// Player chose an N-th object matching `filter` during this resolution (e.g. `each player who chose a second creature`).
+    PlayerChoseOrdinalObject {
+        player: PlayerRef,
+        ordinal: u8,
+        filter: Box<ObjectFilter>,
+    },
+    /// Player's last named option choice matches `option` (e.g. `who last chose green anchor`).
+    PlayerLastChoseNamedOption {
+        player: PlayerRef,
+        option: String,
+    },
+    /// A permanent matching `filter` controlled by `player` attacked alone this turn (`Bounty: Squeakers the Sly`).
+    ControlledCreatureAttackedAloneThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    /// Bounty minigame target player (snapshot as turn began) was dealt combat damage this turn.
+    BountyTargetDealtCombatDamageThisTurn(BountyTargetKind),
+    /// Subject object's art is by the specified artist (`If that card's art is by Wayne England`).
+    ObjectArtBy {
+        subject: Box<SubjectRef>,
+        artist: ArtistSpec,
+    },
+    /// Subject object has the specified watermark (`If it has an Agents of S.N.E.A.K. watermark`).
+    ObjectHasWatermark {
+        subject: Box<SubjectRef>,
+        watermark: WatermarkSpec,
+    },
+    /// Player controls at least `count` distinct creatures matching the card's preceding subtype list (`Auspicious Aquarium`).
+    ControlDistinctCreaturesFromList {
+        player: PlayerRef,
+        count: ValueExpr,
+    },
+    /// Subject permanent's rules text refers to any kind of counter (`Everythingamajig`).
+    ObjectRefersToAnyCounter(Box<SubjectRef>),
+    /// Comparison on the number of cards in a typed zone (`that player's program has fewer than five cards`).
+    ZoneCardCount {
+        zone: ZoneRef,
+        op: CompareOp,
+        value: Box<ValueExpr>,
+    },
+    /// Comparison on the number of players currently in the game (`there are three or more players in the game`).
+    PlayerCount {
+        op: CompareOp,
+        count: ValueExpr,
+    },
+    /// Playtest (`Baneslayer Aspirant`): `player` has at least `min_count` emblems.
+    PlayerHasEmblems {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    /// Playtest (`Learned Learner`): `player` has a maximum hand size other than `size`.
+    MaximumHandSizeNot {
+        player: PlayerRef,
+        size: u16,
+    },
+    /// Playtest (`Fetching Garden`): `subject` was played from `zone`.
+    WasPlayedFromZone {
+        subject: Box<SubjectRef>,
+        zone: ZoneRef,
+    },
+    /// Playtest (`TL;DR`): `subject` has any abilities other than keywords.
+    ObjectHasNonKeywordAbilities(Box<SubjectRef>),
+    /// Unfinity (`Well Done`): `subject` has one of the specified printed rarities.
+    ObjectHasRarity {
+        subject: Box<SubjectRef>,
+        rarities: Vec<CardRarity>,
+    },
+    /// Playtest (`Witty Demon`): `player`'s starting library had at least `min_excess` cards over the minimum.
+    StartingLibraryOverMinimum {
+        player: PlayerRef,
+        min_excess: u16,
+    },
+    /// Unfinity (`Meet and Greet "Sisay"`): `subject` does not share an expansion symbol with any object matching `others`.
+    DoesntShareExpansionSymbolWith {
+        subject: Box<SubjectRef>,
+        others: Vec<ObjectFilter>,
+    },
+    /// Playtest (`Knight of Lost Causes`): `player` is way behind.
+    PlayerWayBehind(PlayerRef),
+    /// Playtest (`Ruff, Underdog Champ`): `player` has lost a game this match.
+    LostGameThisMatch(PlayerRef),
+    /// Unhinged (`Now I Know My ABC's`): `player` controls permanents with names including all 26 English letters.
+    ControlsAllAlphabetLetters(PlayerRef),
+    /// Playtest (`Lutri, Pauper Otter`): starting deck contains no cards with a silver, gold, orange, or purple expansion symbol.
+    StartingDeckNoExpansionSymbolColors,
+    /// Playtest (`Impatient Iguana`): `player` is not the starting player.
+    NotStartingPlayer(PlayerRef),
+    /// Unhinged (`Smart Ass`): `player` has no cards with the chosen name in their hand.
+    PlayerHasNoCardsWithChosenNameInHand(PlayerRef),
+    /// Unhinged (`Smart Ass`): `player` didn't reveal their hand.
+    PlayerDidNotRevealHand(PlayerRef),
+    /// Unfinity (`Push Your Luck`): total mana value of the cards revealed this way satisfies `cmp` `value`.
+    RevealedTotalManaValue {
+        cmp: CompareOp,
+        value: u32,
+    },
+    /// Unglued (`Burning Cinder Fury of Crimson Chaos Fire`): `player` didn't tap any permanent matching `filter` that turn.
+    PlayerDidNotTapPermanentThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    /// Playtest (`Creepy Crawler`): `player` is afraid of `of`.
+    PlayerAfraidOf {
+        player: PlayerRef,
+        of: PlayerRef,
+    },
+    /// Playtest (`Duelists' Convocation International`): the triggering land/spell shares a mana value with one or more uncrossed digits in the chosen number.
+    SharesManaValueWithUncrossedDigit,
+    /// Playtest (`Duelists' Convocation International`): all `count` chosen digits have been crossed out.
+    AllChosenDigitsCrossedOut {
+        count: u32,
+    },
+    /// Playtest (`Champion of the Hareish`): one of the triggering creature's creature types is on your buddy list.
+    ObjectCreatureTypeOnBuddyList,
+    /// Unstable (`Selfie Preservation`): the revealed card has `item` depicted in its art.
+    ItemInArt {
+        item: String,
+    },
+    /// Unfinity (`Abstract Iguanart`): the just-noted letter wasn't already noted.
+    NotedLetterNotAlreadyNoted,
+    /// Unfinity (`Goblin Girder Gang`): the die roll result isn't stored on the source permanent.
+    DieRollResultNotStoredOnSource,
+    /// Unhinged (`Togglodyte`): permanent's ON/OFF switch is in the given state (`on: true` / `false`).
+    ObjectSwitchState {
+        subject: Box<SubjectRef>,
+        on: bool,
+    },
+    /// Unglued (`Jalum Grifter`): the opponent chose the source card from the face-down shuffled pile.
+    ChosenFaceDownCardIsSelf,
+    /// Playtest (`Bucket List`, `Map to Lorthos's Temple`): all checklist items/types on the source are marked/checked off.
+    AllChecklistItemsMarked {
+        expected_count: Option<u32>,
+    },
+    /// Unglued (`Spark Fiend`): the just-rolled die total equals one of the listed values.
+    RolledAnyOf(Vec<u32>),
+    /// Unglued (`Spark Fiend`): the just-rolled die total is any total other than previously enumerated totals.
+    RolledAnyOtherTotal,
+    /// Unglued (`Spark Fiend`): the just-rolled die total equals the previously noted total.
+    RolledNotedTotal,
+    /// Unfinity (`Memory Test`): the player named the face-down exiled cards correctly.
+    NamedCardsCorrectly,
+    /// Unsanctioned (`Spirit of the Season`): the current real-world calendar season matches `Season`.
+    CurrentSeason(Season),
+    /// Ponies (`Rainbow Dash`): `player`'s coolness percentage is at least `percent`.
+    CoolnessAtLeast {
+        player: PlayerRef,
+        percent: u32,
+    },
+    /// Unglued (`Ghazbán Ogress`): a single player has won more Magic games today than any other player.
+    SinglePlayerWonMostGamesToday,
+    /// Unfinity (`"Brims" Barone`, `Hat Trick`): `player` is wearing a hat.
+    PlayerWearingHat {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Hat Trick`): `subject` has a hat in its art or via hat sticker.
+    ObjectHasHat {
+        subject: Box<SubjectRef>,
+    },
+    /// Unstable (`Standing Army`): `player` is standing.
+    PlayerStanding {
+        player: PlayerRef,
+    },
+    /// Unhinged (`Fat Ass`): `player` is eating.
+    PlayerEating {
+        player: PlayerRef,
+    },
+    /// Unstable (`Old-Fashioned Vampire`): it is dark outdoors.
+    DarkOutdoors,
+    /// Unstable (`Hoisted Hireling`): `subject` is being held above the battlefield.
+    HeldAboveBattlefield {
+        subject: Box<SubjectRef>,
+    },
+    /// Unhinged (`Man of Measure`): `player` is taller (`taller: true`) or shorter (`taller: false`) than `other`.
+    PlayerHeightComparison {
+        player: PlayerRef,
+        other: PlayerRef,
+        taller: bool,
+    },
+    /// Un-set (`Flavor Judge`, `Bag Check`, `Squirrel Dealer`, `Focused Funambulist`, `It That Gets Left Hanging`, `Phone a Friend`):
+    /// the bystander answered affirmatively (`expected: true`) or negatively / declined (`expected: false`).
+    BystanderAnswered {
+        expected: bool,
+    },
+    /// Unfinity (`The Superlatorium`): the bystander chose the same creature as `player`.
+    BystanderChoseSameObject {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Guess Your Fate`): the bystander's guessed word appears in the bottom card's name.
+    BystanderGuessInCardName,
+    /// Unfinity (`Gobsmacked`): `viewer` can see `target` from their seat.
+    CanSeePlayerFromSeat {
+        viewer: PlayerRef,
+        target: PlayerRef,
+    },
+    /// Physical dexterity flip outcome (`Chaos Orb`, `Falling Star`, `Orcish Paratroopers`, `Trapeze Artist`).
+    FlipTurnedOver {
+        object: Box<SubjectRef>,
+        must_land_face_up: bool,
+        negated: bool,
+    },
+    /// Unglued (`Clay Pigeon`): `player` catches `object` with one hand.
+    CaughtWithOneHand {
+        player: PlayerRef,
+        object: Box<SubjectRef>,
+    },
+    /// Unstable (`Hot Fix`): `player` is touching one or more of the library cards at the end of the timer.
+    PlayerTouchingCards {
+        player: PlayerRef,
+    },
+    /// Unglued (`Goblin S.W.A.T. Team`): `player` swats the table within `seconds` seconds.
+    PlayerSwatsTableWithinSeconds {
+        player: PlayerRef,
+        seconds: u32,
+    },
+    /// Casual (`Applejack`): real-world toy/external object has the specified physical trait.
+    ExternalObjectHasTrait(ExternalObjectTrait),
+    /// Unfinity (`Pietra, Crafter of Clowns`): the bystander laughed at the joke.
+    BystanderLaughed,
+    /// Unglued (`Sex Appeal`): more people in the room are of a different gender than `player`.
+    MorePeopleInRoomOfDifferentGender {
+        player: PlayerRef,
+    },
+    /// Unfinity (`A Real Handful`): at least `min_hands` physical hands are touching `target`.
+    HandsTouchingAtLeast {
+        target: Box<SubjectRef>,
+        min_hands: u32,
+    },
+    /// Unglued (`Deadhead`): `player` is (or isn't when `negated: true`) touching their physical hand of cards.
+    PlayerTouchingOwnHand {
+        player: PlayerRef,
+        negated: bool,
+    },
+    /// Unfinity (`Cover the Spot`): the dropped cards completely cover `target`.
+    DroppedCardsCompletelyCover {
+        target: Box<SubjectRef>,
+    },
+    /// Unfinity (`Dart Throw`): the thrown card touches `target`.
+    ThrownCardTouches {
+        target: Box<SubjectRef>,
+    },
+    /// Unfinity (`Squirrel Stack`): `player` stacked at least `min_dice` dice.
+    StackedDiceAtLeast {
+        player: PlayerRef,
+        min_dice: u32,
+    },
+    /// Unfinity (`Devil K. Nevil`): the jumped object cleared the chosen creatures.
+    ClearedJumpedObjects,
+    /// Unhinged (`Land Aid '04`): `player` sang a song the whole time while searching and shuffling.
+    SangSongWhileSearchingAndShuffling {
+        player: PlayerRef,
+    },
+    /// Un-set (`Everythingamajig`, `My First Tome`, `Squirrel Farm`): the opponent guessed wrong.
+    OpponentGuessedWrong,
+    /// Unfinity (`Blufferfish`): `player` guessed correctly.
+    GuessedCorrectly {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Spelling Bee`): `player` spelled the chosen word correctly.
+    SpelledWordCorrectly {
+        player: PlayerRef,
+    },
+    /// Unfinity (`Astroquarium`): the cracks in `subject`'s art are completely covered.
+    ArtCracksCompletelyCovered {
+        subject: Box<SubjectRef>,
+    },
+    /// Unsanctioned (`Entirely Normal Armchair`): `player` physically sees `subject`.
+    PlayerSees {
+        player: PlayerRef,
+        subject: Box<SubjectRef>,
+    },
+    /// Unhinged (`The Fallen Apart`): `subject` has no remaining `part`s.
+    SubjectHasNoBodyPart {
+        subject: Box<SubjectRef>,
+        part: BodyPartKind,
+    },
+}
+
+/// Physical trait checked on a real-world object (`Applejack`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ExternalObjectTrait {
+    Wings,
+    Horn,
+    Neither,
+}
+
+/// Real-world calendar season (`Spirit of the Season`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Season {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
+}
+
+/// Typed printed card rarity (`Common`, `Uncommon`, `Rare`, `MythicRare`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CardRarity {
+    Common,
+    Uncommon,
+    Rare,
+    MythicRare,
+}
+
+/// Bounty minigame target player selector as the turn began (`OTJ` Bounty cards).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BountyTargetKind {
+    NearestOpponentLeft,
+    NearestOpponentRight,
+    MostLifeOrTied,
+    MostCardsInHandOrTied,
 }
 
 /// Typed dungeon name for `ConditionExpr::CompletedNamedDungeon`.

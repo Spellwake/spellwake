@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { Drawer } from "vaul";
 import * as s from "./dialog.css";
 
@@ -16,6 +16,10 @@ export interface DialogProps {
   open: boolean;
   title: string;
   subtitle?: string;
+  /** Optional pill or status badge rendered inline beside the dialog title. */
+  titleBadge?: ReactNode;
+  /** Optional header control (e.g. a compact search input) rendered before the close button. */
+  headerEnd?: ReactNode;
   /** Called for the close button, Escape, a press outside and, on a phone, a swipe down. It never chooses one of the actions. */
   onClose: () => void;
   /** Holds the dialog open while its command is in flight. */
@@ -23,6 +27,10 @@ export interface DialogProps {
   size?: "compact" | "standard" | "wide";
   /** Which end of the header holds the close button. A staged editor keeps it at the start. */
   closeSide?: "start" | "end";
+  /** Set false to omit the close button when the dialog provides its own explicit dismiss action. */
+  showCloseButton?: boolean;
+  /** Set false to ignore backdrop pointer clicks (e.g. high-stakes confirmations). */
+  dismissOnBackdrop?: boolean;
   /**
    * "bare" drops the title bar: the title still names the dialog for assistive
    * technology, and the close button floats over the content's corner.
@@ -98,10 +106,14 @@ function CloseButton({
 function NativeDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
   closeSide = "end",
+  showCloseButton = true,
+  dismissOnBackdrop = true,
   chrome = "titled",
   className,
   returnFocusRef,
@@ -147,17 +159,32 @@ function NativeDialog({
           if (!busy) onClose();
         }}
         onPointerDown={(event) => {
-          if (!busy && event.target === event.currentTarget) onClose();
+          if (
+            dismissOnBackdrop &&
+            !busy &&
+            event.target === event.currentTarget
+          )
+            onClose();
         }}
       >
         <header className={s.head} data-close-side={closeSide}>
-          <div>
-            <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
-              {title}
-            </h2>
+          <div className={s.headTitle}>
+            <div className={s.titleRow}>
+              <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
+                {title}
+              </h2>
+              {titleBadge}
+            </div>
             {subtitle && <p className={s.subtitle}>{subtitle}</p>}
           </div>
-          <CloseButton title={title} disabled={busy} onClick={onClose} />
+          {(headerEnd || showCloseButton) && (
+            <div className={s.headEnd}>
+              {headerEnd}
+              {showCloseButton && (
+                <CloseButton title={title} disabled={busy} onClick={onClose} />
+              )}
+            </div>
+          )}
         </header>
         {children !== undefined && (
           <div className={s.body} data-dialog-body="">
@@ -178,10 +205,13 @@ function NativeDialog({
 function DrawerDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
   closeSide = "end",
+  showCloseButton = true,
   chrome = "titled",
   className,
   returnFocusRef,
@@ -239,19 +269,29 @@ function DrawerDialog({
         >
           <span aria-hidden="true" className={s.drawerHandle} />
           <header className={s.head} data-close-side={closeSide}>
-            <div>
-              <Drawer.Title className={s.title}>{title}</Drawer.Title>
+            <div className={s.headTitle}>
+              <div className={s.titleRow}>
+                <Drawer.Title className={s.title}>{title}</Drawer.Title>
+                {titleBadge}
+              </div>
               {subtitle && (
                 <Drawer.Description className={s.subtitle}>
                   {subtitle}
                 </Drawer.Description>
               )}
             </div>
-            <CloseButton
-              title={title}
-              disabled={busy}
-              onClick={() => setIsShown(false)}
-            />
+            {(headerEnd || showCloseButton) && (
+              <div className={s.headEnd}>
+                {headerEnd}
+                {showCloseButton && (
+                  <CloseButton
+                    title={title}
+                    disabled={busy}
+                    onClick={() => setIsShown(false)}
+                  />
+                )}
+              </div>
+            )}
           </header>
           {children !== undefined && (
             <div className={s.body} data-dialog-body="">

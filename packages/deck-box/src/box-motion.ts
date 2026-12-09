@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { createBoxSurface } from "./box-renderer";
-import { createBoxTextures, type BoxTextures } from "./box-textures";
+import {
+  createBoxTextures,
+  preloadSharedBoxInputs,
+  type BoxTextures,
+} from "./box-textures";
 import type { BoxAppearance } from "./box-appearance";
 import { DEFAULT_BOX_VIEW, type BoxView } from "./box-view";
 import { createLeatherBend, type LeatherBend } from "./leather-bend";
@@ -30,6 +34,8 @@ export async function mountBoxMotion(
     appearance?: BoxAppearance;
     view?: BoxView | undefined;
     signal?: AbortSignal;
+    /** Called after the 2D canvas receives a freshly rendered 3D frame. */
+    onDraw?: () => void;
   },
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
@@ -61,7 +67,8 @@ export async function mountBoxMotion(
   const key = new THREE.DirectionalLight(0xffe1b5, 2.5);
   key.position.set(-3, 5, 4);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  const shadowDim = options.collection ? 512 : 1024;
+  key.shadow.mapSize.set(shadowDim, shadowDim);
   key.shadow.camera.left = -3;
   key.shadow.camera.right = 3;
   key.shadow.camera.top = 3;
@@ -105,7 +112,12 @@ export async function mountBoxMotion(
     if (disposed || frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!disposed) surface.render(scene, camera);
+      if (!disposed) {
+        surface.render(scene, camera);
+        if (body && canvas.width > 0 && canvas.height > 0) {
+          options.onDraw?.();
+        }
+      }
     });
   };
   const pose = (scheduleDraw = true): void => {
@@ -185,8 +197,9 @@ export async function mountBoxMotion(
   };
   const setAppearance = (appearance: BoxAppearance): void => {
     if (disposed) return;
-    textures?.repaint(appearance);
-    draw();
+    if (textures?.repaint(appearance)) {
+      draw();
+    }
   };
   const setOpen = (open: boolean): void => {
     if (disposed) return;
@@ -314,9 +327,9 @@ export async function mountBoxMotion(
     draw();
   };
   controls.addEventListener("change", draw);
-  const resize = new ResizeObserver(() => {
-    if (disposed) return;
+  const applyHostSize = (): void => {
     const { width, height } = host.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
     surface.setSize(width, height);
     camera.aspect = width / Math.max(height, 1);
     const nextScale = Math.max(1, 1.35 / camera.aspect);
@@ -328,14 +341,23 @@ export async function mountBoxMotion(
     controls.minDistance = 2.3 * framingScale;
     controls.maxDistance = 9 * framingScale * poseScale;
     camera.updateProjectionMatrix();
+  };
+  const resize = new ResizeObserver(() => {
+    if (disposed) return;
+    applyHostSize();
     draw();
   });
   resize.observe(host);
   reset();
+  applyHostSize();
   options.signal?.addEventListener("abort", dispose, { once: true });
   try {
-    // Each box is a copy of one prepared model that shares its geometry.
-    const model = cloneSkinned(await preparedModel(url));
+    // Load the shared GLB model and shared leather PBR maps/glyphs in parallel.
+    const [baseModel] = await Promise.all([
+      preparedModel(url),
+      preloadSharedBoxInputs(options.artworkUrl),
+    ]);
+    const model = cloneSkinned(baseModel);
     if (disposed) {
       disposeObject(model);
       options.signal?.throwIfAborted();
@@ -356,9 +378,9 @@ export async function mountBoxMotion(
       options.artworkUrl,
       options.signal,
       draw,
+      options.appearance,
     );
     options.signal?.throwIfAborted();
-    if (options.appearance) textures.repaint(options.appearance);
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
@@ -433,6 +455,17 @@ function preparedModel(url: string): Promise<THREE.Object3D> {
     models.set(url, model);
   }
   return model;
+}
+
+/** Warms the shared GLB model and leather PBR inputs before boxes mount. */
+export async function preloadDeckBoxAssets(
+  modelUrl: string,
+  artworkUrl: string,
+): Promise<void> {
+  await Promise.all([
+    preparedModel(modelUrl),
+    preloadSharedBoxInputs(artworkUrl),
+  ]);
 }
 
 /** Release a box's scene. Geometry shared with other copies of its model stays. */

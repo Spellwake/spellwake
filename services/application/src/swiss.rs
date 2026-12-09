@@ -6,9 +6,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Collection Play Weekly Swiss entry fee and exact 15% coin burn.
+/// Collection Play Weekly Swiss entry fee, zero burn, and house bonus per player.
 pub const WEEKLY_SWISS_ENTRY_COINS: u64 = 500;
-pub const WEEKLY_SWISS_BURN_COINS: u64 = 75;
+pub const WEEKLY_SWISS_BURN_COINS: u64 = 0;
+pub const WEEKLY_SWISS_HOUSE_BONUS_COINS: u64 = 150;
 
 /// Anti-snipe spectator delay bounds in seconds (3 to 5 minutes).
 pub const MIN_SPECTATOR_DELAY_SECS: u32 = 180;
@@ -426,6 +427,7 @@ fn greedy_with_two_opt(n: usize, played: &[bool]) -> Vec<(usize, usize)> {
 pub struct WeeklySwissPayouts {
     pub total_entries_coins: u64,
     pub total_burn_coins: u64,
+    pub total_house_bonus_coins: u64,
     pub prize_pool_coins: u64,
     pub per_place_coins: Vec<u64>,
 }
@@ -444,6 +446,7 @@ pub fn compute_weekly_swiss_payouts(
         return Ok(WeeklySwissPayouts {
             total_entries_coins: 0,
             total_burn_coins: 0,
+            total_house_bonus_coins: 0,
             prize_pool_coins: 0,
             per_place_coins: Vec::new(),
         });
@@ -451,7 +454,10 @@ pub fn compute_weekly_swiss_payouts(
     let n = player_count as u64;
     let total_entries = WEEKLY_SWISS_ENTRY_COINS.saturating_mul(n);
     let total_burn = WEEKLY_SWISS_BURN_COINS.saturating_mul(n);
-    let prize_pool = total_entries.saturating_sub(total_burn);
+    let total_house_bonus = WEEKLY_SWISS_HOUSE_BONUS_COINS.saturating_mul(n);
+    let prize_pool = total_entries
+        .saturating_sub(total_burn)
+        .saturating_add(total_house_bonus);
 
     let weights_bps: &[u64] = if player_count < 16 {
         &[5000, 2500, 1250, 1250]
@@ -468,12 +474,13 @@ pub fn compute_weekly_swiss_payouts(
         *first += prize_pool.saturating_sub(distributed);
     }
     let check_sum: u64 = payouts.iter().sum();
-    if check_sum + total_burn != total_entries {
+    if check_sum + total_burn != total_entries + total_house_bonus {
         return Err(SwissError::InvalidPayoutConservation);
     }
     Ok(WeeklySwissPayouts {
         total_entries_coins: total_entries,
         total_burn_coins: total_burn,
+        total_house_bonus_coins: total_house_bonus,
         prize_pool_coins: prize_pool,
         per_place_coins: payouts,
     })
@@ -634,8 +641,12 @@ mod tests {
         for n in [8usize, 16, 32] {
             let p = compute_weekly_swiss_payouts(n, true).unwrap();
             let sum: u64 = p.per_place_coins.iter().sum();
-            assert_eq!(sum + p.total_burn_coins, p.total_entries_coins);
-            assert_eq!(p.total_burn_coins, (n as u64) * 75);
+            assert_eq!(
+                sum + p.total_burn_coins,
+                p.total_entries_coins + p.total_house_bonus_coins
+            );
+            assert_eq!(p.total_burn_coins, 0);
+            assert_eq!(p.total_house_bonus_coins, (n as u64) * 150);
         }
 
         assert!(SpectatorStreamPolicy::validated(true, 60, false, false).is_err());

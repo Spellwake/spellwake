@@ -14,6 +14,45 @@ use crate::v2::value::parse_value_expr;
 use super::cond_ext::{parse_static_condition, parse_static_scale_expr};
 use super::wrap_compound;
 
+pub(super) fn parse_has_abilities_of_stickers(
+    ts: &mut TokenStream<'_>,
+    subject: &SubjectRef,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    let _ = ts.eat_word("all");
+    let _ = ts.eat_word("the");
+    if ts.eat_phrase(&["abilities", "of", "ability", "stickers", "on"]) {
+        if ts.eat_tilde() || ts.eat_word("it") {
+            return Some(StaticAbility::HasAbilitiesOfStickers {
+                subject: subject.clone(),
+                filter: None,
+            });
+        }
+        if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_word("and")
+                && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                && !flt2.is_empty()
+            {
+                flt = ObjectFilter {
+                    predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(vec![flt, flt2])],
+                    ..Default::default()
+                };
+            } else {
+                ts.restore(acp);
+            }
+            return Some(StaticAbility::HasAbilitiesOfStickers {
+                subject: subject.clone(),
+                filter: Some(Box::new(flt)),
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
 pub(super) fn eat_optional_named_static(
     ts: &mut TokenStream<'_>,
     subject: &SubjectRef,
@@ -99,6 +138,7 @@ pub(super) fn eat_doesnt_untap_during_untap_step(ts: &mut TokenStream<'_>, with_
         && ts.eat_any_phrase(&[
             &["its", "controller's", "untap", "step"],
             &["their", "controllers'", "untap", "steps"],
+            &["their", "untap", "step"],
             &["your", "untap", "step"],
         ])
     {
@@ -116,7 +156,21 @@ pub(super) fn parse_extended_subject_predicate(
 ) -> PResult<StaticAbility> {
     let cp = ts.checkpoint();
 
-    // 1. `<subj> can only attack alone`
+    // 1. `<subj> can only attack or block alone` / `can only block alone` / `can only attack alone`
+    if ts.eat_phrase(&["can", "only", "attack", "or", "block", "alone"]) {
+        return Ok(StaticAbility::RuleRestriction {
+            subject: Some(subject.clone()),
+            rule: RuleRestrictionKind::CanOnlyAttackOrBlockAlone,
+            condition: condition.clone(),
+        });
+    }
+    if ts.eat_phrase(&["can", "only", "block", "alone"]) {
+        return Ok(StaticAbility::RuleRestriction {
+            subject: Some(subject.clone()),
+            rule: RuleRestrictionKind::CanOnlyBlockAlone,
+            condition: condition.clone(),
+        });
+    }
     if ts.eat_phrase(&["can", "only", "attack", "alone"]) {
         return Ok(StaticAbility::RuleRestriction {
             subject: Some(subject.clone()),
@@ -185,6 +239,93 @@ pub(super) fn parse_extended_subject_predicate(
     }
     ts.restore(cp);
 
+    // 4. `Enchanted library is an artifact creature on the battlefield with power and toughness each equal to the number of cards in it. [It's still a library.]` (`Animate Library`)
+    if *subject == SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::EnchantedLibrary)
+        && ts.eat_word("is")
+    {
+        let _ = ts.eat_any_word(&["a", "an"]);
+        let (types, _, _) = crate::v2::clause::eat_type_color_subtype_run(ts, false, false, false);
+        if !types.is_empty() && parse_animated_library_pt_tail(ts) {
+            let kcp = ts.checkpoint();
+            let keeps_library =
+                ts.eat_period() && ts.eat_phrase(&["it's", "still", "a", "library"]);
+            if !keeps_library {
+                ts.restore(kcp);
+            }
+            return Ok(super::player_rules::wrap_optional_cond(
+                StaticAbility::AnimateLibrary {
+                    subject: subject.clone(),
+                    types,
+                    on_battlefield: true,
+                    pt: ValueExpr::Count(Box::new(ObjectFilter {
+                        any_card: true,
+                        zones: vec![crate::v2::ir::ZoneRef {
+                            zone: crate::v2::ir::ZoneKind::Library,
+                            owner: crate::v2::ir::ZoneOwner::You,
+                        }],
+                        ..Default::default()
+                    })),
+                    keeps_library,
+                },
+                condition.clone(),
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 5. `<subj> can block` (`Siege Elemental`: `Tapped creatures can block.`)
+    if ts.eat_phrase(&["can", "block"]) && (ts.is_eof() || ts.eat_period()) {
+        return Ok(super::player_rules::wrap_optional_cond(
+            StaticAbility::CanBlock(subject.clone()),
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
+    // 6. `<subj> are tokens` (`Intangible Vibes`: `All creatures are tokens.`)
+    if ts.eat_any_phrase(&[&["are", "tokens"], &["is", "a", "token"]]) {
+        return Ok(super::player_rules::wrap_optional_cond(
+            StaticAbility::ObjectsAreTokens(subject.clone()),
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
+    // 7. `<subj> assigns combat damage equal to its mana value rather than its power` (`Narod, the Beige Flower`)
+    if ts.eat_any_word(&["assign", "assigns"])
+        && ts.eat_phrase(&["combat", "damage", "equal", "to"])
+        && parse_mana_value_rather_than_power(ts)
+    {
+        return Ok(StaticAbility::SubjectRule {
+            subject: subject.clone(),
+            rule: crate::v2::ir::SubjectStaticRule::AssignDamageByManaValue,
+            condition: condition.clone(),
+        });
+    }
+    ts.restore(cp);
+
+    // 8. `<subj> counts as <N> <filter> for spells and effects that count the number of <filter2>` (`Five Kids in a Trenchcoat`)
+    if ts.eat_phrase(&["counts", "as"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(count) = u16::try_from(n)
+        && let Ok(as_flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&[
+            "for", "spells", "and", "effects", "that", "count", "the", "number", "of",
+        ])
+        && let Ok(counted_flt) = try_parse(ts, parse_object_filter)
+    {
+        return Ok(super::player_rules::wrap_optional_cond(
+            StaticAbility::CountsAsMultipleObjects {
+                subject: subject.clone(),
+                count,
+                as_filter: Box::new(as_flt),
+                counted_filter: Box::new(counted_flt),
+            },
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
     Err(ts.err("not an extended subject predicate"))
 }
 
@@ -249,6 +390,10 @@ pub(super) fn parse_static_subject_tail(
             let has_cp = ts.checkpoint();
             let _ = ts.eat_any_word(&["it", "they"]);
             if ts.eat_any_word(&["has", "have"]) {
+                if let Some(st) = parse_has_abilities_of_stickers(ts, subject) {
+                    parts.push(st);
+                    continue;
+                }
                 if eat_all_nonlegendary_creature_names(ts) {
                     parts.push(StaticAbility::HasAllNonlegendaryCreatureNames(
                         subject.clone(),
@@ -262,6 +407,7 @@ pub(super) fn parse_static_subject_tail(
                         && let Ok(val) = try_parse(ts, parse_value_expr)
                     {
                         parts.push(StaticAbility::DynamicBasePT {
+                            subject: Some(subject.clone()),
                             power: Some(val.clone()),
                             toughness: Some(val),
                         });
@@ -359,7 +505,23 @@ pub(super) fn parse_static_subject_tail(
             });
             continue;
         }
-        // `can only attack alone`
+        // `can only attack or block alone` / `can only block alone` / `can only attack alone`
+        if ts.eat_phrase(&["can", "only", "attack", "or", "block", "alone"]) {
+            parts.push(StaticAbility::RuleRestriction {
+                subject: Some(subject.clone()),
+                rule: RuleRestrictionKind::CanOnlyAttackOrBlockAlone,
+                condition: condition.clone(),
+            });
+            continue;
+        }
+        if ts.eat_phrase(&["can", "only", "block", "alone"]) {
+            parts.push(StaticAbility::RuleRestriction {
+                subject: Some(subject.clone()),
+                rule: RuleRestrictionKind::CanOnlyBlockAlone,
+                condition: condition.clone(),
+            });
+            continue;
+        }
         if ts.eat_phrase(&["can", "only", "attack", "alone"]) {
             parts.push(StaticAbility::RuleRestriction {
                 subject: Some(subject.clone()),
@@ -369,6 +531,18 @@ pub(super) fn parse_static_subject_tail(
                         state: ObjectStateKind::AttackingAlone,
                     },
                 )),
+                condition: condition.clone(),
+            });
+            continue;
+        }
+        // `can block or be blocked only by <filter>` (`Over My Dead Bodies`)
+        if ts.eat_phrase(&["can", "block", "or", "be", "blocked", "only", "by"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            parts.push(StaticAbility::SubjectRule {
+                subject: subject.clone(),
+                rule: SubjectStaticRule::CanBlockOrBeBlockedOnlyBy(Box::new(flt)),
                 condition: condition.clone(),
             });
             continue;
@@ -955,11 +1129,15 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
             }
             ts.restore(act_cp);
             if ts.eat_word("sacrifice") {
-                let _ = ts.eat_phrase(&["or", "exile"]);
+                let include_exile = ts.eat_phrase(&["or", "exile"]);
                 if let Ok(flt) = try_parse(ts, parse_object_filter)
                     && !flt.is_empty()
                 {
-                    return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile { player });
+                    return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile {
+                        player,
+                        include_exile,
+                        filter: Some(Box::new(flt)),
+                    });
                 }
             }
         }
@@ -1001,8 +1179,15 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["be", "sacrificed"]) {
         return Ok(RuleRestrictionKind::CantBeSacrificed);
     }
+    if ts.eat_phrase(&["produce", "mana"]) {
+        return Ok(RuleRestrictionKind::CantProduceMana);
+    }
     if ts.eat_phrase(&["be", "equipped"]) {
         return Ok(RuleRestrictionKind::CantBeEquipped);
+    }
+    if ts.eat_phrase(&["be", "regenerated"]) {
+        let this_turn = ts.eat_phrase(&["this", "turn"]);
+        return Ok(RuleRestrictionKind::CantBeRegenerated { this_turn });
     }
     if ts.eat_phrase(&["be", "turned", "face", "up"]) {
         let during_your_turn = ts.eat_phrase(&["during", "your", "turn"]);
@@ -1117,6 +1302,20 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
             }
             return Ok(RuleRestrictionKind::CantAttackTarget(Box::new(tgt)));
         }
+        if ts.eat_any_phrase(&[
+            &[
+                "during", "the", "first", "combat", "phase", "of", "a", "turn",
+            ],
+            &[
+                "during", "the", "first", "combat", "phase", "of", "your", "turn",
+            ],
+        ]) {
+            return Ok(RuleRestrictionKind::CantAttackUnless(Box::new(
+                ConditionExpr::Not(Box::new(ConditionExpr::Flag(
+                    crate::v2::ir::ConditionFlag::IsFirstCombatPhase,
+                ))),
+            )));
+        }
         return Ok(RuleRestrictionKind::CantAttack);
     }
     if ts.eat_word("block") {
@@ -1147,6 +1346,9 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
             )));
         }
         return Ok(RuleRestrictionKind::CantBlock);
+    }
+    if ts.eat_phrase(&["be", "chosen"]) {
+        return Ok(RuleRestrictionKind::CantBeChosen);
     }
     if ts.eat_phrase(&["be", "blocked"]) {
         if ts.eat_phrase(&["by", "more", "than", "one", "creature"]) {
@@ -1181,6 +1383,18 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["be", "cast"]) {
         return Ok(RuleRestrictionKind::CantBeCast);
     }
+    if ts.eat_word("die") {
+        return Ok(RuleRestrictionKind::CantDie);
+    }
+    if ts.eat_phrase(&["leave", "the", "battlefield"]) {
+        return Ok(RuleRestrictionKind::CantLeaveBattlefield);
+    }
+    if ts.eat_phrase(&["be", "beamed", "up"]) {
+        if ts.eat_phrase(&["to", "cast", "a", "spell", "this", "way"]) {
+            return Ok(RuleRestrictionKind::CantBeBeamedUpThisWay);
+        }
+        return Ok(RuleRestrictionKind::CantBeBeamedUp);
+    }
     if ts.eat_any_phrase(&[&["enter", "the", "battlefield"], &["enter"]]) {
         let mut from_zones = Vec::new();
         if ts.eat_word("from")
@@ -1198,4 +1412,37 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
         return Ok(RuleRestrictionKind::CantEnterBattlefield { from_zones });
     }
     Err(ts.err("expected restriction after `can't`"))
+}
+
+fn parse_animated_library_pt_tail(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_word("on")
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_zone_ref),
+            Ok(z) if z.zone == crate::v2::ir::ZoneKind::Battlefield
+        )
+        && ts.eat_phrase(&["with", "power", "and", "toughness", "each", "equal", "to"])
+        && parse_number_of_cards_in_it(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_number_of_cards_in_it(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["the", "number", "of", "cards", "in", "it"])
+}
+
+fn parse_mana_value_rather_than_power(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_any_word(&["its", "their"])
+        && ts.eat_phrase(&["mana", "value", "rather", "than"])
+        && ts.eat_any_word(&["its", "their"])
+        && ts.eat_word("power")
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
 }

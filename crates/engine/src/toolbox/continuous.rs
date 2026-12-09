@@ -39,8 +39,12 @@ pub enum ContinuousPayload {
         keywords: BTreeSet<KeywordAbility>,
         suppress_keywords: BTreeSet<KeywordAbility>,
     },
-    /// Double power and/or toughness of each selected creature for `duration`.
-    DoublePt { power: bool, toughness: bool },
+    /// Scale power and/or toughness of each selected creature by `factor` (e.g. 2 = double, 3 = triple, -2 = negate and double) for `duration`.
+    ScalePt {
+        power: bool,
+        toughness: bool,
+        factor: i8,
+    },
     /// Combat declaration requirement applied to selected objects.
     CombatAction(CombatActionKind),
     /// Grant play/cast permission on selected objects to `player`.
@@ -81,15 +85,53 @@ pub enum ContinuousPayload {
         donor: Box<ObjectQuery>,
         exceptions: Box<crate::program::CopyExceptions>,
     },
+    /// Layer 1 copy effect copying the card with the chosen name (from `name_binding` or source's
+    /// remembered named card) onto `spec.selector` with optional CR 707.9 exceptions (e.g. Killer Cosplay).
+    BecomeCopyOfChosenName {
+        name_binding: Option<super::BindingId>,
+        exceptions: Box<crate::program::CopyExceptions>,
+    },
+    /// CR 701.10g: Exchange a numerical stat (power or toughness) between the first object in
+    /// `spec.selector` and the first object in `other` in Layer 7b for `spec.duration`.
+    ExchangeStat {
+        other: Box<ObjectQuery>,
+        first_toughness: bool,
+        second_toughness: bool,
+    },
+    /// CR 612.5: Exchange the text boxes of two objects in Layer 3 for `spec.duration`.
+    /// When `other` is `Some`, exchanges the first object in `spec.selector` with the first
+    /// object in `other`; when `other` is `None`, exchanges the first two objects in
+    /// `spec.selector`.
+    ExchangeTextBox { other: Option<Box<ObjectQuery>> },
+    /// CR 608.2d: Grant each object in the ordered `binding` sequence `+(power * idx) / +(toughness * idx)`
+    /// for its 0-based position `idx` (first chosen object gets `+0/+0`, second gets `+power/+toughness`, etc.).
+    OrderedIndexBoost {
+        binding: super::BindingId,
+        power: spellwake_contracts::RulesInteger,
+        toughness: spellwake_contracts::RulesInteger,
+    },
+    /// CR 613.1b: Simultaneously rotate control of objects matching `spec.selector` around the
+    /// seating order so each active participant gains control of objects controlled by their
+    /// neighbor in the given direction (`from_left == true` means from the player to their left;
+    /// `from_left == false` means from the player to their right). When `direction_binding` is
+    /// `Some(slot)`, reads `ExecValue::OptionIndex` (`0` = Left, `1` = Right), falling back to
+    /// `from_left`.
+    RotateControl {
+        from_left: bool,
+        direction_binding: Option<super::BindingId>,
+    },
 }
 
 impl ContinuousPayload {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Static(_) | Self::DoublePt { .. } | Self::CombatAction(_) | Self::Emblem(_) => {
-                false
-            }
+            Self::Static(_)
+            | Self::ScalePt { .. }
+            | Self::OrderedIndexBoost { .. }
+            | Self::RotateControl { .. }
+            | Self::CombatAction(_)
+            | Self::Emblem(_) => false,
             Self::ResolvedParts(parts) => parts.0.iter().any(|part| match part {
                 crate::characteristics::ResolvedPartSpec::ModifyPTExpr { power, toughness }
                 | crate::characteristics::ResolvedPartSpec::SetPTExpr { power, toughness } => {
@@ -99,6 +141,12 @@ impl ContinuousPayload {
                 | crate::characteristics::ResolvedPartSpec::SetToughness(expr) => {
                     expr.uses_target()
                 }
+                crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
+                    donor, ..
+                } => donor.uses_target(),
+                crate::characteristics::ResolvedPartSpec::DynamicProtection(
+                    crate::characteristics::DynamicProtectionKind::ColorsOf(query),
+                ) => query.uses_target(),
                 _ => false,
             }),
             Self::TemporaryRule(rule) => rule.uses_target(),
@@ -123,7 +171,8 @@ impl ContinuousPayload {
             Self::SkipTurns { player, count } => player.uses_target() || count.uses_target(),
             Self::SkipStep { player, .. } => player.uses_target(),
             Self::TargetPreventionShield { .. } | Self::ModifyAnyNumber { .. } => true,
-            Self::DamageMultiplier { .. } | Self::BlockDeclarations(_) => false,
+            Self::DamageMultiplier { .. } => true,
+            Self::BlockDeclarations(_) => false,
             Self::ChosenColorProtection { recipients } => match recipients {
                 ProtectionRecipients::TargetPermanent => true,
                 ProtectionRecipients::Matching(f) => {
@@ -133,6 +182,11 @@ impl ContinuousPayload {
                 | ProtectionRecipients::ControllerAndPermanents => false,
             },
             Self::BecomeCopy { donor, .. } => donor.uses_target(),
+            Self::BecomeCopyOfChosenName { .. } => false,
+            Self::ExchangeStat { other, .. } => other.uses_target(),
+            Self::ExchangeTextBox { other } => {
+                other.as_deref().is_some_and(ObjectQuery::uses_target)
+            }
         }
     }
 
@@ -159,10 +213,11 @@ impl ContinuousPayload {
                     .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::SkipStep { player, .. } => player.validate_vocabulary(vocabulary),
+            Self::OrderedIndexBoost { .. } | Self::RotateControl { .. } => Ok(()),
             Self::Static(_)
             | Self::TemporaryRule(_)
             | Self::ResolvedParts(_)
-            | Self::DoublePt { .. }
+            | Self::ScalePt { .. }
             | Self::CombatAction(_)
             | Self::PreventDamage(_)
             | Self::TargetPreventionShield { .. }
@@ -194,6 +249,28 @@ impl ContinuousPayload {
                 }
                 Ok(())
             }
+            Self::BecomeCopyOfChosenName { exceptions, .. } => {
+                for sub in &exceptions.extra_creature_subtypes {
+                    if vocabulary.label(*sub).is_none() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                }
+                for tr in &exceptions.extra_triggered {
+                    tr.validate_body(vocabulary)?;
+                }
+                for act in &exceptions.extra_activated {
+                    act.body
+                        .validate_in(vocabulary, crate::program::BodyContext::ACTIVATED)?;
+                }
+                Ok(())
+            }
+            Self::ExchangeStat { other, .. } => other.validate_vocabulary(vocabulary),
+            Self::ExchangeTextBox { other } => {
+                if let Some(q) = other {
+                    q.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -216,9 +293,37 @@ pub struct ApplyContinuousSpec {
     pub as_emblem: Option<PlayerSelector>,
     /// Human-readable emblem label when `as_emblem` is `Some`.
     pub emblem_label: Option<String>,
+    /// Optional player seat recorded into `entry_player_choices` on each affected object
+    /// when applying granted abilities that reference `SourceChosenPlayer` (e.g. Takklemaggot).
+    pub record_chosen_player: Option<PlayerSelector>,
 }
 
 impl ApplyContinuousSpec {
+    /// Construct a spec with an `OrderedIndexBoost` payload.
+    #[must_use]
+    pub fn ordered_index_boost(
+        selector: Option<ObjectQuery>,
+        binding: crate::toolbox::env::BindingId,
+        power: spellwake_contracts::RulesInteger,
+        toughness: spellwake_contracts::RulesInteger,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector,
+            payload: ContinuousPayload::OrderedIndexBoost {
+                binding,
+                power,
+                toughness,
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+            record_chosen_player: None,
+        }
+    }
+
     /// Construct a spec with a `StaticContinuousAbility` payload.
     #[must_use]
     pub fn static_rule(
@@ -234,6 +339,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -248,6 +354,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -266,6 +373,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -292,6 +400,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -303,14 +412,42 @@ impl ApplyContinuousSpec {
         toughness: bool,
         duration: ResolvedDuration,
     ) -> Self {
+        Self::scale_pt(selector, power, toughness, 2, duration)
+    }
+
+    /// Construct a triple power and/or toughness spec.
+    #[must_use]
+    pub fn triple_pt(
+        selector: ObjectQuery,
+        power: bool,
+        toughness: bool,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self::scale_pt(selector, power, toughness, 3, duration)
+    }
+
+    /// Construct a power and/or toughness scaling spec with multiplicative `factor` (CR 701.10).
+    #[must_use]
+    pub fn scale_pt(
+        selector: ObjectQuery,
+        power: bool,
+        toughness: bool,
+        factor: i8,
+        duration: ResolvedDuration,
+    ) -> Self {
         Self {
             selector: Some(selector),
-            payload: ContinuousPayload::DoublePt { power, toughness },
+            payload: ContinuousPayload::ScalePt {
+                power,
+                toughness,
+                factor,
+            },
             duration,
             condition: None,
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -325,6 +462,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -352,6 +490,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -379,6 +518,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -435,6 +575,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -449,6 +590,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -463,6 +605,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: Some(players),
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -477,6 +620,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -491,6 +635,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -504,6 +649,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -520,6 +666,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -535,6 +682,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -557,6 +705,52 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
+        }
+    }
+
+    /// Construct a Layer 7b stat-exchange effect (CR 701.10g) between `first` and `second`.
+    #[must_use]
+    pub fn exchange_stat(
+        first: ObjectQuery,
+        second: ObjectQuery,
+        first_toughness: bool,
+        second_toughness: bool,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector: Some(first),
+            payload: ContinuousPayload::ExchangeStat {
+                other: Box::new(second),
+                first_toughness,
+                second_toughness,
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+            record_chosen_player: None,
+        }
+    }
+
+    #[must_use]
+    pub fn exchange_text_box(
+        first: ObjectQuery,
+        second: Option<ObjectQuery>,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector: Some(first),
+            payload: ContinuousPayload::ExchangeTextBox {
+                other: second.map(Box::new),
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+            record_chosen_player: None,
         }
     }
 

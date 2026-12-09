@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "../icons";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { ActionButton } from "../button/ActionButton";

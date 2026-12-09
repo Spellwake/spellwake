@@ -87,6 +87,10 @@ pub const KEYWORD_GAMEPLAY_V6_PROFILE: &str = "keyword-gameplay-v6";
 /// Rolling source compiler for the newest supported abilities.
 pub const CURRENT_KEYWORD_PROFILE: &str = "keyword-gameplay-current";
 /// Combined profile for source-guarded cards with executable keyword mechanics.
+/// Dynamic rolling catalog profile accepting any validated Scryfall snapshot (including newly
+/// spoiled/preview cards), silently omitting cards that fail Stage 1/Stage 2 validation.
+pub const DYNAMIC_CATALOG_PROFILE: &str = "dynamic-catalog-current";
+/// Third keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_V3_PROFILE: &str = "keyword-gameplay-v3";
 /// Second keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_PROFILE: &str = "keyword-gameplay-v2";
@@ -168,6 +172,90 @@ impl Registry {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Self, RegistryError> {
         Self::compile_keyword_inventory(inventory, vocabulary, Profile::Current)
+    }
+    /// Build a rolling dynamic registry from any validated Scryfall snapshot (including newly
+    /// spoiled or preview cards) without pinning to a dated snapshot hash.
+    ///
+    /// Every `CataloguePolicy` engine-supported card (`Collectible` + `InGameOnly`) is compiled
+    /// through the current Stage 1 + Stage 2 (`v2_lowering` + `Program::validate`) pipeline.
+    /// Cards that fail parsing, lowering, or validation are silently omitted from `bindings`
+    /// and recorded as `BindingStatus::Blocked` in `coverage`.
+    ///
+    /// # Errors
+    /// Returns an encoding error only if semantic signature hashing fails.
+    pub fn from_dynamic_inventory(
+        inventory: &Inventory,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<Self, RegistryError> {
+        let mut nonland_names = None;
+        let mut bindings = BTreeMap::new();
+        let mut cards = Vec::with_capacity(inventory.cards.len());
+        for (index, card) in inventory.cards.iter().enumerate() {
+            if !inventory.is_engine_supported_at(index) {
+                continue;
+            }
+            let Some(id) = card
+                .oracle_id
+                .clone()
+                .and_then(|raw| OracleId::try_from(raw).ok())
+            else {
+                cards.push(CardCoverage {
+                    name: card.name.clone(),
+                    oracle_id: card.oracle_id.clone(),
+                    required: card.required_by_base_formats,
+                    binding: BindingStatus::Blocked {
+                        reason: "missing-oracle-id",
+                    },
+                    behavior_evidence: "not-evaluated-by-registry",
+                });
+                continue;
+            };
+            let binding =
+                match compile_current_card_program(card, inventory, vocabulary, &mut nonland_names)
+                {
+                    Ok(program) => {
+                        let semantic_sha256 = signature(card, &id)?;
+                        let key = ProgramKey::KeywordGameplayV7;
+                        let scope = Scope::KeywordGameplayV7;
+                        bindings.insert(
+                            id,
+                            BoundProgram {
+                                key,
+                                scope,
+                                instruction: *program,
+                            },
+                        );
+                        BindingStatus::Partial {
+                            program: key,
+                            scope,
+                            semantic_sha256,
+                        }
+                    }
+                    Err(_) => BindingStatus::Blocked {
+                        reason: "dynamic-unsupported",
+                    },
+                };
+            cards.push(CardCoverage {
+                name: card.name.clone(),
+                oracle_id: card.oracle_id.clone(),
+                required: card.required_by_base_formats,
+                binding,
+                behavior_evidence: "not-evaluated-by-registry",
+            });
+        }
+        let coverage = Coverage {
+            source_sha256: inventory.compressed_sha256.clone(),
+            source_records: inventory.cards.len(),
+            required_records: cards.len(),
+            required_partial_bindings: bindings.len(),
+            required_without_binding: cards.len().saturating_sub(bindings.len()),
+            fully_qualified_cards: 0,
+            behavior_evidence: "not-evaluated-by-registry",
+            registry_version: 19,
+            creature_vocabulary_id: vocabulary.id(),
+            cards,
+        };
+        Ok(Self { bindings, coverage })
     }
     /// Compile the fourth profile, retaining its original registry keys and source admissions.
     /// # Errors
@@ -410,9 +498,28 @@ pub(crate) fn compile_current_card_program(
             EnglishCardName::new(primary_name).map_err(|_| "invalid-english-name".to_owned())?,
         );
     }
-    program
-        .validate(vocabulary)
-        .map_err(|err| format!("validation:{err:?}"))?;
+    if let Err(err) = program.validate(vocabulary) {
+        if let Ok(mut v2_program) = crate::v2_lowering::compile_v2_with_reason(card, vocabulary) {
+            if v2_program.split.is_none() {
+                let primary_name = if v2_program.back_face().is_some()
+                    || v2_program.adventure.is_some()
+                    || v2_program.prepare_spell.is_some()
+                {
+                    card.faces[0].name.clone()
+                } else {
+                    card.name.clone()
+                };
+                v2_program.names = ObjectNames::single(
+                    EnglishCardName::new(primary_name)
+                        .map_err(|_| "invalid-english-name".to_owned())?,
+                );
+            }
+            if v2_program.validate(vocabulary).is_ok() {
+                return Ok(Box::new(v2_program));
+            }
+        }
+        return Err(format!("validation:{err:?}"));
+    }
     Ok(program)
 }
 
@@ -523,7 +630,24 @@ fn compile_card_for_profile(
     };
 
     specialized
-        .map_or_else(|| compile(compiler_input, vocabulary, profile), Ok)
+        .map_or_else(
+            || {
+                compile_legacy(compiler_input, vocabulary, profile).or_else(|reason| {
+                    if profile == Profile::Current {
+                        crate::v2_lowering::compile_v2_with_inventory(
+                            compiler_input,
+                            Some(inventory),
+                            vocabulary,
+                            loyalty_source_verified,
+                        )
+                        .map_err(|err| err.reason_code())
+                    } else {
+                        Err(reason)
+                    }
+                })
+            },
+            Ok,
+        )
         .map(|mut program| {
             if let Some((_, symbols)) = hybrid_face {
                 program.hybrid_symbols = symbols;
@@ -1314,7 +1438,8 @@ fn transfigure(card: &InventoryCard, vocabulary: &CreatureTypeVocabulary) -> Opt
         ),
     });
     program
-        .activation_restrictions
+        .activation_tables
+        .restrictions
         .insert(id, ActivationRestriction::Sorcery);
     program.validate(vocabulary).ok()?;
     Some(program)
@@ -1451,7 +1576,7 @@ fn creature_face(
     program.entry_counter_abilities = abilities.entry_counters;
     program.plot = abilities.plot;
     program.exile_action = abilities.exile_action;
-    program.madness = abilities.madness;
+    program.madness = abilities.madness.map(Into::into);
     program.printed_toxic = abilities.toxic;
     program.triggered = abilities.triggers;
     program.continuous = abilities.continuous;

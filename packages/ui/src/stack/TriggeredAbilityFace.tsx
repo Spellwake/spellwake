@@ -1,9 +1,9 @@
-import { isValidElement, useMemo, type ReactNode } from "react";
-import { CustomCardFrame } from "../cards/CustomCardFrame";
-import type {
-  CardFrameAccent,
-  StackTriggerFrameInput,
-} from "../cards/card-frame-svg";
+import { isValidElement, useId, useMemo, type ReactNode } from "react";
+import {
+  renderCardFrameSvg,
+  type CardFrameAccent,
+  type StackTriggerFrameInput,
+} from "@spellwake/card-renderer";
 import * as s from "./stack.css";
 
 export interface TriggeredAbilityContent {
@@ -29,9 +29,8 @@ function extractImageSrc(node: ReactNode): string | null {
 }
 
 /**
- * Stack ability face consolidated onto Spellwake's unified 1062x1482 procedural
- * `CustomCardFrame` (`kind: "stack_trigger"`). Short effects with art render in
- * illustrated mode; longer effects automatically expand into full-height text mode.
+ * Stack ability face rendered directly through `@spellwake/card-renderer` (`kind: "stack_trigger"`).
+ * Short effects with art render in illustrated mode; longer effects expand into full-height text mode.
  */
 export function TriggeredAbilityFace({
   name,
@@ -42,26 +41,34 @@ export function TriggeredAbilityFace({
   typeLabel,
   effect,
 }: TriggeredAbilityContent) {
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const resolvedArtUrl = artUrl ?? extractImageSrc(art);
   const illustrated = Boolean(resolvedArtUrl) && effect.trim().length <= 100;
 
-  const frameInput = useMemo<StackTriggerFrameInput>(
-    () => ({
+  const svgMarkup = useMemo(() => {
+    const frameInput: StackTriggerFrameInput = {
       kind: "stack_trigger",
       name,
       typeLabel,
       effect,
       artUrl: resolvedArtUrl,
       illustrated,
+      idPrefix: `sw-${reactId}`,
       ...(artSourceKind ? { artSourceKind } : {}),
       ...(frameAccent ? { frameAccent } : {}),
-    }),
-    [name, typeLabel, effect, resolvedArtUrl, illustrated, artSourceKind, frameAccent],
-  );
+    };
+    return renderCardFrameSvg(frameInput);
+  }, [name, typeLabel, effect, resolvedArtUrl, illustrated, reactId, artSourceKind, frameAccent]);
 
   return (
     <div className={s.ability} data-illustrated={illustrated}>
-      <CustomCardFrame input={frameInput} />
+      <div
+        role="img"
+        aria-label={`${name} stack ability`}
+        style={{ aspectRatio: "1062 / 1482", width: "100%", userSelect: "none" }}
+        // Self-contained SVG built strictly from XML-escaped strings and bundled Scryfall vectors.
+        dangerouslySetInnerHTML={{ __html: svgMarkup }}
+      />
     </div>
   );
 }

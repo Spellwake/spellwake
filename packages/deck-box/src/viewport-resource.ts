@@ -7,7 +7,7 @@ export type ViewportResource<T> = {
 
 let loading: Promise<void> = Promise.resolve();
 
-/** Serialize dense model preparation while invalidating work that leaves the viewport. */
+/** Prepare viewport-bounded resources while invalidating work that leaves the viewport. */
 export function createViewportResource<
   T extends { dispose: () => void },
 >(options: {
@@ -15,6 +15,8 @@ export function createViewportResource<
   onLoading: () => void;
   onReady: (resource: T) => void;
   onError: (error: unknown) => void;
+  /** When true, start loading immediately instead of waiting in the global single-file queue. */
+  parallel?: boolean;
 }): ViewportResource<T> {
   let visible = false;
   let disposed = false;
@@ -39,7 +41,7 @@ export function createViewportResource<
       options.onLoading();
       const request = new AbortController();
       pending = request;
-      loading = loading.then(async () => {
+      const run = async (): Promise<void> => {
         if (request.signal.aborted) return;
         try {
           const result = await options.load(request.signal);
@@ -52,7 +54,12 @@ export function createViewportResource<
         } catch (error: unknown) {
           if (!request.signal.aborted) options.onError(error);
         }
-      });
+      };
+      if (options.parallel) {
+        void run();
+      } else {
+        loading = loading.then(run);
+      }
     },
     dispose() {
       disposed = true;

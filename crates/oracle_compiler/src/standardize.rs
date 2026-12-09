@@ -81,14 +81,19 @@ pub fn standardize_faces(faces: &[StandardizeFaceInput]) -> StandardizeOutput {
             }
         }
 
-        // Normalize type line separator (" - " / " -- " / " – " -> " — ").
+        // Normalize type line separator (" - " / " -- " / " – " -> " — ") and "Tribal" -> "Kindred".
         let norm_type = normalize_type_line(&face.type_line);
         if norm_type != face.type_line {
+            let reason = if face.type_line.contains("Tribal") && norm_type.contains("Kindred") {
+                "Modernize 'Tribal' card type to 'Kindred'"
+            } else {
+                "Use standard Magic type-line separator"
+            };
             changes.push(PhrasingChange {
                 face_index,
                 before: face.type_line.clone(),
                 after: norm_type.clone(),
-                reason: "Use standard Magic type-line separator".to_owned(),
+                reason: reason.to_owned(),
             });
             next.type_line = norm_type;
         }
@@ -119,7 +124,21 @@ fn normalize_type_line(type_line: &str) -> String {
         .replace(" -- ", &dash_sep)
         .replace(" - ", &dash_sep)
         .replace(" \u{2013} ", &dash_sep);
-    collapse_inline_spaces(&replaced)
+    let collapsed = collapse_inline_spaces(&replaced);
+    // MH3 (2024) replaced the legacy "Tribal" card type with "Kindred" on the left of the em-dash.
+    if let Some((left, right)) = collapsed.split_once(&dash_sep) {
+        let modernized_left: Vec<&str> = left
+            .split_whitespace()
+            .map(|w| if w == "Tribal" { "Kindred" } else { w })
+            .collect();
+        format!("{}{dash_sep}{right}", modernized_left.join(" "))
+    } else {
+        let modernized: Vec<&str> = collapsed
+            .split_whitespace()
+            .map(|w| if w == "Tribal" { "Kindred" } else { w })
+            .collect();
+        modernized.join(" ")
+    }
 }
 
 fn normalize_mana_symbols(input: &str) -> String {
@@ -272,6 +291,36 @@ fn standardize_oracle_text(
                 "enter the battlefield",
                 "enter",
                 "Use Foundations 'enter' phrasing",
+            ),
+            (
+                "comes into play",
+                "enters",
+                "Use Foundations 'enters' phrasing",
+            ),
+            (
+                "come into play",
+                "enter",
+                "Use Foundations 'enter' phrasing",
+            ),
+            (
+                "At beginning of ",
+                "At the beginning of ",
+                "Use standard 'At the beginning of' trigger wording",
+            ),
+            (
+                "At the end of the turn,",
+                "At the beginning of the next end step,",
+                "Use modern end-step trigger wording",
+            ),
+            (
+                "At end of turn,",
+                "At the beginning of the next end step,",
+                "Use modern end-step trigger wording",
+            ),
+            (
+                "on your upkeep step,",
+                "at the beginning of your upkeep,",
+                "Use standard upkeep trigger wording",
             ),
             (
                 "converted mana cost",

@@ -23,11 +23,42 @@ pub struct MiracleCost {
     pub x_symbols: u8,
 }
 
+/// Alternative casting cost offered when a card is discarded via madness (CR 702.35).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MadnessCost {
+    pub mana: ManaCost,
+    pub x_symbols: u8,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
+}
+
+impl MadnessCost {
+    /// Construct a mana-only madness cost with no X symbols or extra costs.
+    #[must_use]
+    pub fn mana(mana: ManaCost) -> Self {
+        Self {
+            mana,
+            x_symbols: 0,
+            extra_costs: Vec::new(),
+        }
+    }
+}
+
+impl From<ManaCost> for MadnessCost {
+    fn from(mana: ManaCost) -> Self {
+        Self::mana(mana)
+    }
+}
+
 /// An optional additional mana cost identified by its position in the printed definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdditionalCastCost {
     /// If paid once, select every printed mode.
     Entwine(ManaCost),
+    /// Entwine with non-mana extra costs (e.g. sacrifice lands) and optional mana.
+    EntwineExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Kicker(ManaCost),
     /// An optional kicker cost with one generic X in addition to its fixed component.
     KickerX(ManaCost),
@@ -37,19 +68,38 @@ pub enum AdditionalCastCost {
         extra: Vec<crate::activated::ExtraActivationCost>,
     },
     Multikicker(ManaCost),
+    /// Repeatable multikicker/squad cost with non-mana extra costs and optional mana.
+    MultikickerExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Replicate(ManaCost),
+    /// Repeatable replicate cost with non-mana extra costs and optional mana.
+    ReplicateExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Buyback(ManaCost),
+    /// Optional buyback cost with non-mana extra costs (e.g. sacrifice/discard/pay life) and optional mana.
+    BuybackExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
 }
 impl AdditionalCastCost {
     pub(crate) fn mana(&self) -> &ManaCost {
         match self {
             Self::Entwine(cost)
+            | Self::EntwineExtra { mana: cost, .. }
             | Self::KickerX(cost)
             | Self::Kicker(cost)
             | Self::KickerExtra { mana: cost, .. }
             | Self::Multikicker(cost)
+            | Self::MultikickerExtra { mana: cost, .. }
             | Self::Replicate(cost)
-            | Self::Buyback(cost) => cost,
+            | Self::ReplicateExtra { mana: cost, .. }
+            | Self::Buyback(cost)
+            | Self::BuybackExtra { mana: cost, .. } => cost,
         }
     }
 }
@@ -62,26 +112,52 @@ pub enum GraveyardSelfCast {
     WithExtraCost(Vec<crate::activated::ExtraActivationCost>),
     /// Cast from owner's graveyard or exile (e.g. Eternal Scourge / Squee, the Immortal).
     GraveyardOrExile,
-    /// Cast from owner's graveyard for an alternative mana cost plus optional extra costs.
+    /// Cast from owner's graveyard for an alternative mana cost plus optional extra costs,
+    /// optionally exiling the spell if it would be put into a graveyard.
     WithAlternativeCost {
         mana: ManaCost,
         extra: Vec<crate::activated::ExtraActivationCost>,
+        exile_if_graveyard: bool,
     },
+    /// Cast from owner's graveyard for an alternative cost while `condition` holds,
+    /// optionally exiling the spell if it would be put into a graveyard (e.g. Glimpse the Cosmos).
+    ConditionalAlternative {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+        condition: Box<ResolutionCondition>,
+        exile_if_graveyard: bool,
+    },
+    /// Cast from owner's graveyard only using its bestow ability (CR 702.103; Detective's Phoenix).
+    BestowOnly,
+    /// Cast from owner's graveyard only using its mutate ability (CR 702.140; Brokkos).
+    MutateOnly,
 }
 
 /// Printed special action from hand and the corresponding exile permission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExileAction {
-    /// CR 702.143. Pay two to foretell; the printed price is for casting later.
-    Foretell(ManaCost),
+    /// CR 702.143. Pay two to foretell; the printed price (plus `x_symbols` X) is for casting later.
+    Foretell { price: ManaCost, x_symbols: u8 },
     /// CR 702.62. Pay the printed price to suspend with this many time counters.
     Suspend { counters: u16, price: ManaCost },
+    /// CR 702.62. Suspend X — pay `price` plus `x_symbols * X` generic mana to exile with X time counters.
+    SuspendX { price: ManaCost, x_symbols: u8 },
 }
 impl ExileAction {
     pub(crate) fn valid(&self) -> bool {
         match self {
-            Self::Foretell(cost) => cost.valid(),
+            Self::Foretell { price, .. } => price.valid(),
             Self::Suspend { counters, price } => *counters > 0 && price.valid(),
+            Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
+        }
+    }
+
+    /// Return the suspend mana cost if this exile action is a suspend ability (CR 702.62a).
+    #[must_use]
+    pub fn suspend_mana_cost(&self) -> Option<&ManaCost> {
+        match self {
+            Self::Suspend { price, .. } | Self::SuspendX { price, .. } => Some(price),
+            Self::Foretell { .. } => None,
         }
     }
 }
@@ -97,6 +173,12 @@ pub enum EndStepCast {
 pub enum CastTapQuality {
     Artifact,
     FlyingCreature,
+}
+/// Quality matched by the permanent sacrificed to pay an Offering cost (CR 702.48a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferingQuality {
+    Subtype(CreatureTypeId),
+    CardType(CardType),
 }
 /// Conditional alternative mana costs available in an ordinary individual-turn game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,38 +197,69 @@ pub enum ConditionalCastCost {
     },
     /// Alternative cost while the caster controls any designated commander on the battlefield.
     ControlsCommander(ManaCost),
-    /// The caster has cast another spell this turn.
-    Surge(ManaCost),
+    /// The caster has cast another spell this turn (CR 702.117a).
+    Surge { mana: ManaCost, x_symbols: u8 },
     /// Combat damage to a player this turn by a source sharing one of this spell's creature types.
     Prowl(ManaCost),
     /// Combat damage to a player by an Assassin creature or commander controlled by the caster.
-    Freerunning(ManaCost),
+    Freerunning {
+        mana: ManaCost,
+        x_symbols: u8,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
     /// Pay the alternative price in the graveyard after discarding this card this turn.
     Mayhem(ManaCost),
+    /// Alternative mayhem casting cost with expanded hybrid/Phyrexian options.
+    MayhemHybrid(Vec<ManaCost>),
     /// Return a tapped creature the caster controls as part of paying the alternative price.
     WebSlinging(ManaCost),
     /// CR 702.103. Cast an enchantment creature as an Aura with enchant creature.
-    Bestow(ManaCost),
+    Bestow {
+        mana: ManaCost,
+        x_symbols: u8,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
     /// Alternative cost to cast this creature as a mutating creature spell.
     Mutate(ManaCost),
+    /// Alternative mutate casting cost with expanded hybrid/Phyrexian options.
+    MutateHybrid(Vec<ManaCost>),
     /// CR 702.190. Return an unblocked attacker during your declare blockers step.
-    Sneak(ManaCost),
+    Sneak {
+        mana: ManaCost,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+    },
     /// CR 702.74 alternative followed by a separately triggered sacrifice.
     Evoke(ManaCost),
     /// Pay the alternative price to replace each occurrence of “target” with “each”.
     Overload {
         mana: ManaCost,
+        x_symbols: u8,
         each: Box<ExecutableBody>,
     },
-    /// Fixed-price cleave and the executable rules remaining after bracket removal.
+    /// Cleave alternative cost (including optional `{X}` symbols) and the executable rules remaining after bracket removal.
     Cleave {
         mana: ManaCost,
+        x_symbols: u8,
+        unbracketed: Box<ExecutableBody>,
+    },
+    /// Cleave / ignore-bracketed-text alternative cost with hybrid mana symbols (`Graveyard Dig`).
+    CleaveHybrid {
+        mana: ManaCost,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        x_symbols: u8,
         unbracketed: Box<ExecutableBody>,
     },
     /// Sacrifice a permanent of this type and reduce the generic cost by its mana value.
     Emerge { mana: ManaCost, from: CardType },
     /// A permanent cast this way is tracked for a delayed ability at the next end step.
     EndStep { kind: EndStepCast, mana: ManaCost },
+    /// End-step alternative cast (Dash/Blitz/Warp) with non-mana extra costs, hybrid choices, or X symbols.
+    EndStepExtra {
+        kind: EndStepCast,
+        mana: ManaCost,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+        x_symbols: u8,
+    },
     /// An opponent of the caster has lost life this turn.
     Spectacle(ManaCost),
     /// CR 702.138. Pay mana and exile other cards to cast from the owner's graveyard.
@@ -155,6 +268,10 @@ pub enum ConditionalCastCost {
         exile: u16,
         /// Printed number of +1/+1 counters the creature escapes with.
         entry_counters: u16,
+        /// Minimum distinct card types required among the exiled graveyard cards (e.g. Nethergoyf).
+        min_card_types: u8,
+        /// Additional non-graveyard costs paid when escaping (e.g. Lunar Hatchling).
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
     },
     /// Alternative mana cost (including `{0}` for "without paying its mana cost") available when `condition` holds.
     Condition {
@@ -167,10 +284,11 @@ pub enum ConditionalCastCost {
     Impending { mana: ManaCost, counters: u8 },
     /// CR 702.180 Harmonize {cost}: cast from graveyard; may tap a creature to reduce generic cost by its power.
     Harmonize(ManaCost),
-    /// CR 702.48 <Subtype> offering: cast sacrificing a matching permanent to reduce cost by its mana cost.
+    /// CR 702.48 <Quality> offering: cast as though it had flash by sacrificing a matching permanent
+    /// and reducing the total cost by its mana cost.
     Offering {
         mana: ManaCost,
-        subtype: CreatureTypeId,
+        quality: OfferingQuality,
     },
     /// Generalized alternative cost (mana plus composable non-mana extra costs, optionally gated by a world condition).
     Alternative {
@@ -192,21 +310,23 @@ impl ConditionalCastCost {
             Self::ExileHandCards { mana: price, .. }
             | Self::TapPermanents { mana: price, .. }
             | Self::EndStep { mana: price, .. }
+            | Self::EndStepExtra { mana: price, .. }
             | Self::Emerge { mana: price, .. }
             | Self::Overload { mana: price, .. }
             | Self::Cleave { mana: price, .. }
+            | Self::CleaveHybrid { mana: price, .. }
             | Self::Evoke(price)
             | Self::EvokeExtra { mana: price, .. }
             | Self::CastTransformed(price)
-            | Self::Sneak(price)
+            | Self::Sneak { mana: price, .. }
             | Self::Mutate(price)
-            | Self::Bestow(price)
+            | Self::Bestow { mana: price, .. }
             | Self::Prowl(price)
-            | Self::Freerunning(price)
+            | Self::Freerunning { mana: price, .. }
             | Self::Mayhem(price)
             | Self::WebSlinging(price)
             | Self::ControlsCommander(price)
-            | Self::Surge(price)
+            | Self::Surge { mana: price, .. }
             | Self::Spectacle(price)
             | Self::Escape { mana: price, .. }
             | Self::Condition { mana: price, .. }
@@ -215,6 +335,9 @@ impl ConditionalCastCost {
             | Self::Harmonize(price)
             | Self::Offering { mana: price, .. }
             | Self::Alternative { mana: price, .. } => price,
+            Self::MutateHybrid(costs) | Self::MayhemHybrid(costs) => costs
+                .first()
+                .expect("hybrid conditional cast cost is non-empty"),
         }
     }
 }
@@ -227,14 +350,22 @@ pub enum GiftKind {
     Treasure,
     TappedFish,
     ExtraTurn,
+    Octopus,
+    Monarchy,
 }
 /// Effect applied when a permanent enters with an option chosen via `EntryTap::ChooseOptions`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryOptionEffect {
     /// Store the chosen color as the permanent's entry color choice.
     ChooseColor(crate::mana::ManaType),
+    /// Store a mask of chosen colors (e.g. two chosen colors) as the permanent's entry color choices.
+    ChooseColorMask(ColorMask),
     /// Store the chosen creature type as the permanent's entry creature-type choice.
     ChooseCreatureType(CreatureTypeId),
+    /// Store both a chosen color and a chosen creature type for the permanent.
+    ChooseColorAndCreatureType(crate::mana::ManaType, CreatureTypeId),
+    /// Store the chosen card border as the permanent's entry border choice (e.g. Ineffable Blessing).
+    ChooseBorder(CardBorderFilter),
     /// Enter with the listed permanent counters.
     PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
     /// Apply permanent characteristic parts to self as this permanent enters.
@@ -245,6 +376,13 @@ pub enum EntryOptionEffect {
 pub enum EntryCounterAbility {
     /// Sacrifice any number of controlled creatures as this permanent enters.
     Devour(u8),
+    /// Generalized devour: sacrifice any number of controlled permanents matching `filter`.
+    /// When `multiplier` is `Some(k)`, enters with `k * N` +1/+1 counters; when `None`,
+    /// enters with `N * N` +1/+1 counters (e.g. Thromok the Insatiable).
+    DevourFiltered {
+        filter: Box<ObjectFilter>,
+        multiplier: Option<u8>,
+    },
     /// Put the value chosen for X on the resolving spell in +1/+1 counters.
     ChosenXPlusOne,
     /// Unconditional +1/+1 counters from a printed modular or graft instance.
@@ -257,6 +395,12 @@ pub enum EntryCounterAbility {
     FixedLoyalty(RulesInteger),
     /// Named counters of any non-P/T permanent counter kind with which this permanent enters.
     FixedNamed {
+        kind: crate::effects::CounterKind,
+        amount: RulesInteger,
+    },
+    /// Fixed counters placed as this permanent is turned face up (CR 614.1c/e, 708.8),
+    /// NOT when entering the battlefield face up (e.g. Bubble Smuggler, Hooded Hydra).
+    TurnFaceUpFixed {
         kind: crate::effects::CounterKind,
         amount: RulesInteger,
     },
@@ -323,6 +467,25 @@ pub enum CastCostValue {
 pub enum CastReduction {
     /// Optional additional graveyard creature exiles, reducing generic mana per selected card.
     ExileGraveyardCreatures { per_card: u8 },
+    /// Optional additional hand exiles of `color`, reducing generic mana by `per_card` each (March cycle).
+    ExileHandCards {
+        color: crate::characteristics::Color,
+        per_card: u8,
+    },
+    /// Optional additional permanent sacrifices matching `filter`, reducing generic mana by `per_card` each.
+    SacrificePermanents {
+        filter: Box<ObjectFilter>,
+        per_card: u8,
+    },
+    /// Optional additional untapped creature taps, reducing generic mana by `per_card` each.
+    TapCreatures { per_card: u8 },
+    /// Optional additional counter removals from permanents matching `filter`, reducing
+    /// generic mana by `per_counter` for each counter removed (e.g. Hierophant Bio-Titan).
+    RemoveCounters {
+        filter: Box<ObjectFilter>,
+        counter_kind: crate::effects::CounterKind,
+        per_counter: u8,
+    },
     /// Reduce the generic cost by one per matching object.
     PerObject(CastCostCount),
     /// Compute the reduction from permanents the caster currently controls.
@@ -351,6 +514,23 @@ pub enum CastReduction {
     },
     /// Reduce generic cost by a world-evaluable expression at cast time.
     Dynamic(Box<ValueExpr>),
+    /// Reduce this spell's mana cost (including colored mana per CR 118.7b) by `mana`,
+    /// optionally gated by `condition` or `if_targets`, and optionally scaled by `scale`.
+    ManaDiscount {
+        mana: crate::mana::ManaCost,
+        condition: Option<Box<ResolutionCondition>>,
+        if_targets: Option<Box<ObjectFilter>>,
+        scale: Option<Box<ValueExpr>>,
+        colored_only: bool,
+        from_zone: SpellCastZoneFilter,
+    },
+    /// Increase this spell's generic mana cost by `amount` (CR 601.2f, applied before reductions),
+    /// optionally gated by `condition` or `if_targets`.
+    Increase {
+        amount: Box<ValueExpr>,
+        condition: Option<Box<ResolutionCondition>>,
+        if_targets: Option<Box<ObjectFilter>>,
+    },
 }
 mod growth;
 mod transfers;
@@ -359,31 +539,48 @@ pub use transfers::TransferKeyword;
 mod control;
 #[cfg(test)]
 mod control_tests;
+mod expansion;
 mod object_filter;
 mod spell_filter;
 mod trigger_spec;
 mod value_expr;
 use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
+pub use expansion::OriginalExpansion;
 pub use object_filter::{
-    CardTypeMask, ColorMask, CombatFilter, ControllerFilter, DynamicStatAnchor, EffectSubject,
-    ExactNameKey, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
-    ObjectFilterFlags, PowerFilter, SingleSubtype, SourceRelation, SubtypeFilter, SubtypeList,
-    SupertypeMask, ToughnessFilter,
+    AsciiTagFingerprint, AttachedHostFilter, AttachmentDirection, BoundObjectRelation,
+    CardTypeMask, ColorMask, CombatFilter, ControllerFilter, CreatureSizeFilter,
+    DraftOrAgendaFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject,
+    ExactNameFingerprint, ExactNameKey, ExactNameOrDraft, ExtraObjectFlags, FilterStatKind,
+    GraveyardPositionFilter, KeywordTag, ManaValueFilter, NameRuleFilter, NameSubstringKey,
+    ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation,
+    ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, PrintingFilter, RarityMask,
+    RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
+    StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
+    TabletopObjectFilter, ToughnessFilter, WordMatchScope, alphabet_letter_mask,
+    count_ascii_letters_in_names, count_letter_occurrences_in_names, count_letters_in_names,
+    count_unique_vowels_in_names, count_words_in_names, decode_chosen_letter,
+    first_letter_of_names, first_word_contains_letter, matches_static_printing_metadata,
+    names_are_alliterative, names_contain_letter, names_share_complete_word,
+    names_start_with_letter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
 };
 pub use trigger_spec::{
-    AttackTriggerMode, BlockTriggerKind, CastEntryKind, CounterTriggerKind, DamageTriggerRecipient,
-    DiesTriggerMode, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
-    StatusTriggerKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
-    TriggerSpec, TriggerZone,
+    ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
+    CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter, DiesTriggerMode,
+    KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
+    StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
+    TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
-    AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
-    OpponentTurnStat, PhaseCheck, PlayerStatExpr, SourceStateExpr, SourceZoneKind, StatAggregate,
-    ValueExpr, ValueObjectRef, ValueZone,
+    AttachedCountKind, BountyTargetKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind,
+    ManaSourceTrait, MatchObjectRef, ObjectPrintingPredicate, ObjectStatKind, OpponentTurnStat,
+    PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
+    SourceZoneKind, StatAggregate, StickerMetadataQuery, TabletopPlayerFlag, TabletopPlayerMetric,
+    TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery, UnaryMathOp, ValueExpr,
+    ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -426,9 +623,11 @@ pub(crate) enum BodyContext<'a> {
     SacrificedPermanent,
     RevealedCreature,
     ExiledCreatureCost,
+    DiscardedCardCost,
     TriggerBound {
         condition: &'a TriggerSpec,
         grouping: TriggerGrouping,
+        bound_player: bool,
     },
 }
 impl BodyContext<'_> {
@@ -446,6 +645,7 @@ impl BodyContext<'_> {
                 | Self::SacrificedPermanent
                 | Self::RevealedCreature
                 | Self::ExiledCreatureCost
+                | Self::DiscardedCardCost
         )
     }
 }
@@ -500,12 +700,23 @@ pub enum ResolvingPlayer {
     RandomOpponent,
     /// The owner of the resolving spell or ability's source object.
     SourceOwner,
+    /// The current controller of the resolving ability's source permanent (e.g. Xantcha).
+    SourceController,
+    /// The owner of the first object (or LKI snapshot) stored in an [`crate::toolbox::ExecEnv`] slot.
+    BoundObjectOwner(crate::toolbox::BindingId),
+    /// The controller (or owner fallback) of the first object (or LKI snapshot) stored in an
+    /// [`crate::toolbox::ExecEnv`] slot.
+    BoundObjectController(crate::toolbox::BindingId),
+    /// The designated PvE Challenge Deck opponent seat (Face the Hydra, Battle the Horde, Defeat a God).
+    ChallengeDeck,
+    /// Tabletop Honor System: a person outside the game consulted for a decision.
+    PersonOutsideTheGame,
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
         self,
         context: BodyContext<'_>,
-        target: BodyTarget,
+        target: &BodyTarget,
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
@@ -530,6 +741,7 @@ impl ResolvingPlayer {
                             ..
                         },
                         grouping: TriggerGrouping::EachOccurrence,
+                        ..
                     }
                 ) {
                     Ok(None)
@@ -552,7 +764,7 @@ impl ResolvingPlayer {
                             ..
                         },
                         grouping: TriggerGrouping::EachOccurrence,
-                    } if *subject == ObjectFilter::creature().other_than_ability_source()
+                     .. } if *subject == ObjectFilter::creature().other_than_ability_source()
                 ) {
                     Ok(None)
                 } else {
@@ -572,7 +784,7 @@ impl ResolvingPlayer {
                             ..
                         },
                         grouping: TriggerGrouping::EachOccurrence,
-                    } if c.controller == ControllerFilter::Any && matches!(c.subtypes, SubtypeFilter::Has(_))
+                     .. } if c.controller == ControllerFilter::Any && matches!(c.subtypes, SubtypeFilter::Has(_))
                 ) {
                     Ok(None)
                 } else {
@@ -585,19 +797,23 @@ impl ResolvingPlayer {
                 | BodyContext::SacrificedPermanent
                 | BodyContext::RevealedCreature
                 | BodyContext::ExiledCreatureCost
+                | BodyContext::DiscardedCardCost
                 | BodyContext::SacrificedCreature
                 | BodyContext::TapCreatureCost => Err(DefinitionError::UnboundResolvingPlayer),
                 BodyContext::TriggerBound {
                     condition,
                     grouping,
+                    bound_player,
                 } => {
                     let singular = match grouping {
                         TriggerGrouping::EachOccurrence
                         | TriggerGrouping::OneOrMoreByPlayer
-                        | TriggerGrouping::OneOrMoreOnceEachTurn => true,
+                        | TriggerGrouping::OneOrMoreOnceEachTurn
+                        | TriggerGrouping::MaxPerTurn(_)
+                        | TriggerGrouping::OncePerInstance => true,
                         TriggerGrouping::OneOrMoreTogether => false,
                     };
-                    if singular && condition.captures_related_player() {
+                    if singular && (condition.captures_related_player() || bound_player) {
                         Ok(None)
                     } else {
                         Err(DefinitionError::UnguaranteedRelatedPlayer)
@@ -614,24 +830,53 @@ impl ResolvingPlayer {
                     ..
                 }
                 | BodyTarget::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        }
+                        | SingleTargetKind::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 BodyTarget::None
                 | BodyTarget::Object { .. }
                 | BodyTarget::Player { .. }
                 | BodyTarget::AnyTarget(_)
-                | BodyTarget::SpellOrPermanent { .. } => {
-                    Err(DefinitionError::ResolvingPlayerTarget)
-                }
+                | BodyTarget::SpellOrPermanent { .. }
+                | BodyTarget::MultiTarget(_) => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetPlayer => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].min, TargetBound::Fixed(1))
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1))
+                        && spec.slots[0].per_player.is_none()
+                        && spec.slots[0].kicker_widened_kind.is_none()
+                        && spec.slots[0].kicker_widened_max.is_none()
+                        && matches!(
+                            spec.slots[0].kind,
+                            SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+                        ) =>
+                {
+                    Ok(Some(OperandFamily::Player))
+                }
                 BodyTarget::None
                 | BodyTarget::Object { .. }
                 | BodyTarget::AnyTarget(_)
                 | BodyTarget::Spell { .. }
                 | BodyTarget::StackEntry(_)
-                | BodyTarget::SpellOrPermanent { .. } => {
-                    Err(DefinitionError::ResolvingPlayerTarget)
-                }
+                | BodyTarget::SpellOrPermanent { .. }
+                | BodyTarget::MultiTarget(_) => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetController => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
@@ -653,10 +898,49 @@ impl ResolvingPlayer {
                 | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
+                    | AnyTargetKind::PermanentOrPlayer
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
                 ) => Ok(Some(OperandFamily::DamageRecipient)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_) => {
+                            Ok(Some(OperandFamily::Player))
+                        }
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        }
+                        | SingleTargetKind::StackEntry(StackTargetKind::AnyEntry) => {
+                            Ok(Some(OperandFamily::StackEntry))
+                        }
+                        SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                        | SingleTargetKind::SpellOrPermanent { .. } => {
+                            Ok(Some(OperandFamily::Permanent))
+                        }
+                        SingleTargetKind::AnyTarget(
+                            AnyTargetKind::Any
+                            | AnyTargetKind::AnyOther
+                            | AnyTargetKind::PermanentOrPlayer
+                            | AnyTargetKind::CreatureOrPlayer
+                            | AnyTargetKind::PlayerOrPlaneswalker
+                            | AnyTargetKind::OpponentOrPlaneswalker,
+                        ) => Ok(Some(OperandFamily::DamageRecipient)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 _ => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetOwner => match target {
@@ -670,7 +954,11 @@ impl ResolvingPlayer {
                     ..
                 } => Ok(Some(OperandFamily::GraveyardCard)),
                 BodyTarget::Object {
-                    zone: TargetZone::Exile { .. },
+                    zone:
+                        TargetZone::Exile { .. }
+                        | TargetZone::Ante
+                        | TargetZone::Stack
+                        | TargetZone::Hand { .. },
                     ..
                 } => Ok(Some(OperandFamily::ExiledCard)),
                 BodyTarget::Spell {
@@ -679,21 +967,67 @@ impl ResolvingPlayer {
                 } => Ok(Some(OperandFamily::Spell)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
+                    | AnyTargetKind::PermanentOrPlayer
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
                 ) => Ok(Some(OperandFamily::DamageRecipient)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                        | SingleTargetKind::SpellOrPermanent { .. } => {
+                            Ok(Some(OperandFamily::Permanent))
+                        }
+                        SingleTargetKind::Object {
+                            zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                            ..
+                        } => Ok(Some(OperandFamily::GraveyardCard)),
+                        SingleTargetKind::Object {
+                            zone:
+                                TargetZone::Exile { .. }
+                                | TargetZone::Ante
+                                | TargetZone::Stack
+                                | TargetZone::Hand { .. },
+                            ..
+                        } => Ok(Some(OperandFamily::ExiledCard)),
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::AnyTarget(
+                            AnyTargetKind::Any
+                            | AnyTargetKind::AnyOther
+                            | AnyTargetKind::PermanentOrPlayer
+                            | AnyTargetKind::CreatureOrPlayer
+                            | AnyTargetKind::PlayerOrPlaneswalker
+                            | AnyTargetKind::OpponentOrPlaneswalker,
+                        ) => Ok(Some(OperandFamily::DamageRecipient)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 _ => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::ActivePlayer
             | Self::DefendingPlayer
             | Self::ChosenPlayer
             | Self::LoopPlayer
-            | Self::RandomOpponent => Ok(None),
+            | Self::ChallengeDeck
+            | Self::PersonOutsideTheGame
+            | Self::RandomOpponent
+            | Self::BoundObjectOwner(_)
+            | Self::BoundObjectController(_) => Ok(None),
             Self::EnchantedPlayer
             | Self::AttachedHostController
             | Self::SourceChosenPlayer
-            | Self::SourceOwner => {
+            | Self::SourceOwner
+            | Self::SourceController => {
                 if context.has_source() {
                     Ok(None)
                 } else {
@@ -724,17 +1058,36 @@ pub enum AffectedPlayers {
     EachOtherPlayer,
     /// The resolving controller’s opponents choose in active-player, nonactive-player order.
     EachOpponent,
+    /// All players currently bound in `ExecEnv` at this binding slot (e.g. multi-target player slot).
+    BoundSlot(crate::toolbox::BindingId),
+    /// All opponents of the resolved player, in APNAP order.
+    OpponentsOf(ResolvingPlayer),
+    /// All current participants except the resolved player, in APNAP order.
+    EachPlayerExcept(ResolvingPlayer),
+    /// All players on the resolving controller's team (CR 102.3 / CR 805.2), in APNAP order.
+    YourTeam,
+    /// All players currently turned to stone (e.g. Stone-Cold Basilisk).
+    StonedPlayers,
 }
+/// Alias for player-agnostic zone kind used across casting/cost/replacement specs.
+pub type ZoneKind = SourceZoneKind;
 impl AffectedPlayers {
     fn validate(
         self,
         context: BodyContext<'_>,
-        target: BodyTarget,
+        target: &BodyTarget,
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
-            Self::One(player) => player.validate(context, target, definitely_exiled_target),
-            Self::EachPlayer | Self::EachOtherPlayer | Self::EachOpponent => Ok(None),
+            Self::One(player) | Self::OpponentsOf(player) | Self::EachPlayerExcept(player) => {
+                player.validate(context, target, definitely_exiled_target)
+            }
+            Self::EachPlayer
+            | Self::EachOtherPlayer
+            | Self::EachOpponent
+            | Self::YourTeam
+            | Self::StonedPlayers
+            | Self::BoundSlot(_) => Ok(None),
         }
     }
 }
@@ -853,6 +1206,9 @@ pub enum SearchCount {
     UpToExpr(Box<ValueExpr>),
     /// Unrestricted required search: find exactly `n` cards (or the whole library if smaller).
     Exact(std::num::NonZeroU8),
+    /// Unrestricted required search: find exactly a dynamically evaluated number of cards
+    /// (or the whole library if smaller; CR 701.19b).
+    ExactExpr(Box<ValueExpr>),
     /// Find up to the number of players controlling more lands than the searcher.
     UpToPlayersWithMoreLands,
 }
@@ -866,6 +1222,8 @@ pub enum SearchPairConstraint {
     DistinctLandTypes(LandType, LandType),
     /// All chosen cards in the search must have different names (CR 201.2).
     DifferentNames,
+    /// All chosen creature cards in the search must have different powers.
+    DifferentPowers,
 }
 
 /// Post-entry rule attached to cards put onto the battlefield by a library search.
@@ -1207,7 +1565,10 @@ impl LibrarySearch {
     /// Whether finding a card is mandatory when the library is nonempty.
     #[must_use]
     pub fn is_required(&self) -> bool {
-        matches!(self.count, SearchCount::Exact(_))
+        matches!(
+            self.count,
+            SearchCount::Exact(_) | SearchCount::ExactExpr(_)
+        )
     }
 
     /// Whether this search uses the multi-card battlefield batch reply.
@@ -1215,7 +1576,11 @@ impl LibrarySearch {
     pub fn is_battlefield_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Battlefield { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
-                || matches!(self.count, SearchCount::UpToExpr(_))
+                || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
+                || matches!(
+                    self.count,
+                    SearchCount::UpToExpr(_) | SearchCount::ExactExpr(_)
+                )
                 || self.conjunctive_slots.len() > 1)
     }
 
@@ -1224,7 +1589,11 @@ impl LibrarySearch {
     pub fn is_exile_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Exile { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
-                || matches!(self.count, SearchCount::UpToExpr(_))
+                || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
+                || matches!(
+                    self.count,
+                    SearchCount::UpToExpr(_) | SearchCount::ExactExpr(_)
+                )
                 || self.conjunctive_slots.len() > 1)
     }
 
@@ -1268,8 +1637,7 @@ impl LibrarySearch {
                     owner: ResolvingPlayer::TargetPlayer,
                     ..
                 }
-        ) && !self.is_required()
-            && !self.is_transfigure()
+        ) && !self.is_transfigure()
             && !self.is_haste_and_return()
             && matches!(
                 self.destination,
@@ -1283,6 +1651,25 @@ impl LibrarySearch {
     }
 }
 
+/// Threshold required by CR 702.153 Casualty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CasualtyThreshold {
+    /// Casualty N: sacrifice a creature with power N or greater.
+    Fixed(u8),
+    /// Casualty X: sacrifice a creature; X is its power (CR 702.153a / CR 107.3c).
+    VariableX,
+}
+
+/// CR 702.153 Casualty keyword specification on a spell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CasualtySpec {
+    pub threshold: CasualtyThreshold,
+    /// Whether the casualty copy is not legendary (e.g. Ob Nixilis, the Adversary).
+    pub copy_nonlegendary: bool,
+    /// Whether the casualty copy has starting loyalty X equal to the sacrificed creature's power.
+    pub copy_starting_loyalty_from_x: bool,
+}
+
 /// Stack-functioning trigger that copies its own instruction spell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CastCopyKeyword {
@@ -1292,8 +1679,13 @@ pub enum CastCopyKeyword {
     OfferCopyToOtherPlayers,
     CopyThisPermanentSpell,
     Storm,
+    /// Playtest (`Friarball`): copy this spell for each different mana value among other spells
+    /// and lands you've played this turn.
+    Coststorm,
     Gravestorm,
     Replicate(usize),
+    /// CR 702.153a: copy this spell when its casualty additional cost was paid.
+    Casualty,
 }
 
 /// Recipients of one simultaneous nontargeted damage event.
@@ -1354,6 +1746,8 @@ pub enum LinkedExileGroup {
     Helvault,
     /// Generalized source-linked exile returned when the source leaves the battlefield.
     SourceLinked,
+    /// Exile link created by a Champion ETB ability (CR 702.72).
+    Champion,
 }
 
 /// Position in the physical card owner's library.
@@ -1389,6 +1783,8 @@ pub enum MoveSubjectRef {
     LastMoved,
     RememberedFirst,
     RememberedSecond,
+    /// First object bound to an explicit target/choice slot in the current resolution cursor.
+    Bound(crate::toolbox::BindingId),
 }
 
 /// Optional delayed-return schedule when `MoveSubject` exiles an object.
@@ -1400,6 +1796,8 @@ pub enum DelayedReturnTiming {
     NextEndStep,
     /// Return to the battlefield when the ability source leaves the battlefield.
     UntilSourceLeaves,
+    /// Return to the battlefield when an opponent of the resolving controller becomes the monarch (e.g. Palace Jailer).
+    UntilOpponentBecomesMonarch,
     /// Record exiled card(s) under an explicit `LinkedExileGroup` for explicit LTB return triggers (e.g. Champion).
     LinkedGroup(LinkedExileGroup),
 }
@@ -1449,6 +1847,8 @@ pub enum SourceZoneFilter {
     OpponentHand,
     /// The command zone (e.g. commander cards).
     CommandZone,
+    /// Cards owned by the acting player outside the game (sideboard/wishboard, CR 400.11).
+    OutsideTheGame,
 }
 
 /// How multiple die rolls are combined into a single numeric result.
@@ -1458,6 +1858,8 @@ pub enum DieRollMode {
     Sum,
     /// Keep the highest rolled die.
     KeepHighest,
+    /// Sum all rolled dice except the lowest single roll (CR 706.6).
+    IgnoreLowest,
     /// Prompt the roller to choose one of the rolled results via `OptionIndexFrame`.
     ChooseOne,
 }
@@ -1468,6 +1870,12 @@ pub struct DieRollBand {
     pub min: u16,
     pub max: u16,
     pub body: ExecutableBody,
+    /// When `Some(true)`, the roller may choose to roll again after executing `body`
+    /// (e.g. Delina, Wild Mage). When `Some(false)`, the roller must roll again.
+    pub roll_again: Option<bool>,
+    /// Number of times to repeat the roll when `roll_again == Some(false)` (0 or 1 means once;
+    /// e.g. 2 for `Strategy, Schmategy` "Repeat this process two more times").
+    pub roll_again_times: u8,
 }
 
 /// How coin flips are performed in `Instruction::FlipCoins`.
@@ -1479,6 +1887,9 @@ pub enum CoinFlipMode {
     Count(ValueExpr),
     /// Flip coins until losing a flip.
     UntilLose,
+    /// Flip a single coin, incrementing `last_coin_flips_won` on a win while recording this
+    /// flip's outcome in `last_coin_flip_won` (used in push-your-luck repeat loops such as Fiery Gambit).
+    AccumulateSingle,
 }
 
 /// Damage source resolved dynamically by `Instruction::DealDamage`.
@@ -1524,12 +1935,18 @@ pub enum DamageRecipientsRef {
     EachSourceToItself,
     /// Each damage source deals damage to its controller.
     EachSourceController,
+    /// The permanent or player that was dealt damage in the triggering damage event.
+    TriggeringDamageRecipient,
 }
 
 /// Damage amount specification for `Instruction::DealDamage`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DamageAmountSpec {
     Expr(ValueExpr),
+    /// Exact fractional half-unit damage (e.g. `7` = `3½` damage for `Sauté`, `5` = `2½` for `Wet Willie`).
+    HalfUnits(ValueExpr),
+    /// Exact irrational `π`-unit damage (e.g. `1` = `π` damage for `Just Desserts`, `Pie-roclasm`).
+    PiUnits(ValueExpr),
     SourcePower,
     SourceToughness,
 }
@@ -1546,6 +1963,8 @@ pub enum CombatActionKind {
     PreventCombatDamageByAndTo,
     /// Cause an attacking creature to become blocked without adding a blocker (CR 509.1h).
     BecomeBlocked,
+    /// Cause an attacking creature to become unblocked (CR 509.1h).
+    BecomeUnblocked,
 }
 
 /// Triggered cast keyword granted temporarily to the next matching spell cast by the controller.
@@ -1557,6 +1976,15 @@ pub enum NextSpellCastKeyword {
     Storm,
 }
 
+/// Cost override applied by [`TemporaryRuleKind::NextSpellModifier`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextSpellCostOverride {
+    /// Cast without paying its mana cost.
+    Free,
+    /// Optional alternative cost: pay life equal to the spell's mana value (CR 118.9).
+    PayLifeEqualToManaValue,
+}
+
 /// Event that triggers a [`TemporaryRuleKind::ExileReplacement`] rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TemporaryExileTrigger {
@@ -1565,7 +1993,50 @@ pub enum TemporaryExileTrigger {
     SpellResolves,
 }
 
+/// Player-scoped temporary rule restriction (CR 611.2a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempPlayerRestrictionKind {
+    CantLoseGame,
+    CantWinGame,
+    CantLoseLife,
+    CantActivateLoyaltyAbilities,
+    CantBecomeMonarch,
+    PlaysWithHandRevealed,
+    CantPlayFromHand,
+    /// The controller of the temporary rule can't attack the affected players (e.g. Call for Aid).
+    CantBeAttackedByController,
+    /// Specific card(s) in `resolved_objects` stay revealed in hand and cannot be played (e.g. Firestorm Phoenix).
+    RevealedCardCantBePlayed,
+    /// Phased-out permanents in `resolved_objects` cannot phase in while this rule lasts (e.g. Teferi, Timeless Voyager).
+    CantPhaseIn,
+    /// Affected players may attack only the nearest opponent in the chosen direction and planeswalkers they control (CR 508.1).
+    AttackOnlyChosenDirection {
+        direction_binding: crate::toolbox::BindingId,
+        resolved_direction: Option<crate::effects::AttackDirection>,
+    },
+    /// Affected players can't play lands from their own graveyards while this rule lasts (e.g. Shaman's Trance).
+    CantPlayLandsFromGraveyard,
+    /// Affected players may play lands and cast spells from other players' graveyards as though
+    /// those cards were in their own graveyard (e.g. Shaman's Trance).
+    PlayFromOtherGraveyardsAsOwn,
+    /// Affected players can't attack with creatures while this temporary rule lasts (e.g. Choose Your Champion, Know Evil).
+    CantAttack,
+    /// Affected players can't block with creatures while this temporary rule lasts (e.g. Stone-Cold Basilisk).
+    CantBlock,
+}
+
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
+/// Effect applied when a player takes a CR 116.2 temporary instant-speed payment special action
+/// installed by [`TemporaryRuleKind::PayCostAnyTimeAsInstant`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemporaryInstantAction {
+    /// Prevent the next `amount` damage that would be dealt to the captured target permanent or
+    /// player this turn (e.g. Guardian Angel).
+    PreventNextDamageToCapturedTarget { amount: u16 },
+    /// Return the captured exiled card to its owner's hand and end this special action (e.g. Frogkin Kidnapper / Ransom).
+    ReturnCapturedObjectToOwnersHand,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TemporaryRuleKind {
     /// Spells matching optional `filter` cannot be countered (or cannot be countered by spells
@@ -1575,9 +2046,17 @@ pub enum TemporaryRuleKind {
         filter: Option<ObjectFilter>,
         controller_only: bool,
         next_only: bool,
+        target_spell: bool,
+        spells_only: bool,
     },
     PlayerCantGainLife {
         players: AffectedPlayers,
+    },
+    /// Player-scoped temporary restriction (can't lose/win game, can't lose life,
+    /// can't activate loyalty abilities, can't become monarch, plays with hand revealed).
+    TemporaryPlayerRestriction {
+        players: AffectedPlayers,
+        kind: TempPlayerRestrictionKind,
     },
     /// Prevent `players` from casting spells (optionally restricted to `zone` and/or `filter`).
     CantCastSpells {
@@ -1590,28 +2069,56 @@ pub enum TemporaryRuleKind {
         players: AffectedPlayers,
         nonmana_only: bool,
     },
-    /// Affected players can't play lands while this temporary rule lasts (e.g. Solfatara, Turf Wound).
+    /// Affected players are turned to stone for the rule's duration (e.g. Stone-Cold Basilisk).
+    TurnedToStone {
+        players: AffectedPlayers,
+    },
+    /// CR 116.2 / CR 611.2: While active, affected `players` may pay `mana_cost` as a special
+    /// action any time they have priority (as though casting an instant) to apply `action`
+    /// (e.g. Guardian Angel).
+    PayCostAnyTimeAsInstant {
+        players: AffectedPlayers,
+        mana_cost: ManaCost,
+        action: TemporaryInstantAction,
+    },
+    /// Affected players can't play lands (or lands matching `filter`) while this temporary rule lasts (e.g. Solfatara, Turf Wound, Conjurer's Ban).
     CantPlayLands {
         players: AffectedPlayers,
+        filter: Option<ObjectFilter>,
     },
     /// Grant player-applicable keywords (Hexproof, Shroud, Protection) to affected players (e.g. Veil of Summer, Teferi's Protection).
     PlayerGrantKeyword {
         players: AffectedPlayers,
         keywords: BTreeSet<KeywordAbility>,
     },
+    /// Allow `player`'s spells and abilities to target `target` ignoring hexproof and/or shroud (e.g. Autumn Willow).
+    IgnoreShroudForPlayer {
+        target: Box<EffectSubject>,
+        player: ResolvingPlayer,
+        hexproof: bool,
+        shroud: bool,
+    },
     /// Modifier applied to the next matching spell cast by `player` this turn
     /// (free cast, keyword grant, cast-trigger keyword grant, or affinity).
     NextSpellModifier {
         player: ResolvingPlayer,
         filter: Option<ObjectFilter>,
-        free: bool,
+        cost_override: Option<NextSpellCostOverride>,
         keyword: Option<KeywordAbility>,
         cast_keyword: Option<NextSpellCastKeyword>,
         affinity_filter: Option<ObjectFilter>,
+        grant_ability: Option<Box<crate::characteristics::GrantedSpellKeyword>>,
+        entry_counters: Vec<(crate::effects::CounterKind, ValueExpr)>,
+        entry_tapped: bool,
     },
     /// Duration-scoped zone replacement effect (e.g. Yawgmoth's Will, Hallowed Moonlight, Cosmic Intervention).
-    TemporaryZoneReplacement(Box<ZoneReplacementAbility>),
+    TemporaryZoneReplacement {
+        ability: Box<ZoneReplacementAbility>,
+        extra: Option<Box<ZoneReplacementExtra>>,
+    },
     DamageCantBePrevented,
+    /// CR 702.179: Temporary/permanent speed cap override (`Max speed is N`).
+    MaxSpeedCap(u8),
     /// Temporary exile replacement when matching permanents die or leave the battlefield,
     /// or when matching spells cast by `players` would be put into a graveyard on resolution.
     ExileReplacement {
@@ -1661,6 +2168,7 @@ pub enum TemporaryRuleKind {
         ability: Box<crate::characteristics::StaticContinuousAbility>,
         condition: Option<Box<crate::toolbox::ConditionExpr>>,
         one_shot: bool,
+        players: Option<AffectedPlayers>,
     },
     /// Duration-scoped damage prevention shield (all combat damage, finite or dynamic next-N
     /// prevention, or one-shot next-time prevention per CR 615.4).
@@ -1669,11 +2177,20 @@ pub enum TemporaryRuleKind {
         source: Option<ObjectFilter>,
         source_chosen_color: bool,
         source_chosen_type: bool,
+        source_chosen_object: bool,
         source_is_target: bool,
         half_round_down: bool,
         recipient: crate::characteristics::StaticDamageRecipient,
         combat_only: bool,
         one_shot: bool,
+        divided: bool,
+        followup: Option<Box<crate::characteristics::DamagePreventFollowup>>,
+    },
+    /// Exact fractional half-unit damage prevention shield (e.g. `Save Life`: "Prevent the next 2½ damage...").
+    PreventHalfDamageShield {
+        half_amount: Box<ValueExpr>,
+        recipient: crate::characteristics::StaticDamageRecipient,
+        combat_only: bool,
     },
     /// Duration-scoped damage redirection shield (CR 614.9, e.g. Shield Dancer, Blood of the Martyr, Harm's Way).
     RedirectNextDamage {
@@ -1696,11 +2213,14 @@ impl TemporaryRuleKind {
             source: None,
             source_chosen_color: false,
             source_chosen_type: false,
+            source_chosen_object: false,
             source_is_target: false,
             half_round_down: false,
             recipient: crate::characteristics::StaticDamageRecipient::Any,
             combat_only: true,
             one_shot: false,
+            divided: false,
+            followup: None,
         }
     }
 
@@ -1711,6 +2231,21 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: None,
             one_shot: false,
+            players: None,
+        }
+    }
+
+    /// Construct a duration-scoped temporary static ability bound to specific players.
+    #[must_use]
+    pub fn temporary_static_for_players(
+        ability: crate::characteristics::StaticContinuousAbility,
+        players: AffectedPlayers,
+    ) -> Self {
+        Self::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: false,
+            players: Some(players),
         }
     }
 
@@ -1723,6 +2258,7 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: None,
             one_shot: true,
+            players: None,
         }
     }
 
@@ -1736,6 +2272,7 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: Some(Box::new(condition)),
             one_shot: false,
+            players: None,
         }
     }
 
@@ -1778,10 +2315,13 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter,
-            free: true,
+            cost_override: Some(NextSpellCostOverride::Free),
             keyword: None,
             cast_keyword: None,
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1791,10 +2331,13 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter: Some(filter),
-            free: false,
+            cost_override: None,
             keyword: Some(keyword),
             cast_keyword: None,
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1804,10 +2347,13 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter: Some(filter),
-            free: false,
+            cost_override: None,
             keyword: None,
             cast_keyword: Some(keyword),
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1821,10 +2367,13 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player,
             filter: Some(spell_filter),
-            free: false,
+            cost_override: None,
             keyword: None,
             cast_keyword: None,
             affinity_filter: Some(affinity_filter),
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1841,7 +2390,15 @@ impl TemporaryRuleKind {
                     | ResolvingPlayer::ExiledTargetController
             )
         };
-        let players_use_target = |players: AffectedPlayers| matches!(players, AffectedPlayers::One(p) if is_target_player(p));
+        let players_use_target = |players: AffectedPlayers| {
+            matches!(
+                players,
+                AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p)
+                    if is_target_player(p)
+            )
+        };
         let filter_uses_target =
             |f: &ObjectFilter| f.has_target_player() || f.uses_target_permanent();
         let recipient_uses_target = |r: &crate::characteristics::StaticDamageRecipient| {
@@ -1853,16 +2410,22 @@ impl TemporaryRuleKind {
         };
         match self {
             Self::PlayerCantGainLife { players }
-            | Self::CantPlayLands { players }
+            | Self::TemporaryPlayerRestriction { players, .. }
             | Self::CantActivateAbilities { players, .. }
+            | Self::TurnedToStone { players }
             | Self::PlayerGrantKeyword { players, .. }
             | Self::CastMaxMoreSpellsThisTurn { players, .. } => players_use_target(*players),
             Self::CantCastSpells {
                 players, filter, ..
-            } => players_use_target(*players) || filter.as_ref().is_some_and(filter_uses_target),
-            Self::CantBeCountered { filter, .. } => {
-                filter.as_ref().is_some_and(filter_uses_target)
             }
+            | Self::CantPlayLands { players, filter } => {
+                players_use_target(*players) || filter.as_ref().is_some_and(filter_uses_target)
+            }
+            Self::CantBeCountered {
+                filter,
+                target_spell,
+                ..
+            } => *target_spell || filter.as_ref().is_some_and(filter_uses_target),
             Self::NextSpellModifier {
                 player,
                 filter,
@@ -1904,17 +2467,28 @@ impl TemporaryRuleKind {
                         ) || matches!(subject.as_ref(), EffectSubject::Matching(f) if filter_uses_target(f))
                     })
             }
+            Self::PreventHalfDamageShield {
+                half_amount,
+                recipient,
+                ..
+            } => half_amount.uses_target() || recipient_uses_target(recipient),
             Self::PreventDamageShield {
                 amount,
                 source,
                 source_is_target,
                 recipient,
+                followup,
                 ..
             } => {
                 amount.as_deref().is_some_and(ValueExpr::uses_target)
                     || *source_is_target
                     || source.as_ref().is_some_and(filter_uses_target)
                     || recipient_uses_target(recipient)
+                    || matches!(
+                        followup.as_deref(),
+                        Some(crate::characteristics::DamagePreventFollowup::InlineBody(body))
+                            if body.instructions.iter().any(Instruction::uses_mode_target)
+                    )
             }
             Self::RedirectNextDamage {
                 amount,
@@ -1935,9 +2509,91 @@ impl TemporaryRuleKind {
                             | crate::characteristics::DamageRedirectTarget::SecondTargetObject
                     )
             }
-            Self::TemporaryStatic { .. }
-            | Self::TemporaryZoneReplacement(_)
-            | Self::DamageCantBePrevented => false,
+            Self::TemporaryZoneReplacement { ability, .. } => ability.uses_target(),
+            Self::TemporaryStatic {
+                ability,
+                condition,
+                players,
+                ..
+            } => {
+                if players.is_some_and(players_use_target) {
+                    return true;
+                }
+                let ability_uses_target = match ability.as_ref() {
+                    crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event,
+                        action,
+                        ..
+                    } => {
+                        let event_uses = matches!(
+                            event,
+                            crate::characteristics::ReplaceableEvent::DestroyPermanent {
+                                target_only: true,
+                                ..
+                            }
+                        );
+                        let action_uses = match action {
+                            crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                body,
+                                ..
+                            } => body.instructions.iter().any(Instruction::uses_mode_target),
+                            crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                                donor,
+                                ..
+                            } => donor.uses_target(),
+                            _ => false,
+                        };
+                        event_uses || action_uses
+                    }
+                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::ModifyDamage {
+                                source,
+                                recipient,
+                                ..
+                            }
+                            | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                source,
+                                recipient,
+                                ..
+                            },
+                        ..
+                    } => {
+                        source.as_ref().is_some_and(filter_uses_target)
+                            || recipient_uses_target(recipient)
+                    }
+                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::RedirectDamage {
+                                source,
+                                from,
+                                to,
+                                ..
+                            },
+                        ..
+                    } => {
+                        source.as_ref().is_some_and(filter_uses_target)
+                            || recipient_uses_target(from)
+                            || matches!(
+                                to,
+                                crate::characteristics::DamageRedirectTarget::TargetObject
+                                    | crate::characteristics::DamageRedirectTarget::TargetAny
+                                    | crate::characteristics::DamageRedirectTarget::SecondTargetObject
+                            )
+                    }
+                    _ => false,
+                };
+                ability_uses_target
+                    || condition
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ConditionExpr::uses_target)
+            }
+            Self::DamageCantBePrevented | Self::MaxSpeedCap(_) => false,
+            Self::IgnoreShroudForPlayer { .. } => false,
+            Self::PayCostAnyTimeAsInstant { action, .. } => matches!(
+                action,
+                TemporaryInstantAction::PreventNextDamageToCapturedTarget { .. }
+            ),
         }
     }
 }
@@ -1951,6 +2607,8 @@ pub enum StackCopyTarget {
     TriggeringSpell,
     TriggeringAbility,
     ResolvingSpell,
+    /// Each spell cast earlier during the current spell or ability resolution (CR 707.10).
+    CastThisResolution,
 }
 
 /// Uniqueness restriction across repeated resolutions of a modal ability or spell.
@@ -1968,6 +2626,7 @@ pub enum CastTimingRestriction {
     Sorcery,
     DuringCombat,
     DuringCombatBeforeBlockers,
+    BeforeAttackersDeclared,
     BeforeCombatDamage,
     DuringCombatAfterBlockers,
     DuringDeclareAttackers,
@@ -1981,10 +2640,24 @@ pub enum CastTimingRestriction {
     DuringOpponentsStep(crate::turn::Step),
     /// Cast only if announced X is strictly greater than zero.
     XNonZero,
+    /// Cast only if announced X is at most this world-evaluable upper bound (e.g. Soul Immolation).
+    XAtMost(Box<ValueExpr>),
+    /// Cast only if announced X equals this world-evaluable value expression evaluated from
+    /// some opponent's perspective at cast time (CR 601.2b; e.g. Spoils of War).
+    XEqualsAnyOpponentValue(Box<ValueExpr>),
+    /// Cast only before combat (beginning phase or precombat main phase before any combat phase).
+    BeforeCombat,
     /// Cast only after combat on your turn (postcombat main phase / end step).
     AfterCombat,
+    /// Cannot be cast during the caster's first `N` turns of the game (e.g. Serra Avenger, Jace Reawakened).
+    NotDuringControllersFirstNTurns(u8),
     Condition(Box<ResolutionCondition>),
+    /// Enforce `inner` only when the spell is cast via flashback or an alternative cost
+    /// (for example, Light Up the Night: "If you cast this spell this way, X can't be 0.").
+    WhenAlternativeCast(Box<CastTimingRestriction>),
     All(Vec<CastTimingRestriction>),
+    /// Cast if at least one of the listed restrictions is satisfied.
+    Any(Vec<CastTimingRestriction>),
 }
 
 impl CastTimingRestriction {
@@ -1994,7 +2667,11 @@ impl CastTimingRestriction {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::Condition(cond) => cond.validate_world(vocabulary),
-            Self::All(items) => {
+            Self::WhenAlternativeCast(inner) => inner.validate(vocabulary),
+            Self::XAtMost(bound) | Self::XEqualsAnyOpponentValue(bound) => {
+                bound.validate_world_condition(vocabulary)
+            }
+            Self::All(items) | Self::Any(items) => {
                 if items.is_empty() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -2003,9 +2680,11 @@ impl CastTimingRestriction {
                 }
                 Ok(())
             }
-            Self::Sorcery
+            Self::BeforeCombat
+            | Self::Sorcery
             | Self::DuringCombat
             | Self::DuringCombatBeforeBlockers
+            | Self::BeforeAttackersDeclared
             | Self::BeforeCombatDamage
             | Self::DuringCombatAfterBlockers
             | Self::DuringDeclareAttackers
@@ -2018,16 +2697,48 @@ impl CastTimingRestriction {
             | Self::DuringOwnStep(_)
             | Self::DuringOpponentsStep(_)
             | Self::XNonZero
-            | Self::AfterCombat => Ok(()),
+            | Self::AfterCombat
+            | Self::NotDuringControllersFirstNTurns(_) => Ok(()),
         }
     }
 }
 
-/// Printed restrictions on how many creatures may be declared in combat.
+/// Printed or granted restrictions on how many creatures may be declared in combat.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct CombatDeclarationLimits {
     pub one_attacker: bool,
     pub one_blocker: bool,
+    /// Maximum total attackers each combat (`Some(2)` for Caverns of Despair).
+    pub max_attackers: Option<u8>,
+    /// Maximum total blockers each combat (`Some(2)` for Caverns of Despair).
+    pub max_blockers: Option<u8>,
+    /// Maximum creatures that can attack this permanent's controller (`Crawlspace`, `Mirri`, `Judoon Enforcers`).
+    pub max_attackers_at_controller: Option<u8>,
+    /// Maximum creatures that can attack this permanent directly (`The Eternal Wanderer`, `Tomik`).
+    pub max_attackers_at_self: Option<u8>,
+}
+
+impl CombatDeclarationLimits {
+    pub(crate) fn merge_min(a: Option<u8>, b: Option<u8>) -> Option<u8> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(x.min(y)),
+            (Some(x), None) | (None, Some(x)) => Some(x),
+            (None, None) => None,
+        }
+    }
+
+    pub(crate) fn merge_from(&mut self, other: Self) {
+        self.one_attacker |= other.one_attacker;
+        self.one_blocker |= other.one_blocker;
+        self.max_attackers = Self::merge_min(self.max_attackers, other.max_attackers);
+        self.max_blockers = Self::merge_min(self.max_blockers, other.max_blockers);
+        self.max_attackers_at_controller = Self::merge_min(
+            self.max_attackers_at_controller,
+            other.max_attackers_at_controller,
+        );
+        self.max_attackers_at_self =
+            Self::merge_min(self.max_attackers_at_self, other.max_attackers_at_self);
+    }
 }
 
 /// Combat declaration rules contributed by this permanent's active printed ability.
@@ -2055,12 +2766,28 @@ pub enum AttackRequirement {
     SourceCannotAttackController,
     /// Attached creature cannot attack this permanent's controller or planeswalkers they control.
     AttachedCannotAttackController,
+    /// Each opponent must attack with at least one creature each combat if able (CR 508.1d;
+    /// Seeker of Slaanesh, Trove of Temptation). When `must_attack_controller` is true, at least
+    /// one creature must attack this permanent's controller or a planeswalker they control.
+    EachOpponentMustAttackWithAtLeastOne {
+        must_attack_controller: bool,
+    },
+    /// Each player may attack only the nearest opponent in the permanent's last chosen direction
+    /// (Left or Right) and planeswalkers controlled by that opponent (Pramikon, Mystic Barrier).
+    AttackOnlyChosenDirection,
+    /// Affected player can't attack with an odd (when `odd == true`) or even number of creatures (Rule with an Even Hand).
+    CantAttackWithCreatureCountParity {
+        odd: bool,
+        player: PlayerRelation,
+    },
 }
-/// A resolving attack trigger alters declaration choices for this combat.
+/// A resolving effect alters combat declaration chooser rules for this combat or turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockDeclarationRule {
     EachOpponentOneBlocker,
     ControllerChooses,
+    ControllerChoosesAttackers,
+    CamouflageRandomPiles,
 }
 /// Recipients of a resolving instruction that grants protection from one chosen color.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2081,6 +2808,8 @@ pub enum AttackCostSymbol {
     EnchantmentsControlled,
     /// `{X}` where X is the number of basic land types among lands the defending player controls (Collective Restraint).
     DomainCount,
+    /// `{X}` where X is the number of counters on the attacking creature (Nils, Discipline Enforcer).
+    CountersOnAttacker,
 }
 /// Which permanent deals damage using its own power at resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2108,6 +2837,9 @@ pub enum EntryCopyZone {
     OwnGraveyard,
     AnyGraveyard,
     OpponentGraveyard,
+    OwnExile,
+    AnyExile,
+    OpponentExile,
 }
 
 /// Generalized clone replacement rule (CR 707.9).
@@ -2124,18 +2856,44 @@ pub struct EntryCopySpec {
     pub extra_triggered: Option<Box<TriggeredAbility>>,
 }
 
+/// Conditional keyword and ability grants applied when an entry-copy condition holds on the donor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionalEntryCopyGrant {
+    pub condition: ResolutionCondition,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub triggered: Vec<TriggeredAbility>,
+    pub activated: Vec<crate::activated::ActivatedAbility>,
+}
+
+/// Conditional copy-exception modifiers applied when an entry-copy condition holds (CR 707.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConditionalEntryCopyModifier {
+    pub condition: Option<ResolutionCondition>,
+    pub require_embalmed: bool,
+    pub no_mana_cost: bool,
+    pub override_colors: Option<BTreeSet<Color>>,
+    pub extra_colors: BTreeSet<Color>,
+    pub extra_types: BTreeSet<CardType>,
+    pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
+    pub extra_supertypes: BTreeSet<Supertype>,
+    pub override_pt: Option<(RulesInteger, RulesInteger)>,
+}
+
 /// Extended clone replacement rule supporting multiple abilities, conditional counters,
-/// P/T overrides, extra colors, and name retention (CR 707.9).
+/// conditional keyword/ability grants, P/T overrides, type/color overrides, and name retention
+/// (CR 707.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryCopySpecExt {
     pub zone: EntryCopyZone,
     pub filter: ObjectFilter,
     pub nonlegendary: bool,
+    pub override_types: Option<BTreeSet<CardType>>,
     pub extra_types: BTreeSet<CardType>,
     pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
     pub extra_keywords: BTreeSet<KeywordAbility>,
     pub extra_counters: Vec<(crate::effects::CounterKind, u8)>,
     pub conditional_counters: Vec<(ResolutionCondition, crate::effects::CounterKind, u8)>,
+    pub conditional_grants: Vec<ConditionalEntryCopyGrant>,
     pub extra_activated: Vec<crate::activated::ActivatedAbility>,
     pub extra_triggered: Vec<TriggeredAbility>,
     pub extra_static: Vec<StaticContinuousAbility>,
@@ -2144,6 +2902,7 @@ pub struct EntryCopySpecExt {
     pub override_colors: Option<BTreeSet<Color>>,
     pub extra_artifact_subtypes: BTreeSet<ArtifactSubtype>,
     pub extra_enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
+    pub extra_land_subtypes: BTreeSet<crate::land::LandType>,
     pub extra_supertypes: BTreeSet<Supertype>,
     pub keep_name: bool,
     /// Whether copying is optional ("You may have ... enter as a copy"); defaults to `true`.
@@ -2152,6 +2911,31 @@ pub struct EntryCopySpecExt {
     pub enters_tapped: bool,
     /// Additional printed mana abilities granted as part of the copy exception.
     pub extra_mana: Vec<ManaAbility>,
+    /// Optional rider body executed when the permanent enters as a copy (with trigger_subject = copied object).
+    pub on_copy_rider: Option<Box<ExecutableBody>>,
+    /// When true, the entry copy expires at the cleanup step of the turn it entered (e.g. Cursed Mirror).
+    pub until_end_of_turn: bool,
+    /// When true, this copy replacement also applies as the permanent is turned face up (CR 707.2 / 708.8, e.g. Vesuvan Shapeshifter).
+    pub on_turn_face_up: bool,
+    /// When true, the copy effect ends as soon as the permanent is turned face down (CR 708.8, e.g. Vesuvan Shapeshifter).
+    pub until_turned_face_down: bool,
+    /// When true, the permanent retains its own printed abilities other than the entry-copy replacement (CR 707.9a, e.g. Sakashima of a Thousand Faces).
+    pub keep_own_other_abilities: bool,
+    /// Dynamic or X-counted entry counter abilities applied as part of the copy exception (e.g. Altered Ego).
+    pub extra_counter_abilities: Vec<EntryCounterAbility>,
+    /// Optional world-evaluable condition gating this entry-copy replacement (CR 614.1c / 614.12, e.g. Protean Raider).
+    pub condition: Option<Box<ResolutionCondition>>,
+    /// When true, the permanent does not copy the donor's color and keeps its own colors (CR 707.9b, e.g. Vesuvan Doppelganger).
+    pub keep_own_colors: bool,
+    /// When true, the permanent keeps its own power and toughness, including prototype P/T if cast prototyped (CR 707.9b / 718.3b, e.g. Hulking Metamorph).
+    pub keep_own_pt: bool,
+    /// When true, the copied permanent has no mana cost (CR 707.9b).
+    pub no_mana_cost: bool,
+    /// Conditional copy-exception modifiers applied when their condition holds (CR 707.9, e.g. Vizier of Many Faces).
+    pub conditional_exceptions: Vec<ConditionalEntryCopyModifier>,
+    /// When true, the permanent enters with additional counters equal to the same number and kinds
+    /// of counters on the copied permanent (CR 614.1c + 707.2, e.g. Dominion Saboteur).
+    pub copy_counters_from_copied: bool,
 }
 
 impl EntryCopySpecExt {
@@ -2162,11 +2946,13 @@ impl EntryCopySpecExt {
             zone,
             filter,
             nonlegendary: false,
+            override_types: None,
             extra_types: BTreeSet::new(),
             extra_creature_subtypes: BTreeSet::new(),
             extra_keywords: BTreeSet::new(),
             extra_counters: Vec::new(),
             conditional_counters: Vec::new(),
+            conditional_grants: Vec::new(),
             extra_activated: Vec::new(),
             extra_triggered: Vec::new(),
             extra_static: Vec::new(),
@@ -2175,11 +2961,24 @@ impl EntryCopySpecExt {
             override_colors: None,
             extra_artifact_subtypes: BTreeSet::new(),
             extra_enchantment_subtypes: BTreeSet::new(),
+            extra_land_subtypes: BTreeSet::new(),
             extra_supertypes: BTreeSet::new(),
             keep_name: false,
             optional: true,
             enters_tapped: false,
             extra_mana: Vec::new(),
+            on_copy_rider: None,
+            until_end_of_turn: false,
+            on_turn_face_up: false,
+            until_turned_face_down: false,
+            keep_own_other_abilities: false,
+            extra_counter_abilities: Vec::new(),
+            condition: None,
+            keep_own_colors: false,
+            keep_own_pt: false,
+            no_mana_cost: false,
+            conditional_exceptions: Vec::new(),
+            copy_counters_from_copied: false,
         }
     }
 
@@ -2201,11 +3000,37 @@ impl EntryCopySpecExt {
                 return Err(DefinitionError::InvalidInstruction);
             }
         }
+        for ability in &self.extra_counter_abilities {
+            match ability {
+                EntryCounterAbility::ChosenXPlusOne => {}
+                EntryCounterAbility::DynamicCounter { kind, amount } => {
+                    if !kind.is_permanent() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    amount.validate_vocabulary(vocabulary)?;
+                }
+                _ => return Err(DefinitionError::InvalidInstruction),
+            }
+        }
         for (cond, kind, _) in &self.conditional_counters {
             if !kind.is_permanent() {
                 return Err(DefinitionError::InvalidInstruction);
             }
             cond.validate_world(vocabulary)?;
+        }
+        for grant in &self.conditional_grants {
+            grant.condition.validate_world(vocabulary)?;
+            for ability in &grant.activated {
+                if !ability.mana_cost.valid() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                ability
+                    .body
+                    .validate_in(vocabulary, BodyContext::ACTIVATED)?;
+            }
+            for trigger in &grant.triggered {
+                trigger.validate_body(vocabulary)?;
+            }
         }
         for ability in &self.extra_activated {
             if !ability.mana_cost.valid() {
@@ -2226,6 +3051,20 @@ impl EntryCopySpecExt {
             if !mana.output.valid(vocabulary) {
                 return Err(DefinitionError::InvalidInstruction);
             }
+        }
+        if let Some(rider) = &self.on_copy_rider {
+            let rep_spec = TriggerSpec::new(TriggerEvent::StepBegan {
+                step: crate::turn::Step::Upkeep,
+                player: TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant),
+            });
+            rider.validate_in(
+                vocabulary,
+                BodyContext::TriggerBound {
+                    condition: &rep_spec,
+                    grouping: TriggerGrouping::EachOccurrence,
+                    bound_player: false,
+                },
+            )?;
         }
         Ok(())
     }
@@ -2270,7 +3109,7 @@ pub enum EntryCopyRule {
 
 /// Destination for kept/matched cards in [`crate::toolbox::zone_op::look_top_choose_instructions`]
 /// and [`crate::toolbox::zone_op::reveal_until_match_instructions`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LookTopKeepDest {
     Hand,
     Battlefield {
@@ -2427,14 +3266,26 @@ impl InterveningCondition {
 /// Mana produced during spell or ability resolution by [`crate::toolbox::PlayerMutation::AddMana`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EffectManaYield {
+    /// Add mana equal to the last activation mana noted on the ability source (Jeweled Amulet / Ice Cauldron).
+    LastNotedMana {
+        include_amount: bool,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Add a fixed mana bundle.
     Fixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
+    /// Add half-mana units (`{HR}`, `{HW}`, etc.); every 2 halves of the same type combine into 1 full mana.
+    HalfFixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
+    /// Add infinite colorless mana (`{∞}`, e.g. Mox Lotus / Urza's Fun House) until unspent mana empties.
+    InfiniteColorless,
+    /// Add mana equal to the printed mana cost of the first object matched by `ObjectQuery` (CR 106.10).
+    ObjectManaCost(Box<crate::toolbox::ObjectQuery>),
     /// Add mana equal to the triggering combat damage; only those units survive step changes this turn.
     CombatDamageUntilCleanup(crate::mana::ManaType),
     /// Add `amount` mana of `kind` that persists across combat steps until combat ends (CR 702.189 Firebending).
     RetainedUntilEndOfCombat {
         kind: crate::mana::ManaType,
         amount: ValueExpr,
+        firebend: bool,
     },
     /// Add one mana of `kind` per resolved `amount`.
     Counted {
@@ -2480,12 +3331,60 @@ pub enum EffectManaYield {
     },
     /// Add `amount` mana of any color in the resolving controller's commanders' color identity.
     CommanderIdentity { amount: ValueExpr },
-    /// Add `amount` mana of the color chosen for the ability source permanent.
-    SourceChosenColor { amount: ValueExpr },
+    /// Add `amount` mana of any color chosen during the draft for cards named `card_name` (Paliano, the High City).
+    DraftColorsForCardsNamed {
+        card_name: String,
+        amount: ValueExpr,
+    },
+    /// Add `amount` mana of any color circled on the source card during deck creation (Cryptic Spires).
+    SourceCircledColors { amount: ValueExpr },
+    /// Add `amount` mana of the color chosen for the ability source permanent, with an optional spending restriction.
+    SourceChosenColor {
+        amount: ValueExpr,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Add `amount` mana of distinct colors (up to 5).
     DistinctColors { amount: ValueExpr },
+    /// Choose `num_colors` distinct colors and add `count_per_color` mana of each (e.g. Open the Omenpaths).
+    DistinctColorsEach {
+        count_per_color: Box<ValueExpr>,
+        num_colors: u8,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
+    /// Add `amount` mana in any combination of the colors of the last moved/looked/revealed object(s) (e.g. Omnath, Locus of All).
+    AnyCombinationOfLastMovedColors {
+        amount: Box<ValueExpr>,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Wrap any mana yield so the added mana is not lost as steps and phases end until cleanup.
     RetainedUntilCleanup(Box<EffectManaYield>),
+    /// Add `amount` mana in any combination of colors from `colors`.
+    AnyCombination {
+        colors: BTreeSet<crate::mana::ManaType>,
+        amount: Box<ValueExpr>,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
+    /// For each color among objects matching `filter` in `zone`, add one mana of that color.
+    OnePerColorAmong {
+        filter: Box<ObjectFilter>,
+        zone: ValueZone,
+    },
+    /// Add `amount` mana of any color (or type if `include_colorless`) that a permanent matching `filter` could produce.
+    FilterProducible {
+        filter: Box<ObjectFilter>,
+        amount: ValueExpr,
+        include_colorless: bool,
+    },
+    /// Add `amount` mana of any color among objects matching `filter` in `zone`.
+    ColorAmong {
+        filter: Box<ObjectFilter>,
+        zone: ValueZone,
+        amount: ValueExpr,
+    },
+    /// Add `amount` mana of any type produced by the triggering permanent tapped for mana.
+    TriggerProducedMana { amount: ValueExpr },
+    /// For each colored mana symbol in the mana costs of objects returned by `query`, add one mana of that color (Charmed Pendant).
+    ColoredManaSymbolsOf(Box<crate::toolbox::ObjectQuery>),
 }
 
 impl EffectManaYield {
@@ -2499,8 +3398,20 @@ impl EffectManaYield {
             | Self::Split { amount, .. }
             | Self::Choice { amount, .. }
             | Self::CommanderIdentity { amount }
+            | Self::DraftColorsForCardsNamed { amount, .. }
+            | Self::SourceCircledColors { amount }
             | Self::DistinctColors { amount }
-            | Self::SourceChosenColor { amount } => amount.uses_target(),
+            | Self::SourceChosenColor { amount, .. } => amount.uses_target(),
+            Self::AnyCombination { amount, .. } => amount.uses_target(),
+            Self::OnePerColorAmong { filter, .. } => {
+                filter.has_target_player() || filter.uses_target_permanent()
+            }
+            Self::ColoredManaSymbolsOf(query) => query.uses_target(),
+            Self::FilterProducible { filter, amount, .. }
+            | Self::ColorAmong { filter, amount, .. } => {
+                filter.has_target_player() || filter.uses_target_permanent() || amount.uses_target()
+            }
+            Self::TriggerProducedMana { amount } => amount.uses_target(),
             _ => false,
         }
     }
@@ -2522,7 +3433,9 @@ impl EffectManaYield {
             | Self::Choice { amount, .. }
             | Self::LandProducible { amount, .. }
             | Self::CommanderIdentity { amount }
-            | Self::SourceChosenColor { amount }
+            | Self::DraftColorsForCardsNamed { amount, .. }
+            | Self::SourceCircledColors { amount }
+            | Self::SourceChosenColor { amount, .. }
             | Self::DistinctColors { amount } => amount
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
@@ -2532,7 +3445,7 @@ impl EffectManaYield {
 }
 
 /// Duration window for exiled impulse-play permissions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImpulsePlayDuration {
     ThisTurn,
     UntilEndOfNextTurn,
@@ -2545,6 +3458,57 @@ pub enum ImpulsePlayDuration {
     WhileExiled,
     /// Until another card is exiled with the same source permanent.
     UntilNextFromSource,
+    /// Playable while the source permanent remains controlled by the grantee.
+    WhileSourceControlled,
+    /// Playable while the source permanent remains on the battlefield.
+    WhileSourceOnBattlefield,
+    /// Playable until the end of the source controller's next turn.
+    UntilControllerNextTurn,
+    /// Playable only during the grantee's next turn (not the current turn, e.g. Galvanic Relay).
+    DuringNextTurn,
+    /// Playable while in the granted zone whenever `condition` holds (e.g. Goblin Researcher, Summon: Brynhildr).
+    WhileCondition(Box<crate::toolbox::ConditionExpr>),
+}
+
+/// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
+/// Per-iteration player binding update for [`RepeatLoopSpec`] (e.g. narrowing to tied players).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatPlayerRebind {
+    pub slot: crate::toolbox::BindingId,
+    pub init: crate::toolbox::PlayerSelector,
+    pub next: crate::toolbox::PlayerSelector,
+}
+
+/// dynamic do-while / while / optional-repeat trampolines ("repeat this process until/if/you may").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatLoopSpec {
+    pub body: ExecutableBody,
+    pub count: Option<ValueExpr>,
+    pub continue_if: Option<crate::toolbox::ConditionExpr>,
+    pub check_before_first: bool,
+    pub optional_repeat_by: Option<crate::toolbox::PlayerSelector>,
+    pub reset_continue_slot: Option<crate::toolbox::BindingId>,
+    pub player_rebind: Option<RepeatPlayerRebind>,
+    pub max_iterations: u16,
+    pub completed_iterations: u16,
+}
+
+impl RepeatLoopSpec {
+    /// Construct a fixed-count repeat loop executing `body` sequentially `count` times.
+    #[must_use]
+    pub const fn counted(count: ValueExpr, body: ExecutableBody) -> Self {
+        Self {
+            body,
+            count: Some(count),
+            continue_if: None,
+            check_before_first: false,
+            optional_repeat_by: None,
+            reset_continue_slot: None,
+            player_rebind: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        }
+    }
 }
 
 /// Exceptions applied when an object becomes a copy of another object (CR 707.9).
@@ -2552,15 +3516,25 @@ pub enum ImpulsePlayDuration {
 pub struct CopyExceptions {
     pub nonlegendary: bool,
     pub keep_name: bool,
+    pub keep_colors: bool,
     pub keep_abilities: bool,
     pub keep_types: bool,
     pub override_pt: Option<crate::characteristics::PowerToughness>,
     pub extra_types: BTreeSet<CardType>,
+    pub extra_supertypes: BTreeSet<Supertype>,
     pub extra_artifact_subtypes: BTreeSet<ArtifactSubtype>,
     pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
     pub extra_keywords: BTreeSet<KeywordAbility>,
     pub extra_triggered: Vec<TriggeredAbility>,
     pub extra_activated: Vec<ActivatedAbility>,
+    pub replace_subtypes: bool,
+    pub replace_types: bool,
+    pub keep_resolving_ability: bool,
+    pub override_colors: Option<BTreeSet<Color>>,
+    pub extra_colors: BTreeSet<Color>,
+    pub override_name: Option<String>,
+    pub extra_statics: Vec<StaticContinuousAbility>,
+    pub override_starting_loyalty: Option<RulesInteger>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2570,23 +3544,36 @@ pub enum Instruction {
     /// Schedule a delayed event-driven triggered ability (CR 603.7) that expires after `expires`.
     ScheduleDelayedEventTrigger {
         trigger: Box<TriggerSpec>,
+        /// Additional disjunctive trigger conditions sharing the same delayed trigger lifecycle
+        /// (e.g. "When you next cast a spell with {X} or activate an ability with {X} this turn").
+        /// When `once` is true, firing on any branch consumes the entire delayed trigger.
+        extra_triggers: Vec<TriggerSpec>,
         body: Box<ExecutableBody>,
         expires: ResolvedDuration,
         once: bool,
         /// When true, restricts firing to events whose subject object matches the resolving entry's chosen target.
         bind_target: bool,
+        /// When true, snapshots the resolving entry's chosen player target into the delayed trigger's
+        /// `related_player` so `ResolvingPlayer::UniqueRelatedPlayer` resolves to that player when it fires.
+        bind_player_target: bool,
+        /// Optional object query evaluated at scheduling time; schedules one delayed trigger bound
+        /// to each resolved object (e.g. `ObjectQuery::LastFought` for "a creature that fought this way").
+        bind_objects: Option<Box<crate::toolbox::ObjectQuery>>,
+        /// Optional `(slot, query)` pairs evaluated at scheduling time and snapshotted into each
+        /// delayed trigger's execution environment when it fires (CR 603.7 / CR 607 linked objects
+        /// per activation, e.g. Myra the Magnificent's exiled card paired with a visited Attraction).
+        bind_env_objects: Vec<(crate::toolbox::BindingId, crate::toolbox::ObjectQuery)>,
     },
-    /// Execute `body` sequentially `count` times (evaluated once on loop entry).
-    RepeatLoop {
-        count: ValueExpr,
-        body: Box<ExecutableBody>,
-    },
+    /// Execute `body` repeatedly according to [`RepeatLoopSpec`] (fixed count, do-while, while, or optional repeat).
+    RepeatLoop(Box<RepeatLoopSpec>),
     /// CR 603.7. Schedule a delayed step trigger executing `body` at the next matching step.
     ScheduleDelayedStepTrigger {
-        step: Step,
+        step: crate::turn::StepTarget,
         own_step_only: bool,
         step_owner: Option<ResolvingPlayer>,
         skip_current_turn: bool,
+        /// When true (CR 603.7b "this turn"), expires without firing if the current turn ends first.
+        expires_end_of_turn: bool,
         body: Box<ExecutableBody>,
     },
     /// CR 603.12. Emit a reflexive triggered ability executing `body` (separately targeted on stack).
@@ -2710,7 +3697,7 @@ impl Instruction {
                 _ => {}
             },
             Self::ScheduleDelayedEventTrigger { .. }
-            | Self::RepeatLoop { .. }
+            | Self::RepeatLoop(_)
             | Self::ScheduleDelayedStepTrigger { .. }
             | Self::EmitReflexiveTrigger { .. }
             | Self::FixedTargetClause(..)
@@ -2759,7 +3746,8 @@ impl Instruction {
                             crate::token::AttackingDefenderScope::Player(p)
                                 | crate::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(p)
                         ) if is_target_player(p)
-                    ) || c.amount.uses_target()
+                    ) || matches!(c.recipients, crate::token::TokenRecipients::Player(p) if is_target_player(p))
+                        || c.amount.uses_target()
                         || match &c.base_size {
                             Some(crate::token::TokenSize::AtCreation(e)) => e.uses_target(),
                             Some(crate::token::TokenSize::AtCreationPair { power, toughness }) => {
@@ -2786,15 +3774,42 @@ impl Instruction {
                     SearchSource::MultiZone { owner, .. } if is_target_player(owner)
                 ) || filter.curse_host() == Some(AuraSearchHost::TargetPlayer)
                     || is_target_player(filter.searcher)
-                    || matches!(&filter.count, SearchCount::UpToExpr(e) if e.uses_target())
+                    || matches!(
+                        &filter.count,
+                        SearchCount::UpToExpr(e) | SearchCount::ExactExpr(e) if e.uses_target()
+                    )
                     || matcher_uses_target(&filter.matcher)
                     || filter.conjunctive_slots.iter().any(matcher_uses_target)
             }
             Self::OptionalSequence { chooser, .. } => is_target_player(*chooser),
-            Self::RepeatLoop { body, .. } => body.instructions.iter().any(Self::uses_mode_target),
-            Self::ScheduleDelayedEventTrigger { body, .. } => {
-                body.target == BodyTarget::None
-                    && body.instructions.iter().any(Self::uses_mode_target)
+            Self::RepeatLoop(spec) => {
+                spec.body.instructions.iter().any(Self::uses_mode_target)
+                    || spec.count.as_ref().is_some_and(ValueExpr::uses_target)
+                    || spec
+                        .continue_if
+                        .as_ref()
+                        .is_some_and(crate::toolbox::ConditionExpr::uses_target)
+                    || spec
+                        .optional_repeat_by
+                        .as_ref()
+                        .is_some_and(crate::toolbox::PlayerSelector::uses_target)
+            }
+            Self::ScheduleDelayedEventTrigger {
+                bind_target,
+                bind_player_target,
+                bind_objects,
+                bind_env_objects,
+                body,
+                ..
+            } => {
+                *bind_target
+                    || *bind_player_target
+                    || bind_objects
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    || bind_env_objects.iter().any(|(_, q)| q.uses_target())
+                    || (body.target == BodyTarget::None
+                        && body.instructions.iter().any(Self::uses_mode_target))
             }
             Self::ZoneOp(spec) => spec.uses_target(),
             Self::DrawCards(spec) => spec.uses_target(),
@@ -2823,14 +3838,47 @@ impl Instruction {
                     crate::toolbox::StateTrackOp::SetInt(e)
                     | crate::toolbox::StateTrackOp::AddInt(e) => e.uses_target(),
                     crate::toolbox::StateTrackOp::SetSeat(p) => p.uses_target(),
+                    crate::toolbox::StateTrackOp::SetObjects(q) => q.uses_target(),
                     _ => false,
                 };
                 key_uses || op_uses
             }
-            Self::SideDeckOp(spec) => spec
-                .owner
-                .as_ref()
-                .is_some_and(crate::toolbox::PlayerSelector::uses_target),
+            Self::SideDeckOp(spec) => {
+                let owner_uses = spec
+                    .owner
+                    .as_ref()
+                    .is_some_and(crate::toolbox::PlayerSelector::uses_target);
+                let op_uses = match &spec.op {
+                    crate::toolbox::SideDeckOpKind::AssembleContraption {
+                        count, assembler, ..
+                    } => {
+                        count.uses_target()
+                            || assembler
+                                .as_deref()
+                                .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    }
+                    crate::toolbox::SideDeckOpKind::ReassembleContraption {
+                        target,
+                        assembler,
+                        ..
+                    } => {
+                        target.uses_target()
+                            || assembler
+                                .as_deref()
+                                .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    }
+                    crate::toolbox::SideDeckOpKind::AdvanceCrankAndCrank { crank_targets } => {
+                        crank_targets
+                            .as_deref()
+                            .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    }
+                    crate::toolbox::SideDeckOpKind::AdvanceTop
+                    | crate::toolbox::SideDeckOpKind::CycleToBottom
+                    | crate::toolbox::SideDeckOpKind::RecycleDiscardToBottom
+                    | crate::toolbox::SideDeckOpKind::OpenToBattlefield => false,
+                };
+                owner_uses || op_uses
+            }
             Self::StackOp(spec) => spec.uses_target(),
             Self::ScheduleDelayedStepTrigger {
                 step_owner, body, ..
@@ -2838,9 +3886,10 @@ impl Instruction {
                 step_owner.is_some_and(is_target_player)
                     || body.instructions.iter().any(Self::uses_mode_target)
             }
-            Self::EmitReflexiveTrigger { .. } | Self::FixedTargetClause(..) | Self::Jump { .. } => {
-                false
+            Self::EmitReflexiveTrigger { body } | Self::FixedTargetClause(body) => {
+                body.instructions.iter().any(Self::uses_mode_target)
             }
+            Self::Jump { .. } => false,
         }
     }
     /// Whether this operation can be the single effect of an optional wrapper.
@@ -2902,6 +3951,7 @@ impl Instruction {
             Self::PromptChoice(spec) => !matches!(
                 spec.domain,
                 crate::toolbox::PromptDomain::ManaPayment { .. }
+                    | crate::toolbox::PromptDomain::SnowManaPayment { .. }
             ),
             Self::FixedTargetClause(_)
             | Self::DrawCards(_)
@@ -2914,7 +3964,7 @@ impl Instruction {
             | Self::UpdateStateTrack { .. }
             | Self::SideDeckOp(_)
             | Self::ScheduleDelayedEventTrigger { .. }
-            | Self::RepeatLoop { .. }
+            | Self::RepeatLoop(_)
             | Self::ScheduleDelayedStepTrigger { .. }
             | Self::EmitReflexiveTrigger { .. }
             | Self::CreateTokens { .. } => true,
@@ -2934,32 +3984,61 @@ pub struct Disturb {
 }
 
 /// The half proposed for a split spell (CR 709.3).
+/// For 3-way or 5-way Un-set/playtest split cards (e.g. `Who // What // When // Where // Why`),
+/// `Extra(0)` selects the 3rd face, `Extra(1)` selects the 4th face, etc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitHalf {
     Left,
     Right,
+    Extra(u8),
 }
 
-/// Two spell programs printed on one physical card. Aftermath is on the right half.
+/// Two or more spell programs printed on one physical card. Aftermath is on the right half.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitCard {
     pub left: Program,
     pub right: Program,
+    /// Additional spell faces beyond `left` and `right` for 3+-way split cards.
+    pub extra_faces: Vec<Program>,
     pub aftermath: bool,
     pub fuse: bool,
 }
 impl SplitCard {
-    pub fn half(&self, half: SplitHalf) -> &Program {
+    /// Look up the program for `half`, returning `None` if `Extra(idx)` is out of range.
+    #[must_use]
+    pub fn try_half(&self, half: SplitHalf) -> Option<&Program> {
         match half {
-            SplitHalf::Left => &self.left,
-            SplitHalf::Right => &self.right,
+            SplitHalf::Left => Some(&self.left),
+            SplitHalf::Right => Some(&self.right),
+            SplitHalf::Extra(idx) => self.extra_faces.get(usize::from(idx)),
         }
+    }
+
+    pub fn half(&self, half: SplitHalf) -> &Program {
+        self.try_half(half)
+            .expect("split half index must be validated before lookup")
+    }
+
+    /// Iterate over every face of this split card in printed order (`Left`, `Right`, `Extra(0)`, ...).
+    pub fn faces(&self) -> impl Iterator<Item = (SplitHalf, &Program)> {
+        [
+            (SplitHalf::Left, &self.left),
+            (SplitHalf::Right, &self.right),
+        ]
+        .into_iter()
+        .chain(
+            self.extra_faces
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| u8::try_from(i).ok().map(|idx| (SplitHalf::Extra(idx), p))),
+        )
     }
 
     /// Whether this split card is a Duskmourn Room permanent with two Room doors (CR 709.5).
     #[must_use]
     pub fn is_room(&self) -> bool {
         !self.aftermath
+            && self.extra_faces.is_empty()
             && self.left.permanent().is_some()
             && self.right.permanent().is_some()
             && self
@@ -2972,50 +4051,56 @@ impl SplitCard {
                 .contains(&EnchantmentSubtype::Room)
     }
 
-    /// Combine the two names, mana costs and spell/permanent characteristics outside the stack (CR 709.4, 709.5).
+    /// Combine all face names, mana costs and spell/permanent characteristics outside the stack (CR 709.4, 709.5).
     pub fn into_program(self) -> Option<Program> {
         match (&self.left.kind, &self.right.kind) {
-            (ProgramKind::Spell(left), ProgramKind::Spell(right)) => {
+            (ProgramKind::Spell(_), ProgramKind::Spell(_)) => {
+                if self.extra_faces.len() > usize::from(u8::MAX)
+                    || self
+                        .extra_faces
+                        .iter()
+                        .any(|face| !matches!(face.kind, ProgramKind::Spell(_)))
+                {
+                    return None;
+                }
                 let mut combined = self.left.clone();
                 let ProgramKind::Spell(spell) = &mut combined.kind else {
                     return None;
                 };
-                spell.cost.generic = left.cost.generic.plus(&right.cost.generic);
-                spell.uncastable_mana_cost =
-                    left.uncastable_mana_cost && right.uncastable_mana_cost;
-                for (mana, amount) in &right.cost.required {
-                    let total = spell.cost.required.entry(*mana).or_insert_with(|| 0.into());
-                    *total = total.plus(amount);
-                }
-                combined.names.add(&self.right.names);
-                combined
-                    .hybrid_symbols
-                    .extend_from_slice(&self.right.hybrid_symbols);
-                combined
-                    .card_types
-                    .extend(self.right.card_types.iter().copied());
-                combined
-                    .spell_subtypes
-                    .extend(self.right.spell_subtypes.iter().copied());
-                combined
-                    .printed_keywords
-                    .extend(self.right.printed_keywords.iter().copied());
-                combined.cannot_be_countered |= self.right.cannot_be_countered;
-                match (&self.left.color_indicator, &self.right.color_indicator) {
-                    (Some(left_colors), Some(right_colors)) => {
-                        let mut colors = left_colors.clone();
-                        colors.extend(right_colors.iter().copied());
-                        combined.color_indicator = Some(colors);
+                for other in std::iter::once(&self.right).chain(self.extra_faces.iter()) {
+                    let ProgramKind::Spell(other_spell) = &other.kind else {
+                        return None;
+                    };
+                    spell.cost.generic = spell.cost.generic.plus(&other_spell.cost.generic);
+                    spell.uncastable_mana_cost &= other_spell.uncastable_mana_cost;
+                    for (mana, amount) in &other_spell.cost.required {
+                        let total = spell.cost.required.entry(*mana).or_insert_with(|| 0.into());
+                        *total = total.plus(amount);
                     }
-                    (Some(colors), None) | (None, Some(colors)) => {
-                        combined.color_indicator = Some(colors.clone());
+                    combined.names.add(&other.names);
+                    combined
+                        .hybrid_symbols
+                        .extend_from_slice(&other.hybrid_symbols);
+                    combined.card_types.extend(other.card_types.iter().copied());
+                    combined
+                        .spell_subtypes
+                        .extend(other.spell_subtypes.iter().copied());
+                    combined
+                        .printed_keywords
+                        .extend(other.printed_keywords.iter().copied());
+                    combined.cannot_be_countered |= other.cannot_be_countered;
+                    match (&mut combined.color_indicator, &other.color_indicator) {
+                        (Some(colors), Some(other_colors)) => {
+                            colors.extend(other_colors.iter().copied());
+                        }
+                        (None, Some(other_colors)) => {
+                            combined.color_indicator = Some(other_colors.clone());
+                        }
+                        _ => {}
                     }
-                    (None, None) => {}
+                    combined.x_mana_symbols =
+                        combined.x_mana_symbols.checked_add(other.x_mana_symbols)?;
                 }
-                combined.x_mana_symbols = self
-                    .left
-                    .x_mana_symbols
-                    .checked_add(self.right.x_mana_symbols)?;
                 combined.split = Some(Box::new(self));
                 Some(combined)
             }
@@ -3213,8 +4298,8 @@ impl SplitCard {
                 // Gate Left activated abilities and shift + gate Right activated abilities.
                 let left_act_ids: Vec<_> = combined.activated.iter().map(|a| a.id).collect();
                 for id in left_act_ids {
-                    let prev = combined.activation_restrictions.remove(&id);
-                    combined.activation_restrictions.insert(
+                    let prev = combined.activation_tables.restrictions.remove(&id);
+                    combined.activation_tables.restrictions.insert(
                         id,
                         gate_activation(
                             prev,
@@ -3236,8 +4321,13 @@ impl SplitCard {
                     next_act = next_act.saturating_add(1);
                     act.id = new_id;
                     combined.activated.push(act);
-                    let prev = self.right.activation_restrictions.get(&old_id).cloned();
-                    combined.activation_restrictions.insert(
+                    let prev = self
+                        .right
+                        .activation_tables
+                        .restrictions
+                        .get(&old_id)
+                        .cloned();
+                    combined.activation_tables.restrictions.insert(
                         new_id,
                         gate_activation(
                             prev,
@@ -3246,30 +4336,85 @@ impl SplitCard {
                             ),
                         ),
                     );
-                    if let Some(v) = self.right.activation_modes.get(&old_id) {
-                        combined.activation_modes.insert(new_id, v.clone());
+                    if let Some(v) = self.right.activation_tables.modes.get(&old_id) {
+                        combined.activation_tables.modes.insert(new_id, v.clone());
                     }
-                    if let Some(v) = self.right.activation_hybrid_symbols.get(&old_id) {
-                        combined.activation_hybrid_symbols.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.extra_activation_costs.get(&old_id) {
-                        combined.extra_activation_costs.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.activation_cost_reductions.get(&old_id) {
+                    if let Some(v) = self.right.activation_tables.hybrid_symbols.get(&old_id) {
                         combined
-                            .activation_cost_reductions
+                            .activation_tables
+                            .hybrid_symbols
                             .insert(new_id, v.clone());
                     }
-                    if let Some(v) = self.right.activation_target_cost_reductions.get(&old_id) {
+                    if let Some(v) = self.right.activation_tables.extra_costs.get(&old_id) {
                         combined
-                            .activation_target_cost_reductions
+                            .activation_tables
+                            .extra_costs
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.activation_tables.cost_reductions.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .cost_reductions
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .mana_cost_reductions
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .mana_cost_reductions
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .pay_object_mana_cost
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .pay_object_mana_cost
                             .insert(new_id, *v);
                     }
-                    if let Some(v) = self.right.loyalty_costs.get(&old_id) {
-                        combined.loyalty_costs.insert(new_id, *v);
+                    if let Some(v) = self.right.activation_tables.cost_increases.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .cost_increases
+                            .insert(new_id, v.clone());
                     }
-                    if self.right.variable_loyalty_costs.contains(&old_id) {
-                        combined.variable_loyalty_costs.insert(new_id);
+                    if let Some(v) = self.right.activation_tables.put_zone_costs.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .put_zone_costs
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .target_cost_reductions
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .target_cost_reductions
+                            .insert(new_id, *v);
+                    }
+                    if let Some(v) = self.right.activation_tables.loyalty_costs.get(&old_id) {
+                        combined.activation_tables.loyalty_costs.insert(new_id, *v);
+                    }
+                    if self
+                        .right
+                        .activation_tables
+                        .variable_loyalty_costs
+                        .contains(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .variable_loyalty_costs
+                            .insert(new_id);
                     }
                 }
 
@@ -3297,10 +4442,11 @@ impl SplitCard {
                     });
                     if !hybrids.is_empty() {
                         combined
-                            .activation_hybrid_symbols
+                            .activation_tables
+                            .hybrid_symbols
                             .insert(unlock_id, hybrids.clone());
                     }
-                    combined.activation_restrictions.insert(
+                    combined.activation_tables.restrictions.insert(
                         unlock_id,
                         crate::activated::ActivationRestriction::All(vec![
                             crate::activated::ActivationRestriction::Sorcery,
@@ -3361,15 +4507,33 @@ impl GraveyardCohortReturn {
 pub enum TargetZone {
     Battlefield,
     OwnGraveyard,
-    AnyGraveyard { opponents_only: bool },
-    Exile { owned_flashback_only: bool },
+    AnyGraveyard {
+        opponents_only: bool,
+    },
+    Exile {
+        owned_flashback_only: bool,
+    },
     RecentlyDiscardedOrFromLibrary,
+    /// Permanent on the battlefield or card in any graveyard (e.g. Taskmaster, Mercenary Mimic).
+    BattlefieldOrAnyGraveyard,
+    /// CR 407: Card in the ante zone (Darkpact).
+    Ante,
+    /// Spell card on the stack (e.g. `Enchant instant or sorcery spell on the stack`).
+    Stack,
+    /// Card in a player's hand (e.g. `Enchant card in your hand`).
+    Hand {
+        own_only: bool,
+    },
 }
 
 /// Recipient scope for a [`BodyTarget::AnyTarget`] target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnyTargetKind {
     Any,
+    /// Any target other than the source object (e.g. "any other target", CR 115.4).
+    AnyOther,
+    /// Any permanent on the battlefield or any player (`Stet, Draconic Proofreader`).
+    PermanentOrPlayer,
     CreatureOrPlayer,
     PlayerOrPlaneswalker,
     OpponentOrPlaneswalker,
@@ -3394,12 +4558,15 @@ pub enum StackTargetKind {
         source_filter: Option<ObjectFilter>,
         single_target_only: bool,
     },
+    /// Loyalty ability on the stack (CR 606), optionally constrained by its source permanent.
+    LoyaltyAbility {
+        source_filter: Option<ObjectFilter>,
+    },
 }
 
 /// The body's admission gate is independent of its instruction order.
-// `Copy` enum: boxing `ObjectFilter`/`SpellFilter` would break `Copy` across program AST and target validation.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BodyTarget {
     None,
     Object {
@@ -3419,6 +4586,7 @@ pub enum BodyTarget {
         spell: SpellFilter,
         permanent: ObjectFilter,
     },
+    MultiTarget(Box<MultiTargetSpec>),
 }
 
 impl BodyTarget {
@@ -3517,6 +4685,29 @@ impl BodyTarget {
             filter,
         }
     }
+    #[must_use]
+    pub const fn filtered_ante(filter: ObjectFilter) -> Self {
+        Self::Object {
+            zone: TargetZone::Ante,
+            filter,
+        }
+    }
+
+    #[must_use]
+    pub const fn filtered_stack_spell(filter: ObjectFilter) -> Self {
+        Self::Object {
+            zone: TargetZone::Stack,
+            filter,
+        }
+    }
+
+    #[must_use]
+    pub const fn filtered_hand_card(filter: ObjectFilter, own_only: bool) -> Self {
+        Self::Object {
+            zone: TargetZone::Hand { own_only },
+            filter,
+        }
+    }
 
     #[must_use]
     pub const fn single_spell(filter: SpellFilter) -> Self {
@@ -3544,7 +4735,25 @@ impl BodyTarget {
         Self::SpellOrPermanent { spell, permanent }
     }
 
-    pub fn guarantees_creature(self) -> bool {
+    #[must_use]
+    pub fn multi(spec: MultiTargetSpec) -> Self {
+        Self::MultiTarget(Box::new(spec))
+    }
+
+    #[must_use]
+    pub const fn is_multi_target(&self) -> bool {
+        matches!(self, Self::MultiTarget(_))
+    }
+
+    #[must_use]
+    pub fn multi_target(&self) -> Option<&MultiTargetSpec> {
+        match self {
+            Self::MultiTarget(spec) => Some(spec.as_ref()),
+            _ => None,
+        }
+    }
+
+    pub fn guarantees_creature(&self) -> bool {
         matches!(
             self,
             Self::Object {
@@ -3567,6 +4776,8 @@ pub struct ExecutableBody {
     up_to_one_target: bool,
     pub targets_must_differ_in_controller: bool,
     pub targets_must_share_card_type: bool,
+    /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
+    pub resolves_if_target_illegal: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3593,6 +4804,18 @@ pub struct TriggeredModes {
     pub prefix: Option<Box<ExecutableBody>>,
     pub suffix: Option<Box<ExecutableBody>>,
     pub options: Vec<ExecutableBody>,
+    pub up_to_x: bool,
+    pub random: bool,
+    /// Optional dynamic maximum mode count evaluated when the trigger is placed on the stack
+    /// (e.g. "choose up to X, where X is ..." or reflexive "choose up to that many").
+    pub dynamic_max: Option<Box<ValueExpr>>,
+    /// When true, choosing 0 modes is legal in addition to `minimum..=maximum`
+    /// (e.g. "you may choose two" where 0 or 2 modes are legal, not 1).
+    pub optional: bool,
+    /// Optional world-evaluable condition that raises the maximum number of modes chosen when
+    /// placing the trigger on the stack (e.g. "choose one. If you have no cards in hand, choose
+    /// one or more instead.").
+    pub conditional_maximum: Option<(Box<ResolutionCondition>, u8)>,
 }
 fn toolbox_merge_family(
     current: Option<OperandFamily>,
@@ -3605,10 +4828,10 @@ fn toolbox_merge_family(
     }
 }
 
-fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, DefinitionError> {
+fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, DefinitionError> {
     match target {
         BodyTarget::Object {
-            zone: TargetZone::Battlefield,
+            zone: TargetZone::Battlefield | TargetZone::BattlefieldOrAnyGraveyard,
             ..
         }
         | BodyTarget::SpellOrPermanent { .. } => Ok(OperandFamily::Permanent),
@@ -3620,7 +4843,11 @@ fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, Def
             ..
         } => Ok(OperandFamily::GraveyardCard),
         BodyTarget::Object {
-            zone: TargetZone::Exile { .. },
+            zone:
+                TargetZone::Exile { .. }
+                | TargetZone::Ante
+                | TargetZone::Stack
+                | TargetZone::Hand { .. },
             ..
         } => Ok(OperandFamily::ExiledCard),
         BodyTarget::Spell {
@@ -3633,11 +4860,13 @@ fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, Def
         }
         | BodyTarget::StackEntry(_) => Ok(OperandFamily::StackEntry),
         BodyTarget::AnyTarget(_) => Ok(OperandFamily::DamageRecipient),
-        BodyTarget::None | BodyTarget::Player { .. } => Err(DefinitionError::OperandFamily),
+        BodyTarget::None | BodyTarget::Player { .. } | BodyTarget::MultiTarget(_) => {
+            Err(DefinitionError::OperandFamily)
+        }
     }
 }
 
-fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
+fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
     match target {
         BodyTarget::Player { .. } => Some(OperandFamily::Player),
         BodyTarget::Object {
@@ -3647,6 +4876,7 @@ fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
         | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
         BodyTarget::AnyTarget(
             AnyTargetKind::Any
+            | AnyTargetKind::AnyOther
             | AnyTargetKind::CreatureOrPlayer
             | AnyTargetKind::PlayerOrPlaneswalker
             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -3660,14 +4890,70 @@ fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
             ..
         }
         | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
+        BodyTarget::Object {
+            zone: TargetZone::Exile { .. } | TargetZone::Ante,
+            ..
+        } => Some(OperandFamily::ExiledCard),
+        BodyTarget::MultiTarget(_) | BodyTarget::None => None,
         _ => Some(OperandFamily::GraveyardCard),
+    }
+}
+
+fn validate_toolbox_condition_expr(
+    cond: &crate::toolbox::ConditionExpr,
+    context: BodyContext,
+    target: &BodyTarget,
+    definitely_exiled_target: bool,
+) -> Result<Option<OperandFamily>, DefinitionError> {
+    use crate::toolbox::ConditionExpr;
+    match cond {
+        ConditionExpr::Always(_)
+        | ConditionExpr::BoundBool(_)
+        | ConditionExpr::RoomDoorUnlocked(_)
+        | ConditionExpr::ClassLevel { .. }
+        | ConditionExpr::SelectorCount { .. }
+        | ConditionExpr::AttachedHostMatches(_)
+        | ConditionExpr::PreviousTurnCasts(_)
+        | ConditionExpr::TriggeringAbilityNotMana
+        | ConditionExpr::ControlsMeldPair
+        | ConditionExpr::ControlsSameNameCount { .. }
+        | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | ConditionExpr::TurnDamageSources { .. } => Ok(None),
+        ConditionExpr::TargetIsPlayer => Ok(None),
+        ConditionExpr::Compare { .. } | ConditionExpr::Resolution(_) => Ok(None),
+        ConditionExpr::NonEmpty(q)
+        | ConditionExpr::AllMatch { query: q, .. }
+        | ConditionExpr::AnyMatch { query: q, .. }
+        | ConditionExpr::HasTag { query: q, .. }
+        | ConditionExpr::ObjectHasBoundCounterKind { query: q, .. }
+        | ConditionExpr::EachCouldExchangeBlockers { subject: q, .. }
+        | ConditionExpr::SpellWouldDestroy { subject: q, .. }
+        | ConditionExpr::AllShareCardType { subject: q }
+        | ConditionExpr::AnyObjectHasActivatedAbility { query: q, .. } => {
+            validate_toolbox_object_query(q, context, target, definitely_exiled_target)
+        }
+        ConditionExpr::And(cs) | ConditionExpr::Or(cs) => {
+            let mut acc = None;
+            for c in cs {
+                let f =
+                    validate_toolbox_condition_expr(c, context, target, definitely_exiled_target)?;
+                acc = toolbox_merge_family(acc, f)?;
+            }
+            Ok(acc)
+        }
+        ConditionExpr::Not(c) => {
+            validate_toolbox_condition_expr(c, context, target, definitely_exiled_target)
+        }
+        ConditionExpr::PlayerCount { selector, .. } => {
+            validate_toolbox_player_selector(selector, context, target, definitely_exiled_target)
+        }
     }
 }
 
 fn validate_toolbox_player_selector(
     selector: &crate::toolbox::PlayerSelector,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::PlayerSelector;
@@ -3676,19 +4962,89 @@ fn validate_toolbox_player_selector(
         PlayerSelector::Group(players) => {
             players.validate(context, target, definitely_exiled_target)
         }
-        PlayerSelector::OwnersOf(query) | PlayerSelector::ControllersOf(query) => {
+        PlayerSelector::OwnersOf(query)
+        | PlayerSelector::ControllersOf(query)
+        | PlayerSelector::ExilersOf(query) => {
             validate_toolbox_object_query(query, context, target, definitely_exiled_target)
         }
         PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
         PlayerSelector::EachOtherOpponent => {
-            ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
+            if ResolvingPlayer::TargetPlayer
+                .validate(context, target, definitely_exiled_target)
+                .is_ok()
+            {
+                Ok(None)
+            } else {
+                ResolvingPlayer::UniqueRelatedPlayer.validate(
+                    context,
+                    target,
+                    definitely_exiled_target,
+                )
+            }
+        }
+        PlayerSelector::StatExtremum { base, .. }
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+        | PlayerSelector::WithDesignation { base, .. }
+        | PlayerSelector::SeatingNeighbor { base, .. }
+        | PlayerSelector::WithoutBound { base, .. } => {
+            validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
+        }
+        PlayerSelector::AttackedByController
+        | PlayerSelector::SubgameWinners
+        | PlayerSelector::SubgameNonWinners
+        | PlayerSelector::VotersFor(_)
+        | PlayerSelector::TeamMembers { .. }
+        | PlayerSelector::TabletopUnGamePlayers => Ok(None),
+        PlayerSelector::TeamMembersOf { base, .. } => {
+            validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
+        }
+        PlayerSelector::LastDamageSourceController { recipient, .. } => {
+            validate_toolbox_player_selector(recipient, context, target, definitely_exiled_target)
+        }
+        PlayerSelector::LastBlockedByAttackerController {
+            attackers,
+            blockers,
+        } => {
+            let a = validate_toolbox_object_query(
+                attackers,
+                context,
+                target,
+                definitely_exiled_target,
+            )?;
+            let b =
+                validate_toolbox_object_query(blockers, context, target, definitely_exiled_target)?;
+            toolbox_merge_family(a, b)
+        }
+        PlayerSelector::Union(sels) => {
+            let mut merged = None;
+            for sel in sels {
+                let fam = validate_toolbox_player_selector(
+                    sel,
+                    context,
+                    target,
+                    definitely_exiled_target,
+                )?;
+                merged = toolbox_merge_family(merged, fam)?;
+            }
+            Ok(merged)
+        }
+        PlayerSelector::Filtered { base, condition } => {
+            let b =
+                validate_toolbox_player_selector(base, context, target, definitely_exiled_target)?;
+            let c = validate_toolbox_condition_expr(
+                condition,
+                context,
+                target,
+                definitely_exiled_target,
+            )?;
+            toolbox_merge_family(b, c)
         }
     }
 }
 
 fn validate_toolbox_filter(
     filter: &ObjectFilter,
-    target: BodyTarget,
+    target: &BodyTarget,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     let mut family = None;
     if filter.uses_target_permanent() {
@@ -3705,6 +5061,25 @@ fn validate_toolbox_filter(
         ) && filter.target_compatible_with_spell()
         {
             OperandFamily::GraveyardCard
+        } else if matches!(target, BodyTarget::AnyTarget(_))
+            && filter.uses_first_target_controller()
+        {
+            OperandFamily::DamageRecipient
+        } else if matches!(
+            target,
+            BodyTarget::MultiTarget(spec)
+                if spec.slots.first().is_some_and(|s| matches!(
+                    s.kind,
+                    SingleTargetKind::Player { .. }
+                        | SingleTargetKind::PermanentOrPlayer { .. }
+                        | SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                ))
+        ) && filter.uses_first_target_controller()
+        {
+            return Ok(family);
         } else {
             OperandFamily::Permanent
         };
@@ -3723,7 +5098,7 @@ fn validate_toolbox_filter(
 fn validate_toolbox_zone(
     zone: &crate::toolbox::QueryZone,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::QueryZone;
@@ -3732,13 +5107,16 @@ fn validate_toolbox_zone(
         | QueryZone::Library(p)
         | QueryZone::Graveyard(p)
         | QueryZone::ExileOwnedBy(p)
-        | QueryZone::BattlefieldControlledBy(p) => {
+        | QueryZone::BattlefieldControlledBy(p)
+        | QueryZone::OutsideTheGame(p) => {
             validate_toolbox_player_selector(p, context, target, definitely_exiled_target)
         }
         QueryZone::Battlefield
         | QueryZone::Exile
         | QueryZone::Stack
         | QueryZone::Command
+        | QueryZone::Ante
+        | QueryZone::HandContainingSource
         | QueryZone::AllZones => Ok(None),
     }
 }
@@ -3746,7 +5124,7 @@ fn validate_toolbox_zone(
 fn validate_toolbox_object_query(
     query: &crate::toolbox::ObjectQuery,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::{ObjectQuery, QuerySlice};
@@ -3775,13 +5153,26 @@ fn validate_toolbox_object_query(
             family = toolbox_merge_family(family, validate_toolbox_filter(filter, target)?)?;
             let slice_fam = match slice {
                 QuerySlice::All => None,
-                QuerySlice::Top(expr) | QuerySlice::Bottom(expr) => {
-                    expr.required_operand_family(target)?
+                QuerySlice::Top(expr)
+                | QuerySlice::Bottom(expr)
+                | QuerySlice::AllButBottom(expr)
+                | QuerySlice::UntilTotalManaValue(expr) => expr.required_operand_family(target)?,
+                QuerySlice::UntilMatch {
+                    filter,
+                    count,
+                    max_cards,
+                    ..
+                } => {
+                    let f1 = toolbox_merge_family(
+                        validate_toolbox_filter(filter, target)?,
+                        count.required_operand_family(target)?,
+                    )?;
+                    if let Some(max_expr) = max_cards {
+                        toolbox_merge_family(f1, max_expr.required_operand_family(target)?)?
+                    } else {
+                        f1
+                    }
                 }
-                QuerySlice::UntilMatch { filter, count, .. } => toolbox_merge_family(
-                    validate_toolbox_filter(filter, target)?,
-                    count.required_operand_family(target)?,
-                )?,
             };
             toolbox_merge_family(family, slice_fam)
         }
@@ -3794,6 +5185,15 @@ fn validate_toolbox_object_query(
             count.required_operand_family(target)?,
         ),
         ObjectQuery::BoundFiltered { filter, .. } => validate_toolbox_filter(filter, target),
+        ObjectQuery::StateTrackObjects { key, .. } => match &key.scope {
+            crate::toolbox::StateTrackScope::Global => Ok(None),
+            crate::toolbox::StateTrackScope::Player(sel) => {
+                validate_toolbox_player_selector(sel, context, target, definitely_exiled_target)
+            }
+            crate::toolbox::StateTrackScope::Object(q) => {
+                validate_toolbox_object_query(q, context, target, definitely_exiled_target)
+            }
+        },
         ObjectQuery::Tagged { zone, filter, .. } => {
             let zf = match zone {
                 Some(z) => validate_toolbox_zone(z, context, target, definitely_exiled_target)?,
@@ -3821,13 +5221,38 @@ fn validate_toolbox_object_query(
                 validate_toolbox_object_query(right, context, target, definitely_exiled_target)?,
             )
         }
+        ObjectQuery::NameExtremum { source, among, .. } => {
+            let src_fam =
+                validate_toolbox_object_query(source, context, target, definitely_exiled_target)?;
+            let among_fam = match among {
+                Some(a) => {
+                    validate_toolbox_object_query(a, context, target, definitely_exiled_target)?
+                }
+                None => None,
+            };
+            toolbox_merge_family(src_fam, among_fam)
+        }
+        ObjectQuery::RevealedByPlayer(sel)
+        | ObjectQuery::PermanentsControlledAtLoss { player: sel, .. } => {
+            validate_toolbox_player_selector(sel, context, target, definitely_exiled_target)
+        }
+        ObjectQuery::TurnDamageSources { controller, .. } => {
+            if let Some(sel) = controller {
+                validate_toolbox_player_selector(sel, context, target, definitely_exiled_target)
+            } else {
+                Ok(None)
+            }
+        }
         ObjectQuery::Empty
         | ObjectQuery::Fixed(_)
         | ObjectQuery::Bound(_)
         | ObjectQuery::Source
+        | ObjectQuery::GrantingSource
         | ObjectQuery::TriggerSubject
         | ObjectQuery::AttachedHost
         | ObjectQuery::LastMoved
+        | ObjectQuery::LastFought
+        | ObjectQuery::SacrificedCost
         | ObjectQuery::DestroyedThisWay
         | ObjectQuery::CreatedTokens
         | ObjectQuery::Revealed
@@ -3838,7 +5263,7 @@ fn validate_toolbox_object_query(
 fn validate_toolbox_zone_op(
     spec: &crate::toolbox::ZoneOpSpec,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::{LibraryOrderPos, ZoneController, ZoneDest, ZoneSelection};
@@ -3924,7 +5349,8 @@ fn validate_toolbox_zone_op(
             LibraryOrderPos::Top
             | LibraryOrderPos::Bottom
             | LibraryOrderPos::BottomRandom
-            | LibraryOrderPos::ShuffleInto => None,
+            | LibraryOrderPos::ShuffleInto
+            | LibraryOrderPos::ShuffleIntoTransformed => None,
             LibraryOrderPos::NthFromTop(expr) => expr.required_operand_family(target)?,
             LibraryOrderPos::ChoiceTopOrBottom { chooser } => validate_toolbox_player_selector(
                 chooser,
@@ -3944,6 +5370,10 @@ fn validate_toolbox_zone_op(
         ZoneDest::None
         | ZoneDest::Graveyard { .. }
         | ZoneDest::Hand
+        | ZoneDest::Command
+        | ZoneDest::Ante
+        | ZoneDest::OutsideTheGame
+        | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
         | ZoneDest::RevealOnly
         | ZoneDest::Delayed(_) => None,
     };
@@ -3952,6 +5382,12 @@ fn validate_toolbox_zone_op(
         family = toolbox_merge_family(
             family,
             validate_toolbox_player_selector(shuffler, context, target, definitely_exiled_target)?,
+        )?;
+    }
+    if let Some(actor) = &spec.actor {
+        family = toolbox_merge_family(
+            family,
+            validate_toolbox_player_selector(actor, context, target, definitely_exiled_target)?,
         )?;
     }
     Ok(family)
@@ -3964,9 +5400,9 @@ fn toolbox_query_scans_graveyard(query: &crate::toolbox::ObjectQuery) -> bool {
             zone: QueryZone::Graveyard(_),
             ..
         } => true,
-        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            toolbox_query_scans_graveyard(source)
-        }
+        ObjectQuery::Filtered { source, .. }
+        | ObjectQuery::Take { source, .. }
+        | ObjectQuery::NameExtremum { source, .. } => toolbox_query_scans_graveyard(source),
         ObjectQuery::Union(parts) => parts.iter().any(toolbox_query_scans_graveyard),
         ObjectQuery::Difference(left, _) | ObjectQuery::Intersect(left, _) => {
             toolbox_query_scans_graveyard(left)
@@ -3982,9 +5418,9 @@ fn toolbox_query_scans_library(query: &crate::toolbox::ObjectQuery) -> bool {
             zone: QueryZone::Library(_),
             ..
         } => true,
-        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            toolbox_query_scans_library(source)
-        }
+        ObjectQuery::Filtered { source, .. }
+        | ObjectQuery::Take { source, .. }
+        | ObjectQuery::NameExtremum { source, .. } => toolbox_query_scans_library(source),
         ObjectQuery::Union(parts) => parts.iter().any(toolbox_query_scans_library),
         ObjectQuery::Difference(left, _) | ObjectQuery::Intersect(left, _) => {
             toolbox_query_scans_library(left)
@@ -4031,14 +5467,114 @@ impl BodyTarget {
                 source_filter: source_filter.map(|f| f.with_ability_source(source)),
                 single_target_only,
             }),
+            Self::StackEntry(StackTargetKind::LoyaltyAbility { source_filter }) => {
+                Self::StackEntry(StackTargetKind::LoyaltyAbility {
+                    source_filter: source_filter.map(|f| f.with_ability_source(source)),
+                })
+            }
+            Self::MultiTarget(spec) => {
+                Self::MultiTarget(Box::new(spec.with_ability_source(source)))
+            }
+            other => other,
+        }
+    }
+
+    /// Bind X-dependent target mana-value and power bounds to a concrete chosen X value.
+    #[must_use]
+    pub(crate) fn with_chosen_x(self, x: u32) -> Self {
+        let x_u16 = u16::try_from(x).unwrap_or(u16::MAX);
+        match self {
+            Self::Object { zone, filter } => Self::Object {
+                zone,
+                filter: filter
+                    .bind_mana_value_at_most_x(x)
+                    .bind_power_at_most_x(x_u16),
+            },
+            Self::SpellOrPermanent { spell, permanent } => Self::SpellOrPermanent {
+                spell,
+                permanent: permanent
+                    .bind_mana_value_at_most_x(x)
+                    .bind_power_at_most_x(x_u16),
+            },
             other => other,
         }
     }
 }
 
 impl ExecutableBody {
+    /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
+    #[must_use]
+    pub fn is_ward_trigger(&self) -> bool {
+        self.instructions.iter().any(|instruction| {
+            matches!(
+                instruction,
+                Instruction::StackOp(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::StackOpKind::Counter {
+                            ward_source: true,
+                            ..
+                        }
+                    )
+            )
+        })
+    }
+
+    pub fn references_target(&self) -> bool {
+        if self.target != BodyTarget::None {
+            return true;
+        }
+        self.instructions.iter().any(|inst| match inst {
+            Instruction::ApplyContinuous(spec) => spec.uses_target(),
+            Instruction::DealDamage(spec) => {
+                matches!(
+                    spec.recipients,
+                    crate::toolbox::DamageTargetQuery::BoundTargets(_)
+                ) || matches!(
+                    &spec.amount,
+                    DamageAmountSpec::Expr(v)
+                        | DamageAmountSpec::HalfUnits(v)
+                        | DamageAmountSpec::PiUnits(v)
+                        if v.uses_target()
+                )
+            }
+            Instruction::DrawCards(spec) => spec.uses_target(),
+            Instruction::AdjustLife(spec) => spec.players.uses_target(),
+            Instruction::ZoneOp(spec) => spec.source.uses_target(),
+            Instruction::MutateObject(spec) => spec.source.uses_target(),
+            Instruction::MutatePlayer(spec) => spec.players.uses_target(),
+            Instruction::StackOp(spec) => spec.uses_target(),
+            Instruction::BranchCondition { condition, .. } => condition.uses_target(),
+            Instruction::ForEach { query, body, .. } => {
+                query.uses_target() || body.references_target()
+            }
+            Instruction::ForEachPlayerQuery { selector, body, .. } => {
+                selector.uses_target() || body.references_target()
+            }
+            Instruction::RepeatLoop(spec) => {
+                spec.count.as_ref().is_some_and(ValueExpr::uses_target)
+                    || spec.body.references_target()
+            }
+            Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body) => body.references_target(),
+            Instruction::ScheduleDelayedEventTrigger {
+                body,
+                bind_objects,
+                bind_env_objects,
+                ..
+            } => {
+                body.references_target()
+                    || bind_objects
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+                    || bind_env_objects.iter().any(|(_, q)| q.uses_target())
+            }
+            _ => false,
+        })
+    }
     pub(crate) fn dependent_targets(&self) -> Option<DependentTargets> {
-        match (self.target, self.instructions.first()) {
+        match (&self.target, self.instructions.first()) {
             (BodyTarget::AnyTarget(AnyTargetKind::OpponentOrPlaneswalkerThenCreature), _) => {
                 Some(DependentTargets::CreatureControlledByPrimary)
             }
@@ -4058,11 +5594,17 @@ impl ExecutableBody {
                 Some((1, 2))
             }
             [Instruction::DealDamage(spec)]
-                if matches!(
+                if (matches!(
                     spec.recipients,
                     crate::toolbox::DamageTargetQuery::OrderedTargets { .. }
                         | crate::toolbox::DamageTargetQuery::DivideThree
-                ) && self.target == BodyTarget::SINGLE_ANY_TARGET =>
+                ) || matches!(
+                    &spec.recipients,
+                    crate::toolbox::DamageTargetQuery::Divided {
+                        total,
+                        max_targets: Some(3),
+                    } if matches!(total.as_ref(), ValueExpr::Literal(n) if *n == 3.into())
+                )) && self.target == BodyTarget::SINGLE_ANY_TARGET =>
             {
                 Some((1, 3))
             }
@@ -4072,28 +5614,60 @@ impl ExecutableBody {
     /// Total amount that must be assigned in positive shares while choosing targets.
     pub fn target_division_total(&self) -> Option<u16> {
         self.instructions.iter().find_map(|op| match op {
-            Instruction::MutateObject(spec) => match spec.op {
-                crate::toolbox::ObjectMutation::Counters(
-                    crate::toolbox::CounterOp::Distribute { total, .. },
-                ) => Some(total),
-                _ => None,
-            },
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) =>
+            {
+                match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Distribute {
+                            total: ValueExpr::Literal(n),
+                            up_to: false,
+                            ..
+                        },
+                    ) => n.to_usize().and_then(|v| u16::try_from(v).ok()),
+                    _ => None,
+                }
+            }
             _ => None,
         })
     }
 
-    /// Dynamic damage total expression for `DamageTargetQuery::Divided`.
+    /// Dynamic division total expression for `DamageTargetQuery::Divided`, divided `PreventDamageShield`, or `CounterOp::Distribute`.
     pub fn target_division_expr(&self) -> Option<&ValueExpr> {
         self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
                 crate::toolbox::DamageTargetQuery::Divided { total, .. } => Some(total.as_ref()),
                 _ => None,
             },
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule) => match rule.as_ref() {
+                    TemporaryRuleKind::PreventDamageShield {
+                        amount: Some(expr),
+                        divided: true,
+                        ..
+                    } => Some(expr.as_ref()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) =>
+            {
+                match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Distribute { total, .. },
+                    ) => Some(total),
+                    _ => None,
+                }
+            }
             _ => None,
         })
     }
 
     pub fn permanent_target_bounds(&self) -> Option<(usize, usize)> {
+        if self.target.is_multi_target() {
+            return None;
+        }
         self.graveyard_target_bounds
             .or_else(|| self.non_graveyard_target_bounds())
     }
@@ -4105,16 +5679,32 @@ impl ExecutableBody {
         if let Some(total) = self.target_division_total() {
             return Some((1, usize::from(total)));
         }
-        if let Some(max_t) = self.instructions.iter().find_map(|op| match op {
+        if let Some((min_t, max_t)) = self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
-                crate::toolbox::DamageTargetQuery::Divided { max_targets, .. } => {
-                    Some(*max_targets)
+                crate::toolbox::DamageTargetQuery::Divided { total, max_targets } => {
+                    let positive_literal = matches!(
+                        total.as_ref(),
+                        ValueExpr::Literal(n) if n.is_positive()
+                    );
+                    let min_t = usize::from(positive_literal && max_targets.is_some());
+                    Some((min_t, *max_targets))
+                }
+                _ => None,
+            },
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule)
+                    if matches!(
+                        rule.as_ref(),
+                        TemporaryRuleKind::PreventDamageShield { divided: true, .. }
+                    ) =>
+                {
+                    Some((0, None))
                 }
                 _ => None,
             },
             _ => None,
         }) {
-            return Some((0, max_t.map_or(usize::MAX, usize::from)));
+            return Some((min_t, max_t.map_or(usize::MAX, usize::from)));
         }
         if self.target == BodyTarget::None {
             return None;
@@ -4215,7 +5805,15 @@ impl ExecutableBody {
             up_to_one_target: false,
             targets_must_differ_in_controller: false,
             targets_must_share_card_type: false,
+            resolves_if_target_illegal: false,
         }
+    }
+
+    /// Mark that this ability still resolves even if its target becomes illegal (Gilded Drake).
+    #[must_use]
+    pub fn with_resolves_if_target_illegal(mut self) -> Self {
+        self.resolves_if_target_illegal = true;
+        self
     }
 
     /// Require distinct permanent targets in this clause to be controlled by different players.
@@ -4335,7 +5933,7 @@ impl ExecutableBody {
     ) -> Result<(), DefinitionError> {
         if self.up_to_one_target {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield
                         | TargetZone::OwnGraveyard
@@ -4344,7 +5942,8 @@ impl ExecutableBody {
                             owned_flashback_only: false
                         },
                     ..
-                }
+                } | BodyTarget::Spell { .. }
+                    | BodyTarget::SpellOrPermanent { .. }
             );
             if !valid_target
                 || self.graveyard_target_bounds.is_some()
@@ -4359,7 +5958,7 @@ impl ExecutableBody {
         }
         if let Some((minimum, maximum)) = self.permanent_target_bounds {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -4375,7 +5974,7 @@ impl ExecutableBody {
         }
         if self.targets_must_differ_in_controller || self.targets_must_share_card_type {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -4397,6 +5996,7 @@ impl ExecutableBody {
                     context,
                     BodyContext::Unbound
                         | BodyContext::Activated { .. }
+                        | BodyContext::DiscardedCardCost
                         | BodyContext::SacrificedCreature
                         | BodyContext::SacrificedPermanent
                         | BodyContext::TriggerBound { .. }
@@ -4406,22 +6006,10 @@ impl ExecutableBody {
             }
         }
         if let Some((minimum, maximum)) = self.graveyard_target_bounds {
-            let has_multi_gy_move = self.instructions.iter().any(|op| {
-                matches!(
-                    op,
-                    Instruction::ZoneOp(spec)
-                        if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                            && matches!(
-                                spec.destination,
-                                crate::toolbox::ZoneDest::Battlefield { .. }
-                                    | crate::toolbox::ZoneDest::Hand
-                                    | crate::toolbox::ZoneDest::Exile { .. }
-                                    | crate::toolbox::ZoneDest::Library { .. }
-                            )
-                )
-            });
+            let has_gy_target_consumer =
+                self.instructions.iter().any(Instruction::uses_mode_target);
             let valid_gy_target_and_ops = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::OwnGraveyard
                         | TargetZone::AnyGraveyard { .. }
@@ -4430,7 +6018,7 @@ impl ExecutableBody {
                         },
                     ..
                 }
-            ) && has_multi_gy_move;
+            ) && has_gy_target_consumer;
             if minimum > maximum
                 || maximum == 0
                 || self.non_graveyard_target_bounds().is_some()
@@ -4445,11 +6033,18 @@ impl ExecutableBody {
                 || !self.instructions.is_empty()
                 || modes.options.len() < 2
                 || modes.options.len() > usize::from(u8::MAX)
-                || (modes.distinct_targets && modes.minimum > 1)
                 || modes.maximum < modes.minimum
                 || (!modes.allow_repeat && usize::from(modes.maximum) > modes.options.len())
             {
                 return Err(DefinitionError::InvalidInstruction);
+            }
+            if let Some((cond, cond_max)) = &modes.conditional_maximum {
+                cond.validate_world(vocabulary)?;
+                if *cond_max < modes.minimum
+                    || (!modes.allow_repeat && usize::from(*cond_max) > modes.options.len())
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
             }
             if let Some(prefix) = &modes.prefix {
                 if prefix.target != BodyTarget::None
@@ -4486,7 +6081,10 @@ impl ExecutableBody {
             }
             return Ok(());
         }
-        match self.target {
+        match &self.target {
+            BodyTarget::MultiTarget(spec) => {
+                spec.validate(vocabulary, &self.instructions)?;
+            }
             BodyTarget::Object { filter, .. } => {
                 filter.validate_vocabulary(vocabulary)?;
             }
@@ -4497,10 +6095,15 @@ impl ExecutableBody {
                 spell.object.validate_vocabulary(vocabulary)?;
                 permanent.validate_vocabulary(vocabulary)?;
             }
-            BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
-                source_filter: Some(filter),
-                ..
-            }) => {
+            BodyTarget::StackEntry(
+                StackTargetKind::FilteredAbility {
+                    source_filter: Some(filter),
+                    ..
+                }
+                | StackTargetKind::LoyaltyAbility {
+                    source_filter: Some(filter),
+                },
+            ) => {
                 filter.validate_vocabulary(vocabulary)?;
             }
             _ => {}
@@ -4526,7 +6129,10 @@ impl ExecutableBody {
                 return Err(DefinitionError::InvalidInstruction);
             }
             if filter.requires_same_name_as_source()
-                && !matches!(context, BodyContext::Activated { .. })
+                && !matches!(
+                    context,
+                    BodyContext::Activated { .. } | BodyContext::DiscardedCardCost
+                )
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -4537,8 +6143,8 @@ impl ExecutableBody {
                         condition,
                         grouping: TriggerGrouping::EachOccurrence
                             | TriggerGrouping::OneOrMoreByPlayer
-                            | TriggerGrouping::OneOrMoreOnceEachTurn,
-                    } if condition.captures_related_player()
+                            | TriggerGrouping::OneOrMoreOnceEachTurn | TriggerGrouping::MaxPerTurn(_) | TriggerGrouping::OncePerInstance,
+                     .. } if condition.captures_related_player()
                 ))
                 || filter.has_concrete_player()
             {
@@ -4574,7 +6180,7 @@ impl ExecutableBody {
             })
             .collect();
         let permanent_target = matches!(
-            self.target,
+            &self.target,
             BodyTarget::Object {
                 zone: TargetZone::Battlefield,
                 ..
@@ -4610,14 +6216,14 @@ impl ExecutableBody {
             });
             facts.exact_creature_target = (self.target.guarantees_creature()
                 || matches!(
-                    self.target,
+                    &self.target,
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
                         filter,
                     } if filter.guarantees_creature()
                 )
                 || matches!(
-                    self.target,
+                    &self.target,
                     BodyTarget::Spell {
                         filter,
                         include_abilities: false,
@@ -4673,7 +6279,7 @@ impl ExecutableBody {
                                 {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                player.validate(context, self.target, facts.definitely_exiled_target)?
+                                player.validate(context, &self.target, facts.definitely_exiled_target)?
                             }
                             crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures => {
                                 if self.target
@@ -4790,6 +6396,22 @@ impl ExecutableBody {
                         {
                             expr.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                         }
+                        if let crate::toolbox::ObjectQuery::ZoneScan {
+                            slice:
+                                crate::toolbox::QuerySlice::UntilMatch {
+                                    max_cards: Some(max_expr),
+                                    ..
+                                },
+                            ..
+                        } = &spec.source
+                        {
+                            max_expr.validate_amount(
+                                &defined_slots,
+                                context,
+                                &facts,
+                                vocabulary,
+                            )?;
+                        }
                         match &spec.selection {
                             crate::toolbox::ZoneSelection::Prompt { min, max, .. } => {
                                 min.validate_amount(&defined_slots, context, &facts, vocabulary)?;
@@ -4823,7 +6445,7 @@ impl ExecutableBody {
                         let family = validate_toolbox_zone_op(
                             spec,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?;
                         let targets_source =
@@ -4854,7 +6476,7 @@ impl ExecutableBody {
                                 crate::toolbox::ZoneDest::Battlefield { .. }
                                     | crate::toolbox::ZoneDest::Hand
                             ) && matches!(
-                                toolbox_object_target_family(self.target),
+                                toolbox_object_target_family(&self.target),
                                 Ok(OperandFamily::GraveyardCard)
                             ) {
                                 facts.returned_graveyard_target = true;
@@ -4899,6 +6521,13 @@ impl ExecutableBody {
                         ) {
                             facts.definitely_sacrificed = true;
                             facts.maybe_sacrificed = true;
+                            if matches!(
+                                spec.selection,
+                                crate::toolbox::ZoneSelection::Prompt { .. }
+                            ) {
+                                facts.defined_resolution_x = true;
+                                facts.maybe_defined_resolution_x = true;
+                            }
                         }
                         if matches!(
                             spec.destination,
@@ -4939,36 +6568,51 @@ impl ExecutableBody {
                     let f1 = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
+                    let f2 = match &spec.library_owner {
+                        Some(owner) => validate_toolbox_player_selector(
+                            owner,
+                            context,
+                            &self.target,
+                            facts.definitely_exiled_target,
+                        )?,
+                        None => None,
+                    };
+                    let f_players = toolbox_merge_family(f1, f2)?;
                     spec.amount
                         .validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                    toolbox_merge_family(f1, spec.amount.required_operand_family(self.target)?)?
+                    toolbox_merge_family(
+                        f_players,
+                        spec.amount.required_operand_family(&self.target)?,
+                    )?
                 }
                 Instruction::AdjustLife(spec) => {
                     spec.validate_vocabulary(vocabulary)?;
                     let mut fam = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     let op_fam = match &spec.op {
                         crate::toolbox::LifeOp::Gain(e)
                         | crate::toolbox::LifeOp::Lose(e)
+                        | crate::toolbox::LifeOp::GainHalfUnits(e)
+                        | crate::toolbox::LifeOp::LoseHalfUnits(e)
                         | crate::toolbox::LifeOp::Set(e)
                         | crate::toolbox::LifeOp::Pay(e) => {
-                            e.required_operand_family(self.target)?
+                            e.required_operand_family(&self.target)?
                         }
                         crate::toolbox::LifeOp::Drain {
                             amount, gain_to, ..
                         } => toolbox_merge_family(
-                            amount.required_operand_family(self.target)?,
+                            amount.required_operand_family(&self.target)?,
                             validate_toolbox_player_selector(
                                 gain_to,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?,
                         )?,
@@ -4977,7 +6621,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 other,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -4985,7 +6629,7 @@ impl ExecutableBody {
                             match object.to_move_subject() {
                                 Some(MoveSubjectRef::TargetObject) => {
                                     if !matches!(
-                                        self.target,
+                                        &self.target,
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -5013,11 +6657,12 @@ impl ExecutableBody {
                                 None => validate_toolbox_object_query(
                                     object,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             }
                         }
+                        crate::toolbox::LifeOp::RedistributeTotals { .. } => None,
                     };
                     fam = toolbox_merge_family(fam, op_fam)?;
                     fam
@@ -5030,21 +6675,36 @@ impl ExecutableBody {
                             validate_toolbox_object_query(
                                 q,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
                     };
-                    let rec_fam = match &spec.recipients {
-                        crate::toolbox::DamageTargetQuery::Targets => Some(match self.target {
+                    let effective_recipients = match &spec.recipients {
+                        crate::toolbox::DamageTargetQuery::ExcessToController {
+                            inner,
+                            excess_rider,
+                            ..
+                        } => {
+                            if let Some(rider) = excess_rider {
+                                rider.validate_in(vocabulary, context)?;
+                            }
+                            inner.as_ref()
+                        }
+                        other => other,
+                    };
+                    let rec_fam = match effective_recipients {
+                        crate::toolbox::DamageTargetQuery::BoundTargets(_) => None,
+                        crate::toolbox::DamageTargetQuery::Targets => Some(match &self.target {
                             BodyTarget::Player { .. } => OperandFamily::Player,
-                            _ => toolbox_object_target_family(self.target)?,
+                            BodyTarget::MultiTarget(_) => OperandFamily::DamageRecipient,
+                            _ => toolbox_object_target_family(&self.target)?,
                         }),
                         crate::toolbox::DamageTargetQuery::Objects(q) => {
                             validate_toolbox_object_query(
                                 q,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5052,7 +6712,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 p,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5061,13 +6721,13 @@ impl ExecutableBody {
                                 validate_toolbox_object_query(
                                     objects,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                                 validate_toolbox_player_selector(
                                     players,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?
@@ -5079,9 +6739,10 @@ impl ExecutableBody {
                             if *max_targets == 0 || min_targets > max_targets {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
+                                    | AnyTargetKind::AnyOther
                                     | AnyTargetKind::CreatureOrPlayer
                                     | AnyTargetKind::PlayerOrPlaneswalker
                                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -5109,7 +6770,7 @@ impl ExecutableBody {
                                     }
                                     Some(OperandFamily::DamageRecipient)
                                 }
-                                PowerDamageSource::TargetCreature => match self.target {
+                                PowerDamageSource::TargetCreature => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -5120,7 +6781,7 @@ impl ExecutableBody {
                                     if !context.has_source() {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match self.target {
+                                    match &self.target {
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -5149,6 +6810,7 @@ impl ExecutableBody {
                                 } | BodyTarget::Player { .. }
                                     | BodyTarget::AnyTarget(
                                         AnyTargetKind::Any
+                                            | AnyTargetKind::AnyOther
                                             | AnyTargetKind::CreatureOrPlayer
                                             | AnyTargetKind::PlayerOrPlaneswalker
                                             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -5163,7 +6825,7 @@ impl ExecutableBody {
                             ..
                         } => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Player { .. }
                                     | BodyTarget::AnyTarget(
                                         AnyTargetKind::PlayerOrPlaneswalker
@@ -5221,13 +6883,14 @@ impl ExecutableBody {
                             }
                             Some(OperandFamily::DamageRecipient)
                         }
-                        crate::toolbox::DamageTargetQuery::Fight { first, second } => {
+                        crate::toolbox::DamageTargetQuery::Fight { first, second }
+                        | crate::toolbox::DamageTargetQuery::FightPairwise { first, second } => {
                             let mut fight_fam = None;
                             for query in [first.as_ref(), second.as_ref()] {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -5256,7 +6919,7 @@ impl ExecutableBody {
                                     None => validate_toolbox_object_query(
                                         query,
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 };
@@ -5264,11 +6927,49 @@ impl ExecutableBody {
                             }
                             fight_fam
                         }
+                        crate::toolbox::DamageTargetQuery::DividedEvenly { objects, total } => {
+                            total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            let obj_fam = validate_toolbox_object_query(
+                                objects,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            toolbox_merge_family(
+                                obj_fam,
+                                total.required_operand_family(&self.target)?,
+                            )?
+                        }
+                        crate::toolbox::DamageTargetQuery::DividedAmong {
+                            objects,
+                            chooser,
+                            total,
+                        } => {
+                            total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            let obj_fam = validate_toolbox_object_query(
+                                objects,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let chooser_fam = validate_toolbox_player_selector(
+                                chooser,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let merged = toolbox_merge_family(obj_fam, chooser_fam)?;
+                            toolbox_merge_family(
+                                merged,
+                                total.required_operand_family(&self.target)?,
+                            )?
+                        }
                         crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
                             total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
+                                    | AnyTargetKind::AnyOther
                                     | AnyTargetKind::CreatureOrPlayer
                                     | AnyTargetKind::PlayerOrPlaneswalker
                                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -5277,14 +6978,37 @@ impl ExecutableBody {
                                     zone: TargetZone::Battlefield,
                                     ..
                                 } => Some(OperandFamily::DamageRecipient),
+                                BodyTarget::MultiTarget(spec)
+                                    if spec.division_slot.as_ref().is_some_and(|(idx, _)| {
+                                        spec.slots.get(usize::from(*idx)).is_some_and(|slot| {
+                                            matches!(
+                                                slot.kind,
+                                                SingleTargetKind::AnyTarget(
+                                                    AnyTargetKind::Any
+                                                        | AnyTargetKind::AnyOther
+                                                        | AnyTargetKind::CreatureOrPlayer
+                                                        | AnyTargetKind::PlayerOrPlaneswalker
+                                                        | AnyTargetKind::OpponentOrPlaneswalker
+                                                ) | SingleTargetKind::Object {
+                                                    zone: TargetZone::Battlefield,
+                                                    ..
+                                                } | SingleTargetKind::Player { .. }
+                                                    | SingleTargetKind::PlayerFiltered(_)
+                                                    | SingleTargetKind::PermanentOrPlayer { .. }
+                                            )
+                                        })
+                                    }) =>
+                                {
+                                    None
+                                }
                                 _ => return Err(DefinitionError::OperandFamily),
                             }
                         }
                         crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
                             DamageRecipientsRef::Target | DamageRecipientsRef::TargetController => {
-                                Some(match self.target {
+                                Some(match &self.target {
                                     BodyTarget::Player { .. } => OperandFamily::Player,
-                                    _ => toolbox_object_target_family(self.target)?,
+                                    _ => toolbox_object_target_family(&self.target)?,
                                 })
                             }
                             DamageRecipientsRef::Group(g) => match g {
@@ -5311,7 +7035,7 @@ impl ExecutableBody {
                                     let p_fam = validate_toolbox_player_selector(
                                         &crate::toolbox::PlayerSelector::Group(*players),
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?;
                                     toolbox_merge_family(f_fam, p_fam)?
@@ -5320,7 +7044,7 @@ impl ExecutableBody {
                                     validate_toolbox_player_selector(
                                         &crate::toolbox::PlayerSelector::Group(*players),
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?
                                 }
@@ -5328,10 +7052,14 @@ impl ExecutableBody {
                             },
                             _ => None,
                         },
+                        crate::toolbox::DamageTargetQuery::ExcessToController { .. } => None,
                     };
                     fam = toolbox_merge_family(fam, rec_fam)?;
-                    if let DamageAmountSpec::Expr(e) = &spec.amount {
-                        fam = toolbox_merge_family(fam, e.required_operand_family(self.target)?)?;
+                    if let DamageAmountSpec::Expr(e)
+                    | DamageAmountSpec::HalfUnits(e)
+                    | DamageAmountSpec::PiUnits(e) = &spec.amount
+                    {
+                        fam = toolbox_merge_family(fam, e.required_operand_family(&self.target)?)?;
                     }
                     fam
                 }
@@ -5340,19 +7068,19 @@ impl ExecutableBody {
                     let fam = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     let op_fam = match &spec.op {
                         crate::toolbox::PlayerMutation::Counter { amount, .. } => {
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::TurnFlow(
                             crate::toolbox::TurnFlowOp::AdditionalCombat { untap, .. },
                         ) => {
                             let admitted = match untap {
                                 CombatUntapGroup::None | CombatUntapGroup::ControlledCreatures => {
-                                    self.target == BodyTarget::None
+                                    true
                                 }
                                 CombatUntapGroup::AttackersIfSourceAttacksHighestLife => matches!(
                                     context,
@@ -5388,7 +7116,17 @@ impl ExecutableBody {
                                         )
                                 }
                             };
-                            if !admitted || self.target != BodyTarget::None {
+                            if !admitted {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            None
+                        }
+                        crate::toolbox::PlayerMutation::Designation(
+                            crate::toolbox::PlayerDesignationOp::ReplaceNextSetSchemeInMotion {
+                                count,
+                            },
+                        ) => {
+                            if *count == 0 {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -5397,8 +7135,12 @@ impl ExecutableBody {
                             facts.chose_player = true;
                             None
                         }
-                        crate::toolbox::PlayerMutation::Vote { options, .. } => {
-                            if options.len() < 2 || options.len() > usize::from(u8::MAX) {
+                        crate::toolbox::PlayerMutation::Vote {
+                            options, domain, ..
+                        } => {
+                            if domain.is_none()
+                                && (options.len() < 2 || options.len() > usize::from(u8::MAX))
+                            {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -5444,9 +7186,11 @@ impl ExecutableBody {
                                 )
                             ) {
                                 facts.definitely_selected_graveyard_exile = true;
+                                facts.defined_resolution_x = true;
+                                facts.maybe_defined_resolution_x = true;
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::KeywordAction(
                             crate::toolbox::PlayerKeywordAction::Bolster(amount),
@@ -5463,7 +7207,7 @@ impl ExecutableBody {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::AddMana(mana_yield) => {
                             let inner_yield = match mana_yield {
@@ -5482,6 +7226,27 @@ impl ExecutableBody {
                                 EffectManaYield::RetainedUntilCleanup(_) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
+                                EffectManaYield::AnyCombination {
+                                    colors,
+                                    amount,
+                                    restriction,
+                                } => {
+                                    if colors.is_empty() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    amount.required_operand_family(&self.target)?
+                                }
                                 EffectManaYield::RestrictedChoice {
                                     colors,
                                     amount,
@@ -5499,7 +7264,13 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
+                                }
+                                EffectManaYield::OnePerColorAmong { filter, .. } => {
+                                    filter
+                                        .validate_vocabulary(vocabulary)
+                                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                    None
                                 }
                                 EffectManaYield::CombatDamageUntilCleanup(_) => {
                                     ValueExpr::event(EventValueKind::CombatDamageToPlayer)
@@ -5543,7 +7314,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::Counted { amount, .. }
                                 | EffectManaYield::RetainedUntilEndOfCombat { amount, .. }
@@ -5554,7 +7325,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::Choice { colors, amount } => {
                                     if colors.is_empty() {
@@ -5566,7 +7337,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::ChoiceBundle { options } => {
                                     if options.len() < 2
@@ -5582,7 +7353,7 @@ impl ExecutableBody {
                                 EffectManaYield::LandProducible { controller, amount } => {
                                     let f = controller.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?;
                                     amount.validate_amount(
@@ -5593,8 +7364,15 @@ impl ExecutableBody {
                                     )?;
                                     f
                                 }
+                                EffectManaYield::ColoredManaSymbolsOf(query) => {
+                                    query.validate_vocabulary(vocabulary)?;
+                                    None
+                                }
                                 EffectManaYield::CommanderIdentity { amount }
-                                | EffectManaYield::DistinctColors { amount } => {
+                                | EffectManaYield::DraftColorsForCardsNamed { amount, .. }
+                                | EffectManaYield::SourceCircledColors { amount }
+                                | EffectManaYield::DistinctColors { amount }
+                                | EffectManaYield::TriggerProducedMana { amount } => {
                                     amount.validate_amount(
                                         &defined_slots,
                                         context,
@@ -5603,8 +7381,18 @@ impl ExecutableBody {
                                     )?;
                                     None
                                 }
-                                EffectManaYield::SourceChosenColor { amount } => {
-                                    if !context.has_source() {
+                                EffectManaYield::DistinctColorsEach {
+                                    count_per_color: amount,
+                                    restriction,
+                                    ..
+                                }
+                                | EffectManaYield::AnyCombinationOfLastMovedColors {
+                                    amount,
+                                    restriction,
+                                } => {
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     amount.validate_amount(
@@ -5615,7 +7403,53 @@ impl ExecutableBody {
                                     )?;
                                     None
                                 }
-                                EffectManaYield::Fixed(produced) => {
+                                EffectManaYield::FilterProducible { filter, amount, .. }
+                                | EffectManaYield::ColorAmong { filter, amount, .. } => {
+                                    filter.validate_vocabulary(vocabulary)?;
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    None
+                                }
+                                EffectManaYield::LastNotedMana { .. } => {
+                                    if !context.has_source() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    None
+                                }
+                                EffectManaYield::ObjectManaCost(query) => {
+                                    validate_toolbox_object_query(
+                                        query,
+                                        context,
+                                        &self.target,
+                                        facts.definitely_exiled_target,
+                                    )?
+                                }
+                                EffectManaYield::SourceChosenColor {
+                                    amount,
+                                    restriction,
+                                } => {
+                                    if !context.has_source() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    None
+                                }
+                                EffectManaYield::Fixed(produced)
+                                | EffectManaYield::HalfFixed(produced) => {
                                     if produced.is_empty()
                                         || produced.values().any(|a| !a.is_positive())
                                     {
@@ -5623,6 +7457,7 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
+                                EffectManaYield::InfiniteColorless => None,
                             }
                         }
                         crate::toolbox::PlayerMutation::OfferSourceCounters {
@@ -5641,7 +7476,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::PlayerMutation::ExileOnePerPlayerUntilSourceLeaves => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -5665,10 +7500,16 @@ impl ExecutableBody {
                             crate::toolbox::RandomEventOp::RollDie { count, bands, .. },
                         ) => {
                             count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            let mut rf = count.required_operand_family(self.target)?;
+                            let mut rf = count.required_operand_family(&self.target)?;
                             for band in bands {
                                 if band.min > band.max {
                                     return Err(DefinitionError::InvalidInstruction);
+                                }
+                                if band.body.target == BodyTarget::None
+                                    && band.body.instructions.is_empty()
+                                    && band.roll_again.is_some()
+                                {
+                                    continue;
                                 }
                                 if band
                                     .body
@@ -5683,18 +7524,32 @@ impl ExecutableBody {
                                         )?;
                                     } else {
                                         let mut inherited = band.body.clone();
-                                        inherited.target = self.target;
+                                        inherited.target = self.target.clone();
                                         inherited.validate_in_with_facts(
                                             vocabulary,
                                             context,
                                             facts.clone(),
                                         )?;
-                                        rf =
-                                            merge_family(rf, inherited_target_family(self.target))?;
+                                        rf = merge_family(
+                                            rf,
+                                            inherited_target_family(&self.target),
+                                        )?;
                                     }
                                 }
                             }
                             rf
+                        }
+                        crate::toolbox::PlayerMutation::RandomEvent(
+                            crate::toolbox::RandomEventOp::PutRandomMissingCounter {
+                                subject,
+                                kinds,
+                            },
+                        ) => {
+                            if kinds.is_empty() {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            subject.validate_vocabulary(vocabulary)?;
+                            None
                         }
                         crate::toolbox::PlayerMutation::RandomEvent(
                             crate::toolbox::RandomEventOp::FlipCoins {
@@ -5748,7 +7603,7 @@ impl ExecutableBody {
                                         )?;
                                     } else {
                                         let mut inherited = sub.clone();
-                                        inherited.target = self.target;
+                                        inherited.target = self.target.clone();
                                         inherited.validate_in_with_facts(
                                             vocabulary,
                                             context,
@@ -5756,7 +7611,7 @@ impl ExecutableBody {
                                         )?;
                                         ofam = merge_family(
                                             ofam,
-                                            inherited_target_family(self.target),
+                                            inherited_target_family(&self.target),
                                         )?;
                                     }
                                 }
@@ -5779,13 +7634,14 @@ impl ExecutableBody {
                             } else {
                                 None
                             };
-                            let af = count.required_operand_family(self.target)?;
+                            let af = count.required_operand_family(&self.target)?;
                             merge_family(tf, af)?
                         }
                         crate::toolbox::PlayerMutation::BindResolutionX(expr) => {
                             expr.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             facts.defined_resolution_x = true;
-                            expr.required_operand_family(self.target)?
+                            facts.maybe_defined_resolution_x = true;
+                            expr.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::SacrificeRandomUntilLand => {
                             if self.target != BodyTarget::SINGLE_OPPONENT {
@@ -5825,7 +7681,7 @@ impl ExecutableBody {
                                                 ..
                                             },
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        } if *cond == crate::toolbox::ConditionExpr::source_has_loyalty()
+                                         .. } if *cond == crate::toolbox::ConditionExpr::source_has_loyalty()
                                             && !c.any_types.is_empty()
                                             && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) == 0
                                     ) || self.target != BodyTarget::None
@@ -5839,7 +7695,7 @@ impl ExecutableBody {
                                     let expected = cond.expected_trigger_condition();
                                     if index != 0
                                         || *minimum == 0
-                                        || !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if condition.intervening_if == expected)
+                                        || !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if condition.intervening_if == expected)
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
@@ -5855,7 +7711,7 @@ impl ExecutableBody {
                                 other => {
                                     let expected = other.expected_trigger_condition();
                                     if index != 0
-                                        || !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if condition.intervening_if == expected)
+                                        || !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if condition.intervening_if == expected)
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
@@ -5867,7 +7723,7 @@ impl ExecutableBody {
                             crate::toolbox::PlayerKeywordAction::ExtortDrain,
                         ) => {
                             let definition = TriggeredAbility::extort(TriggeredAbilityId(0));
-                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == definition.condition)
+                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == definition.condition)
                                 || *self != definition.body
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -5886,11 +7742,14 @@ impl ExecutableBody {
                         )
                         | crate::toolbox::ObjectMutation::TokenAttach(
                             crate::toolbox::TokenAttachOp::CreateCopy(_)
-                            | crate::toolbox::TokenAttachOp::CreateAuraAttached { .. },
+                            | crate::toolbox::TokenAttachOp::CreateAuraAttached { .. }
+                            | crate::toolbox::TokenAttachOp::CreateAuraAttachedToPlayer { .. },
                         )
                         | crate::toolbox::ObjectMutation::Connive { .. }
                         | crate::toolbox::ObjectMutation::Control(
-                            crate::toolbox::ControlOp::Exchange { .. },
+                            crate::toolbox::ControlOp::Exchange { .. }
+                            | crate::toolbox::ControlOp::ExchangeOwnership { .. }
+                            | crate::toolbox::ControlOp::ChangeOwnership { .. },
                         )
                         | crate::toolbox::ObjectMutation::Attach(
                             crate::toolbox::AttachOp::ToObject {
@@ -5900,7 +7759,7 @@ impl ExecutableBody {
                         _ => validate_toolbox_object_query(
                             &spec.source,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                     };
@@ -5908,11 +7767,11 @@ impl ExecutableBody {
                         crate::toolbox::ZoneSelection::All => None,
                         crate::toolbox::ZoneSelection::Random { count, chooser } => {
                             toolbox_merge_family(
-                                count.required_operand_family(self.target)?,
+                                count.required_operand_family(&self.target)?,
                                 validate_toolbox_player_selector(
                                     chooser,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?
@@ -5923,14 +7782,14 @@ impl ExecutableBody {
                             let f1 = validate_toolbox_player_selector(
                                 chooser,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?;
                             let f2 = toolbox_merge_family(
                                 f1,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
-                            toolbox_merge_family(f2, max.required_operand_family(self.target)?)?
+                            toolbox_merge_family(f2, max.required_operand_family(&self.target)?)?
                         }
                     };
                     family = toolbox_merge_family(family, sel_fam)?;
@@ -5939,7 +7798,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 by,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5955,22 +7814,27 @@ impl ExecutableBody {
                                 | BodyContext::SacrificedPermanent
                                 | BodyContext::RevealedCreature
                                 | BodyContext::ExiledCreatureCost
+                                | BodyContext::DiscardedCardCost
                                 | BodyContext::SacrificedCreature
                                 | BodyContext::TapCreatureCost => {
                                     self.target == ability.target()
-                                        || (*ability == crate::attachment::AttachAbility::Equip
-                                            && matches!(
-                                                self.target,
-                                                BodyTarget::Object {
-                                                    zone: TargetZone::Battlefield,
-                                                    ..
-                                                }
-                                            ))
+                                        || (matches!(
+                                            *ability,
+                                            crate::attachment::AttachAbility::Equip
+                                                | crate::attachment::AttachAbility::Reconfigure
+                                                | crate::attachment::AttachAbility::Shackle
+                                        ) && matches!(
+                                            &self.target,
+                                            BodyTarget::Object {
+                                                zone: TargetZone::Battlefield,
+                                                ..
+                                            }
+                                        ))
                                 }
                                 BodyContext::TriggerBound { .. } => {
                                     *ability == crate::attachment::AttachAbility::Equip
                                         && matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -5992,9 +7856,55 @@ impl ExecutableBody {
                         ) => validate_toolbox_object_query(
                             host,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
+                        crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::ChangeOwnership { new_owner },
+                        ) => {
+                            let f1 = validate_toolbox_object_query(
+                                &spec.source,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let f2 = validate_toolbox_player_selector(
+                                new_owner,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            match (f1, f2) {
+                                (Some(a), Some(b)) if a != b => {
+                                    return Err(DefinitionError::OperandFamily);
+                                }
+                                (Some(a), _) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            }
+                        }
+                        crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::ExchangeOwnership { other },
+                        ) => {
+                            let f1 = validate_toolbox_object_query(
+                                &spec.source,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let f2 = validate_toolbox_object_query(
+                                other,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            match (f1, f2) {
+                                (Some(a), Some(b)) if a != b => {
+                                    return Err(DefinitionError::OperandFamily);
+                                }
+                                (Some(a), _) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            }
+                        }
                         crate::toolbox::ObjectMutation::Control(
                             crate::toolbox::ControlOp::Exchange { other },
                         ) => {
@@ -6003,7 +7913,7 @@ impl ExecutableBody {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -6032,7 +7942,7 @@ impl ExecutableBody {
                                     None => validate_toolbox_object_query(
                                         query,
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 };
@@ -6045,13 +7955,13 @@ impl ExecutableBody {
                         ) => validate_toolbox_player_selector(
                             player,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         crate::toolbox::ObjectMutation::Counters(
                             crate::toolbox::CounterOp::Add { amount, .. }
                             | crate::toolbox::CounterOp::Remove { amount, .. },
-                        ) => amount.required_operand_family(self.target)?,
+                        ) => amount.required_operand_family(&self.target)?,
                         crate::toolbox::ObjectMutation::StateMarker(
                             crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { amount },
                         ) => {
@@ -6059,11 +7969,11 @@ impl ExecutableBody {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::ObjectMutation::Earthbend { amount } => {
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::Enlist,
@@ -6074,30 +7984,43 @@ impl ExecutableBody {
                             None
                         }
                         crate::toolbox::ObjectMutation::Counters(
-                            crate::toolbox::CounterOp::Distribute { kind, total },
+                            crate::toolbox::CounterOp::Distribute { kind, total, .. },
                         ) => {
-                            if *total == 0 || kind.is_player_counter() {
+                            if kind.is_player_counter() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
-                                BodyTarget::Object {
-                                    zone: TargetZone::Battlefield,
-                                    ..
-                                } => Some(OperandFamily::Permanent),
-                                _ => return Err(DefinitionError::OperandFamily),
+                            if let ValueExpr::Literal(n) = total
+                                && !n.is_positive()
+                            {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                                match &self.target {
+                                    BodyTarget::Object {
+                                        zone: TargetZone::Battlefield,
+                                        ..
+                                    } => Some(OperandFamily::Permanent),
+                                    _ => return Err(DefinitionError::OperandFamily),
+                                }
+                            } else {
+                                None
                             }
                         }
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::ReselectAttackDefender,
                         ) => {
-                            if self.target
-                                != BodyTarget::filtered_permanent(
-                                    ObjectFilter::creature().attacking(),
-                                )
-                            {
-                                return Err(DefinitionError::InvalidInstruction);
+                            if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                                if self.target
+                                    != BodyTarget::filtered_permanent(
+                                        ObjectFilter::creature().attacking(),
+                                    )
+                                {
+                                    return Err(DefinitionError::InvalidInstruction);
+                                }
+                                Some(OperandFamily::Permanent)
+                            } else {
+                                None
                             }
-                            Some(OperandFamily::Permanent)
                         }
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::SoulbondPair { entrant_only },
@@ -6111,7 +8034,7 @@ impl ExecutableBody {
                                         ..
                                     },
                                     grouping: TriggerGrouping::EachOccurrence,
-                                } if *only == *entrant_only)
+                                 .. } if *only == *entrant_only)
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
@@ -6123,11 +8046,11 @@ impl ExecutableBody {
                             let f1 = validate_toolbox_object_query(
                                 to,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?;
                             let f2 = match amount {
-                                Some(expr) => expr.required_operand_family(self.target)?,
+                                Some(expr) => expr.required_operand_family(&self.target)?,
                                 None => None,
                             };
                             toolbox_merge_family(f1, f2)?
@@ -6137,7 +8060,7 @@ impl ExecutableBody {
                         ) => validate_toolbox_player_selector(
                             controller,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         crate::toolbox::ObjectMutation::TokenAttach(
@@ -6148,7 +8071,7 @@ impl ExecutableBody {
                                 BodyContext::TriggerBound {
                                     condition,
                                     grouping: TriggerGrouping::EachOccurrence
-                                } if *condition == TriggerSpec::self_enters()
+                                , .. } if *condition == TriggerSpec::self_enters()
                             ) || self.target != BodyTarget::None
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -6167,10 +8090,11 @@ impl ExecutableBody {
                             facts.remembered_permanent = true;
                             Some(
                                 if matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Player { .. }
                                         | BodyTarget::AnyTarget(
                                             AnyTargetKind::Any
+                                                | AnyTargetKind::AnyOther
                                                 | AnyTargetKind::CreatureOrPlayer
                                                 | AnyTargetKind::PlayerOrPlaneswalker
                                                 | AnyTargetKind::OpponentOrPlaneswalker,
@@ -6206,22 +8130,29 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
                                     } => Some(OperandFamily::Permanent),
                                     _ => return Err(DefinitionError::OperandFamily),
                                 },
-                                Some(MoveSubjectRef::RevealedCard) | None => {
+                                Some(MoveSubjectRef::RevealedCard) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
                                 Some(
                                     MoveSubjectRef::CreatedTokens
                                     | MoveSubjectRef::LastMoved
                                     | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                    | MoveSubjectRef::RememberedSecond
+                                    | MoveSubjectRef::Bound(_),
                                 ) => None,
+                                None => validate_toolbox_object_query(
+                                    &spec.source,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
                             }
                         }
                         crate::toolbox::ObjectMutation::TokenAttach(
@@ -6234,9 +8165,11 @@ impl ExecutableBody {
                                 vocabulary,
                             )?;
                             let mut fam = match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
-                                        zone: TargetZone::Battlefield,
+                                        zone:
+                                            TargetZone::Battlefield
+                                            | TargetZone::BattlefieldOrAnyGraveyard,
                                         ..
                                     } => Some(OperandFamily::Permanent),
                                     BodyTarget::Object {
@@ -6247,7 +8180,11 @@ impl ExecutableBody {
                                         ..
                                     } => Some(OperandFamily::GraveyardCard),
                                     BodyTarget::Object {
-                                        zone: TargetZone::Exile { .. },
+                                        zone:
+                                            TargetZone::Exile { .. }
+                                            | TargetZone::Ante
+                                            | TargetZone::Stack
+                                            | TargetZone::Hand { .. },
                                         ..
                                     } => Some(OperandFamily::ExiledCard),
                                     _ => return Err(DefinitionError::OperandFamily),
@@ -6271,12 +8208,13 @@ impl ExecutableBody {
                                     | MoveSubjectRef::CreatedTokens
                                     | MoveSubjectRef::LastMoved
                                     | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                    | MoveSubjectRef::RememberedSecond
+                                    | MoveSubjectRef::Bound(_),
                                 ) => None,
                                 None => validate_toolbox_object_query(
                                     &spec.source,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             };
@@ -6285,7 +8223,7 @@ impl ExecutableBody {
                                     fam,
                                     p.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 )?;
@@ -6299,12 +8237,28 @@ impl ExecutableBody {
                                     fam,
                                     p.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 )?;
                             }
-                            merge_family(fam, copy.count.required_operand_family(self.target)?)?
+                            merge_family(fam, copy.count.required_operand_family(&self.target)?)?
+                        }
+                        crate::toolbox::ObjectMutation::TokenAttach(
+                            crate::toolbox::TokenAttachOp::CreateAuraAttachedToPlayer {
+                                player,
+                                definition,
+                            },
+                        ) => {
+                            definition
+                                .validate(vocabulary)
+                                .map_err(|_| DefinitionError::InvalidInstruction)?;
+                            validate_toolbox_player_selector(
+                                player,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?
                         }
                         crate::toolbox::ObjectMutation::TokenAttach(
                             crate::toolbox::TokenAttachOp::CreateAuraAttached {
@@ -6314,8 +8268,9 @@ impl ExecutableBody {
                             definition
                                 .validate(vocabulary)
                                 .map_err(|_| DefinitionError::InvalidInstruction)?;
-                            match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                            match (&spec.source, spec.source.to_move_subject()) {
+                                (crate::toolbox::ObjectQuery::Bound(_), _) => None,
+                                (_, Some(MoveSubjectRef::TargetObject)) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6325,28 +8280,36 @@ impl ExecutableBody {
                                     }
                                     _ => return Err(DefinitionError::OperandFamily),
                                 },
-                                Some(
-                                    MoveSubjectRef::AbilitySource | MoveSubjectRef::AttachedHost,
+                                (
+                                    _,
+                                    Some(
+                                        MoveSubjectRef::AbilitySource
+                                        | MoveSubjectRef::AttachedHost,
+                                    ),
                                 ) => {
                                     if !context.has_source() {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::TriggeringObject) => {
+                                (_, Some(MoveSubjectRef::TriggeringObject)) => {
                                     if !matches!(context, BodyContext::TriggerBound { .. }) {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::RevealedCard) | None => {
+                                (_, Some(MoveSubjectRef::RevealedCard) | None) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                Some(
-                                    MoveSubjectRef::CreatedTokens
-                                    | MoveSubjectRef::LastMoved
-                                    | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                (
+                                    _,
+                                    Some(
+                                        MoveSubjectRef::CreatedTokens
+                                        | MoveSubjectRef::LastMoved
+                                        | MoveSubjectRef::RememberedFirst
+                                        | MoveSubjectRef::RememberedSecond
+                                        | MoveSubjectRef::Bound(_),
+                                    ),
                                 ) => None,
                             }
                         }
@@ -6365,6 +8328,7 @@ impl ExecutableBody {
                                             ..
                                         },
                                         grouping: TriggerGrouping::EachOccurrence,
+                                        ..
                                     }
                                 )
                                 || self.instructions
@@ -6388,7 +8352,7 @@ impl ExecutableBody {
                             {
                                 return Err(DefinitionError::TokenDefinition);
                             }
-                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == keyword.condition())
+                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == keyword.condition())
                                 || !keyword.valid()
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -6404,7 +8368,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ObjectMutation::Myriad => {
                             if self.target == BodyTarget::None
-                                && matches!(context, BodyContext::TriggerBound { condition: TriggerSpec { event: TriggerEvent::Attacks { subject, mode: AttackTriggerMode::Individual { capture_defender: true } }, .. }, grouping: TriggerGrouping::EachOccurrence } if *subject == ObjectFilter::self_object())
+                                && matches!(context, BodyContext::TriggerBound { condition: TriggerSpec { event: TriggerEvent::Attacks { subject, mode: AttackTriggerMode::Individual { capture_defender: true } }, .. }, grouping: TriggerGrouping::EachOccurrence , .. } if *subject == ObjectFilter::self_object())
                             {
                                 None
                             } else {
@@ -6412,7 +8376,7 @@ impl ExecutableBody {
                             }
                         }
                         crate::toolbox::ObjectMutation::ResolveTransfer(keyword) => {
-                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == keyword.condition())
+                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == keyword.condition())
                                 || self.target != keyword.target()
                                 || self.instructions.as_slice()
                                     != keyword.ability(TriggeredAbilityId(0)).body.instructions
@@ -6426,7 +8390,7 @@ impl ExecutableBody {
                             }
                         }
                         crate::toolbox::ObjectMutation::ResolveGrowth(keyword) => {
-                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == keyword.condition())
+                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == keyword.condition())
                                 || self.target != keyword.target()
                                 || self.instructions.len() != 1
                                 || matches!(keyword, GrowthKeyword::Backup { amount, .. } if amount < &0.into())
@@ -6436,7 +8400,7 @@ impl ExecutableBody {
                             (self.target != BodyTarget::None).then_some(OperandFamily::Permanent)
                         }
                         crate::toolbox::ObjectMutation::ResolveCounterKeyword(keyword) => {
-                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == TriggerSpec::counter_keyword(*keyword))
+                            if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == TriggerSpec::counter_keyword(*keyword))
                                 || self.instructions.len() != 1
                                 || self.target != BodyTarget::None
                             {
@@ -6454,6 +8418,7 @@ impl ExecutableBody {
                                         grouping: TriggerGrouping::EachOccurrence,
                                         ..
                                     } | BodyContext::Activated { .. }
+                                        | BodyContext::DiscardedCardCost
                                 )
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -6475,6 +8440,7 @@ impl ExecutableBody {
                                             ..
                                         },
                                         grouping: TriggerGrouping::EachOccurrence,
+                                        ..
                                     }
                                 )
                             {
@@ -6490,6 +8456,7 @@ impl ExecutableBody {
                                     | BodyContext::SacrificedPermanent
                                     | BodyContext::RevealedCreature
                                     | BodyContext::ExiledCreatureCost
+                                    | BodyContext::DiscardedCardCost
                                     | BodyContext::SacrificedCreature
                             ) || self.target != BodyTarget::None
                                 || self.instructions.len() != 1
@@ -6514,6 +8481,29 @@ impl ExecutableBody {
                             }
                             None
                         }
+                        crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::ExileHauntingTarget,
+                        ) => {
+                            if !matches!(
+                                self.target,
+                                BodyTarget::Object {
+                                    zone: TargetZone::Battlefield,
+                                    ..
+                                }
+                            ) || !matches!(context, BodyContext::TriggerBound { .. })
+                            {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            None
+                        }
+                        crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::AuraSwap,
+                        ) => {
+                            if self.target != BodyTarget::None {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            None
+                        }
                         _ => None,
                     };
                     toolbox_merge_family(family, op_fam)?
@@ -6524,7 +8514,7 @@ impl ExecutableBody {
                         Some(q) => validate_toolbox_object_query(
                             q,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         None => None,
@@ -6535,14 +8525,14 @@ impl ExecutableBody {
                             toughness,
                             ..
                         } => toolbox_merge_family(
-                            power.required_operand_family(self.target)?,
-                            toughness.required_operand_family(self.target)?,
+                            power.required_operand_family(&self.target)?,
+                            toughness.required_operand_family(&self.target)?,
                         )?,
                         crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                             validate_toolbox_player_selector(
                                 player,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -6551,15 +8541,16 @@ impl ExecutableBody {
                                 validate_toolbox_player_selector(
                                     player,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
-                                count.required_operand_family(self.target)?,
+                                count.required_operand_family(&self.target)?,
                             )?
                         }
                         crate::toolbox::ContinuousPayload::TemporaryRule(rule) => self
                             .validate_temporary_rule(
                                 rule,
+                                spec.selector.is_some(),
                                 context,
                                 &defined_slots,
                                 &facts,
@@ -6572,7 +8563,7 @@ impl ExecutableBody {
                             if !factor.is_positive() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -6581,27 +8572,14 @@ impl ExecutableBody {
                             }
                         }
                         crate::toolbox::ContinuousPayload::BlockDeclarations(_) => {
-                            if self.target != BodyTarget::None
-                                || !matches!(context, BodyContext::TriggerBound {
-                                    condition: TriggerSpec {
-                                        event: TriggerEvent::Attacks {
-                                            subject,
-                                            mode: AttackTriggerMode::Individual { capture_defender: false }
-                                                | AttackTriggerMode::WithAtLeastOthers(_)
-                                        },
-                                        intervening_if: None,
-                                        ..
-                                    },
-                                    ..
-                                } if *subject == ObjectFilter::self_object())
-                            {
+                            if self.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
                         }
                         crate::toolbox::ContinuousPayload::ChosenColorProtection { recipients } => {
                             match recipients {
-                                ProtectionRecipients::TargetPermanent => match self.target {
+                                ProtectionRecipients::TargetPermanent => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6622,7 +8600,31 @@ impl ExecutableBody {
                                         fam = merge_family(fam, Some(OperandFamily::Player))?;
                                     }
                                     if filter.uses_target_permanent() {
-                                        fam = merge_family(fam, Some(OperandFamily::Permanent))?;
+                                        let multi_first_ctrl = matches!(
+                                            &self.target,
+                                            BodyTarget::MultiTarget(spec)
+                                                if spec.slots.first().is_some_and(|s| matches!(
+                                                    s.kind,
+                                                    SingleTargetKind::Player { .. }
+                                                        | SingleTargetKind::PermanentOrPlayer { .. }
+                                                        | SingleTargetKind::Object {
+                                                            zone: TargetZone::Battlefield,
+                                                            ..
+                                                        }
+                                                ))
+                                        ) && filter
+                                            .uses_first_target_controller();
+                                        if !multi_first_ctrl {
+                                            let target_fam =
+                                                if matches!(&self.target, BodyTarget::AnyTarget(_))
+                                                    && filter.uses_first_target_controller()
+                                                {
+                                                    OperandFamily::DamageRecipient
+                                                } else {
+                                                    OperandFamily::Permanent
+                                                };
+                                            fam = merge_family(fam, Some(target_fam))?;
+                                        }
                                     }
                                     fam
                                 }
@@ -6630,7 +8632,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ContinuousPayload::ModifyAnyNumber { parts } => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -6694,7 +8696,7 @@ impl ExecutableBody {
                                         )?;
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            expr.required_operand_family(self.target)?,
+                                            expr.required_operand_family(&self.target)?,
                                         )?;
                                     }
                                     crate::characteristics::ResolvedPartSpec::SetPTExpr {
@@ -6707,11 +8709,11 @@ impl ExecutableBody {
                                     } => {
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            power.required_operand_family(self.target)?,
+                                            power.required_operand_family(&self.target)?,
                                         )?;
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            toughness.required_operand_family(self.target)?,
+                                            toughness.required_operand_family(&self.target)?,
                                         )?;
                                     }
                                     _ => {}
@@ -6753,7 +8755,23 @@ impl ExecutableBody {
                                         | crate::toolbox::ObjectQuery::TargetsWithPairedPartner
                                 )
                             ) {
-                                Some(OperandFamily::Permanent)
+                                let has_control_part = parts.0.iter().any(|part| {
+                                    matches!(
+                                        part,
+                                        crate::characteristics::ResolvedPartSpec::Control(_)
+                                    )
+                                });
+                                match &self.target {
+                                    BodyTarget::Spell { .. } if !has_control_part => family,
+                                    BodyTarget::StackEntry(_)
+                                    | BodyTarget::AnyTarget(_)
+                                    | BodyTarget::Object {
+                                        zone:
+                                            TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                                        ..
+                                    } => family,
+                                    _ => Some(OperandFamily::Permanent),
+                                }
                             } else {
                                 None
                             };
@@ -6763,7 +8781,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 player,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -6801,12 +8819,47 @@ impl ExecutableBody {
                                 crate::emblem::EmblemDefinition::Authored {
                                     label,
                                     continuous,
+                                    static_conditions,
                                     triggered,
+                                    activated,
+                                    mana,
                                 } => {
+                                    for (id, cond) in static_conditions {
+                                        if !continuous.iter().any(|ab| ab.id() == *id)
+                                            || cond.uses_source()
+                                        {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                        cond.validate_vocabulary(vocabulary)
+                                            .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                    }
                                     if label.trim().is_empty()
-                                        || (continuous.is_empty() && triggered.is_empty())
+                                        || (continuous.is_empty()
+                                            && triggered.is_empty()
+                                            && activated.is_empty()
+                                            && mana.is_empty())
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    let mut mana_ids = BTreeSet::new();
+                                    for ab in mana {
+                                        if !mana_ids.insert(ab.id) {
+                                            return Err(DefinitionError::DuplicateAbility);
+                                        }
+                                        if !ab.output.valid(vocabulary) {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                    }
+                                    for act in activated {
+                                        if !act.ability.mana_cost.valid() {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                        act.ability
+                                            .body
+                                            .validate_in(vocabulary, BodyContext::ACTIVATED)?;
+                                        for ec in &act.extra_costs {
+                                            ec.validate(vocabulary)?;
+                                        }
                                     }
                                     let mut static_ids = BTreeSet::new();
                                     for ability in continuous {
@@ -6829,7 +8882,9 @@ impl ExecutableBody {
                                             } => {
                                                 !selector.attached_to_source
                                                     && !selector.exclude_source
-                                                    && !selector.matches_source_entry_type
+                                                    && (!selector.matches_source_entry_type
+                                                        || defined_slots
+                                                            .contains(&CreatureTypeSlot::new(0)))
                                                     && !selector.source_has_imprinted_creature
                                                     && selector.station_at.is_none()
                                                     && !matches!(
@@ -6838,6 +8893,9 @@ impl ExecutableBody {
                                                             | ControllerSelector::SourcePair
                                                             | ControllerSelector::SelfAtMaxSpeed
                                                             | ControllerSelector::EnchantedPlayer
+                                                            | ControllerSelector::ChosenPlayer
+                                                            | ControllerSelector::ChallengeDeck
+                                                            | ControllerSelector::ChallengeHeroes
                                                     )
                                                     && !matches!(
                                                         selector.name,
@@ -6854,6 +8912,7 @@ impl ExecutableBody {
                                                             StaticPart::InheritExiledCreatureAbilities
                                                                 | StaticPart::InheritCounteredCreatureAbilities
                                                                 | StaticPart::InheritZoneAbilities { .. }
+                                                                | StaticPart::GrantStickerAbilities(_)
                                                                 | StaticPart::GrantLoyalty { .. }
                                                         )
                                                     })
@@ -6871,7 +8930,16 @@ impl ExecutableBody {
                                                 )
                                             }
                                             StaticContinuousAbility::CharacteristicDefining { .. }
-                                            | StaticContinuousAbility::CommandZoneActive { .. } => {
+                                            | StaticContinuousAbility::CommandZoneActive { .. }
+                                            | StaticContinuousAbility::PregameRule { .. }
+                                            | StaticContinuousAbility::SupplementalRule { .. }
+                                            | StaticContinuousAbility::Companion { .. }
+                                            | StaticContinuousAbility::CommanderDeckRule { .. }
+                                            | StaticContinuousAbility::DeckMaxCopies { .. }
+                                            | StaticContinuousAbility::AlternativePowerCost { .. }
+                                            | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+                                            | StaticContinuousAbility::DynamicCardCopy { .. }
+                                            | StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
                                                 false
                                             }
                                             _ => true,
@@ -6931,7 +8999,7 @@ impl ExecutableBody {
                                             | EffectSubject::MatchingOtherThanTarget(_)
                                             | EffectSubject::TargetAndSharingColorMatching(_)
                                                 if !matches!(
-                                                    self.target,
+                                                    &self.target,
                                                     BodyTarget::Object {
                                                         zone: TargetZone::Battlefield,
                                                         ..
@@ -6945,7 +9013,7 @@ impl ExecutableBody {
                                     }
                                     crate::toolbox::ObjectQuery::Targets
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -6976,15 +9044,18 @@ impl ExecutableBody {
                                     if donor_moved {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match self.target {
+                                    match &self.target {
                                         BodyTarget::Object {
                                             zone:
                                                 TargetZone::Battlefield
                                                 | TargetZone::OwnGraveyard
                                                 | TargetZone::AnyGraveyard { .. }
-                                                | TargetZone::Exile { .. },
+                                                | TargetZone::Exile { .. }
+                                                | TargetZone::Ante
+                                                | TargetZone::Stack
+                                                | TargetZone::Hand { .. },
                                             ..
-                                        } => Some(toolbox_object_target_family(self.target)?),
+                                        } => Some(toolbox_object_target_family(&self.target)?),
                                         _ => return Err(DefinitionError::OperandFamily),
                                     }
                                 }
@@ -6992,7 +9063,7 @@ impl ExecutableBody {
                                 None => validate_toolbox_object_query(
                                     donor,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             }
@@ -7006,7 +9077,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 p,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?,
                         )?;
@@ -7026,7 +9097,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_player_selector(
                         &spec.chooser,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     match &spec.domain {
@@ -7035,6 +9106,7 @@ impl ExecutableBody {
                             min,
                             max,
                             max_total_power,
+                            min_total_power,
                             ..
                         } => {
                             min.validate_amount(&defined_slots, context, &facts, vocabulary)?;
@@ -7047,27 +9119,41 @@ impl ExecutableBody {
                                     vocabulary,
                                 )?;
                             }
+                            if let Some(limit) = min_total_power {
+                                limit.validate_amount(
+                                    &defined_slots,
+                                    context,
+                                    &facts,
+                                    vocabulary,
+                                )?;
+                            }
                             family = toolbox_merge_family(
                                 family,
                                 validate_toolbox_object_query(
                                     query,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                max.required_operand_family(self.target)?,
+                                max.required_operand_family(&self.target)?,
                             )?;
                             if let Some(limit) = max_total_power {
                                 family = toolbox_merge_family(
                                     family,
-                                    limit.required_operand_family(self.target)?,
+                                    limit.required_operand_family(&self.target)?,
+                                )?;
+                            }
+                            if let Some(limit) = min_total_power {
+                                family = toolbox_merge_family(
+                                    family,
+                                    limit.required_operand_family(&self.target)?,
                                 )?;
                             }
                         }
@@ -7078,7 +9164,7 @@ impl ExecutableBody {
                                 validate_toolbox_player_selector(
                                     selector,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
@@ -7088,17 +9174,17 @@ impl ExecutableBody {
                             max.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             if let (ValueExpr::Literal(lo), ValueExpr::Literal(hi)) =
                                 (min.as_ref(), max.as_ref())
-                                && (lo > hi || hi.minus(lo) > 100.into())
+                                && lo > hi
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             family = toolbox_merge_family(
                                 family,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                max.required_operand_family(self.target)?,
+                                max.required_operand_family(&self.target)?,
                             )?;
                         }
                         crate::toolbox::PromptDomain::Partition { query, .. } => {
@@ -7107,19 +9193,45 @@ impl ExecutableBody {
                                 validate_toolbox_object_query(
                                     query,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
                         }
-                        crate::toolbox::PromptDomain::ManaPayment {
-                            fixed,
-                            extra_generic,
+                        crate::toolbox::PromptDomain::SnowManaPayment {
+                            amount,
                             paid_destination,
                             declined_destination,
                         } => {
+                            amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            Self::validate_destination(index, *paid_destination, length)?;
+                            Self::validate_destination(index, *declined_destination, length)?;
+                        }
+                        crate::toolbox::PromptDomain::ManaPayment {
+                            fixed,
+                            extra_generic,
+                            snow_required,
+                            paid_destination,
+                            declined_destination,
+                            from_object,
+                            scaled_mana,
+                        } => {
                             if !fixed.valid() {
                                 return Err(DefinitionError::InvalidResolutionPaymentCost);
+                            }
+                            if let Some(snow) = snow_required {
+                                snow.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            }
+                            if let Some((unit, count)) = scaled_mana {
+                                if !unit.valid() {
+                                    return Err(DefinitionError::InvalidResolutionPaymentCost);
+                                }
+                                count.validate_amount(
+                                    &defined_slots,
+                                    context,
+                                    &facts,
+                                    vocabulary,
+                                )?;
                             }
                             let is_chosen_x_payment = **extra_generic == ValueExpr::chosen_x()
                                 || matches!(
@@ -7127,7 +9239,12 @@ impl ExecutableBody {
                                     ValueExpr::Scale { expr, factor }
                                         if **expr == ValueExpr::chosen_x() && factor.is_positive()
                                 );
-                            if !is_chosen_x_payment {
+                            let is_object_cost_reduction = from_object.is_some()
+                                && matches!(
+                                    extra_generic.as_ref(),
+                                    ValueExpr::Literal(delta) if *delta < RulesInteger::from(0)
+                                );
+                            if !is_chosen_x_payment && !is_object_cost_reduction {
                                 extra_generic.validate_amount(
                                     &defined_slots,
                                     context,
@@ -7138,11 +9255,56 @@ impl ExecutableBody {
                             Self::validate_destination(index, *paid_destination, length)?;
                             Self::validate_destination(index, *declined_destination, length)?;
                         }
+                        crate::toolbox::PromptDomain::CounterKindOn { query } => {
+                            family = toolbox_merge_family(
+                                family,
+                                validate_toolbox_object_query(
+                                    query,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
+                            )?;
+                        }
+                        crate::toolbox::PromptDomain::AttackedDefenders {
+                            attacker_controller,
+                        } => {
+                            family = toolbox_merge_family(
+                                family,
+                                validate_toolbox_player_selector(
+                                    attacker_controller,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
+                            )?;
+                        }
+                        crate::toolbox::PromptDomain::YesNo {
+                            against: Some(selector),
+                            ..
+                        } => {
+                            family = toolbox_merge_family(
+                                family,
+                                validate_toolbox_player_selector(
+                                    selector,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
+                            )?;
+                        }
                         crate::toolbox::PromptDomain::Options { .. }
                         | crate::toolbox::PromptDomain::Color { .. }
                         | crate::toolbox::PromptDomain::CardType { .. }
                         | crate::toolbox::PromptDomain::Subtype { .. }
-                        | crate::toolbox::PromptDomain::CardName { .. } => {}
+                        | crate::toolbox::PromptDomain::CardName { .. }
+                        | crate::toolbox::PromptDomain::Artist
+                        | crate::toolbox::PromptDomain::ArtistExcluding(_)
+                        | crate::toolbox::PromptDomain::Letter { .. }
+                        | crate::toolbox::PromptDomain::PrintedCounterKind
+                        | crate::toolbox::PromptDomain::YesNo { against: None, .. }
+                        | crate::toolbox::PromptDomain::Text { .. }
+                        | crate::toolbox::PromptDomain::RandomOption { .. } => {}
                     }
                     for branch in &spec.option_branches {
                         if branch.target != BodyTarget::None {
@@ -7160,15 +9322,17 @@ impl ExecutableBody {
                                 )?;
                             } else {
                                 let mut inherited = branch.clone();
-                                inherited.target = self.target;
+                                inherited.target = self.target.clone();
                                 inherited.validate_in_with_facts(
                                     vocabulary,
                                     context,
                                     facts.clone(),
                                 )?;
                                 family =
-                                    merge_family(family, inherited_target_family(self.target))?;
+                                    merge_family(family, inherited_target_family(&self.target))?;
                             }
+                        } else if self.target != BodyTarget::None && branch.references_target() {
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
                     }
                     family
@@ -7256,7 +9420,7 @@ impl ExecutableBody {
                                 }
                             )
                         }) && !matches!(
-                            self.target,
+                            &self.target,
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield
                                     | TargetZone::OwnGraveyard
@@ -7273,8 +9437,8 @@ impl ExecutableBody {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                         Self::validate_destination(index, *destination, length)?;
-                        let left_fam = cond.left.required_operand_family(self.target)?;
-                        let right_fam = cond.right.required_operand_family(self.target)?;
+                        let left_fam = cond.left.required_operand_family(&self.target)?;
+                        let right_fam = cond.right.required_operand_family(&self.target)?;
                         merge_family(left_fam, right_fam)?
                     } else {
                         Self::validate_destination(index, *destination, length)?;
@@ -7289,7 +9453,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_object_query(
                         query,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     if inner
@@ -7300,10 +9464,12 @@ impl ExecutableBody {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
-                            inherited.target = self.target;
+                            inherited.target = self.target.clone();
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
-                            family = merge_family(family, inherited_target_family(self.target))?;
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
+                    } else if self.target != BodyTarget::None && inner.references_target() {
+                        family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
                 }
@@ -7316,7 +9482,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_player_selector(
                         selector,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     for sub in &inner.instructions {
@@ -7346,6 +9512,13 @@ impl ExecutableBody {
                             ) {
                                 facts.definitely_sacrificed = true;
                                 facts.maybe_sacrificed = true;
+                                if matches!(
+                                    spec.selection,
+                                    crate::toolbox::ZoneSelection::Prompt { .. }
+                                ) {
+                                    facts.defined_resolution_x = true;
+                                    facts.maybe_defined_resolution_x = true;
+                                }
                             }
                             if matches!(
                                 spec.destination,
@@ -7378,10 +9551,12 @@ impl ExecutableBody {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
-                            inherited.target = self.target;
+                            inherited.target = self.target.clone();
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
-                            family = merge_family(family, inherited_target_family(self.target))?;
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
+                    } else if self.target != BodyTarget::None && inner.references_target() {
+                        family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
                 }
@@ -7391,7 +9566,7 @@ impl ExecutableBody {
                     validate_toolbox_object_query(
                         query,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?
                 }
@@ -7413,6 +9588,9 @@ impl ExecutableBody {
                         crate::toolbox::StateTrackOp::SetSeat(p) => {
                             p.validate_vocabulary(vocabulary)?;
                         }
+                        crate::toolbox::StateTrackOp::SetObjects(q) => {
+                            q.validate_vocabulary(vocabulary)?;
+                        }
                         _ => {}
                     }
                     None
@@ -7421,18 +9599,76 @@ impl ExecutableBody {
                     if let Some(p) = &spec.owner {
                         p.validate_vocabulary(vocabulary)?;
                     }
-                    None
+                    let mut family: Option<OperandFamily> = None;
+                    match &spec.op {
+                        crate::toolbox::SideDeckOpKind::AssembleContraption {
+                            count,
+                            assembler,
+                            ..
+                        } => {
+                            count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            if let Some(q) = assembler {
+                                q.validate_vocabulary(vocabulary)?;
+                                if q.uses_target() {
+                                    family = Some(OperandFamily::Permanent);
+                                }
+                            }
+                            if family.is_none() {
+                                family = count.required_operand_family(&self.target)?;
+                            }
+                        }
+                        crate::toolbox::SideDeckOpKind::ReassembleContraption {
+                            target,
+                            assembler,
+                            ..
+                        } => {
+                            target.validate_vocabulary(vocabulary)?;
+                            if target.uses_target() {
+                                family = Some(OperandFamily::Permanent);
+                            }
+                            if let Some(q) = assembler {
+                                q.validate_vocabulary(vocabulary)?;
+                                if q.uses_target() {
+                                    family = Some(OperandFamily::Permanent);
+                                }
+                            }
+                        }
+                        crate::toolbox::SideDeckOpKind::AdvanceCrankAndCrank {
+                            crank_targets: Some(q),
+                        } => {
+                            q.validate_vocabulary(vocabulary)?;
+                            if q.uses_target() {
+                                family = Some(OperandFamily::Permanent);
+                            }
+                        }
+                        crate::toolbox::SideDeckOpKind::AdvanceTop
+                        | crate::toolbox::SideDeckOpKind::CycleToBottom
+                        | crate::toolbox::SideDeckOpKind::RecycleDiscardToBottom
+                        | crate::toolbox::SideDeckOpKind::OpenToBattlefield
+                        | crate::toolbox::SideDeckOpKind::AdvanceCrankAndCrank {
+                            crank_targets: None,
+                        } => {}
+                    }
+                    if family.is_none()
+                        && spec
+                            .owner
+                            .as_ref()
+                            .is_some_and(crate::toolbox::PlayerSelector::uses_target)
+                    {
+                        family = Some(OperandFamily::Player);
+                    }
+                    family
                 }
                 Instruction::StackOp(spec) => {
                     use crate::toolbox::{CounterDestination, StackOpKind, StackTargetSelector};
                     spec.validate_vocabulary(vocabulary)?;
                     if let StackOpKind::Copy { count, .. }
-                    | StackOpKind::Discover { value: count } = &spec.op
+                    | StackOpKind::Discover { value: count, .. } = &spec.op
                     {
                         count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                     }
                     let count_family = if let StackOpKind::Copy { count, .. } = &spec.op {
-                        count.required_operand_family(self.target)?
+                        count.required_operand_family(&self.target)?
                     } else {
                         None
                     };
@@ -7443,7 +9679,7 @@ impl ExecutableBody {
                         ) => {
                             if !matches!(destination, CounterDestination::Graveyard)
                                 && !matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Spell {
                                         include_abilities: false,
                                         ..
@@ -7454,7 +9690,7 @@ impl ExecutableBody {
                             }
                             Some(
                                 if matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Spell {
                                         include_abilities: true,
                                         ..
@@ -7466,17 +9702,19 @@ impl ExecutableBody {
                                 },
                             )
                         }
-                        (StackTargetSelector::Targeted, StackOpKind::GainControl) => {
+                        (StackTargetSelector::Targeted, StackOpKind::GainControl)
+                        | (StackTargetSelector::Targeted, StackOpKind::RetargetAtRandom { .. }) => {
                             Some(OperandFamily::Spell)
                         }
                         (
                             StackTargetSelector::Targeted,
                             StackOpKind::Retarget {
                                 single_target_only: false,
+                                ..
                             },
                         ) => Some(
                             if matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7491,8 +9729,9 @@ impl ExecutableBody {
                             StackTargetSelector::Targeted,
                             StackOpKind::Retarget {
                                 single_target_only: true,
+                                ..
                             },
-                        ) => match self.target {
+                        ) => match &self.target {
                             BodyTarget::Spell {
                                 include_abilities: false,
                                 ..
@@ -7511,10 +9750,11 @@ impl ExecutableBody {
                             },
                         ) => {
                             if matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::StackEntry(
                                     StackTargetKind::ControlledAbility { .. }
                                         | StackTargetKind::FilteredAbility { .. }
+                                        | StackTargetKind::LoyaltyAbility { .. }
                                 )
                             ) {
                                 Some(OperandFamily::StackEntry)
@@ -7529,10 +9769,23 @@ impl ExecutableBody {
                                 ..
                             },
                         ) => Some(OperandFamily::Spell),
+                        (StackTargetSelector::Targeted, StackOpKind::DelayExileSpell { .. }) => {
+                            match &self.target {
+                                BodyTarget::Spell {
+                                    include_abilities: false,
+                                    ..
+                                } => Some(OperandFamily::Spell),
+                                _ => return Err(DefinitionError::OperandFamily),
+                            }
+                        }
                         (StackTargetSelector::Targeted, _) => {
                             return Err(DefinitionError::InvalidInstruction);
                         }
-                        (StackTargetSelector::Matching { .. }, _) => None,
+                        (
+                            StackTargetSelector::Matching { .. } | StackTargetSelector::Bound(_),
+                            _,
+                        )
+                        | (StackTargetSelector::Source, StackOpKind::Retarget { .. }) => None,
                         (
                             StackTargetSelector::Triggering,
                             StackOpKind::Counter {
@@ -7548,6 +9801,7 @@ impl ExecutableBody {
                                             ..
                                         },
                                         grouping: TriggerGrouping::EachOccurrence,
+                                        ..
                                     }
                                 )
                             {
@@ -7562,11 +9816,35 @@ impl ExecutableBody {
                             None
                         }
                         (StackTargetSelector::Source, op) => match op {
-                            StackOpKind::Discover { .. } => None,
+                            StackOpKind::Discover { player, .. } => {
+                                validate_toolbox_player_selector(
+                                    player,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?
+                            }
+                            StackOpKind::ImmediateCast(imm) => {
+                                let q_fam = validate_toolbox_object_query(
+                                    &imm.query,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?;
+                                let c_fam = validate_toolbox_player_selector(
+                                    &imm.caster,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?;
+                                toolbox_merge_family(q_fam, c_fam)?
+                            }
                             StackOpKind::Encore => {
                                 if !matches!(
                                     context,
-                                    BodyContext::Unbound | BodyContext::Activated { .. }
+                                    BodyContext::Unbound
+                                        | BodyContext::Activated { .. }
+                                        | BodyContext::DiscardedCardCost
                                 ) || self.target != BodyTarget::None
                                     || self.instructions.len() != 1
                                 {
@@ -7587,7 +9865,7 @@ impl ExecutableBody {
                                                 ..
                                             },
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        }
+                                         .. }
                                     )
                                     || self.instructions
                                         != [
@@ -7609,7 +9887,7 @@ impl ExecutableBody {
                                     BodyContext::TriggerBound {
                                         condition,
                                         grouping: TriggerGrouping::EachOccurrence
-                                    } if condition.event == TriggerSpec::self_cast().event
+                                    , .. } if condition.event == TriggerSpec::self_cast().event
                                 ) || self.target != BodyTarget::None
                                     || self.instructions
                                         != [
@@ -7638,7 +9916,7 @@ impl ExecutableBody {
                                                 ..
                                             },
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        } if *filter == SpellFilter::instant_or_sorcery())
+                                         .. } if *filter == SpellFilter::instant_or_sorcery())
                                     }
                                     CastCopyKeyword::CopyObservedSpell => {
                                         matches!(context, BodyContext::TriggerBound {
@@ -7652,10 +9930,10 @@ impl ExecutableBody {
                                                 ..
                                             },
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        } if *filter == SpellFilter::instant_or_sorcery().from_own_library())
+                                         .. } if *filter == SpellFilter::instant_or_sorcery().from_own_library())
                                     }
                                     _ => {
-                                        matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence } if *condition == TriggerSpec::self_cast())
+                                        matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == TriggerSpec::self_cast())
                                     }
                                 };
                                 if !valid_source
@@ -7671,6 +9949,7 @@ impl ExecutableBody {
                             | StackOpKind::MadnessCast
                             | StackOpKind::MiracleCast(_)
                             | StackOpKind::ReboundCast(_)
+                            | StackOpKind::TickDelayedExiledSpell(_)
                             | StackOpKind::ChooseFoundSpell
                             | StackOpKind::CastFoundSpell(_) => {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -7678,7 +9957,7 @@ impl ExecutableBody {
                             _ => None,
                         },
                         (StackTargetSelector::CopyTarget(ct), _) => match ct {
-                            StackCopyTarget::TargetSpell => match self.target {
+                            StackCopyTarget::TargetSpell => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7692,7 +9971,7 @@ impl ExecutableBody {
                                 }
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetAbility => match self.target {
+                            StackCopyTarget::TargetAbility => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: true,
                                     ..
@@ -7700,7 +9979,7 @@ impl ExecutableBody {
                                 | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetSpellOrAbility => match self.target {
+                            StackCopyTarget::TargetSpellOrAbility => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7719,7 +9998,8 @@ impl ExecutableBody {
                                 }
                                 None
                             }
-                            StackCopyTarget::ResolvingSpell => None,
+                            StackCopyTarget::ResolvingSpell
+                            | StackCopyTarget::CastThisResolution => None,
                         },
                     };
                     merge_family(target_family, count_family)?
@@ -7748,7 +10028,15 @@ impl ExecutableBody {
                                         spec.domain,
                                         crate::toolbox::PromptDomain::ManaPayment { .. }
                                     )
-                            ));
+                            ))
+                        || matches!(
+                            effect,
+                            Instruction::PromptChoice(spec)
+                                if matches!(
+                                    spec.domain,
+                                    crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                                )
+                        );
                     if !allowed_head {
                         return Err(DefinitionError::UnsupportedOptionalEffect);
                     }
@@ -7767,7 +10055,7 @@ impl ExecutableBody {
                         }
                         None
                     } else {
-                        chooser.validate(context, self.target, facts.definitely_exiled_target)?
+                        chooser.validate(context, &self.target, facts.definitely_exiled_target)?
                     }
                 }
                 Instruction::CreateTokens { creations } => {
@@ -7785,13 +10073,13 @@ impl ExecutableBody {
                                 token_family,
                                 role.validate(
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
                         }
                         if let crate::token::TokenRecipients::Player(role) = creation.recipients
-                            && let Some(fam) = role.validate(context, self.target, false)?
+                            && let Some(fam) = role.validate(context, &self.target, false)?
                         {
                             token_family = Some(fam);
                         }
@@ -7800,7 +10088,7 @@ impl ExecutableBody {
                         {
                             ResolvingPlayer::CombatDamageSourceController.validate(
                                 context,
-                                self.target,
+                                &self.target,
                                 false,
                             )?;
                         }
@@ -7822,7 +10110,11 @@ impl ExecutableBody {
                             .map_err(|_| DefinitionError::TokenDefinition)?;
                         if let Some(size) = &creation.base_size {
                             let definition = creation.definition.program();
-                            if !definition.has_type(CardType::Creature) {
+                            if !definition.has_type(CardType::Creature)
+                                && !definition
+                                    .artifact_subtypes
+                                    .contains(&ArtifactSubtype::Vehicle)
+                            {
                                 return Err(DefinitionError::TokenDefinition);
                             }
                             match size {
@@ -7835,7 +10127,7 @@ impl ExecutableBody {
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        amount.required_operand_family(self.target)?,
+                                        amount.required_operand_family(&self.target)?,
                                     )?;
                                 }
                                 crate::token::TokenSize::AtCreationPair { power, toughness } => {
@@ -7853,11 +10145,11 @@ impl ExecutableBody {
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        power.required_operand_family(self.target)?,
+                                        power.required_operand_family(&self.target)?,
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        toughness.required_operand_family(self.target)?,
+                                        toughness.required_operand_family(&self.target)?,
                                     )?;
                                 }
                                 crate::token::TokenSize::AbilitySourceCounters(kind) => {
@@ -7878,7 +10170,7 @@ impl ExecutableBody {
                         )?;
                         token_family = merge_family(
                             token_family,
-                            creation.amount.required_operand_family(self.target)?,
+                            creation.amount.required_operand_family(&self.target)?,
                         )?;
                     }
                     token_family
@@ -7910,7 +10202,7 @@ impl ExecutableBody {
                             BodyContext::TriggerBound {
                                 condition,
                                 grouping: TriggerGrouping::EachOccurrence,
-                            } if *condition == TriggerSpec::self_enters()
+                             .. } if *condition == TriggerSpec::self_enters()
                         )
                     {
                         return Err(DefinitionError::InvalidInstruction);
@@ -7965,7 +10257,7 @@ impl ExecutableBody {
                                         }
                                         MoveSubjectRef::TargetObject => {
                                             if !matches!(
-                                                self.target,
+                                                &self.target,
                                                 BodyTarget::Object {
                                                     zone: TargetZone::Battlefield,
                                                     ..
@@ -7978,7 +10270,8 @@ impl ExecutableBody {
                                         | MoveSubjectRef::CreatedTokens
                                         | MoveSubjectRef::LastMoved
                                         | MoveSubjectRef::RememberedFirst
-                                        | MoveSubjectRef::RememberedSecond => {}
+                                        | MoveSubjectRef::RememberedSecond
+                                        | MoveSubjectRef::Bound(_) => {}
                                     }
                                     if let Some(obj_filter) = extra {
                                         if obj_filter.uses_outside_named_slots() {
@@ -8024,7 +10317,7 @@ impl ExecutableBody {
                     if let Some(host) = filter.curse_host() {
                         match host {
                             AuraSearchHost::TargetPlayer => ResolvingPlayer::TargetPlayer
-                                .validate(context, self.target, false)?,
+                                .validate(context, &self.target, false)?,
                             AuraSearchHost::EnchantedPlayerWithDifferentCurseNames => {
                                 if self.target != BodyTarget::None
                                     || !matches!(
@@ -8032,7 +10325,7 @@ impl ExecutableBody {
                                         BodyContext::TriggerBound {
                                             condition,
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        } if *condition == TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
+                                         .. } if *condition == TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
                                     )
                                 {
                                     return Err(DefinitionError::InvalidInstruction);
@@ -8060,11 +10353,11 @@ impl ExecutableBody {
                         if !(graveyard || hand || library) {
                             return Err(DefinitionError::InvalidInstruction);
                         }
-                        owner.validate(context, self.target, facts.definitely_exiled_target)?
+                        owner.validate(context, &self.target, facts.definitely_exiled_target)?
                     } else if filter.searcher == ResolvingPlayer::TargetPlayer {
                         filter.searcher.validate(
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?
                     } else if matches!(
@@ -8092,12 +10385,13 @@ impl ExecutableBody {
                     own_step_only,
                     step_owner,
                     skip_current_turn: _,
+                    expires_end_of_turn: _,
                     body,
                 } => {
                     let owner_family = if let Some(owner_player) = step_owner {
                         owner_player.validate(
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?
                     } else {
@@ -8109,7 +10403,7 @@ impl ExecutableBody {
                         TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant)
                     };
                     let mut delayed_spec = TriggerSpec::new(TriggerEvent::StepBegan {
-                        step: *step,
+                        step: step.representative_step(),
                         player,
                     });
                     if matches!(
@@ -8133,14 +10427,35 @@ impl ExecutableBody {
                     ) {
                         delayed_spec.zone = TriggerZone::Graveyard;
                     }
-                    body.validate_in(
-                        vocabulary,
-                        BodyContext::TriggerBound {
-                            condition: &delayed_spec,
-                            grouping: TriggerGrouping::EachOccurrence,
-                        },
-                    )?;
-                    owner_family
+                    let allow_x = facts.defined_resolution_x
+                        || facts.maybe_defined_resolution_x
+                        || !matches!(context, BodyContext::TriggerBound { .. });
+                    let delayed_ctx = BodyContext::TriggerBound {
+                        condition: &delayed_spec,
+                        grouping: TriggerGrouping::EachOccurrence,
+                        bound_player: false,
+                    };
+                    let mut delayed_family = owner_family;
+                    if body
+                        .validate_in_with_x(vocabulary, delayed_ctx, allow_x)
+                        .is_err()
+                    {
+                        if self.target == BodyTarget::None || body.target != BodyTarget::None {
+                            body.validate_in_with_x(vocabulary, delayed_ctx, allow_x)?;
+                        } else {
+                            let mut inherited = body.as_ref().clone();
+                            inherited.target = self.target.clone();
+                            inherited.validate_in_with_x(vocabulary, delayed_ctx, allow_x)?;
+                            delayed_family = merge_family(
+                                delayed_family,
+                                inherited_target_family(&self.target),
+                            )?;
+                        }
+                    } else if self.target != BodyTarget::None && body.references_target() {
+                        delayed_family =
+                            merge_family(delayed_family, inherited_target_family(&self.target))?;
+                    }
+                    delayed_family
                 }
                 Instruction::EmitReflexiveTrigger { body } => {
                     let inherited_facts = FlowFacts {
@@ -8186,6 +10501,7 @@ impl ExecutableBody {
                             BodyContext::TriggerBound {
                                 condition: &reflexive_spec,
                                 grouping: TriggerGrouping::EachOccurrence,
+                                bound_player: false,
                             },
                             inherited_facts,
                         )?;
@@ -8194,28 +10510,84 @@ impl ExecutableBody {
                 }
                 Instruction::ScheduleDelayedEventTrigger {
                     trigger,
+                    extra_triggers,
                     body,
                     bind_target,
+                    bind_player_target,
+                    bind_objects,
+                    bind_env_objects,
                     ..
                 } => {
-                    let temp = TriggeredAbility {
-                        id: TriggeredAbilityId(0),
-                        condition: trigger.as_ref().clone(),
-                        grouping: TriggerGrouping::EachOccurrence,
-                        body: body.as_ref().clone(),
-                    };
-                    temp.validate_body(vocabulary)?;
-                    if *bind_target {
-                        Some(toolbox_object_target_family(self.target)?)
+                    for spec in std::iter::once(trigger.as_ref()).chain(extra_triggers.iter()) {
+                        let temp = TriggeredAbility {
+                            id: TriggeredAbilityId(0),
+                            condition: spec.clone(),
+                            grouping: TriggerGrouping::EachOccurrence,
+                            body: body.as_ref().clone(),
+                        };
+                        temp.validate_body_with_x_and_bound_player(
+                            vocabulary,
+                            facts.defined_resolution_x
+                                || facts.maybe_defined_resolution_x
+                                || !matches!(context, BodyContext::TriggerBound { .. }),
+                            *bind_player_target,
+                        )?;
+                    }
+                    let obj_fam = if *bind_target {
+                        Some(toolbox_object_target_family(&self.target)?)
                     } else {
                         None
+                    };
+                    let bind_obj_fam = if let Some(query) = bind_objects.as_deref() {
+                        query.validate_vocabulary(vocabulary)?;
+                        validate_toolbox_object_query(
+                            query,
+                            context,
+                            &self.target,
+                            facts.definitely_exiled_target,
+                        )?
+                    } else {
+                        None
+                    };
+                    let mut obj_fam = merge_family(obj_fam, bind_obj_fam)?;
+                    for (_, query) in bind_env_objects {
+                        query.validate_vocabulary(vocabulary)?;
+                        let env_fam = validate_toolbox_object_query(
+                            query,
+                            context,
+                            &self.target,
+                            facts.definitely_exiled_target,
+                        )?;
+                        obj_fam = merge_family(obj_fam, env_fam)?;
                     }
+                    let player_fam = if *bind_player_target {
+                        validate_toolbox_player_selector(
+                            &crate::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::TargetPlayer,
+                            ),
+                            context,
+                            &self.target,
+                            facts.definitely_exiled_target,
+                        )?
+                    } else {
+                        None
+                    };
+                    merge_family(obj_fam, player_fam)?
                 }
-                Instruction::RepeatLoop { count, body } => {
+                Instruction::RepeatLoop(spec) => {
+                    let body = &spec.body;
                     if body.target != BodyTarget::None {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                    if let Some(count) = &spec.count {
+                        count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                    }
+                    if let Some(cond) = &spec.continue_if {
+                        cond.validate_vocabulary(vocabulary)?;
+                    }
+                    if let Some(chooser) = &spec.optional_repeat_by {
+                        chooser.validate_vocabulary(vocabulary)?;
+                    }
                     let loop_facts = FlowFacts {
                         definitely_exiled_target: facts.definitely_exiled_target,
                         maybe_exiled_target: facts.maybe_exiled_target,
@@ -8253,10 +10625,10 @@ impl ExecutableBody {
                     {
                         None
                     } else if self.target != BodyTarget::None {
-                        let mut inherited = body.as_ref().clone();
-                        inherited.target = self.target;
+                        let mut inherited = body.clone();
+                        inherited.target = self.target.clone();
                         inherited.validate_in_with_facts(vocabulary, context, loop_facts)?;
-                        match self.target {
+                        match &self.target {
                             BodyTarget::Player { .. } => Some(OperandFamily::Player),
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield,
@@ -8265,6 +10637,7 @@ impl ExecutableBody {
                             | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
                             BodyTarget::AnyTarget(
                                 AnyTargetKind::Any
+                                | AnyTargetKind::AnyOther
                                 | AnyTargetKind::CreatureOrPlayer
                                 | AnyTargetKind::PlayerOrPlaneswalker
                                 | AnyTargetKind::OpponentOrPlaneswalker,
@@ -8281,12 +10654,15 @@ impl ExecutableBody {
                     }
                 }
             };
+            if reachable && instruction.uses_mode_target() {
+                consuming = true;
+            }
             if let Some(family) = family {
                 consuming |= reachable;
                 let returned_permanent_followup = facts.returned_graveyard_target
                     && matches!(family, OperandFamily::Permanent)
                     && matches!(
-                        self.target,
+                        &self.target,
                         BodyTarget::Object {
                             zone: TargetZone::OwnGraveyard
                                 | TargetZone::AnyGraveyard { .. }
@@ -8294,20 +10670,90 @@ impl ExecutableBody {
                             ..
                         }
                     );
+                let continuous_has_control = matches!(
+                    instruction,
+                    Instruction::ApplyContinuous(spec)
+                        if matches!(
+                            &spec.payload,
+                            crate::toolbox::ContinuousPayload::ResolvedParts(parts)
+                                if parts.0.iter().any(|part| matches!(
+                                    part,
+                                    crate::characteristics::ResolvedPartSpec::Control(_)
+                                ))
+                        )
+                );
+                let continuous_special_family =
+                    matches!(instruction, Instruction::ApplyContinuous(_))
+                        && matches!(family, OperandFamily::Permanent)
+                        && (matches!(
+                            &self.target,
+                            BodyTarget::StackEntry(_)
+                                | BodyTarget::Object {
+                                    zone: TargetZone::OwnGraveyard
+                                        | TargetZone::AnyGraveyard { .. },
+                                    ..
+                                }
+                        ) || (matches!(self.target, BodyTarget::Spell { .. })
+                            && !continuous_has_control));
                 let any_target_permanent_followup = matches!(
-                    (self.target, family),
+                    (&self.target, family),
                     (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
-                ) && consuming;
+                ) && (consuming
+                    || matches!(
+                        instruction,
+                        Instruction::BranchCondition { .. } | Instruction::ApplyContinuous(_)
+                    ));
+                let multi_target_damage_recipient = matches!(
+                    (&self.target, family),
+                    (BodyTarget::MultiTarget(spec), OperandFamily::DamageRecipient)
+                        if spec.division_slot.is_some()
+                            || (!spec.slots.is_empty()
+                                && spec.slots.iter().all(|slot| matches!(
+                                    slot.kind,
+                                    SingleTargetKind::Player { .. }
+                                        | SingleTargetKind::PlayerFiltered(_)
+                                        | SingleTargetKind::AnyTarget(_)
+                                        | SingleTargetKind::Object {
+                                            zone: TargetZone::Battlefield,
+                                            ..
+                                        }
+                                )))
+                );
+                let multi_target_single_slot_player = matches!(
+                    (&self.target, family),
+                    (BodyTarget::MultiTarget(spec), OperandFamily::Player)
+                        if spec.slots.len() == 1
+                            && matches!(spec.slots[0].min, TargetBound::Fixed(1))
+                            && matches!(spec.slots[0].max, TargetBound::Fixed(1))
+                            && spec.slots[0].per_player.is_none()
+                            && spec.slots[0].kicker_widened_kind.is_none()
+                            && spec.slots[0].kicker_widened_max.is_none()
+                            && matches!(
+                                spec.slots[0].kind,
+                                SingleTargetKind::Player { .. }
+                                    | SingleTargetKind::PlayerFiltered(_)
+                            )
+                );
                 if !returned_permanent_followup
+                    && !continuous_special_family
                     && !any_target_permanent_followup
+                    && !multi_target_damage_recipient
+                    && !multi_target_single_slot_player
                     && !matches!(
-                        (self.target, family),
+                        (&self.target, family),
                         (
                             BodyTarget::Object {
-                                zone: TargetZone::Battlefield,
+                                zone: TargetZone::Battlefield
+                                    | TargetZone::BattlefieldOrAnyGraveyard,
                                 ..
                             },
                             OperandFamily::Permanent | OperandFamily::DamageRecipient
+                        ) | (
+                            BodyTarget::Object {
+                                zone: TargetZone::BattlefieldOrAnyGraveyard,
+                                ..
+                            },
+                            OperandFamily::GraveyardCard
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::OwnGraveyard
@@ -8318,7 +10764,10 @@ impl ExecutableBody {
                             OperandFamily::GraveyardCard
                         ) | (
                             BodyTarget::Object {
-                                zone: TargetZone::Exile { .. },
+                                zone: TargetZone::Exile { .. }
+                                    | TargetZone::Ante
+                                    | TargetZone::Stack
+                                    | TargetZone::Hand { .. },
                                 ..
                             },
                             OperandFamily::ExiledCard
@@ -8419,6 +10868,22 @@ impl ExecutableBody {
                     Instruction::PromptChoice(spec)
                         if matches!(
                             spec.domain,
+                            crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                        ) =>
+                    {
+                        if let crate::toolbox::PromptDomain::SnowManaPayment {
+                            paid_destination,
+                            declined_destination,
+                            ..
+                        } = &spec.domain
+                        {
+                            facts.merge_into(&mut incoming[*paid_destination]);
+                            facts.merge_into(&mut incoming[*declined_destination]);
+                        }
+                    }
+                    Instruction::PromptChoice(spec)
+                        if matches!(
+                            spec.domain,
                             crate::toolbox::PromptDomain::ManaPayment { .. }
                         ) =>
                     {
@@ -8504,7 +10969,7 @@ impl ExecutableBody {
                     | Instruction::ScheduleDelayedStepTrigger { .. }
                     | Instruction::EmitReflexiveTrigger { .. }
                     | Instruction::ScheduleDelayedEventTrigger { .. }
-                    | Instruction::RepeatLoop { .. }
+                    | Instruction::RepeatLoop(_)
                     | Instruction::FixedTargetClause(_)
                     | Instruction::SearchLibrary { .. }
                     | Instruction::DrawCards(_)
@@ -8516,7 +10981,7 @@ impl ExecutableBody {
                 }
             }
         }
-        if self.target != BodyTarget::None && !consuming {
+        if self.target != BodyTarget::None && !self.target.is_multi_target() && !consuming {
             return Err(DefinitionError::PhantomTarget);
         }
         Ok(())
@@ -8524,6 +10989,7 @@ impl ExecutableBody {
     fn validate_temporary_rule(
         &self,
         rule: &TemporaryRuleKind,
+        has_bound_selector: bool,
         context: BodyContext<'_>,
         defined_slots: &BTreeSet<CreatureTypeSlot>,
         facts: &FlowFacts,
@@ -8538,40 +11004,88 @@ impl ExecutableBody {
                 None
             }
             TemporaryRuleKind::PlayerCantGainLife { players }
+            | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
             | TemporaryRuleKind::CantActivateAbilities { players, .. }
-            | TemporaryRuleKind::CantPlayLands { players }
+            | TemporaryRuleKind::TurnedToStone { players }
             | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
+            }
+            TemporaryRuleKind::PayCostAnyTimeAsInstant {
+                players,
+                mana_cost,
+                action,
+            } => {
+                if mana_cost.required.is_empty() && !mana_cost.generic.is_positive() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                match action {
+                    TemporaryInstantAction::PreventNextDamageToCapturedTarget { amount } => {
+                        if *amount == 0 {
+                            return Err(DefinitionError::InvalidInstruction);
+                        }
+                    }
+                    TemporaryInstantAction::ReturnCapturedObjectToOwnersHand => {}
+                }
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::CantCastSpells {
                 players, filter, ..
-            } => {
+            }
+            | TemporaryRuleKind::CantPlayLands { players, filter } => {
                 if let Some(f) = filter {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::PlayerGrantKeyword { players, keywords } => {
                 if keywords.is_empty() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
+            }
+            TemporaryRuleKind::MaxSpeedCap(cap) => {
+                if *cap == 0 {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                None
+            }
+            TemporaryRuleKind::IgnoreShroudForPlayer { target, player, .. } => {
+                target
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::NextSpellModifier {
                 player,
                 filter,
-                free,
+                cost_override,
                 keyword,
                 cast_keyword,
                 affinity_filter,
+                grant_ability,
+                entry_counters,
+                entry_tapped,
             } => {
-                if !*free
+                if cost_override.is_none()
                     && keyword.is_none()
                     && cast_keyword.is_none()
                     && affinity_filter.is_none()
+                    && grant_ability.is_none()
+                    && entry_counters.is_empty()
+                    && !*entry_tapped
                 {
                     return Err(DefinitionError::InvalidInstruction);
+                }
+                if let Some(grant) = grant_ability
+                    && let crate::characteristics::GrantedSpellKeyword::Affinity(f) = grant.as_ref()
+                {
+                    f.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                for (_, amt) in entry_counters {
+                    amt.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
                 if let Some(keyword) = keyword
                     && !matches!(
@@ -8596,10 +11110,20 @@ impl ExecutableBody {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
-            TemporaryRuleKind::TemporaryZoneReplacement(ability) => {
+            TemporaryRuleKind::TemporaryZoneReplacement { ability, extra } => {
                 zone_replacement::validate_ability(ability, true, vocabulary)?;
+                if let Some(extra) = extra {
+                    if let Some((kind, _)) = &extra.exile_counters
+                        && !kind.is_permanent()
+                    {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    if let Some(body) = &extra.followup_body {
+                        body.validate_in(vocabulary, BodyContext::ACTIVATED)?;
+                    }
+                }
                 None
             }
             TemporaryRuleKind::DamageCantBePrevented => None,
@@ -8617,7 +11141,7 @@ impl ExecutableBody {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 let mut fam =
-                    players.validate(context, self.target, facts.definitely_exiled_target)?;
+                    players.validate(context, &self.target, facts.definitely_exiled_target)?;
                 if let Some(subject) = subject {
                     subject
                         .validate_vocabulary(vocabulary)
@@ -8651,37 +11175,46 @@ impl ExecutableBody {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 amount.validate_amount(defined_slots, context, facts, vocabulary)?;
-                let fam = players.validate(context, self.target, facts.definitely_exiled_target)?;
-                toolbox_merge_family(fam, amount.required_operand_family(self.target)?)?
+                let fam =
+                    players.validate(context, &self.target, facts.definitely_exiled_target)?;
+                toolbox_merge_family(fam, amount.required_operand_family(&self.target)?)?
             }
             TemporaryRuleKind::AdditionalLandPlay { player, count } => {
                 if *count == 0 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::FilteredFlash { player, filter, .. } => {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::ZoneCastPermission { player, filter, .. } => {
                 if let Some(f) = filter {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::TemporaryStatic {
                 ability,
                 condition,
                 one_shot,
+                players,
             } => {
+                let players_fam = if let Some(p) = players {
+                    p.validate(context, &self.target, facts.definitely_exiled_target)?
+                } else {
+                    None
+                };
                 if *one_shot
                     && !matches!(
                         ability.as_ref(),
                         crate::characteristics::StaticContinuousAbility::EventReplacement { .. }
+                            | crate::characteristics::StaticContinuousAbility::DrawRule { .. }
+                            | crate::characteristics::StaticContinuousAbility::DamageRule { .. }
                     )
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -8691,24 +11224,77 @@ impl ExecutableBody {
                         .validate_static_world(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                ability
-                    .validate(vocabulary)
-                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::OthersEnterWithCountersExpr {
+                            selector,
+                            kind,
+                            amount,
+                        },
+                    ..
+                } = ability.as_ref()
+                {
+                    if !kind.is_permanent() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    selector
+                        .validate(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                    amount.validate_amount(defined_slots, context, facts, vocabulary)?;
+                } else if matches!(
+                    ability.as_ref(),
+                    crate::characteristics::StaticContinuousAbility::Restriction {
+                        rule: crate::characteristics::StaticRestriction::PreventCounters {
+                            selector: None,
+                            players: None,
+                            ..
+                        },
+                        ..
+                    }
+                ) {
+                    // Valid when scoped by `TemporaryStatic.players` or `ApplyContinuousSpec.selector`.
+                } else {
+                    ability
+                        .validate(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
                 use crate::characteristics::{
                     CastPermissionRule, LibraryTopPermission, SpellCostModifier, SpellDiscount,
                     StaticContinuousAbility, StaticDamageRecipient, StaticDamageRule,
                     StaticDrawRule, StaticModifierRule, StaticRestriction, StaticUntapRule,
                 };
+                let ctrl_uses_source = |ctrl: crate::characteristics::ControllerSelector| {
+                    matches!(
+                        ctrl,
+                        crate::characteristics::ControllerSelector::SourceItself
+                            | crate::characteristics::ControllerSelector::SelfAtMaxSpeed
+                            | crate::characteristics::ControllerSelector::SourcePair
+                            | crate::characteristics::ControllerSelector::EnchantedPlayer
+                            | crate::characteristics::ControllerSelector::ChosenPlayer
+                            | crate::characteristics::ControllerSelector::ChallengeDeck
+                            | crate::characteristics::ControllerSelector::ChallengeHeroes
+                    )
+                };
+                let zone_scope_uses_source =
+                    |scope: crate::characteristics::SelectorZoneScope| match scope {
+                        crate::characteristics::SelectorZoneScope::Stack(ctrl)
+                        | crate::characteristics::SelectorZoneScope::Hand(ctrl)
+                        | crate::characteristics::SelectorZoneScope::Graveyard(ctrl)
+                        | crate::characteristics::SelectorZoneScope::Library(ctrl)
+                        | crate::characteristics::SelectorZoneScope::Exile(ctrl)
+                        | crate::characteristics::SelectorZoneScope::MultiZone {
+                            owner: ctrl,
+                            ..
+                        } => ctrl_uses_source(ctrl),
+                        crate::characteristics::SelectorZoneScope::Battlefield
+                        | crate::characteristics::SelectorZoneScope::NonBattlefield(_) => false,
+                    };
                 let selector_allowed = |selector: &crate::characteristics::PermanentSelector| {
                     context.has_source()
                         || (!selector.attached_to_source
                             && !selector.exclude_source
-                            && !matches!(
-                                selector.controller,
-                                crate::characteristics::ControllerSelector::SourceItself
-                                    | crate::characteristics::ControllerSelector::SelfAtMaxSpeed
-                                    | crate::characteristics::ControllerSelector::SourcePair
-                            ))
+                            && !ctrl_uses_source(selector.controller)
+                            && !zone_scope_uses_source(selector.zone_scope))
                 };
                 let allowed = match ability.as_ref() {
                     StaticContinuousAbility::DamageRule { rule, .. } => match rule {
@@ -8718,7 +11304,12 @@ impl ExecutableBody {
                         | StaticDamageRule::ReplaceSubtypeCombatWithMill(_)
                         | StaticDamageRule::LethalUsesPower
                         | StaticDamageRule::DamageCannotBePrevented
-                        | StaticDamageRule::MinimumLifeTotal { .. } => true,
+                        | StaticDamageRule::CombatDamageCannotBePrevented { .. }
+                        | StaticDamageRule::MinimumLifeTotal { .. }
+                        | StaticDamageRule::DamageNotRemovedDuringCleanup
+                        | StaticDamageRule::LethalRequiresSingleSource
+                        | StaticDamageRule::DamagedCreaturesCannotBeRegenerated
+                        | StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(_) => true,
                         StaticDamageRule::ModifyDamage { recipient, .. }
                         | StaticDamageRule::ConditionalModifyDamage { recipient, .. } => {
                             context.has_source()
@@ -8737,6 +11328,7 @@ impl ExecutableBody {
                                 ) && !matches!(
                                     to,
                                     crate::characteristics::DamageRedirectTarget::AbilitySource
+                                        | crate::characteristics::DamageRedirectTarget::AbilitySourceOwner
                                         | crate::characteristics::DamageRedirectTarget::AttachedHost
                                 ))
                         }
@@ -8746,10 +11338,12 @@ impl ExecutableBody {
                         !matches!(rule, StaticDrawRule::EmptyDrawPutCounters { .. })
                     }
                     StaticContinuousAbility::UntapRule { rule, .. } => match rule {
-                        StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
+                        StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector)
+                        | StaticUntapRule::UntapMatchingDuringEachPlayersUntap(selector) => {
                             selector_allowed(selector)
                         }
-                        StaticUntapRule::UntapCap { .. } => true,
+                        StaticUntapRule::UntapCap { .. }
+                        | StaticUntapRule::PermanentsCannotPhaseIn => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -8761,9 +11355,9 @@ impl ExecutableBody {
                         rule,
                         StaticModifierRule::DoubleCreatedTokens
                             | StaticModifierRule::DoublePlacedCounters
+                            | StaticModifierRule::AdditionalTrigger(_)
                             | StaticModifierRule::OthersEnterWithCounters { .. }
                             | StaticModifierRule::OthersEnterWithCountersExpr { .. }
-                            | StaticModifierRule::ModifyCounters { .. }
                             | StaticModifierRule::ModifyTokens { .. }
                             | StaticModifierRule::ModifyTokenSubtype { .. }
                             | StaticModifierRule::ModifyTokensFiltered { .. }
@@ -8773,21 +11367,101 @@ impl ExecutableBody {
                             | StaticModifierRule::ConvertUnspentMana { .. }
                             | StaticModifierRule::BonusTokenOnCreate { .. }
                             | StaticModifierRule::HalveOpponentCounters
+                            | StaticModifierRule::HalveTokens { .. }
+                            | StaticModifierRule::AllPlayersAddMana
+                            | StaticModifierRule::IgnoreSorceryActivationRestriction { .. }
+                            | StaticModifierRule::ExileSelfIfWouldLeaveBattlefield
+                            | StaticModifierRule::PlayerIsSubtype { .. }
                             | StaticModifierRule::ModifyLifeGain { .. }
                             | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                            | StaticModifierRule::MaximumLifeTotal { .. }
                             | StaticModifierRule::IgnoreLegendRule
-                            | StaticModifierRule::IgnoreLegendRuleForController
-                            | StaticModifierRule::IgnoreLegendForSubtype(_)
-                            | StaticModifierRule::RetainMana(_)
-                            | StaticModifierRule::TwiceLoyaltyPerTurn
+                            | StaticModifierRule::IgnoreLegendForSelector(_)
+                            | StaticModifierRule::AttachmentRestriction(_)
+                            | StaticModifierRule::RetainMana { .. }
+                            | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
+                            | StaticModifierRule::PlanarDieBlankIsChaos
+                            | StaticModifierRule::PlanarDiePlaneswalkIsChaos
+                            | StaticModifierRule::StateBasedActionsDontApply { .. }
+                            | StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+                            | StaticModifierRule::StackIsFifo
+                            | StaticModifierRule::ReverseTurnPhases
+                            | StaticModifierRule::ReverseTurnOrder
+                            | StaticModifierRule::TokensBecomeCards { .. }
+                            | StaticModifierRule::ObjectsAreTokens(_)
+                            | StaticModifierRule::ModifyDieRollResult { .. }
+                            | StaticModifierRule::DoubleDoublingEffects
+                            | StaticModifierRule::YouAreStartingPlayer
+                            | StaticModifierRule::ChooseAnyNumberOfModes { .. }
+                            | StaticModifierRule::HasAllCardNames(_)
+                            | StaticModifierRule::MayChooseSelfWhileSearchingLibrary
+            | StaticModifierRule::ChecklistNodes { .. }
+            | StaticModifierRule::HasTextBoxOfExiledWithSelf(_)
+            | StaticModifierRule::GraveyardCreaturesCanAttackAndBlock(_)
+            | StaticModifierRule::CanBlockOrBeBlockedOnlyBy { .. }
+            | StaticModifierRule::TopOfLibraryAlsoOnBattlefield(_)
+            | StaticModifierRule::CombatDamageUsesTheStack
+            | StaticModifierRule::SequentialPhases
+            | StaticModifierRule::CanAttackDuringOpponentsTurns(_)
+            | StaticModifierRule::CountsAsMultipleObjects { .. }
+            | StaticModifierRule::PartyIsAlwaysFull
+            | StaticModifierRule::AllGraveyardsAreAlsoYours
+            | StaticModifierRule::TopOfLibraryIsFoodToken
+            | StaticModifierRule::CountersAreAlsoPredefinedTokens { .. }
+            | StaticModifierRule::ObjectsAreMonoAndContinuous(_)
+            | StaticModifierRule::YouChooseAllTargets
+            | StaticModifierRule::MakeAllChoicesFor(_)
+            | StaticModifierRule::TargetsChosenRandomly(_)
+            | StaticModifierRule::SwapCoinFlipWithD20
+            | StaticModifierRule::SwapD20WithCoinFlip
+            | StaticModifierRule::TapToRerollDie(_)
+            | StaticModifierRule::TapToModifyDieRoll { .. }
+            | StaticModifierRule::UninstallDieResultToReplaceRoll
+            | StaticModifierRule::CastFromGraveyardLifeLossManaOnly
+            | StaticModifierRule::AdditionalCardPlay { .. }
+            | StaticModifierRule::DayNightMarkerRule
+            | StaticModifierRule::ChecklistCardTypes(_)
+            | StaticModifierRule::ChecklistObjective { .. }
+            | StaticModifierRule::GrantAdventureToHandCards { .. }
+            | StaticModifierRule::RansomCost { .. }
+            | StaticModifierRule::ToughnessBecomesLoyalty(_)
+            | StaticModifierRule::ShareAttachmentsWith(_)
+            | StaticModifierRule::ShareCountersAndStickersWith(_)
+            | StaticModifierRule::MayChooseNotToUntapWithEffect { .. }
+            | StaticModifierRule::MayEnterStuckTo { .. }
+            | StaticModifierRule::MayActivateAbilitiesFromHand { .. }
+            | StaticModifierRule::CantCastSource { .. }
+            | StaticModifierRule::ConsumesAndConfusesEnchantedCreature
+            | StaticModifierRule::ChangeAllChosenNumberInstancesInText
+            | StaticModifierRule::EntersAsCopyOfXDifferentCreatures
+            | StaticModifierRule::WhileSearchingLibraryAction { .. }
+            | StaticModifierRule::SupplementalVariantRule { .. }
+            | StaticModifierRule::TabletopHonorStaticRule { .. }
+                    ) || matches!(
+                        rule,
+                        StaticModifierRule::ModifyCounters { selector, .. }
+                            if selector_allowed(selector)
+                    ) || matches!(
+                        rule,
+                        StaticModifierRule::ActivatedAbilityCost {
+                            scope,
+                            first_each_turn,
+                            ..
+                        } if context.has_source()
+                            || (!*first_each_turn
+                                && !matches!(
+                                    scope,
+                                    crate::characteristics::ActivatedCostScope::SelfEquip
+                                ))
                     ),
                     StaticContinuousAbility::CostModifier { modifier, .. } => matches!(
                         modifier,
                         SpellCostModifier::Discount {
                             amount: SpellDiscount::Fixed(_)
                                 | SpellDiscount::PerExperienceCounter(_)
+                                | SpellDiscount::PerTarget(_)
                                 | SpellDiscount::ControlledCreaturesWithPlusOneCounters
                                 | SpellDiscount::Dynamic(_),
                             ..
@@ -8795,6 +11469,7 @@ impl ExecutableBody {
                             | SpellCostModifier::Increase { .. }
                             | SpellCostModifier::IncreaseMana { .. }
                             | SpellCostModifier::DiscountMana { .. }
+                            | SpellCostModifier::DiscountHalfGeneric { .. }
                             | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                             | SpellCostModifier::FreeSubtypeCreatureSpells(_)
                             | SpellCostModifier::FreeColorlessHandSpellOnce
@@ -8813,14 +11488,108 @@ impl ExecutableBody {
                     StaticContinuousAbility::Battlefield { selector, .. } => {
                         selector_allowed(selector)
                     }
-                    StaticContinuousAbility::EventReplacement { .. } => true,
+                    StaticContinuousAbility::EventReplacement { .. }
+                    | StaticContinuousAbility::ManaReplacement { .. }
+                    | StaticContinuousAbility::ZoneEntryProhibition { .. }
+                    | StaticContinuousAbility::PlayerKeywordGrant { .. }
+                    | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                    | StaticContinuousAbility::ManaSpendConversion { .. }
+                    | StaticContinuousAbility::IgnorableStatic { .. }
+                    | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
+                    | StaticContinuousAbility::AdditionalVotes { .. }
+                    | StaticContinuousAbility::MustTargetFilter { .. }
+                    | StaticContinuousAbility::OpponentEffectProhibition { .. }
+                    | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+                    | StaticContinuousAbility::CostSacrificeRestriction { .. }
+                    | StaticContinuousAbility::CastTargetRestriction { .. }
+                    | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+                    | StaticContinuousAbility::DynamicCardCopy { .. }
+                    | StaticContinuousAbility::AsYouCascade { .. } => true,
+                    StaticContinuousAbility::ControlChangeProhibition { selector, .. }
+                    | StaticContinuousAbility::CombatTargetRule { selector, .. }
+                    | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
+                        selector_allowed(selector)
+                    }
                     StaticContinuousAbility::CharacteristicDefining { .. }
-                    | StaticContinuousAbility::CommandZoneActive { .. } => false,
+                    | StaticContinuousAbility::CommandZoneActive { .. }
+                    | StaticContinuousAbility::PregameRule { .. }
+                    | StaticContinuousAbility::SupplementalRule { .. }
+                    | StaticContinuousAbility::Companion { .. }
+                    | StaticContinuousAbility::CommanderDeckRule { .. }
+                    | StaticContinuousAbility::DeckMaxCopies { .. }
+                    | StaticContinuousAbility::AlternativePowerCost { .. }
+                    | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
                 };
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                None
+                if let StaticContinuousAbility::EventReplacement { event, action, .. } =
+                    ability.as_ref()
+                {
+                    let mut fam = players_fam;
+                    if let crate::characteristics::ReplaceableEvent::RollDice { player, .. } = event
+                    {
+                        fam = toolbox_merge_family(
+                            fam,
+                            player.validate(
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?,
+                        )?;
+                    }
+                    if let crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                        body,
+                        ..
+                    } = action
+                        && body.instructions.iter().any(Instruction::uses_mode_target)
+                    {
+                        let body_fam = match &self.target {
+                            BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
+                            BodyTarget::Player { .. } => Some(OperandFamily::Player),
+                            BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
+                            _ => None,
+                        };
+                        fam = toolbox_merge_family(fam, body_fam)?;
+                    }
+                    fam
+                } else if matches!(
+                    ability.as_ref(),
+                    StaticContinuousAbility::ManaReplacement { rule, .. } if rule.target_object
+                ) {
+                    Some(OperandFamily::Permanent)
+                } else if let StaticContinuousAbility::DamageRule {
+                    rule:
+                        StaticDamageRule::ModifyDamage {
+                            source, recipient, ..
+                        }
+                        | StaticDamageRule::ConditionalModifyDamage {
+                            source, recipient, ..
+                        },
+                    ..
+                } = ability.as_ref()
+                {
+                    let mut fam = None;
+                    if source.is_some_and(ObjectFilter::uses_target_permanent) {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                    }
+                    match recipient {
+                        StaticDamageRecipient::TargetObject => {
+                            fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                        }
+                        StaticDamageRecipient::TargetAny => {
+                            fam = toolbox_merge_family(fam, Some(OperandFamily::DamageRecipient))?;
+                        }
+                        _ => {}
+                    }
+                    toolbox_merge_family(players_fam, fam)?
+                } else {
+                    players_fam
+                }
+            }
+            TemporaryRuleKind::PreventHalfDamageShield { half_amount, .. } => {
+                half_amount.validate_amount(defined_slots, context, facts, vocabulary)?;
+                half_amount.required_operand_family(&self.target)?
             }
             TemporaryRuleKind::PreventDamageShield {
                 amount,
@@ -8829,6 +11598,7 @@ impl ExecutableBody {
                 source_chosen_type,
                 source_is_target,
                 recipient,
+                followup,
                 ..
             } => {
                 if (*source_chosen_color || *source_chosen_type) && !context.has_source() {
@@ -8840,7 +11610,7 @@ impl ExecutableBody {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     amt.validate_amount(defined_slots, context, facts, vocabulary)?;
-                    fam = toolbox_merge_family(fam, amt.required_operand_family(self.target)?)?;
+                    fam = toolbox_merge_family(fam, amt.required_operand_family(&self.target)?)?;
                 }
                 if let Some(f) = source {
                     f.validate_vocabulary(vocabulary)
@@ -8852,8 +11622,11 @@ impl ExecutableBody {
                         fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
                     }
                 }
-                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) =
-                    recipient
+                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f)
+                | crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+                    permanent: f,
+                    ..
+                } = recipient
                 {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -8872,7 +11645,7 @@ impl ExecutableBody {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                if *source_is_target {
+                if *source_is_target && !has_bound_selector {
                     fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
                 }
                 match recipient {
@@ -8883,6 +11656,18 @@ impl ExecutableBody {
                         fam = toolbox_merge_family(fam, Some(OperandFamily::DamageRecipient))?;
                     }
                     _ => {}
+                }
+                if let Some(crate::characteristics::DamagePreventFollowup::InlineBody(body)) =
+                    followup.as_deref()
+                    && body.instructions.iter().any(Instruction::uses_mode_target)
+                {
+                    let follow_fam = match &self.target {
+                        BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
+                        BodyTarget::Player { .. } => Some(OperandFamily::Player),
+                        BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
+                        _ => None,
+                    };
+                    fam = toolbox_merge_family(fam, follow_fam)?;
                 }
                 fam
             }
@@ -8900,13 +11685,18 @@ impl ExecutableBody {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     amt.validate_amount(defined_slots, context, facts, vocabulary)?;
-                    fam = toolbox_merge_family(fam, amt.required_operand_family(self.target)?)?;
+                    fam = toolbox_merge_family(fam, amt.required_operand_family(&self.target)?)?;
                 }
                 if let Some(f) = source {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) = from {
+                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f)
+                | crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+                    permanent: f,
+                    ..
+                } = from
+                {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
@@ -8921,6 +11711,7 @@ impl ExecutableBody {
                 if matches!(
                     to,
                     crate::characteristics::DamageRedirectTarget::AbilitySource
+                        | crate::characteristics::DamageRedirectTarget::AbilitySourceOwner
                         | crate::characteristics::DamageRedirectTarget::AttachedHost
                 ) && !context.has_source()
                 {
@@ -8978,7 +11769,7 @@ impl ExecutableBody {
                 _ => None,
             };
             let recipient_family = match spec.recipient {
-                PreventionRecipientSpec::Target => match self.target {
+                PreventionRecipientSpec::Target => match &self.target {
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         ..
@@ -9021,6 +11812,26 @@ pub enum CardType {
     Kindred,
     Instant,
     Sorcery,
+    /// Supplemental sticker sheet card type (CR 123; not a permanent type).
+    Stickers,
+    /// Command-zone emblem object type (CR 114; not a permanent type).
+    Emblem,
+    /// Planechase plane card type (CR 310; not a permanent type).
+    Plane,
+    /// Planechase phenomenon card type (CR 311; not a permanent type).
+    Phenomenon,
+    /// Archenemy scheme card type (CR 313; not a permanent type).
+    Scheme,
+    /// Conspiracy draft/command-zone card type (CR 315; not a permanent type).
+    Conspiracy,
+    /// Dungeon card type (CR 309; not a permanent type).
+    Dungeon,
+    /// Non-permanent helper/marker card (e.g. `Card`, blank `Token` copy/back faces).
+    HelperCard,
+    /// Co-op PvE Boss card type (`ttmc` Boss cards; supplemental, non-permanent).
+    Boss,
+    /// Co-op PvE Event card type (`ttmc` Event cards; supplemental spell-like card).
+    Event,
 }
 impl CardType {
     /// Whether this admitted type is itself a permanent type (CR 110.4).
@@ -9033,6 +11844,23 @@ impl CardType {
                 | Self::Creature
                 | Self::Enchantment
                 | Self::Planeswalker
+        )
+    }
+    /// Whether this card type is a non-permanent, non-spell supplemental object type
+    /// (`Stickers`, `Emblem`, `Plane`, `Phenomenon`, `Scheme`, `Conspiracy`, `Dungeon`, `HelperCard`).
+    pub const fn is_supplemental(self) -> bool {
+        matches!(
+            self,
+            Self::Stickers
+                | Self::Emblem
+                | Self::Plane
+                | Self::Phenomenon
+                | Self::Scheme
+                | Self::Conspiracy
+                | Self::Dungeon
+                | Self::HelperCard
+                | Self::Boss
+                | Self::Event
         )
     }
     /// Creature and Kindred share one source-qualified subtype family.
@@ -9050,6 +11878,11 @@ pub enum Supertype {
     Ongoing,
     Snow,
     World,
+    Elite,
+    /// Unstable host creature supertype (`Host Creature — ...`).
+    Host,
+    /// Pre-Sixth Edition / playtest artifact supertype (`Poly Artifact`).
+    Poly,
 }
 impl Supertype {
     /// Stable printed supertype word.
@@ -9060,6 +11893,9 @@ impl Supertype {
             Self::Ongoing => "Ongoing",
             Self::Snow => "Snow",
             Self::World => "World",
+            Self::Elite => "Elite",
+            Self::Host => "Host",
+            Self::Poly => "Poly",
         }
     }
     /// Parse an exact supertype label.
@@ -9070,10 +11906,21 @@ impl Supertype {
             "Ongoing" => Some(Self::Ongoing),
             "Snow" => Some(Self::Snow),
             "World" => Some(Self::World),
+            "Elite" => Some(Self::Elite),
+            "Host" => Some(Self::Host),
+            "Poly" => Some(Self::Poly),
             _ => None,
         }
     }
 }
+/// Arbitrary "as this permanent enters the battlefield" replacement specification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsEntersSpec {
+    pub body: Box<ExecutableBody>,
+    pub require_condition: Option<Box<crate::toolbox::ConditionExpr>>,
+    pub fallback_dest: Option<crate::toolbox::ZoneDest>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentDefinition {
     /// Copiable self-replacement for the status of this permanent as it enters.
@@ -9082,7 +11929,27 @@ pub struct PermanentDefinition {
     pub attachment: Option<crate::attachment::AttachmentKind>,
     pub printed_pt: Option<PrintedPowerToughness>,
     pub casting_cost: Option<ManaCost>,
+    /// Optional generalized "as this enters" replacement body and condition.
+    pub as_enters_body: Option<Box<AsEntersSpec>>,
+    /// Independent "you may pay N life; if you don't, this enters tapped" replacement
+    /// alongside a primary `entry_tap` choice (e.g. Multiversal Passage).
+    pub entry_tap_unless_pay_life: Option<u8>,
+    /// When non-empty, mana spent to pay for `{X}` in this permanent spell's cost or kicker cost
+    /// must be one of these mana types (e.g. Emblazoned Golem).
+    pub x_mana_allowed_types: BTreeSet<crate::mana::ManaType>,
+    /// When true, no more than one mana of each allowed color may be spent on `{X}` (e.g. Emblazoned Golem).
+    pub x_mana_max_one_per_color: bool,
 }
+/// Dynamic mode selection count for modal spells and modal option prompts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DynamicModalCount {
+    ExactExpr(ValueExpr),
+    UpToExpr(ValueExpr),
+    RangeExpr { min: ValueExpr, max: ValueExpr },
+    Random(u8),
+    EachModeDifferentPlayer,
+}
+
 /// Printed mode selection limits and the remaining modes in printed order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpellModes {
@@ -9095,9 +11962,18 @@ pub struct SpellModes {
     pub uniqueness: ModalUniqueness,
     pub mode_costs: Vec<ManaCost>,
     pub escalate_mana: Option<ManaCost>,
+    pub escalate_extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    pub pawprint_budget: Option<u8>,
+    pub mode_pawprint_costs: Vec<u8>,
     pub prefix: Option<Box<ExecutableBody>>,
     pub suffix: Option<Box<ExecutableBody>>,
     pub additional: Vec<ExecutableBody>,
+    /// Optional dynamic mode-count specification overriding static `minimum`/`maximum`.
+    pub dynamic_count: Option<Box<DynamicModalCount>>,
+    pub random: bool,
+    pub up_to_x: bool,
+    /// Optional `(min, max)` mode counts overriding `minimum`/`maximum` when this spell is kicked.
+    pub kicked_count: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9107,6 +11983,11 @@ pub struct SpellDefinition {
     pub cost: ManaCost,
     /// True when this spell has no printed mana cost (CR 118.6, unpayable except via alternative costs).
     pub uncastable_mana_cost: bool,
+    /// When non-empty, mana spent to pay for `{X}` in this spell's mana cost must be one of these
+    /// mana types (e.g. Consume Spirit, Drain Life, Soul Burn).
+    pub x_mana_allowed_types: BTreeSet<crate::mana::ManaType>,
+    /// When true, no more than one mana of each allowed color may be spent on `{X}`.
+    pub x_mana_max_one_per_color: bool,
     pub body: ExecutableBody,
 }
 // ProgramKind carries SpellDefinition and PermanentDefinition inline as the top-level program payload.
@@ -9155,6 +12036,9 @@ pub enum CombatTriggerKeyword {
     Frenzy(RulesInteger),
     Poisonous(RulesInteger),
     Rampage(RulesInteger),
+    /// Unhinged (`Our Market Research Shows...`): whenever this creature becomes blocked by a
+    /// creature, it gets +N/+N until end of turn for each visible figure in the blocker's art beyond the first.
+    ArtRampage(RulesInteger),
     Flanking,
 }
 
@@ -9167,7 +12051,8 @@ impl CombatTriggerKeyword {
             | Self::Poisonous(amount)
             | Self::Bushido(amount)
             | Self::Frenzy(amount)
-            | Self::Rampage(amount) => amount >= &0.into(),
+            | Self::Rampage(amount)
+            | Self::ArtRampage(amount) => amount >= &0.into(),
             _ => true,
         }
     }
@@ -9208,6 +12093,12 @@ impl CombatTriggerKeyword {
                 ObjectFilter::self_object(),
                 BlockTriggerKind::BecomesBlocked {
                     capture_defender: false,
+                },
+            ),
+            Self::ArtRampage(_) => TriggerSpec::blocks_or_blocked(
+                ObjectFilter::self_object(),
+                BlockTriggerKind::BlockedByEach {
+                    without_flanking_only: false,
                 },
             ),
             Self::Flanking => TriggerSpec::blocks_or_blocked(
@@ -9306,8 +12197,9 @@ impl TriggeredAbility {
             TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::self_object(),
                 by_opponent: true,
-                spell_only: false,
-                instant_or_sorcery_only: false,
+                source_kind: TargetSourceKind::Any,
+                source_filter: None,
+                only_target: false,
             }),
             cost,
         )
@@ -9324,8 +12216,9 @@ impl TriggeredAbility {
             TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::creature().controlled().with_subtype(subtype),
                 by_opponent: true,
-                spell_only: false,
-                instant_or_sorcery_only: false,
+                source_kind: TargetSourceKind::Any,
+                source_filter: None,
+                only_target: false,
             }),
             cost,
         )
@@ -9372,6 +12265,21 @@ impl TriggeredAbility {
                     Instruction::StackOp(Box::new(crate::toolbox::StackOpSpec::cascade())),
                     Instruction::StackOp(Box::new(crate::toolbox::StackOpSpec::cascade_bottom())),
                 ],
+            ),
+        }
+    }
+
+    /// Each instance of demonstrate triggers independently when its spell is actually cast (CR 702.144).
+    pub fn demonstrate(id: TriggeredAbilityId) -> Self {
+        Self {
+            id,
+            condition: TriggerSpec::self_cast(),
+            grouping: TriggerGrouping::EachOccurrence,
+            body: ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutatePlayer(Box::new(
+                    crate::toolbox::MutatePlayerSpec::demonstrate(),
+                ))],
             ),
         }
     }
@@ -9522,6 +12430,10 @@ pub enum TriggerGrouping {
     /// One instance owning every match in this publication.
     OneOrMoreTogether,
     OneOrMoreOnceEachTurn,
+    /// Triggers at most `u8` times each turn (for example, Nadu: twice each turn).
+    MaxPerTurn(u8),
+    /// Triggers at most once for this permanent instance (for example, Acrobatic Cheerleader).
+    OncePerInstance,
     /// One instance for each actual participant captured by the condition.
     OneOrMoreByPlayer,
 }
@@ -9551,6 +12463,8 @@ pub enum SpellSubtype {
     Trap,
     /// Omen (CR 205.3k).
     Omen,
+    /// Vengeance (cast only from your graveyard, then exile it).
+    Vengeance,
 }
 /// Artifact subtypes represented in the printed and evaluated characteristics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -9560,12 +12474,15 @@ pub enum ArtifactSubtype {
     Bobblehead,
     Book,
     Clue,
+    Communicator,
     Contraption,
     Equipment,
     Food,
     Fortification,
     Gold,
+    Heartwood,
     Incubator,
+    Infinity,
     Junk,
     Lander,
     Map,
@@ -9573,8 +12490,10 @@ pub enum ArtifactSubtype {
     Powerstone,
     Shard,
     Spacecraft,
+    Stone,
     Treasure,
     Vehicle,
+    Vibranium,
 }
 impl ArtifactSubtype {
     /// Exact printed subtype word.
@@ -9585,12 +12504,15 @@ impl ArtifactSubtype {
             Self::Bobblehead => "Bobblehead",
             Self::Book => "Book",
             Self::Clue => "Clue",
+            Self::Communicator => "Communicator",
             Self::Contraption => "Contraption",
             Self::Equipment => "Equipment",
             Self::Food => "Food",
             Self::Fortification => "Fortification",
             Self::Gold => "Gold",
+            Self::Heartwood => "Heartwood",
             Self::Incubator => "Incubator",
+            Self::Infinity => "Infinity",
             Self::Junk => "Junk",
             Self::Lander => "Lander",
             Self::Map => "Map",
@@ -9598,8 +12520,10 @@ impl ArtifactSubtype {
             Self::Powerstone => "Powerstone",
             Self::Shard => "Shard",
             Self::Spacecraft => "Spacecraft",
+            Self::Stone => "Stone",
             Self::Treasure => "Treasure",
             Self::Vehicle => "Vehicle",
+            Self::Vibranium => "Vibranium",
         }
     }
     /// Resolve an exact supported subtype.
@@ -9610,12 +12534,15 @@ impl ArtifactSubtype {
             Self::Bobblehead,
             Self::Book,
             Self::Clue,
+            Self::Communicator,
             Self::Contraption,
             Self::Equipment,
             Self::Food,
             Self::Fortification,
             Self::Gold,
+            Self::Heartwood,
             Self::Incubator,
+            Self::Infinity,
             Self::Junk,
             Self::Lander,
             Self::Map,
@@ -9623,8 +12550,10 @@ impl ArtifactSubtype {
             Self::Powerstone,
             Self::Shard,
             Self::Spacecraft,
+            Self::Stone,
             Self::Treasure,
             Self::Vehicle,
+            Self::Vibranium,
         ]
         .into_iter()
         .find(|kind| kind.wire_label() == label)
@@ -9633,11 +12562,14 @@ impl ArtifactSubtype {
 /// Enchantment subtype supported by the current characteristic model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EnchantmentSubtype {
+    /// Aura (CR 205.3h, CR 303.4).
+    Aura,
     Background,
     Cartouche,
     Case,
     Class,
     Curse,
+    Plan,
     Role,
     Room,
     Rune,
@@ -9650,11 +12582,13 @@ impl EnchantmentSubtype {
     /// Stable subtype label for authored definitions.
     pub const fn wire_label(self) -> &'static str {
         match self {
+            Self::Aura => "Aura",
             Self::Background => "Background",
             Self::Cartouche => "Cartouche",
             Self::Case => "Case",
             Self::Class => "Class",
             Self::Curse => "Curse",
+            Self::Plan => "Plan",
             Self::Role => "Role",
             Self::Room => "Room",
             Self::Rune => "Rune",
@@ -9666,11 +12600,13 @@ impl EnchantmentSubtype {
     /// Parse the supported exact printed subtype label.
     pub fn from_wire_label(label: &str) -> Option<Self> {
         match label {
+            "Aura" => Some(Self::Aura),
             "Background" => Some(Self::Background),
             "Cartouche" => Some(Self::Cartouche),
             "Case" => Some(Self::Case),
             "Class" => Some(Self::Class),
             "Curse" => Some(Self::Curse),
+            "Plan" => Some(Self::Plan),
             "Role" => Some(Self::Role),
             "Room" => Some(Self::Room),
             "Rune" => Some(Self::Rune),
@@ -9679,6 +12615,64 @@ impl EnchantmentSubtype {
             "Shrine" => Some(Self::Shrine),
             _ => None,
         }
+    }
+}
+
+/// One ability sticker row on a sticker sheet (CR 123).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickerAbilityRow {
+    pub ticket_cost: u8,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub activated: Vec<ActivatedAbility>,
+    pub triggered: Vec<TriggeredAbility>,
+    pub continuous: Vec<crate::characteristics::StaticContinuousAbility>,
+    pub graveyard_self_cast: Option<GraveyardSelfCast>,
+}
+
+/// One power/toughness sticker row on a sticker sheet (CR 123).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickerPtRow {
+    pub ticket_cost: u8,
+    pub power: i32,
+    pub toughness: i32,
+}
+
+/// Typed metadata for a `CardType::Stickers` sheet (CR 123).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StickerSheetDef {
+    pub ability_rows: Vec<StickerAbilityRow>,
+    pub pt_rows: Vec<StickerPtRow>,
+}
+
+/// One room in a lowered `CardType::Dungeon` card program (CR 309).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DungeonRoomDef {
+    /// Printed room name (e.g. `"Cave Entrance"`).
+    pub name: String,
+    /// Zero-based indices of rooms this room's arrows lead to (empty for bottom rooms).
+    pub exits: Vec<u8>,
+    /// Lowered room triggered-ability body executed when the venture marker moves onto this room.
+    pub body: ExecutableBody,
+}
+
+/// Typed dungeon room graph for a `CardType::Dungeon` card (CR 309).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DungeonDef {
+    /// Ordered rooms of the dungeon; index `0` is the topmost entrance room.
+    pub rooms: Vec<DungeonRoomDef>,
+}
+
+impl DungeonDef {
+    /// Return the room at `index`, if present.
+    #[must_use]
+    pub fn room(&self, index: u8) -> Option<&DungeonRoomDef> {
+        self.rooms.get(usize::from(index))
+    }
+
+    /// Return true when `index` names a valid bottom room (no outgoing exits, CR 309.6).
+    #[must_use]
+    pub fn is_bottom_room(&self, index: u8) -> bool {
+        self.room(index).is_some_and(|room| room.exits.is_empty())
     }
 }
 impl SpellSubtype {
@@ -9690,6 +12684,7 @@ impl SpellSubtype {
             Self::Lesson => "Lesson",
             Self::Trap => "Trap",
             Self::Omen => "Omen",
+            Self::Vengeance => "Vengeance",
         }
     }
     /// Parse an exact supported subtype label.
@@ -9700,9 +12695,242 @@ impl SpellSubtype {
             "Lesson" => Some(Self::Lesson),
             "Trap" => Some(Self::Trap),
             "Omen" => Some(Self::Omen),
+            "Vengeance" => Some(Self::Vengeance),
             _ => None,
         }
     }
+}
+
+/// Strictly closed vocabulary of non-CR (Acorn / Un-set / playtest) subtypes.
+/// Kept distinct from CR 205.3 canonical vocabularies so black-border type-choice domains
+/// (`LandType::ALL`, `PlaneswalkerSubtype::ALL`, `CreatureTypeVocabulary`) stay strictly CR-pure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SupplementalSubtype {
+    // Non-CR creature subtypes
+    Armored,
+    Art,
+    Chameleon,
+    Champion,
+    Deer,
+    Donkey,
+    ElementalQuestion,
+    Grandchild,
+    Gus,
+    Igpay,
+    LadyOfProperEtiquette,
+    Mammoth,
+    Mummy,
+    Penguin,
+    Ship,
+    Teddy,
+    Townsfolk,
+    AndOr,
+    TheBiggestBaddestNastiest,
+    ScariestYoullEverSee,
+    // Non-CR planeswalker subtypes
+    Abian,
+    Bob,
+    Duck,
+    Luxior,
+    You,
+    // Non-CR land subtypes
+    Cloud,
+    Omenpath,
+    Ulamogs,
+    // Non-CR enchantment subtypes
+    Quest,
+    Realm,
+    // Non-CR artifact subtypes
+    Key,
+    // Non-CR spell subtypes / playtest spell qualifiers
+    ElementalSpell,
+    Fire,
+    // Non-CR conspiracy subtypes
+    SecretMission,
+    // CR 309 dungeon subtypes
+    Undercity,
+}
+
+impl SupplementalSubtype {
+    /// Exact printed label.
+    #[must_use]
+    pub const fn wire_label(self) -> &'static str {
+        match self {
+            Self::Armored => "Armored",
+            Self::Art => "Art",
+            Self::Chameleon => "Chameleon",
+            Self::Champion => "Champion",
+            Self::Deer => "Deer",
+            Self::Donkey => "Donkey",
+            Self::ElementalQuestion => "Elemental?",
+            Self::Grandchild => "Grandchild",
+            Self::Gus => "Gus",
+            Self::Igpay => "Igpay",
+            Self::LadyOfProperEtiquette => "Lady of Proper Etiquette",
+            Self::Mammoth => "Mammoth",
+            Self::Mummy => "Mummy",
+            Self::Penguin => "Penguin",
+            Self::Ship => "Ship",
+            Self::Teddy => "Teddy",
+            Self::Townsfolk => "Townsfolk",
+            Self::AndOr => "and/or",
+            Self::TheBiggestBaddestNastiest => "The Biggest, Baddest, Nastiest,",
+            Self::ScariestYoullEverSee => "Scariest You'll Ever See",
+            Self::Abian => "Abian",
+            Self::Bob => "B.O.B.",
+            Self::Duck => "Duck",
+            Self::Luxior => "Luxior",
+            Self::You => "You",
+            Self::Cloud => "Cloud",
+            Self::Omenpath => "Omenpath",
+            Self::Ulamogs => "Ulamog's",
+            Self::Quest => "Quest",
+            Self::Realm => "Realm",
+            Self::Key => "Key",
+            Self::ElementalSpell => "Elemental",
+            Self::Fire => "Fire",
+            Self::SecretMission => "Secret Mission",
+            Self::Undercity => "Undercity",
+        }
+    }
+
+    /// Match a single-token non-CR creature subtype.
+    #[must_use]
+    pub fn from_creature_token(token: &str) -> Option<Self> {
+        match token {
+            "Armored" => Some(Self::Armored),
+            "Art" => Some(Self::Art),
+            "Chameleon" => Some(Self::Chameleon),
+            "Champion" => Some(Self::Champion),
+            "Deer" => Some(Self::Deer),
+            "Donkey" => Some(Self::Donkey),
+            "Elemental?" => Some(Self::ElementalQuestion),
+            "Grandchild" => Some(Self::Grandchild),
+            "Gus" => Some(Self::Gus),
+            "Igpay" => Some(Self::Igpay),
+            "Mammoth" => Some(Self::Mammoth),
+            "Mummy" => Some(Self::Mummy),
+            "Penguin" => Some(Self::Penguin),
+            "Ship" => Some(Self::Ship),
+            "Teddy" => Some(Self::Teddy),
+            "Townsfolk" => Some(Self::Townsfolk),
+            "and/or" => Some(Self::AndOr),
+            _ => None,
+        }
+    }
+
+    /// Match a multi-word non-CR creature subtype phrase against the full subtype slice.
+    #[must_use]
+    pub fn from_creature_phrase(phrase: &str) -> Option<Self> {
+        match phrase.trim() {
+            "Lady of Proper Etiquette" => Some(Self::LadyOfProperEtiquette),
+            "The Biggest, Baddest, Nastiest," => Some(Self::TheBiggestBaddestNastiest),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR planeswalker subtype token.
+    #[must_use]
+    pub fn from_planeswalker_token(token: &str) -> Option<Self> {
+        match token {
+            "Abian" => Some(Self::Abian),
+            "B.O.B." => Some(Self::Bob),
+            "Duck" => Some(Self::Duck),
+            "Luxior" => Some(Self::Luxior),
+            "You" => Some(Self::You),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR land subtype token.
+    #[must_use]
+    pub fn from_land_token(token: &str) -> Option<Self> {
+        match token {
+            "Cloud" => Some(Self::Cloud),
+            "Omenpath" => Some(Self::Omenpath),
+            "Ulamog's" | "Ulamog\u{2019}s" => Some(Self::Ulamogs),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR enchantment subtype token.
+    #[must_use]
+    pub fn from_enchantment_token(token: &str) -> Option<Self> {
+        match token {
+            "Quest" => Some(Self::Quest),
+            "Realm" => Some(Self::Realm),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR artifact subtype token.
+    #[must_use]
+    pub fn from_artifact_token(token: &str) -> Option<Self> {
+        match token {
+            "Key" => Some(Self::Key),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR spell subtype token.
+    #[must_use]
+    pub fn from_spell_token(token: &str) -> Option<Self> {
+        match token {
+            "Fire" => Some(Self::Fire),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR conspiracy subtype phrase.
+    #[must_use]
+    pub fn from_conspiracy_phrase(phrase: &str) -> Option<Self> {
+        match phrase.trim() {
+            "Secret Mission" => Some(Self::SecretMission),
+            _ => None,
+        }
+    }
+
+    /// Match a CR 309 dungeon subtype token.
+    #[must_use]
+    pub fn from_dungeon_token(token: &str) -> Option<Self> {
+        match token {
+            "Undercity" => Some(Self::Undercity),
+            _ => None,
+        }
+    }
+}
+
+/// Typed header replacing a host creature's ETB trigger when combined via Augment (Unstable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AugmentHeader {
+    /// Replaces the host's ETB trigger condition with these trigger specs, grouping, and optional
+    /// intervening-if condition.
+    Trigger {
+        specs: Vec<TriggerSpec>,
+        grouping: TriggerGrouping,
+        intervening_if: Option<Box<ResolutionCondition>>,
+    },
+    /// Replaces the host's ETB trigger with an activated ability bearing this cost.
+    Activated {
+        mana_cost: ManaCost,
+        source_cost: Box<crate::activated::SourceCost>,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
+}
+
+/// Typed augment definition for `augment` layout cards (Unstable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AugmentDef {
+    /// Mana cost of the `Augment <cost>` activated ability from hand.
+    pub cost: ManaCost,
+    /// Power/toughness delta applied to the host creature when combined.
+    pub power_delta: RulesInteger,
+    pub toughness_delta: RulesInteger,
+    /// Trigger or activation header that replaces the host's ETB trigger header.
+    pub header: AugmentHeader,
+    /// Whether this augment ability may be activated any time you could cast an instant.
+    pub instant_speed: bool,
 }
 
 // CR 205.3j. The same closed vocabulary is used for printed types and resolution choices.
@@ -9806,6 +13034,120 @@ planeswalker_types!(
     Yanling,
     Zariel,
 );
+
+/// Canonical planar subtypes (CR 205.3n).
+macro_rules! planar_types {
+    ($($kind:ident => $label:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        pub enum PlanarSubtype { $($kind),+ }
+        impl PlanarSubtype {
+            pub const ALL: &'static [Self] = &[$(Self::$kind),+];
+            /// Canonical English planar subtype label.
+            #[must_use]
+            pub const fn label(self) -> &'static str {
+                match self { $(Self::$kind => $label),+ }
+            }
+            /// Parse an exact canonical CR 205.3n planar subtype label (normalizing typographic apostrophes).
+            #[must_use]
+            pub fn from_label(value: &str) -> Option<Self> {
+                let normalized = value.trim();
+                let normalized_cow: std::borrow::Cow<'_, str> = if normalized.contains('\u{2019}') {
+                    std::borrow::Cow::Owned(normalized.replace('\u{2019}', "'"))
+                } else {
+                    std::borrow::Cow::Borrowed(normalized)
+                };
+                match normalized_cow.as_ref() {
+                    $($label => Some(Self::$kind)),+,
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+planar_types!(
+    Alara => "Alara",
+    AlfavaMetraxis => "Alfava Metraxis",
+    Amonkhet => "Amonkhet",
+    AndrozaniMinor => "Androzani Minor",
+    Antausia => "Antausia",
+    Apalapucia => "Apalapucia",
+    Arcavios => "Arcavios",
+    Arkhos => "Arkhos",
+    Avishkar => "Avishkar",
+    Azgol => "Azgol",
+    Belenon => "Belenon",
+    BolassMeditationRealm => "Bolas's Meditation Realm",
+    Capenna => "Capenna",
+    Cridhe => "Cridhe",
+    Darillium => "Darillium",
+    Dominaria => "Dominaria",
+    Earth => "Earth",
+    Echoir => "Echoir",
+    Eldraine => "Eldraine",
+    Equilor => "Equilor",
+    Ergamon => "Ergamon",
+    Fabacin => "Fabacin",
+    Fiora => "Fiora",
+    Gallifrey => "Gallifrey",
+    Gargantikar => "Gargantikar",
+    Gobakhan => "Gobakhan",
+    HorseheadNebula => "Horsehead Nebula",
+    Ikoria => "Ikoria",
+    Innistrad => "Innistrad",
+    Iquatana => "Iquatana",
+    Ir => "Ir",
+    Ixalan => "Ixalan",
+    Kaldheim => "Kaldheim",
+    Kamigawa => "Kamigawa",
+    Kandoka => "Kandoka",
+    Karsus => "Karsus",
+    Kephalai => "Kephalai",
+    Kinshala => "Kinshala",
+    Kolbahan => "Kolbahan",
+    Kylem => "Kylem",
+    Kyneth => "Kyneth",
+    Lorwyn => "Lorwyn",
+    Luvion => "Luvion",
+    Mars => "Mars",
+    Mercadia => "Mercadia",
+    Mirrodin => "Mirrodin",
+    Moag => "Moag",
+    Mongseng => "Mongseng",
+    Moon => "Moon",
+    Muraganda => "Muraganda",
+    Necros => "Necros",
+    NewEarth => "New Earth",
+    NewPhyrexia => "New Phyrexia",
+    OutsideMuttersSpiral => "Outside Mutter's Spiral",
+    Phyrexia => "Phyrexia",
+    Pyrulea => "Pyrulea",
+    Rabiah => "Rabiah",
+    Rath => "Rath",
+    Ravnica => "Ravnica",
+    Regatha => "Regatha",
+    Segovia => "Segovia",
+    SerrasRealm => "Serra's Realm",
+    Shadowmoor => "Shadowmoor",
+    Shandalar => "Shandalar",
+    Shenmeng => "Shenmeng",
+    Skaro => "Skaro",
+    Spacecraft => "Spacecraft",
+    Tarkir => "Tarkir",
+    TheAbyss => "The Abyss",
+    TheDalekAsylum => "The Dalek Asylum",
+    TheLibrary => "The Library",
+    Theros => "Theros",
+    Time => "Time",
+    Trenzalore => "Trenzalore",
+    Ulgrotha => "Ulgrotha",
+    UnknownPlanet => "Unknown Planet",
+    Valla => "Valla",
+    Vryn => "Vryn",
+    Wildfire => "Wildfire",
+    Xerex => "Xerex",
+    Zendikar => "Zendikar",
+    Zhalfir => "Zhalfir",
+);
 /// Conditional self-flash permission printed on a spell or permanent card (CR 601.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelfFlashPermission {
@@ -9813,9 +13155,111 @@ pub enum SelfFlashPermission {
     Condition(Box<ResolutionCondition>),
     /// May be cast as though it had flash if the caster pays this additional mana cost (CR 601.2f).
     PayExtraMana(ManaCost),
+    /// May be cast as though it had flash if the caster pays these additional non-mana costs (CR 601.3, 601.2f).
+    PayExtraCost(Vec<crate::activated::ExtraActivationCost>),
+    /// May be cast as though it had flash if it targets a permanent matching `filter` (e.g. Timely Ward).
+    IfTargets(Box<ObjectFilter>),
 }
 
 /// Authored partial definition. Only validated definitions enter EffectWindow.
+/// Generic mana cost reduction when activating an ability that targets at least `min_targets`
+/// distinct objects matching `filter` (CR 601.2f / CR 602.2b; e.g. `Wayta, Trainer Prodigy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivationTargetCostReduction {
+    pub filter: ObjectFilter,
+    pub min_targets: std::num::NonZeroU8,
+    pub discount: u8,
+}
+
+impl ActivationTargetCostReduction {
+    /// Create a single-target (`min_targets = 1`) activation cost reduction.
+    #[must_use]
+    pub const fn new(filter: ObjectFilter, discount: u8) -> Self {
+        Self {
+            filter,
+            min_targets: std::num::NonZeroU8::MIN,
+            discount,
+        }
+    }
+
+    /// Create a multi-target (`min_targets >= 1`) activation cost reduction.
+    #[must_use]
+    pub const fn with_min_targets(
+        filter: ObjectFilter,
+        min_targets: std::num::NonZeroU8,
+        discount: u8,
+    ) -> Self {
+        Self {
+            filter,
+            min_targets,
+            discount,
+        }
+    }
+}
+
+/// Per-activated-ability side tables keyed by [`crate::activated::ActivatedAbilityId`],
+/// consolidated out of [`Program`] and [`crate::characteristics::PrintedText`] to avoid
+/// parallel `BTreeMap` field sprawl.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActivationTables {
+    /// Restrictions keyed by the printed activated ability instance.
+    pub restrictions:
+        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ActivationRestriction>,
+    /// Modal selection specs keyed by the printed activated ability instance.
+    pub modes: BTreeMap<crate::activated::ActivatedAbilityId, SpellModes>,
+    /// Hybrid and Phyrexian symbols in printed order for activated abilities.
+    pub hybrid_symbols:
+        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
+    /// Printed generic `{X}` symbols in the mana cost of activated abilities (e.g. Cycling {X}{1}{U}).
+    pub x_mana_symbols: BTreeMap<crate::activated::ActivatedAbilityId, u8>,
+    /// Additional composable non-mana activation costs keyed by activated ability identity.
+    pub extra_costs:
+        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
+    /// World-evaluable generic mana cost reductions keyed by activated ability identity.
+    pub cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// World-evaluable colored/mixed mana cost reductions keyed by activated ability identity.
+    pub mana_cost_reductions: BTreeMap<
+        crate::activated::ActivatedAbilityId,
+        (crate::mana::ManaCost, Option<ResolutionCondition>),
+    >,
+    /// World-evaluable generic mana cost increases keyed by activated ability identity.
+    pub cost_increases: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// Non-mana zone-movement activation costs (hand/graveyard/linked-exile/self -> library/graveyard).
+    pub put_zone_costs: BTreeMap<
+        crate::activated::ActivatedAbilityId,
+        Vec<crate::activated::PutZoneActivationCost>,
+    >,
+    /// Generic mana cost reduction when activating an ability targeting permanent(s) matching `ObjectFilter`.
+    pub target_cost_reductions:
+        BTreeMap<crate::activated::ActivatedAbilityId, ActivationTargetCostReduction>,
+    /// Dynamic mana cost equal to the printed mana cost of a referenced object (e.g. Back from the Brink, Merseine).
+    pub pay_object_mana_cost:
+        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ObjectManaCostSource>,
+    /// Signed loyalty costs keyed by activated ability; represented but admission is gated.
+    pub loyalty_costs: BTreeMap<crate::activated::ActivatedAbilityId, i32>,
+    /// Loyalty abilities whose printed cost is −X, keyed by ability identity.
+    pub variable_loyalty_costs: BTreeSet<crate::activated::ActivatedAbilityId>,
+}
+
+/// Pregame opening-hand action (CR 103.6).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum OpeningHandAction {
+    #[default]
+    None,
+    /// Begin the game with this card on the battlefield (e.g. Leylines).
+    PutOntoBattlefield,
+    /// Begin the game with this card on the battlefield conditionally, with optional entry
+    /// counters and optional cards exiled from hand (e.g. Gemstone Caverns, CR 103.6).
+    PutOntoBattlefieldConditional {
+        require_not_starting_player: bool,
+        counters: Vec<(crate::effects::CounterKind, u8)>,
+        exile_from_hand: u8,
+    },
+    /// Reveal this card from your opening hand to schedule pregame delayed triggers
+    /// (e.g. Chancellors, Providence, Sphinx of Foresight, Devourer of Destiny).
+    RevealAndExecute(Vec<Instruction>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub splice: Option<SpliceAbility>,
@@ -9823,12 +13267,33 @@ pub struct Program {
     pub cannot_be_countered: bool,
     /// Whether this spell has a printed ability preventing it from being copied (CR 707.10).
     pub cannot_be_copied: bool,
+    /// CR 701.19: card may be cast from its owner's library while that player is searching it (e.g. Panglacial Wurm).
+    pub cast_while_searching_library: bool,
+    /// Any time you could mulligan and this card is in your hand, you may exile all cards from your hand, then draw that many cards (Serum Powder).
+    pub mulligan_exile_hand_draw: bool,
     /// CR 113.6a deck-construction permission: a deck can have any number of cards with this name.
     pub any_number_in_deck: bool,
+    /// Playtest (`Can't Quite Recall`): this card cannot be included in a starting deck.
+    pub forbidden_in_starting_deck: bool,
+    /// Playtest (`Vazal, the Compleat` / Megalegendary): maximum copies allowed in a deck (e.g. `Some(1)`).
+    pub max_copies_in_deck: Option<u8>,
     /// Optional self-flash permission (world condition or additional mana cost to cast at instant timing).
     pub conditional_flash: Option<SelfFlashPermission>,
     /// Number of {X} symbols in the printed mana cost, each sharing the announced value.
     pub x_mana_symbols: u8,
+    /// Unhinged multi-variable mana cost symbols `{Y}` and `{Z}` (e.g. Ultimate Nightmare).
+    pub y_mana_symbols: u8,
+    pub z_mana_symbols: u8,
+    /// Playtest (`Pyromancy 101`): Teach cost.
+    pub teach_cost: Option<ManaCost>,
+    /// Playtest (`Boltfire`): Flashforward cost (cast from exile, then put on bottom of library).
+    pub flashforward_cost: Option<ManaCost>,
+    /// Playtest (`Biting Remark`): Scrycast cost (reveal and cast while scrying).
+    pub scrycast_cost: Option<ManaCost>,
+    /// Playtest (`Sunimret`): Reverse miracle cost (cast from bottom of library when beginning to search).
+    pub reverse_miracle_cost: Option<ManaCost>,
+    /// Playtest (`Cleaver Blow`): Multicleave additional cost.
+    pub multicleave_cost: Option<ManaCost>,
     /// Hybrid and Phyrexian symbols in printed order. Their first colors are in the base price.
     pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     pub attack_requirement: Option<AttackRequirement>,
@@ -9837,8 +13302,8 @@ pub struct Program {
     pub entry_copy: Option<EntryCopyRule>,
     /// Optional world condition under which this permanent enters untapped; enters tapped when false (CR 614.1c).
     pub entry_tap_unless: Option<Box<ResolutionCondition>>,
-    /// Pregame action allowing this permanent to begin the game on the battlefield from an opening hand (CR 103.6).
-    pub opening_hand_battlefield: bool,
+    /// CR 103.6: Pregame opening-hand action (Leylines onto the battlefield, or Chancellors/Providence reveal triggers).
+    pub opening_hand_action: OpeningHandAction,
     /// Limits contributed while these printed abilities are active.
     pub combat_limits: CombatDeclarationLimits,
     /// This spell can be cast only during combat on its controller’s turn.
@@ -9855,6 +13320,12 @@ pub struct Program {
     pub modal_back: Option<Box<Program>>,
     /// Flipped half of a Kamigawa flip card (CR 710).
     pub flip_back: Option<Box<Program>>,
+    /// Independent reverse face of a non-transforming dual-sided auxiliary/token cardboard printing
+    /// (e.g. `Vampire // Treasure`, `Undercity // The Initiative`). Not returned by `reverse_face()`
+    /// so transform effects cannot transform between unrelated printed token faces.
+    pub auxiliary_back: Option<Box<Program>>,
+    /// Typed Unstable Augment definition for `augment` layout cards.
+    pub augment: Option<Box<AugmentDef>>,
     /// Alternative prototyped characteristics (CR 702.160).
     pub prototype: Option<Box<Program>>,
     /// Independent alternative characteristics used when casting an Adventure.
@@ -9869,34 +13340,24 @@ pub struct Program {
     pub printed_keywords: BTreeSet<KeywordAbility>,
     /// Printed permissions for face-down casting and special-action costs.
     pub face_up_abilities: Vec<crate::face_down::FaceUpAbility>,
-    /// Restrictions keyed by the printed activated ability instance.
-    pub activation_restrictions:
-        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ActivationRestriction>,
-    /// Modal selection specs keyed by the printed activated ability instance.
-    pub activation_modes: BTreeMap<crate::activated::ActivatedAbilityId, SpellModes>,
-    /// Hybrid and Phyrexian symbols in printed order for activated abilities.
-    pub activation_hybrid_symbols:
-        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
-    /// Additional composable non-mana activation costs keyed by activated ability identity.
-    pub extra_activation_costs:
-        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
-    /// World-evaluable generic mana cost reductions keyed by activated ability identity.
-    pub activation_cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
-    /// Generic mana cost reduction when activating an ability targeting a permanent matching `ObjectFilter`.
-    pub activation_target_cost_reductions:
-        BTreeMap<crate::activated::ActivatedAbilityId, (ObjectFilter, u8)>,
+    /// Consolidated per-activated-ability side tables (restrictions, modes, costs, loyalty).
+    pub activation_tables: ActivationTables,
     /// Optional extra side effects (exile counters, follow-up body) keyed by zone replacement identity.
     pub zone_replacement_extras: BTreeMap<ZoneReplacementAbilityId, ZoneReplacementExtra>,
     /// Additional composable non-mana mandatory casting costs.
     pub extra_cast_costs: Vec<crate::activated::ExtraActivationCost>,
-    /// Signed loyalty costs keyed by activated ability; represented but admission is gated.
-    pub loyalty_costs: BTreeMap<crate::activated::ActivatedAbilityId, i32>,
-    /// Loyalty abilities whose printed cost is −X, keyed by ability identity.
-    pub variable_loyalty_costs: BTreeSet<crate::activated::ActivatedAbilityId>,
     /// Sum of printed toxic instances. A printed toxic 0 remains distinguishable from absence.
     pub printed_toxic: Option<RulesInteger>,
     /// Copiable printed starting loyalty, distinct from physical loyalty counters.
     pub printed_loyalty: Option<RulesInteger>,
+    /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
+    pub loyalty_is_x: bool,
+    /// Whether this planeswalker's printed loyalty is `*` (enters with 0 base loyalty, determined by entry replacement or CDA).
+    pub loyalty_is_star: bool,
+    /// Optional typed sticker sheet definition for `CardType::Stickers` cards (CR 123).
+    pub sticker_sheet: Option<Box<StickerSheetDef>>,
+    /// Optional typed dungeon room graph for `CardType::Dungeon` cards (CR 309).
+    pub dungeon: Option<Box<DungeonDef>>,
     /// Defense printed on a battle card (CR 310.4).
     pub printed_defense: Option<RulesInteger>,
     /// Physical reverse face of a double-faced Siege.
@@ -9912,8 +13373,10 @@ pub struct Program {
     pub entry_counter_abilities: Vec<EntryCounterAbility>,
     /// Mana price for plotting this card from hand (CR 702.170).
     pub plot: Option<ManaCost>,
-    /// Alternative mana cost offered by a discard replaced by madness.
-    pub madness: Option<ManaCost>,
+    /// Card or spell has printed offspring (CR 702.175).
+    pub has_offspring: bool,
+    /// Alternative cost offered by a discard replaced by madness (CR 702.35).
+    pub madness: Option<MadnessCost>,
     pub miracle: Option<MiracleCost>,
     /// This exact face can be cast from its owner’s face-up exile.
     pub cast_from_own_exile: bool,
@@ -9927,6 +13390,8 @@ pub struct Program {
     pub flashback_tap_white_creatures: u8,
     /// Life paid only when casting using this flashback cost.
     pub flashback_life: u16,
+    /// Additional non-mana costs paid when casting via flashback (CR 702.34).
+    pub flashback_extra_costs: Vec<crate::activated::ExtraActivationCost>,
     /// This spell requires discarding one other card as an additional cost.
     pub discard_cast_cost: bool,
     /// Optional filter restricting the card discarded for `discard_cast_cost`.
@@ -9969,6 +13434,10 @@ pub struct Program {
     pub enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
     /// Copiable planeswalker subtype family, independent of names.
     pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
+    /// Copiable planar subtype family for Plane cards (CR 205.3n).
+    pub planar_subtypes: BTreeSet<PlanarSubtype>,
+    /// Closed non-CR (Acorn / Un-set / playtest) subtypes, kept separate from CR 205.3 domains.
+    pub supplemental_subtypes: BTreeSet<SupplementalSubtype>,
     pub names: spellwake_contracts::names::ObjectNames,
     /// Printed copiable supertypes, independent of kind, subtype and name.
     pub supertypes: BTreeSet<Supertype>,
@@ -9979,6 +13448,8 @@ pub struct Program {
     /// Colors defined by the creating effect (CR 111.3), independently of an
     /// indicator or mana cost. An empty set explicitly defines colorless.
     pub effect_defined_colors: Option<BTreeSet<Color>>,
+    /// Non-WUBRG Un-set / silver-border colors (e.g. pink, gold), kept disjoint from CR 105.1.
+    pub extra_colors: BTreeSet<crate::characteristics::ExtraColor>,
     pub mana: Vec<ManaAbility>,
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
@@ -9988,10 +13459,15 @@ pub struct Program {
     /// Optional source-condition gates keyed by static ability identity (Class levels, Solved Cases, "As long as ...").
     pub static_conditions:
         BTreeMap<crate::characteristics::StaticAbilityId, crate::toolbox::ConditionExpr>,
+    /// Battlefield static abilities whose continuous effect continues until end of turn
+    /// if the source permanent leaves the battlefield (CR 611.2a / CR 611.2c, e.g. Titania's Song).
+    pub continues_until_eot_if_leaves: BTreeSet<crate::characteristics::StaticAbilityId>,
     /// CR 702.174 Gift: optional additional cost promising a gift to an opponent.
     pub gift: Option<GiftKind>,
-    /// CR 702.153 Casualty N: optional additional cost sacrificing a creature with power >= N to copy this spell.
-    pub casualty: Option<u8>,
+    /// CR 702.153 Casualty N or X: optional additional cost sacrificing a creature to copy this spell.
+    pub casualty: Option<CasualtySpec>,
+    /// Teamwork N: optional additional cost tapping any number of controlled creatures with total power >= N.
+    pub teamwork: Option<u8>,
     /// CR 702.78 Conspire: optional additional cost tapping 2 untapped creatures sharing a color to copy this spell.
     pub conspire: bool,
     /// CR 702.52 Dredge N: replace a draw while in graveyard by milling N cards and returning this card to hand.
@@ -10000,7 +13476,260 @@ pub struct Program {
     pub assist: bool,
     /// CR 702.99 Cipher: exile this spell encoded on a creature you control as it resolves.
     pub cipher: bool,
+    /// Named option labels consumed by `EntryTap::ChooseProgramOptions`.
+    pub entry_choice_labels: Vec<String>,
+    /// Permanent filter consumed by `EntryTap::ChoosePermanent`.
+    pub entry_choice_filter: Option<Box<ObjectFilter>>,
+    /// Synchronous CR 614.1c riders executed when `EntryTap::MayEnterTapped` is accepted.
+    pub entry_tap_riders: Vec<crate::land::EntryTapRider>,
+    /// When true, this permanent enters tapped independently of any entry-choice replacement.
+    pub enters_tapped_independent: bool,
+    /// Bitmask of lit Attraction lights (bits 1..=6 correspond to die rolls 1..=6).
+    pub attraction_lights: u8,
+    /// CR 702.150 Compleated: enters with two fewer loyalty counters per Phyrexian mana paid with life.
+    pub compleated: bool,
+    pub draft_metadata: Option<Box<DraftPhaseMetadata>>,
+    /// Optional printed/physical card metadata (artist, watermark, border color, collector number,
+    /// art figure count) used by silver-border/Un-set protection and art-based mechanics.
+    pub printing_metadata: Option<Box<PrintingMetadata>>,
+    /// Extended printed/art/text/format metadata (rarity, foil, acorn stamp, flavor/rules text
+    /// lines, reminder text, art tags, facing direction, leg count, illustration id, rules text,
+    /// constructed ban/event/format tags) used by Un-set and playtest filter predicates.
+    pub extended_printing_metadata: Option<Box<ExtendedPrintingMetadata>>,
+    /// CR 407: Remove this card from your deck before playing if you're not playing for ante.
+    pub requires_ante: bool,
 }
+/// Printed border color of a physical card printing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BorderColor {
+    Black,
+    White,
+    Silver,
+    Gold,
+    Borderless,
+}
+/// Printed border / security-stamp filter category (`HasBorder`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CardBorderFilter {
+    Black,
+    White,
+    Silver,
+    SilverOrAcorn,
+}
+/// Printed rarity of a physical card printing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CardRarity {
+    Common,
+    Uncommon,
+    Rare,
+    MythicRare,
+    Special,
+    Bonus,
+}
+impl CardRarity {
+    /// Bitmask representation for compact rarity set matching (`ObjectStatKind::HasRarityMask`).
+    #[must_use]
+    pub const fn mask_bit(self) -> u8 {
+        match self {
+            Self::Common => 1 << 0,
+            Self::Uncommon => 1 << 1,
+            Self::Rare => 1 << 2,
+            Self::MythicRare => 1 << 3,
+            Self::Special => 1 << 4,
+            Self::Bonus => 1 << 5,
+        }
+    }
+}
+/// Horizontal facing direction depicted in a creature's art (`Sly Spy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ArtFacingDirection {
+    Left,
+    Right,
+}
+/// Printed/physical metadata for a card printing (artist, watermark, border, collector number, art,
+/// rarity, expansion set code, rules text, flavor text, art tags).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrintingMetadata {
+    pub artist: Option<String>,
+    pub watermark: Option<String>,
+    pub border_color: Option<BorderColor>,
+    pub collector_number: Option<String>,
+    pub art_figure_count: Option<u8>,
+    pub rarity: Option<CardRarity>,
+    pub set_code: Option<String>,
+    pub rules_text: Option<String>,
+    pub flavor_text: Option<String>,
+    pub art_tags: BTreeSet<String>,
+}
+/// Extended printed/art/text/format metadata for Un-set and playtest filter predicates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtendedPrintingMetadata {
+    pub is_acorn: bool,
+    pub rarity: Option<CardRarity>,
+    pub is_foil: bool,
+    pub has_flavor_text: bool,
+    pub flavor_text_lines: u8,
+    pub rules_text_lines: u8,
+    pub has_reminder_text: bool,
+    pub has_half_fraction: bool,
+    pub set_code: Option<String>,
+    pub illustration_id: Option<String>,
+    pub art_tags: BTreeSet<String>,
+    pub art_facing: Option<ArtFacingDirection>,
+    pub art_leg_count: Option<u8>,
+    pub rules_text: Option<String>,
+    pub banned_or_restricted_constructed: bool,
+    pub winning_event_tags: BTreeSet<String>,
+    pub legal_formats: BTreeSet<String>,
+}
+impl PrintingMetadata {
+    /// Parses the leading/embedded numeric portion of `collector_number`, if any (e.g. `"42a"` -> `42`).
+    #[must_use]
+    pub fn collector_number_value(&self) -> Option<u32> {
+        let raw = self.collector_number.as_deref()?;
+        let digits: String = raw
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if digits.is_empty() {
+            None
+        } else {
+            digits.parse::<u32>().ok()
+        }
+    }
+
+    /// Number of non-empty lines of printed rules text.
+    #[must_use]
+    pub fn lines_of_rules_text(&self) -> usize {
+        self.rules_text
+            .as_deref()
+            .map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+    }
+
+    /// Number of non-empty lines of printed flavor text.
+    #[must_use]
+    pub fn lines_of_flavor_text(&self) -> usize {
+        self.flavor_text
+            .as_deref()
+            .map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+    }
+
+    /// Count of ASCII uppercase letters in printed rules text, ignoring parenthesized reminder text.
+    #[must_use]
+    pub fn capital_letters_in_rules_text(&self) -> usize {
+        let Some(text) = self.rules_text.as_deref() else {
+            return 0;
+        };
+        let mut depth: usize = 0;
+        let mut count: usize = 0;
+        for ch in text.chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                c if depth == 0 && c.is_ascii_uppercase() => count += 1,
+                _ => {}
+            }
+        }
+        count
+    }
+
+    /// Count of punctuation marks (`! ? , ; : - — ( ) / " " ' ' & .`) in the card's text box
+    /// (rules text plus flavor text).
+    #[must_use]
+    pub fn punctuation_marks_in_text_box(&self) -> usize {
+        const PUNCT: &[char] = &[
+            '!', '?', ',', ';', ':', '-', '—', '(', ')', '/', '"', '\u{201c}', '\u{201d}', '\'',
+            '\u{2018}', '\u{2019}', '&', '.',
+        ];
+        let count_str = |s: &str| s.chars().filter(|c| PUNCT.contains(c)).count();
+        self.rules_text.as_deref().map_or(0, count_str)
+            + self.flavor_text.as_deref().map_or(0, count_str)
+    }
+
+    /// Largest non-negative integer printed in the card's text box (rules text + flavor text).
+    #[must_use]
+    pub fn max_number_in_text_box(&self) -> i64 {
+        let mut best: i64 = 0;
+        for s in [self.rules_text.as_deref(), self.flavor_text.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let mut cur: Option<i64> = None;
+            for ch in s.chars() {
+                if let Some(d) = ch.to_digit(10) {
+                    let next = cur
+                        .unwrap_or(0)
+                        .saturating_mul(10)
+                        .saturating_add(i64::from(d));
+                    cur = Some(next);
+                } else if let Some(n) = cur.take()
+                    && n > best
+                {
+                    best = n;
+                }
+            }
+            if let Some(n) = cur
+                && n > best
+            {
+                best = n;
+            }
+        }
+        best
+    }
+
+    /// True if the card's printed rules text refers to any kind of counter.
+    #[must_use]
+    pub fn refers_to_any_counter(&self) -> bool {
+        let Some(text) = self.rules_text.as_deref() else {
+            return false;
+        };
+        let lower = text.to_ascii_lowercase();
+        lower
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|w| w == "counter" || w == "counters")
+    }
+
+    /// Return the first counter kind explicitly named in this card's printed rules text
+    /// (`Everythingamajig`, `Giant Fan`), if any can be resolved to a [`crate::effects::CounterKind`].
+    #[must_use]
+    pub fn referenced_counter_kind(&self) -> Option<crate::effects::CounterKind> {
+        let text = self.rules_text.as_deref()?;
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        for (idx, tok) in tokens.iter().enumerate() {
+            let clean = tok
+                .trim_matches(|c: char| {
+                    !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
+                })
+                .to_ascii_lowercase();
+            if (clean == "counter" || clean == "counters") && idx > 0 {
+                let prev = tokens[idx - 1]
+                    .trim_matches(|c: char| {
+                        !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
+                    })
+                    .to_ascii_lowercase();
+                if let Some(kind) = crate::effects::CounterKind::from_oracle_label(&prev) {
+                    return Some(kind);
+                }
+            }
+        }
+        None
+    }
+
+    /// Case-insensitive check for an art tag (e.g. `"tree"`, `"hat"`).
+    #[must_use]
+    pub fn has_art_tag(&self, tag: &str) -> bool {
+        self.art_tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
+    }
+}
+/// Draft-phase metadata for Conspiracy / draft-matters cards (no effect during constructed games).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftPhaseMetadata {
+    pub draft_face_up: bool,
+    pub reveal_on_draft: bool,
+    pub rule_tags: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefinitionError {
     /// Planeswalker execution is gated until loyalty activation and combat are supported.
@@ -10049,18 +13778,24 @@ pub enum DefinitionError {
     EmptyCreatureTypeDomain,
     ContinuousEffect,
 }
+mod multi_target;
+pub use multi_target::*;
 mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// Whether this program's spell definition is modal (CR 700.2).
+    #[must_use]
+    pub fn is_modal_spell(&self) -> bool {
+        matches!(&self.kind, ProgramKind::Spell(spell) if spell.modes.is_some())
+    }
     /// Whether this spell's complete copied effect can be honestly executed by splice.
     pub fn supports_splice_text(&self) -> bool {
         let ProgramKind::Spell(spell) = &self.kind else {
-            return false;
+            return !self.printed_keywords.is_empty();
         };
         if spell.modes.is_some()
             || spell.body.instructions.is_empty()
-            || spell.body.permanent_target_bounds().is_some()
             || spell.body.ordered_any_target_bounds().is_some()
             || spell.body.dependent_targets().is_some()
             || spell.body.has_x_target_count()
@@ -10112,12 +13847,22 @@ impl Program {
         })
     }
     /// Reverse definition of a physical transforming double-faced card.
+    /// Meld cards cannot transform (CR 712.9); use [`Self::meld_back_face`] for meld results.
     pub fn reverse_face(&self) -> Option<&Program> {
+        if self.meld_partner.is_some() {
+            return None;
+        }
         self.transform_back
             .as_deref()
             .or(self.nightbound_back.as_deref())
             .or(self.siege_back.as_deref())
             .or_else(|| self.disturb.as_deref().map(|disturb| &disturb.back))
+    }
+    /// Combined back-face definition of a meld card (CR 712.4).
+    pub fn meld_back_face(&self) -> Option<&Program> {
+        self.meld_partner
+            .as_ref()
+            .and(self.transform_back.as_deref())
     }
     /// Back face of any double-faced or flip card (transforming, modal, or Kamigawa flip).
     pub fn back_face(&self) -> Option<&Program> {
@@ -10139,6 +13884,23 @@ impl Program {
             .unwrap_or_else(|| 0.into())
     }
 
+    /// Whether this card has an explicit printed mana cost consisting solely of a generic mana
+    /// symbol in `min..=max` (no colored, colorless, hybrid, or X symbols, and not a card with
+    /// no mana cost; CR 202.1b / Urza's Saga).
+    #[must_use]
+    pub fn has_exact_generic_mana_cost_in(&self, min: u8, max: u8) -> bool {
+        if self.x_mana_symbols > 0 || !self.hybrid_symbols.is_empty() {
+            return false;
+        }
+        let Some(cost) = self.printed_mana_cost() else {
+            return false;
+        };
+        if !cost.required.is_empty() {
+            return false;
+        }
+        cost.generic >= i64::from(min).into() && cost.generic <= i64::from(max).into()
+    }
+
     /// Construct authored data with explicit traits; the owning engine must call
     /// validate before admission. Invalid definitions remain representable for
     /// typed rejection tests and syntax-only qualification boundaries.
@@ -10151,7 +13913,11 @@ impl Program {
         Self {
             cannot_be_countered: false,
             cannot_be_copied: false,
+            cast_while_searching_library: false,
+            mulligan_exile_hand_draw: false,
             any_number_in_deck: false,
+            forbidden_in_starting_deck: false,
+            max_copies_in_deck: None,
             conditional_flash: None,
             card_types,
             creature_subtypes,
@@ -10160,6 +13926,8 @@ impl Program {
             artifact_subtypes: BTreeSet::new(),
             enchantment_subtypes: BTreeSet::new(),
             planeswalker_subtypes: BTreeSet::new(),
+            planar_subtypes: BTreeSet::new(),
+            supplemental_subtypes: BTreeSet::new(),
             splice: None,
             adventure: None,
             prepare_spell: None,
@@ -10169,27 +13937,29 @@ impl Program {
             transform_back: None,
             modal_back: None,
             flip_back: None,
+            auxiliary_back: None,
+            augment: None,
             prototype: None,
             printed_keywords: BTreeSet::new(),
             face_up_abilities: Vec::new(),
-            activation_restrictions: BTreeMap::new(),
-            activation_modes: BTreeMap::new(),
-            activation_hybrid_symbols: BTreeMap::new(),
-            extra_activation_costs: BTreeMap::new(),
-            activation_cost_reductions: BTreeMap::new(),
-            activation_target_cost_reductions: BTreeMap::new(),
+            activation_tables: ActivationTables::default(),
             zone_replacement_extras: BTreeMap::new(),
             extra_cast_costs: Vec::new(),
-            loyalty_costs: BTreeMap::new(),
-            variable_loyalty_costs: BTreeSet::new(),
             printed_toxic: None,
             x_mana_symbols: 0,
+            y_mana_symbols: 0,
+            z_mana_symbols: 0,
+            teach_cost: None,
+            flashforward_cost: None,
+            scrycast_cost: None,
+            reverse_miracle_cost: None,
+            multicleave_cost: None,
             hybrid_symbols: Vec::new(),
             attack_requirement: None,
             additional_attack_requirements: Vec::new(),
             entry_copy: None,
             entry_tap_unless: None,
-            opening_hand_battlefield: false,
+            opening_hand_action: OpeningHandAction::None,
             combat_limits: Default::default(),
             cast_during_own_combat: false,
             cast_timing: None,
@@ -10199,10 +13969,15 @@ impl Program {
             meld_partner: None,
             printed_defense: None,
             printed_loyalty: None,
+            loyalty_is_x: false,
+            loyalty_is_star: false,
+            sticker_sheet: None,
+            dungeon: None,
             cast_reductions: Vec::new(),
             entry_counter_abilities: vec![],
             conditional_cost: None,
             plot: None,
+            has_offspring: false,
             madness: None,
             miracle: None,
             cast_from_own_exile: false,
@@ -10212,6 +13987,7 @@ impl Program {
             flashback_sacrifice_creatures: 0,
             flashback_tap_white_creatures: 0,
             flashback_life: 0,
+            flashback_extra_costs: Vec::new(),
             sacrifice_creature_cast_cost: false,
             sacrifice_cast_cost_filter: None,
             tap_creatures_cast_cost: false,
@@ -10229,6 +14005,7 @@ impl Program {
             kind,
             color_indicator: None,
             effect_defined_colors: None,
+            extra_colors: BTreeSet::new(),
             mana: vec![],
             zone_replacements: vec![],
             activated: vec![],
@@ -10236,13 +14013,95 @@ impl Program {
             continuous: None,
             additional_battlefield_abilities: Vec::new(),
             static_conditions: BTreeMap::new(),
+            continues_until_eot_if_leaves: BTreeSet::new(),
             gift: None,
             casualty: None,
+            teamwork: None,
             conspire: false,
             dredge: None,
             assist: false,
             cipher: false,
+            entry_choice_labels: Vec::new(),
+            entry_choice_filter: None,
+            entry_tap_riders: Vec::new(),
+            enters_tapped_independent: false,
+            attraction_lights: 0,
+            compleated: false,
+            draft_metadata: None,
+            printing_metadata: None,
+            extended_printing_metadata: None,
+            requires_ante: false,
         }
+    }
+    /// Evaluate a static [`PrintingFilter`] predicate against this program's printed/extended metadata.
+    /// Returns `None` for predicates requiring runtime/group/source context.
+    #[must_use]
+    pub fn matches_static_printing_filter(&self, filter: PrintingFilter) -> Option<bool> {
+        matches_static_printing_metadata(
+            filter,
+            self.printing_metadata.as_deref(),
+            self.extended_printing_metadata.as_deref(),
+        )
+    }
+    /// Total lines of text in the card's text box (`rules_text_lines + flavor_text_lines`).
+    #[must_use]
+    pub fn printing_text_box_lines(&self) -> u16 {
+        self.extended_printing_metadata.as_deref().map_or(0, |e| {
+            u16::from(e.rules_text_lines) + u16::from(e.flavor_text_lines)
+        })
+    }
+    /// Returns `true` if any executable body on this program instructs a player to roll a die
+    /// (`RandomEventOp::RollDie`), used by protection from die rolls (e.g. Proper Laboratory Attire).
+    #[must_use]
+    pub fn contains_die_roll(&self) -> bool {
+        fn body_rolls_die(body: &ExecutableBody) -> bool {
+            instructions_roll_die(&body.instructions)
+        }
+        fn instructions_roll_die(instrs: &[Instruction]) -> bool {
+            instrs.iter().any(|instr| match instr {
+                Instruction::MutatePlayer(spec) => matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RollDie { .. }
+                    )
+                ),
+                Instruction::PromptChoice(spec) => spec.option_branches.iter().any(body_rolls_die),
+                Instruction::RepeatLoop(spec) => body_rolls_die(&spec.body),
+                Instruction::ForEach { body, .. }
+                | Instruction::ForEachPlayerQuery { body, .. } => body_rolls_die(body),
+                _ => false,
+            })
+        }
+        match &self.kind {
+            ProgramKind::Spell(spell) => {
+                if body_rolls_die(&spell.body) {
+                    return true;
+                }
+                if let Some(modes) = &spell.modes
+                    && (modes.additional.iter().any(body_rolls_die)
+                        || modes.prefix.as_deref().is_some_and(body_rolls_die)
+                        || modes.suffix.as_deref().is_some_and(body_rolls_die))
+                {
+                    return true;
+                }
+            }
+            ProgramKind::Permanent(perm) => {
+                if perm
+                    .as_enters_body
+                    .as_ref()
+                    .is_some_and(|spec| body_rolls_die(&spec.body))
+                {
+                    return true;
+                }
+            }
+        }
+        if self.activated.iter().any(|ab| body_rolls_die(&ab.body)) {
+            return true;
+        }
+        if self.triggered.iter().any(|tr| body_rolls_die(&tr.body)) {
+            return true;
+        }
+        false
     }
     /// Add a fixed-price dash, warp or blitz alternative. For blitz the separate
     /// death ability is available while the permanent has its paid blitz ability.
@@ -10297,6 +14156,19 @@ impl Program {
         });
         self
     }
+    /// Returns all [`crate::characteristics::CommanderDeckRule`] static abilities declared on this program.
+    #[must_use]
+    pub fn commander_deck_rules(&self) -> Vec<&crate::characteristics::CommanderDeckRule> {
+        self.continuous
+            .iter()
+            .chain(&self.additional_battlefield_abilities)
+            .filter_map(|ability| match ability {
+                StaticContinuousAbility::CommanderDeckRule { rule, .. } => Some(rule),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Set the copiable keyword abilities of this definition.
     #[must_use]
     pub fn with_printed_keywords(
@@ -10322,6 +14194,10 @@ impl Program {
                 attachment: None,
                 printed_pt: Some(PowerToughness { power, toughness }.into()),
                 casting_cost,
+                as_enters_body: None,
+                entry_tap_unless_pay_life: None,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
             }),
         )
     }
@@ -10380,6 +14256,10 @@ impl Program {
                     attachment: None,
                     printed_pt: None,
                     casting_cost,
+                    as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
                 }),
             )
         }
@@ -10502,6 +14382,10 @@ impl Program {
                 attachment: None,
                 printed_pt: None,
                 casting_cost,
+                as_enters_body: None,
+                entry_tap_unless_pay_life: None,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
             }),
         )
     }
@@ -10519,6 +14403,10 @@ impl Program {
                     attachment: None,
                     printed_pt: None,
                     casting_cost: None,
+                    as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
                 }),
             )
         }
@@ -10531,6 +14419,8 @@ impl Program {
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost: false,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 body,
                 modes: None,
             }),
@@ -10544,6 +14434,8 @@ impl Program {
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost: false,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 body,
                 modes: None,
             }),
@@ -10578,7 +14470,8 @@ impl Program {
             .filter_map(|(kind, n)| Color::from_mana(*kind).map(|color| (color, n.clone())))
             .collect();
         for symbol in &self.hybrid_symbols {
-            if let crate::mana::HybridAlternative::Mana(other) = symbol.alternative
+            if let crate::mana::HybridAlternative::Mana(other)
+            | crate::mana::HybridAlternative::ManaOrTwoLife(other) = symbol.alternative
                 && let Some(color) = Color::from_mana(other)
             {
                 let amount = colors.entry(color).or_insert_with(|| 0.into());
@@ -10602,18 +14495,34 @@ impl Program {
             })
     }
 
+    /// Maximum copies allowed in a constructed deck if overridden by `max_copies_in_deck`
+    /// (e.g. Megalegendary) or a `DeckMaxCopies` static ability (CR 113.6a).
+    #[must_use]
+    pub fn max_copies_in_deck(&self) -> Option<u8> {
+        self.max_copies_in_deck.or_else(|| {
+            self.continuous
+                .iter()
+                .chain(&self.additional_battlefield_abilities)
+                .find_map(|ab| match ab {
+                    StaticContinuousAbility::DeckMaxCopies { max, .. } => Some(*max),
+                    _ => None,
+                })
+        })
+    }
+
     pub fn has_type(&self, kind: CardType) -> bool {
         self.card_types.contains(&kind)
     }
     /// Admit represented permanent types independently of their printed capabilities.
     pub fn validate(&self, vocabulary: &CreatureTypeVocabulary) -> Result<(), DefinitionError> {
-        self.validate_definition(vocabulary, false)
+        self.validate_definition(vocabulary, false, false)
     }
 
     fn validate_definition(
         &self,
         vocabulary: &CreatureTypeVocabulary,
         checking_mode: bool,
+        is_transform_back: bool,
     ) -> Result<(), DefinitionError> {
         if self
             .miracle
@@ -10638,7 +14547,9 @@ impl Program {
                 if (Color::from_mana(symbol.first).is_none()
                     && symbol.first != crate::mana::ManaType::Colourless)
                     || matches!(symbol.alternative,
-                    crate::mana::HybridAlternative::Mana(other) if symbol.first == other || (Color::from_mana(other).is_none() && other != crate::mana::ManaType::Colourless))
+                    crate::mana::HybridAlternative::Mana(other)
+                    | crate::mana::HybridAlternative::ManaOrTwoLife(other)
+                        if symbol.first == other || (Color::from_mana(other).is_none() && other != crate::mana::ManaType::Colourless))
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -10687,21 +14598,32 @@ impl Program {
             back.validate(vocabulary)?;
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
-        if (planeswalker
-            && (self.permanent().is_none()
-                || self
-                    .printed_loyalty
-                    .as_ref()
-                    .is_none_or(|value| value < &0.into())))
+        let emblem = self.has_type(CardType::Emblem);
+        let has_spark = self
+            .printed_keywords
+            .contains(&crate::characteristics::KeywordAbility::Spark);
+        let loyalty_ok = if self.loyalty_is_x || self.loyalty_is_star {
+            self.printed_loyalty.is_none() && !(self.loyalty_is_x && self.loyalty_is_star)
+        } else if is_transform_back && self.printed_loyalty.is_none() {
+            true
+        } else {
+            self.printed_loyalty
+                .as_ref()
+                .is_some_and(|value| value >= &0.into())
+        };
+        if (planeswalker && (self.permanent().is_none() || !loyalty_ok))
             || (!planeswalker
                 && (self.printed_loyalty.is_some()
-                    || !self.loyalty_costs.is_empty()
-                    || !self.planeswalker_subtypes.is_empty()))
+                    || self.loyalty_is_x
+                    || self.loyalty_is_star
+                    || (!has_spark && !self.activation_tables.loyalty_costs.is_empty())
+                    || (!emblem && !self.planeswalker_subtypes.is_empty())))
             || self
+                .activation_tables
                 .variable_loyalty_costs
                 .iter()
-                .any(|id| self.loyalty_costs.get(id) != Some(&0))
-            || self.loyalty_costs.keys().any(|id| {
+                .any(|id| self.activation_tables.loyalty_costs.get(id) != Some(&0))
+            || self.activation_tables.loyalty_costs.keys().any(|id| {
                 !self.activated.iter().any(|ability| {
                     ability.id == *id
                         && ability.source_cost == crate::activated::SourceCost::None
@@ -10713,10 +14635,13 @@ impl Program {
         }
         if let Some(split) = &self.split {
             let is_room = split.is_room();
-            if split.fuse && (split.aftermath || is_room) {
+            if split.fuse && (split.aftermath || is_room)
+                || (!split.extra_faces.is_empty() && (split.aftermath || split.fuse || is_room))
+                || split.extra_faces.len() > usize::from(u8::MAX)
+            {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            for half in [&split.left, &split.right] {
+            for (_, half) in split.faces() {
                 if half.split.is_some()
                     || half.adventure.is_some()
                     || (!is_room && half.permanent().is_some())
@@ -10741,10 +14666,16 @@ impl Program {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(adventure) = &self.adventure {
+            let is_adv = adventure.spell_subtypes.contains(&SpellSubtype::Adventure);
+            let is_omen = adventure.spell_subtypes.contains(&SpellSubtype::Omen);
+            let is_vengeance = adventure.spell_subtypes.contains(&SpellSubtype::Vengeance);
+            let subtype_count = u8::from(is_adv) + u8::from(is_omen) + u8::from(is_vengeance);
             if self.spell_subtypes.contains(&SpellSubtype::Adventure)
+                || self.spell_subtypes.contains(&SpellSubtype::Omen)
+                || self.spell_subtypes.contains(&SpellSubtype::Vengeance)
                 || adventure.permanent().is_some()
                 || adventure.adventure.is_some()
-                || !adventure.spell_subtypes.contains(&SpellSubtype::Adventure)
+                || subtype_count != 1
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -10767,9 +14698,7 @@ impl Program {
             prepared.validate(vocabulary)?;
         }
         if let Some(back) = &self.transform_back {
-            if self.permanent().is_none()
-                || back.permanent().is_none()
-                || back.printed_mana_cost().is_some()
+            if back.permanent().is_none()
                 || self.nightbound_back.is_some()
                 || self.siege_back.is_some()
                 || self.disturb.is_some()
@@ -10778,7 +14707,7 @@ impl Program {
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            back.validate(vocabulary)?;
+            back.validate_definition(vocabulary, false, true)?;
         }
         if let Some(back) = &self.nightbound_back {
             if self.permanent().is_none()
@@ -10822,6 +14751,40 @@ impl Program {
             }
             back.validate(vocabulary)?;
         }
+        if let Some(back) = &self.auxiliary_back {
+            if self.printed_mana_cost().is_some()
+                || back.printed_mana_cost().is_some()
+                || self.back_face().is_some()
+                || self.split.is_some()
+                || self.adventure.is_some()
+                || self.prototype.is_some()
+                || back.back_face().is_some()
+                || back.auxiliary_back.is_some()
+                || back.split.is_some()
+                || back.adventure.is_some()
+                || back.prototype.is_some()
+            {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            back.validate(vocabulary)?;
+        }
+        if let Some(aug) = &self.augment {
+            if !self.card_types.contains(&CardType::Creature)
+                || self.printed_mana_cost().is_some()
+                || !aug.cost.valid()
+            {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            match &aug.header {
+                AugmentHeader::Trigger { specs, .. } if specs.is_empty() => {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                AugmentHeader::Activated { mana_cost, .. } if !mana_cost.valid() => {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                _ => {}
+            }
+        }
         if let Some(proto) = &self.prototype {
             if self.permanent().is_none()
                 || proto.permanent().is_none()
@@ -10848,21 +14811,30 @@ impl Program {
         }
         for (i, cost) in self.additional_cast_costs.iter().enumerate() {
             if !checking_mode
-                && matches!(cost, AdditionalCastCost::Entwine(_))
+                && matches!(
+                    cost,
+                    AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
+                )
                 && (!matches!(&self.kind,ProgramKind::Spell(spell) if spell.modes.as_ref().is_some_and(|modes|!modes.allow_repeat))
-                    || self.additional_cast_costs[..i]
-                        .iter()
-                        .any(|cost| matches!(cost, AdditionalCastCost::Entwine(_))))
+                    || self.additional_cast_costs[..i].iter().any(|cost| {
+                        matches!(
+                            cost,
+                            AdditionalCastCost::Entwine(_)
+                                | AdditionalCastCost::EntwineExtra { .. }
+                        )
+                    }))
             {
                 return Err(DefinitionError::CastingCost);
             }
-            if matches!(cost, AdditionalCastCost::Replicate(_))
-                && self
-                    .triggered
-                    .iter()
-                    .filter(|t| t.cast_copy_keyword() == Some(CastCopyKeyword::Replicate(i)))
-                    .count()
-                    != 1
+            if matches!(
+                cost,
+                AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. }
+            ) && self
+                .triggered
+                .iter()
+                .filter(|t| t.cast_copy_keyword() == Some(CastCopyKeyword::Replicate(i)))
+                .count()
+                != 1
             {
                 return Err(DefinitionError::CastingCost);
             }
@@ -10876,11 +14848,12 @@ impl Program {
                 CastCopyKeyword::CopyThisPermanentSpell => {
                     self.permanent().is_none() || self.has_type(CardType::Land)
                 }
-                CastCopyKeyword::Replicate(_) | CastCopyKeyword::Storm => {
-                    self.has_type(CardType::Land)
-                }
+                CastCopyKeyword::Replicate(_)
+                | CastCopyKeyword::Storm
+                | CastCopyKeyword::Coststorm
+                | CastCopyKeyword::Casualty => self.has_type(CardType::Land),
                 _ => !matches!(self.kind, ProgramKind::Spell(_)),
-            }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_))))
+            }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. })))
             {
                 return Err(DefinitionError::TriggeredSource);
             }
@@ -10893,11 +14866,7 @@ impl Program {
         {
             return Err(DefinitionError::CastingCost);
         }
-        if self
-            .madness
-            .as_ref()
-            .is_some_and(|cost| !cost.valid() || self.has_type(CardType::Land))
-        {
+        if self.madness.as_ref().is_some_and(|cost| !cost.mana.valid()) {
             return Err(DefinitionError::CastingCost);
         }
         if self
@@ -10907,21 +14876,28 @@ impl Program {
         {
             return Err(DefinitionError::CastingCost);
         }
-        if self
-            .conditional_cost
-            .as_ref()
-            .is_some_and(|c| !c.mana().valid() || self.has_type(CardType::Land))
-        {
+        if self.conditional_cost.as_ref().is_some_and(|c| {
+            !c.mana().valid()
+                || (self.has_type(CardType::Land) && !matches!(c, ConditionalCastCost::Mayhem(_)))
+        }) {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(ConditionalCastCost::Escape {
             exile,
             entry_counters,
+            min_card_types,
+            extra_costs,
             ..
         }) = &self.conditional_cost
-            && (*exile == 0 || (*entry_counters > 0 && !self.has_type(CardType::Creature)))
         {
-            return Err(DefinitionError::CastingCost);
+            if (*exile == 0 && *min_card_types == 0)
+                || (*entry_counters > 0 && !self.has_type(CardType::Creature))
+            {
+                return Err(DefinitionError::CastingCost);
+            }
+            for extra in extra_costs {
+                extra.validate(vocabulary)?;
+            }
         }
         if let Some(price) = &self.additional_life_cost
             && (self.has_type(CardType::Land)
@@ -10947,15 +14923,21 @@ impl Program {
                             AdditionalCastCost::KickerX(_)
                                 | AdditionalCastCost::Kicker(_)
                                 | AdditionalCastCost::KickerExtra { .. }
+                                | AdditionalCastCost::Buyback(_)
+                                | AdditionalCastCost::BuybackExtra { .. }
                                 | AdditionalCastCost::Multikicker(_)
+                                | AdditionalCastCost::MultikickerExtra { .. }
                                 | AdditionalCastCost::Replicate(_)
+                                | AdditionalCastCost::ReplicateExtra { .. }
                         )
                 }
             };
             if !valid_kind || !additional.mana().valid() {
                 return Err(DefinitionError::CastingCost);
             }
-            if let AdditionalCastCost::KickerExtra { extra, .. } = additional {
+            if let AdditionalCastCost::KickerExtra { extra, .. }
+            | AdditionalCastCost::BuybackExtra { extra, .. } = additional
+            {
                 if extra.is_empty() {
                     return Err(DefinitionError::CastingCost);
                 }
@@ -10984,15 +14966,21 @@ impl Program {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(permission) = &self.graveyard_self_cast {
-            let allows_no_mana_cost =
-                matches!(permission, GraveyardSelfCast::WithAlternativeCost { .. });
+            let allows_no_mana_cost = matches!(
+                permission,
+                GraveyardSelfCast::WithAlternativeCost { .. }
+                    | GraveyardSelfCast::ConditionalAlternative { .. }
+            );
             if self.has_type(CardType::Land)
                 || (!allows_no_mana_cost && self.printed_mana_cost().is_none())
             {
                 return Err(DefinitionError::CastingCost);
             }
             match permission {
-                GraveyardSelfCast::Unconditional | GraveyardSelfCast::GraveyardOrExile => {}
+                GraveyardSelfCast::Unconditional
+                | GraveyardSelfCast::GraveyardOrExile
+                | GraveyardSelfCast::BestowOnly
+                | GraveyardSelfCast::MutateOnly => {}
                 GraveyardSelfCast::WhileControllingSubtype(kind) => {
                     if vocabulary.label(*kind).is_none() {
                         return Err(DefinitionError::CastingCost);
@@ -11006,13 +14994,33 @@ impl Program {
                         cost.validate(vocabulary)?;
                     }
                 }
-                GraveyardSelfCast::WithAlternativeCost { mana, extra } => {
+                GraveyardSelfCast::WithAlternativeCost {
+                    mana,
+                    extra,
+                    exile_if_graveyard,
+                } => {
+                    if !mana.valid()
+                        || (*exile_if_graveyard && !matches!(self.kind, ProgramKind::Spell(_)))
+                    {
+                        return Err(DefinitionError::CastingCost);
+                    }
+                    for cost in extra {
+                        cost.validate(vocabulary)?;
+                    }
+                }
+                GraveyardSelfCast::ConditionalAlternative {
+                    mana,
+                    extra,
+                    condition,
+                    ..
+                } => {
                     if !mana.valid() {
                         return Err(DefinitionError::CastingCost);
                     }
                     for cost in extra {
                         cost.validate(vocabulary)?;
                     }
+                    condition.validate_world(vocabulary)?;
                 }
             }
         }
@@ -11054,26 +15062,14 @@ impl Program {
                 return Err(DefinitionError::CastingCost);
             }
         }
-        for (ability_id, extra_costs) in &self.extra_activation_costs {
+        for (ability_id, extra_costs) in &self.activation_tables.extra_costs {
             let Some(ability) = self.activated.iter().find(|ab| ab.id == *ability_id) else {
                 return Err(DefinitionError::InvalidInstruction);
             };
             let needs_objects = extra_costs
                 .iter()
                 .any(crate::activated::ExtraActivationCost::uses_selected_objects);
-            let has_fixed = ability
-                .body
-                .instructions
-                .iter()
-                .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
-            if needs_objects
-                && (ability
-                    .body
-                    .permanent_target_bounds()
-                    .is_some_and(|bounds| bounds != (1, 1))
-                    || has_fixed
-                    || ability.source_cost.uses_selected_cost_origin())
-            {
+            if needs_objects && ability.source_cost.uses_selected_cost_origin() {
                 return Err(DefinitionError::CastingCost);
             }
             for cost in extra_costs {
@@ -11083,13 +15079,25 @@ impl Program {
         if (self.flashback_sacrifice_creatures != 0
             || self.flashback_tap_white_creatures != 0
             || self.flashback_life != 0
-            || self.flashback_x_mana_symbols != 0)
+            || self.flashback_x_mana_symbols != 0
+            || !self.flashback_extra_costs.is_empty())
             && self.flashback.is_none()
         {
             return Err(DefinitionError::CastingCost);
         }
+        for cost in &self.flashback_extra_costs {
+            cost.validate(vocabulary)?;
+        }
+        if let Some(madness) = &self.madness {
+            if !madness.mana.valid() {
+                return Err(DefinitionError::CastingCost);
+            }
+            for cost in &madness.extra_costs {
+                cost.validate(vocabulary)?;
+            }
+        }
         if self.entry_counter_abilities.iter().any(|ability| matches!(ability,EntryCounterAbility::ChargePerKicker(index) | EntryCounterAbility::KickedOpposingNonbasicLands(index)
-            if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_))))) {return Err(DefinitionError::InvalidInstruction);}
+            if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_) | AdditionalCastCost::MultikickerExtra { .. })))) {return Err(DefinitionError::InvalidInstruction);}
         if self.entry_counter_abilities.iter().any(|ability| {
             matches!(ability,
                 EntryCounterAbility::ControlledAndGraveyardSubtypePlusOne(subtype)
@@ -11113,6 +15121,9 @@ impl Program {
                         | EntryCounterAbility::MorbidPlusOne(n) => n < &0.into(),
                         EntryCounterAbility::FixedNamed { kind, amount } => {
                             !kind.is_named() || amount < &0.into()
+                        }
+                        EntryCounterAbility::TurnFaceUpFixed { kind, amount } => {
+                            !kind.is_permanent() || amount < &0.into()
                         }
                         EntryCounterAbility::DynamicCounter { kind, amount } => {
                             !kind.is_permanent()
@@ -11148,6 +15159,9 @@ impl Program {
                                 Some(crate::land::EntryTap::ChooseOptions(labels)) => {
                                     Some(labels.len())
                                 }
+                                Some(crate::land::EntryTap::ChooseProgramOptions { .. }) => {
+                                    Some(self.entry_choice_labels.len())
+                                }
                                 _ => None,
                             };
                             if expected_len != Some(effects.len()) || effects.is_empty() {
@@ -11157,9 +15171,15 @@ impl Program {
                                     EntryOptionEffect::ChooseColor(mana) => {
                                         *mana == crate::mana::ManaType::Colourless
                                     }
+                                    EntryOptionEffect::ChooseColorMask(mask) => mask.is_empty(),
                                     EntryOptionEffect::ChooseCreatureType(ct) => {
                                         vocabulary.label(*ct).is_none()
                                     }
+                                    EntryOptionEffect::ChooseColorAndCreatureType(mana, ct) => {
+                                        *mana == crate::mana::ManaType::Colourless
+                                            || vocabulary.label(*ct).is_none()
+                                    }
+                                    EntryOptionEffect::ChooseBorder(_) => false,
                                     EntryOptionEffect::PutCounters(bundles) => {
                                         bundles.is_empty()
                                             || bundles
@@ -11221,6 +15241,10 @@ impl Program {
             if matches!(
                 reduction,
                 CastReduction::ExileGraveyardCreatures { per_card: 0 }
+                    | CastReduction::ExileHandCards { per_card: 0, .. }
+                    | CastReduction::SacrificePermanents { per_card: 0, .. }
+                    | CastReduction::TapCreatures { per_card: 0 }
+                    | CastReduction::RemoveCounters { per_counter: 0, .. }
                     | CastReduction::CountZone { per_card: 0, .. }
                     | CastReduction::Conditional { discount: 0, .. }
                     | CastReduction::IfTargets { discount: 0, .. }
@@ -11228,7 +15252,9 @@ impl Program {
                 return Err(DefinitionError::CastingCost);
             }
             if let CastReduction::CountZone { filter, .. }
-            | CastReduction::IfTargets { filter, .. } = reduction
+            | CastReduction::IfTargets { filter, .. }
+            | CastReduction::SacrificePermanents { filter, .. }
+            | CastReduction::RemoveCounters { filter, .. } = reduction
             {
                 filter
                     .validate_vocabulary(vocabulary)
@@ -11243,6 +15269,50 @@ impl Program {
                 expr.validate_world_expr(vocabulary)
                     .map_err(|_| DefinitionError::CastingCost)?;
             }
+            if let CastReduction::ManaDiscount {
+                mana,
+                condition,
+                if_targets,
+                scale,
+                ..
+            } = reduction
+            {
+                if !mana.valid() || mana.total() == 0.into() {
+                    return Err(DefinitionError::CastingCost);
+                }
+                if let Some(filter) = if_targets {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(cond) = condition {
+                    cond.validate(BodyContext::Unbound, vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(expr) = scale {
+                    expr.validate_world_expr(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+            }
+            if let CastReduction::Increase {
+                amount,
+                condition,
+                if_targets,
+            } = reduction
+            {
+                amount
+                    .validate_world_expr(vocabulary)
+                    .map_err(|_| DefinitionError::CastingCost)?;
+                if let Some(filter) = if_targets {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(cond) = condition {
+                    cond.validate(BodyContext::Unbound, vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+            }
             if let CastReduction::Affinity(selector) = reduction {
                 if selector.controller
                     != crate::characteristics::ControllerSelector::SourceController
@@ -11254,15 +15324,31 @@ impl Program {
                     .map_err(|_| DefinitionError::CastingCost)?;
             }
         }
-        if matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
-            && (!self.has_type(CardType::Creature) || self.permanent().is_none())
+        if matches!(
+            self.conditional_cost,
+            Some(
+                ConditionalCastCost::Mutate(_)
+                    | crate::program::ConditionalCastCost::MutateHybrid(_)
+            )
+        ) && (!self.has_type(CardType::Creature) || self.permanent().is_none())
         {
             return Err(DefinitionError::CastingCost);
         }
-        if matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
-            && !(self.has_type(CardType::Creature)
-                && self.has_type(CardType::Enchantment)
-                && matches!(self.kind, ProgramKind::Permanent(_)))
+        if let Some(
+            ConditionalCastCost::Bestow { extra_costs, .. }
+            | ConditionalCastCost::Freerunning { extra_costs, .. },
+        ) = &self.conditional_cost
+        {
+            for cost in extra_costs {
+                cost.validate(vocabulary)?;
+            }
+        }
+        if matches!(
+            self.conditional_cost,
+            Some(ConditionalCastCost::Bestow { .. })
+        ) && !(self.has_type(CardType::Creature)
+            && self.has_type(CardType::Enchantment)
+            && matches!(self.kind, ProgramKind::Permanent(_)))
         {
             return Err(DefinitionError::CastingCost);
         }
@@ -11270,7 +15356,8 @@ impl Program {
             ConditionalCastCost::Overload {
                 each: unbracketed, ..
             }
-            | ConditionalCastCost::Cleave { unbracketed, .. },
+            | ConditionalCastCost::Cleave { unbracketed, .. }
+            | ConditionalCastCost::CleaveHybrid { unbracketed, .. },
         ) = &self.conditional_cost
         {
             if matches!(
@@ -11354,26 +15441,33 @@ impl Program {
             {
                 return Err(DefinitionError::CastingCost);
             }
-            Some(ConditionalCastCost::EndStep { kind, .. })
-                if !permanent
-                    || (*kind == EndStepCast::Blitz
-                        && !self.triggered.iter().any(|a| {
-                            matches!(
-                                a.condition.event,
-                                TriggerEvent::Dies {
-                                    mode: DiesTriggerMode::Blitz,
-                                    ..
-                                }
-                            ) && a.body.instructions
-                                == [Instruction::DrawCards(Box::new(
-                                    crate::toolbox::DrawCardsSpec::simple(
-                                        crate::toolbox::PlayerSelector::Resolving(
-                                            ResolvingPlayer::Controller,
-                                        ),
-                                        ValueExpr::Literal(1.into()),
+            Some(ConditionalCastCost::EndStepExtra { extra_costs, .. })
+                if extra_costs.iter().any(|c| c.validate(vocabulary).is_err()) =>
+            {
+                return Err(DefinitionError::CastingCost);
+            }
+            Some(
+                ConditionalCastCost::EndStep { kind, .. }
+                | ConditionalCastCost::EndStepExtra { kind, .. },
+            ) if !permanent
+                || (*kind == EndStepCast::Blitz
+                    && !self.triggered.iter().any(|a| {
+                        matches!(
+                            a.condition.event,
+                            TriggerEvent::Dies {
+                                mode: DiesTriggerMode::Blitz,
+                                ..
+                            }
+                        ) && a.body.instructions
+                            == [Instruction::DrawCards(Box::new(
+                                crate::toolbox::DrawCardsSpec::simple(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
                                     ),
-                                ))]
-                        })) =>
+                                    ValueExpr::Literal(1.into()),
+                                ),
+                            ))]
+                    })) =>
             {
                 return Err(DefinitionError::CastingCost);
             }
@@ -11382,11 +15476,40 @@ impl Program {
         if self.entry_copy.is_some() && self.permanent().is_none() {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if self.opening_hand_battlefield && self.permanent().is_none() {
-            return Err(DefinitionError::InvalidInstruction);
+        match &self.opening_hand_action {
+            OpeningHandAction::None => {}
+            OpeningHandAction::PutOntoBattlefield
+            | OpeningHandAction::PutOntoBattlefieldConditional { .. } => {
+                if self.permanent().is_none() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+            }
+            OpeningHandAction::RevealAndExecute(insns) => {
+                if insns.is_empty()
+                    || !insns.iter().all(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::ScheduleDelayedStepTrigger { .. }
+                                | Instruction::ScheduleDelayedEventTrigger { .. }
+                        )
+                    })
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                let body = ExecutableBody::new(BodyTarget::None, insns.clone());
+                body.validate_in(vocabulary, BodyContext::Unbound)?;
+            }
         }
         if let Some(cond) = &self.entry_tap_unless {
-            if self.permanent().is_none() || !cond.is_world_evaluable() {
+            if self.permanent().is_none() || !cond.is_entry_world_evaluable() {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            cond.validate_entry_world(vocabulary)?;
+        }
+        if let Some(EntryCopyRule::MatchingExt(spec)) = &self.entry_copy
+            && let Some(cond) = &spec.condition
+        {
+            if !cond.is_world_evaluable() {
                 return Err(DefinitionError::InvalidInstruction);
             }
             cond.validate_world(vocabulary)?;
@@ -11425,20 +15548,78 @@ impl Program {
         if let Some(EntryCopyRule::MatchingExt(spec)) = &self.entry_copy {
             spec.validate(vocabulary)?;
         }
+        let is_sticker_sheet = self.card_types == BTreeSet::from([CardType::Stickers]);
+        let is_dungeon = self.card_types == BTreeSet::from([CardType::Dungeon]);
+        let is_supplemental_only =
+            !self.card_types.is_empty() && self.card_types.iter().all(|ty| ty.is_supplemental());
+        if self.sticker_sheet.is_some() && !is_sticker_sheet {
+            return Err(DefinitionError::CardTypes);
+        }
+        if self.dungeon.is_some() && !is_dungeon {
+            return Err(DefinitionError::CardTypes);
+        }
+        if let Some(dungeon) = &self.dungeon {
+            if dungeon.rooms.is_empty() || dungeon.rooms.len() > usize::from(u8::MAX) {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            let mut seen_names = BTreeSet::new();
+            for (room_idx, room) in dungeon.rooms.iter().enumerate() {
+                let normalized_name = room.name.trim().to_ascii_lowercase();
+                if normalized_name.is_empty() || !seen_names.insert(normalized_name) {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                let mut seen_exits = BTreeSet::new();
+                for &exit in &room.exits {
+                    let exit_idx = usize::from(exit);
+                    if exit_idx >= dungeon.rooms.len()
+                        || exit_idx == room_idx
+                        || !seen_exits.insert(exit)
+                    {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                }
+                room.body.validate_in(vocabulary, BodyContext::Unbound)?;
+            }
+            // CR 309.5a: Dungeon room arrows form a directed acyclic graph (no cycles).
+            let mut visit_state = vec![0u8; dungeon.rooms.len()];
+            for start in 0..dungeon.rooms.len() {
+                if visit_state[start] != 0 {
+                    continue;
+                }
+                let mut stack = vec![(start, 0usize)];
+                visit_state[start] = 1;
+                while let Some((node, next_edge)) = stack.last_mut() {
+                    let exits = &dungeon.rooms[*node].exits;
+                    if *next_edge < exits.len() {
+                        let target = usize::from(exits[*next_edge]);
+                        *next_edge += 1;
+                        match visit_state[target] {
+                            0 => {
+                                visit_state[target] = 1;
+                                stack.push((target, 0));
+                            }
+                            1 => return Err(DefinitionError::InvalidInstruction),
+                            _ => {}
+                        }
+                    } else {
+                        visit_state[*node] = 2;
+                        stack.pop();
+                    }
+                }
+            }
+        }
         let instruction = self.card_types.contains(&CardType::Instant)
             ^ self.card_types.contains(&CardType::Sorcery);
         if self.card_types.is_empty()
             || self.card_types == BTreeSet::from([CardType::Kindred])
-            || match &self.kind {
-                ProgramKind::Permanent(_) => {
-                    !permanent
-                        || self
-                            .card_types
-                            .iter()
-                            .any(|ty| matches!(ty, CardType::Instant | CardType::Sorcery))
-                }
-                ProgramKind::Spell(_) => !instruction || permanent,
-            }
+            || (!is_supplemental_only
+                && (self.card_types.iter().any(|ty| ty.is_supplemental())
+                    || match &self.kind {
+                        ProgramKind::Permanent(_) => {
+                            !permanent || self.card_types.contains(&CardType::Sorcery)
+                        }
+                        ProgramKind::Spell(_) => !instruction || permanent,
+                    }))
         {
             return Err(DefinitionError::CardTypes);
         }
@@ -11451,6 +15632,9 @@ impl Program {
             return Err(DefinitionError::CardTypes);
         }
         if !self.enchantment_subtypes.is_empty() && !self.has_type(CardType::Enchantment) {
+            return Err(DefinitionError::CardTypes);
+        }
+        if !self.planar_subtypes.is_empty() && !self.has_type(CardType::Plane) {
             return Err(DefinitionError::CardTypes);
         }
         if !self.has_type(CardType::Land) && !self.land_subtypes.is_empty() {
@@ -11509,6 +15693,19 @@ impl Program {
             cond.validate_static_world(vocabulary)
                 .map_err(|_| DefinitionError::ContinuousEffect)?;
         }
+        for id in &self.continues_until_eot_if_leaves {
+            let is_battlefield = self
+                .continuous
+                .iter()
+                .chain(&self.additional_battlefield_abilities)
+                .any(|ability| {
+                    ability.id() == *id
+                        && matches!(ability, StaticContinuousAbility::Battlefield { .. })
+                });
+            if !is_battlefield || self.static_conditions.contains_key(id) {
+                return Err(DefinitionError::ContinuousEffect);
+            }
+        }
         match &self.kind {
             ProgramKind::Permanent(value) => {
                 use crate::attachment::AttachmentKind;
@@ -11532,7 +15729,6 @@ impl Program {
                     .casting_cost
                     .as_ref()
                     .is_some_and(|cost| !cost.valid())
-                    || self.has_type(CardType::Land) && value.casting_cost.is_some()
                 {
                     return Err(DefinitionError::CastingCost);
                 }
@@ -11666,13 +15862,24 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
+                fn extra_cost_reveals_or_chooses_object(
+                    cost: &crate::activated::ExtraActivationCost,
+                ) -> bool {
+                    match cost {
+                        crate::activated::ExtraActivationCost::RevealHand { .. }
+                        | crate::activated::ExtraActivationCost::ChooseObject { .. } => true,
+                        crate::activated::ExtraActivationCost::Either(a, b) => {
+                            extra_cost_reveals_or_chooses_object(a)
+                                && extra_cost_reveals_or_chooses_object(b)
+                        }
+                        _ => false,
+                    }
+                }
                 let has_reveal_cost = self.reveal_colorless_creature_cast_cost
-                    || self.extra_cast_costs.iter().any(|cost| {
-                        matches!(
-                            cost,
-                            crate::activated::ExtraActivationCost::RevealHand { .. }
-                        )
-                    });
+                    || self
+                        .extra_cast_costs
+                        .iter()
+                        .any(extra_cost_reveals_or_chooses_object);
                 let has_exile_gy_cost = self.graveyard_creature_exile_cost == 1
                     || self.extra_cast_costs.iter().any(|cost| {
                         matches!(
@@ -11688,6 +15895,12 @@ impl Program {
                     .extra_cast_costs
                     .iter()
                     .any(Self::extra_cost_removes_counters);
+                let has_discard_cast_cost = self.extra_cast_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        crate::activated::ExtraActivationCost::DiscardCards { .. }
+                    )
+                });
                 let cost_context = if has_reveal_cost {
                     BodyContext::RevealedCreature
                 } else if has_exile_gy_cost {
@@ -11700,6 +15913,8 @@ impl Program {
                     BodyContext::Activated {
                         named_counter_cost: true,
                     }
+                } else if has_discard_cast_cost {
+                    BodyContext::DiscardedCardCost
                 } else {
                     BodyContext::Unbound
                 };
@@ -11750,7 +15965,7 @@ impl Program {
                         };
                         mode.modes = None;
                         mode.body.clone_from(body);
-                        sibling.validate_definition(vocabulary, true)?;
+                        sibling.validate_definition(vocabulary, true, false)?;
                     }
                 }
                 if spell.body.instructions.iter().any(|op| {
@@ -11799,6 +16014,8 @@ impl Program {
                                             | crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
                                             | crate::toolbox::ObjectStateMarkerOp::SolveCase
                                             | crate::toolbox::ObjectStateMarkerOp::SetPrepared
+                                            | crate::toolbox::ObjectStateMarkerOp::Harness
+                                            | crate::toolbox::ObjectStateMarkerOp::Motivate
                                     )
                                     | crate::toolbox::ObjectMutation::Combat(
                                         crate::toolbox::ObjectCombatOp::Enlist
@@ -11815,7 +16032,15 @@ impl Program {
                     !ability.source_cost.discards_source()
                         && !ability.source_cost.is_from_graveyard()
                         && !self
-                            .extra_activation_costs
+                            .activation_tables
+                            .restrictions
+                            .get(&ability.id)
+                            .is_some_and(
+                                crate::activated::ActivationRestriction::is_only_from_stack,
+                            )
+                        && !self
+                            .activation_tables
+                            .extra_costs
                             .get(&ability.id)
                             .is_some_and(|costs| {
                                 costs
@@ -11828,14 +16053,15 @@ impl Program {
                 if self.triggered.iter().any(|ability| {
                     !matches!(
                         ability.condition.zone,
-                        TriggerZone::Graveyard | TriggerZone::Any
+                        TriggerZone::Graveyard | TriggerZone::Exile | TriggerZone::Any
                     ) && !matches!(
                         ability.condition.event,
                         TriggerEvent::SpellCast {
                             self_cast: true,
                             ..
                         } | TriggerEvent::PlayerAction {
-                            action: PlayerTriggerAction::Cycled { self_only: true },
+                            action: PlayerTriggerAction::Cycled { self_only: true }
+                                | PlayerTriggerAction::SelfSpellCounteredOrFizzled,
                             ..
                         }
                     )
@@ -11869,19 +16095,28 @@ impl Program {
             return Err(DefinitionError::DuplicateAbility);
         }
         if self
-            .activation_restrictions
+            .activation_tables
+            .restrictions
             .keys()
             .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_modes
+                .activation_tables
+                .modes
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_cost_reductions
+                .activation_tables
+                .cost_reductions
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_target_cost_reductions
+                .activation_tables
+                .mana_cost_reductions
+                .keys()
+                .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
+            || self
+                .activation_tables
+                .target_cost_reductions
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
@@ -11891,14 +16126,41 @@ impl Program {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        for expr in self.activation_cost_reductions.values() {
-            expr.validate_world_expr(vocabulary)?;
+        for expr in self.activation_tables.cost_reductions.values() {
+            if !matches!(
+                expr,
+                ValueExpr::ObjectStat {
+                    subject: ValueObjectRef::TriggerSubject | ValueObjectRef::TargetObject,
+                    ..
+                }
+            ) {
+                expr.validate_world_expr(vocabulary)?;
+            }
         }
-        for (filter, discount) in self.activation_target_cost_reductions.values() {
-            if *discount == 0 {
+        for (mana, cond) in self.activation_tables.mana_cost_reductions.values() {
+            if !mana.valid() || mana.total() == 0.into() {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            filter.validate_vocabulary(vocabulary)?;
+            if let Some(c) = cond {
+                c.left.validate_world_expr(vocabulary)?;
+                c.right.validate_world_expr(vocabulary)?;
+            }
+        }
+        for expr in self.activation_tables.cost_increases.values() {
+            expr.validate_world_expr(vocabulary)?;
+        }
+        for costs in self.activation_tables.put_zone_costs.values() {
+            for c in costs {
+                if let Some(f) = &c.filter {
+                    f.validate_vocabulary(vocabulary)?;
+                }
+            }
+        }
+        for reduction in self.activation_tables.target_cost_reductions.values() {
+            if reduction.discount == 0 {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            reduction.filter.validate_vocabulary(vocabulary)?;
         }
         for extra in self.zone_replacement_extras.values() {
             if let Some((kind, _)) = &extra.exile_counters
@@ -11912,11 +16174,24 @@ impl Program {
         }
         if let Some(flash) = &self.conditional_flash {
             match flash {
-                SelfFlashPermission::Condition(cond) => cond.validate_world(vocabulary)?,
+                SelfFlashPermission::Condition(cond) => cond.validate_entry_world(vocabulary)?,
                 SelfFlashPermission::PayExtraMana(cost) => {
                     if !cost.valid() {
                         return Err(DefinitionError::CastingCost);
                     }
+                }
+                SelfFlashPermission::PayExtraCost(costs) => {
+                    if costs.is_empty() {
+                        return Err(DefinitionError::CastingCost);
+                    }
+                    for cost in costs {
+                        cost.validate(vocabulary)?;
+                    }
+                }
+                SelfFlashPermission::IfTargets(filter) => {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
                 }
             }
         }
@@ -11926,12 +16201,12 @@ impl Program {
             }
             if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
                 for cost in extra_costs {
-                    let non_object_cost = matches!(
+                    let supported_face_up_cost = matches!(
                         cost,
                         crate::activated::ExtraActivationCost::PayLife(
-                            crate::activated::LifeCostAmount::Fixed(_)
-                        ) | crate::activated::ExtraActivationCost::PayHalfLife
-                            | crate::activated::ExtraActivationCost::PayEnergy(_)
+                            crate::activated::ExtraLifeCost::Fixed(_)
+                                | crate::activated::ExtraLifeCost::HalfRoundedUp,
+                        ) | crate::activated::ExtraActivationCost::PayEnergy(_)
                             | crate::activated::ExtraActivationCost::Mill(_)
                             | crate::activated::ExtraActivationCost::ExileTopLibrary {
                                 count: Some(_),
@@ -11942,18 +16217,24 @@ impl Program {
                                 ..
                             }
                             | crate::activated::ExtraActivationCost::DiscardCards {
-                                random: true,
+                                count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::SacrificePermanent {
+                                count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::BouncePermanent { .. }
+                            | crate::activated::ExtraActivationCost::RevealHand { .. }
+                            | crate::activated::ExtraActivationCost::ExileObjects {
                                 count: Some(_),
                                 ..
                             }
                     );
-                    if !non_object_cost {
+                    if !supported_face_up_cost {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    if let crate::activated::ExtraActivationCost::DiscardCards { filter, .. } = cost
-                    {
-                        filter.validate_vocabulary(vocabulary)?;
-                    }
+                    cost.validate(vocabulary)?;
                 }
             }
         }
@@ -11980,7 +16261,7 @@ impl Program {
             }) {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            if let Some(restriction) = self.activation_restrictions.get(&ability.id) {
+            if let Some(restriction) = self.activation_tables.restrictions.get(&ability.id) {
                 restriction.validate(vocabulary)?;
                 if (restriction.is_any_player() || restriction.is_only_opponents())
                     && (!matches!(
@@ -12018,7 +16299,10 @@ impl Program {
                                 ..
                             }
                             | SourceCost::Sacrifice
-                    ) || self.loyalty_costs.contains_key(&ability.id))
+                    ) || self
+                        .activation_tables
+                        .loyalty_costs
+                        .contains_key(&ability.id))
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -12062,7 +16346,8 @@ impl Program {
                 return Err(DefinitionError::InvalidInstruction);
             }
             let extra_costs = self
-                .extra_activation_costs
+                .activation_tables
+                .extra_costs
                 .get(&ability.id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -12085,7 +16370,10 @@ impl Program {
                         ..
                     }
             ) && !has_counter_removal_extra
-                && !self.loyalty_costs.contains_key(&ability.id)
+                && !self
+                    .activation_tables
+                    .loyalty_costs
+                    .contains_key(&ability.id)
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -12109,11 +16397,15 @@ impl Program {
                 mode: DiscardCostMode::Filtered { filter, .. },
             }
             | SourceCost::ExileGraveyard {
-                filter: GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    GraveyardExileCost::Filtered { filter, .. }
+                    | GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
                 ..
             }
             | SourceCost::GraveyardExileOther {
-                filter: GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    GraveyardExileCost::Filtered { filter, .. }
+                    | GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
             } = ability.source_cost
             {
                 filter.validate_vocabulary(vocabulary)?;
@@ -12153,8 +16445,11 @@ impl Program {
             let has_reveal_extra = extra_costs.iter().any(|cost| {
                 matches!(
                     cost,
-                    crate::activated::ExtraActivationCost::RevealHand { count, .. }
-                        if count.get() == 1
+                    crate::activated::ExtraActivationCost::RevealHand {
+                        count: Some(count),
+                        whole_hand: false,
+                        ..
+                    } if count.get() == 1
                 )
             });
             let has_exile_gy_extra = extra_costs.iter().any(|cost| {
@@ -12168,6 +16463,18 @@ impl Program {
                         ..
                     } if n.get() == 1
                 )
+            });
+            let extra_sacrifice_context = extra_costs.iter().find_map(|cost| match cost {
+                crate::activated::ExtraActivationCost::SacrificePermanent {
+                    filter,
+                    count: Some(n),
+                    ..
+                } if n.get() == 1 => Some(if filter.guarantees_creature() {
+                    BodyContext::SacrificedCreature
+                } else {
+                    BodyContext::SacrificedPermanent
+                }),
+                _ => None,
             });
             let context = match ability.source_cost {
                 SourceCost::Counter { kind, .. } if !kind.is_permanent() => {
@@ -12222,7 +16529,31 @@ impl Program {
                     sacrifice: Some(SelectedSacrificeFilter::Creature | SelectedSacrificeFilter::OtherCreature),
                     ..
                 } => BodyContext::SacrificedCreature,
-                SourceCost::SacrificeSelected { count: 1, from_graveyard: false, .. } => BodyContext::SacrificedPermanent,
+                SourceCost::PayLife {
+                    sacrifice: Some(SelectedSacrificeFilter::Matching(filter)),
+                    ..
+                } if filter.guarantees_creature() => BodyContext::SacrificedCreature,
+                SourceCost::PayLife {
+                    sacrifice: Some(_), ..
+                }
+                | SourceCost::SacrificeSelected {
+                    count: 1,
+                    from_graveyard: false,
+                    ..
+                } => BodyContext::SacrificedPermanent,
+                _ if extra_sacrifice_context.is_some() => {
+                    extra_sacrifice_context.unwrap_or(BodyContext::ACTIVATED)
+                }
+                _ if extra_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        crate::activated::ExtraActivationCost::DiscardCards { .. }
+                    )
+                }) =>
+                {
+                    BodyContext::DiscardedCardCost
+                }
+                SourceCost::Discard { .. } => BodyContext::DiscardedCardCost,
                 _ if matches!(
                     ability.body.target,
                     BodyTarget::Object {
@@ -12237,8 +16568,8 @@ impl Program {
                     let expr_uses_source = |e: &ValueExpr| e.references_ability_source();
                     matches!(
                         op,
-                        Instruction::RepeatLoop { count: amount, .. }
-                            if expr_uses_source(amount)
+                        Instruction::RepeatLoop(spec)
+                            if spec.count.as_ref().is_some_and(expr_uses_source)
                     ) || matches!(op, Instruction::StackOp(spec) if matches!(&spec.op, crate::toolbox::StackOpKind::Copy { count, .. } if expr_uses_source(count))) || matches!(
                         op,
                         Instruction::CreateTokens { creations }
@@ -12262,7 +16593,7 @@ impl Program {
                             | Instruction::ZoneOp(_)
                             | Instruction::ScheduleDelayedStepTrigger { .. }
                             | Instruction::EmitReflexiveTrigger { .. }
-                            | Instruction::RepeatLoop { .. }
+                            | Instruction::RepeatLoop(_)
                     )
                 }) => BodyContext::ACTIVATED,
                 _ if matches!(
@@ -12278,7 +16609,7 @@ impl Program {
                 _ => BodyContext::ACTIVATED,
             };
             ability.body.validate_in(vocabulary, context)?;
-            if let Some(modes) = self.activation_modes.get(&ability.id) {
+            if let Some(modes) = self.activation_tables.modes.get(&ability.id) {
                 if modes.maximum < modes.minimum
                     || modes.additional.is_empty()
                     || (!modes.allow_repeat
@@ -12288,6 +16619,15 @@ impl Program {
                             || !modes.mode_costs.iter().all(ManaCost::valid)))
                 {
                     return Err(DefinitionError::InvalidInstruction);
+                }
+                if let Some((cond, cond_max)) = &modes.conditional_maximum {
+                    cond.validate_world(vocabulary)?;
+                    if *cond_max < modes.minimum
+                        || (!modes.allow_repeat
+                            && usize::from(*cond_max) > modes.additional.len() + 1)
+                    {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
                 }
                 if let Some(prefix) = &modes.prefix {
                     if prefix.target != BodyTarget::None {
@@ -12358,7 +16698,7 @@ impl Program {
                             ..
                         }
                     )
-                    || self.activation_restrictions.get(&ability.id)
+                    || self.activation_tables.restrictions.get(&ability.id)
                         != Some(&crate::activated::ActivationRestriction::Sorcery)
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -12374,14 +16714,15 @@ impl Program {
             ) {
                 continue;
             }
-            let extra_from_graveyard =
-                self.extra_activation_costs
-                    .get(&ability.id)
-                    .is_some_and(|costs| {
-                        costs
-                            .iter()
-                            .any(crate::activated::ExtraActivationCost::is_from_graveyard)
-                    });
+            let extra_from_graveyard = self
+                .activation_tables
+                .extra_costs
+                .get(&ability.id)
+                .is_some_and(|costs| {
+                    costs
+                        .iter()
+                        .any(crate::activated::ExtraActivationCost::is_from_graveyard)
+                });
             if (ability.source_cost.is_from_graveyard() || extra_from_graveyard)
                 && !matches!(
                     ability.source_cost,
@@ -12443,7 +16784,7 @@ impl Program {
                 |op| matches!(op, Instruction::SearchLibrary { filter } if filter.is_transfigure()),
             ) {
                 if ability.source_cost != SourceCost::Sacrifice
-                    || self.activation_restrictions.get(&ability.id)
+                    || self.activation_tables.restrictions.get(&ability.id)
                         != Some(&crate::activated::ActivationRestriction::Sorcery)
                     || ability.body.target != BodyTarget::None
                     || !matches!(
@@ -12490,21 +16831,12 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-            } else if self.activation_restrictions.get(&ability.id)
-                == Some(&crate::activated::ActivationRestriction::PowerUp)
-            {
-                if ability.body.target != BodyTarget::None
-                    || !matches!(
-                        ability.body.instructions.as_slice(),
-                        [Instruction::MutateObject(_)]
-                            | [Instruction::MutateObject(_), Instruction::DrawCards(_)]
-                    )
-                {
-                    return Err(DefinitionError::InvalidInstruction);
-                }
             } else if ability.body.target == BodyTarget::None
                 && !has_fixed_clauses
-                && !self.loyalty_costs.contains_key(&ability.id)
+                && !self
+                    .activation_tables
+                    .loyalty_costs
+                    .contains_key(&ability.id)
                 && !(self.permanent().is_some()
                     && matches!(
                         ability.body.instructions.as_slice(),
@@ -12512,10 +16844,18 @@ impl Program {
                     ))
                 && !((self.permanent().is_some()
                     || self
-                        .extra_activation_costs
+                        .activation_tables
+                        .restrictions
+                        .get(&ability.id)
+                        .is_some_and(crate::activated::ActivationRestriction::is_only_from_stack)
+                    || self
+                        .activation_tables
+                        .extra_costs
                         .get(&ability.id)
                         .is_some_and(|costs| {
-                            costs.contains(&crate::activated::ExtraActivationCost::RevealSource)
+                            costs.contains(&crate::activated::ExtraActivationCost::RevealSource(
+                                crate::activated::RevealCostTarget::SourceFromHand,
+                            ))
                         }))
                     && ability.body.instructions.iter().all(|operation| {
                         let targetless_player = |player: ResolvingPlayer| {
@@ -12539,7 +16879,7 @@ impl Program {
                             | Instruction::Jump { .. }
                             | Instruction::CreateTokens { .. }
                             | Instruction::ScheduleDelayedEventTrigger { .. }
-                            | Instruction::RepeatLoop { .. } => true,
+                            | Instruction::RepeatLoop(_) => true,
                             Instruction::ZoneOp(_)
                             | Instruction::DrawCards(_)
                             | Instruction::MutateObject(_)
@@ -12581,6 +16921,23 @@ impl TriggeredAbility {
     pub(crate) fn validate_body(
         &self,
         vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.validate_body_with_x(vocabulary, false)
+    }
+
+    pub(crate) fn validate_body_with_x(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+        initial_defined_x: bool,
+    ) -> Result<(), DefinitionError> {
+        self.validate_body_with_x_and_bound_player(vocabulary, initial_defined_x, false)
+    }
+
+    pub(crate) fn validate_body_with_x_and_bound_player(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+        initial_defined_x: bool,
+        bound_player: bool,
     ) -> Result<(), DefinitionError> {
         self.condition.validate_vocabulary(vocabulary)?;
         if let TriggerEvent::Keyword(TriggerKeywordEvent::Soulbond { entrant_only }) =
@@ -12705,12 +17062,14 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        self.body.validate_in(
+        self.body.validate_in_with_x(
             vocabulary,
             BodyContext::TriggerBound {
                 condition: &self.condition,
                 grouping: self.grouping,
+                bound_player,
             },
+            initial_defined_x,
         )?;
         Ok(())
     }
@@ -12729,7 +17088,7 @@ pub enum ChosenHandAction {
 mod stage_a_validation_and_jump_tests {
     use super::*;
     use crate::activated::{
-        ActivatedAbility, ActivatedAbilityId, ExtraActivationCost, LifeCostAmount,
+        ActivatedAbility, ActivatedAbilityId, ExtraActivationCost, ExtraLifeCost,
         SelectedSacrificeFilter, SourceCost,
     };
     use crate::mana::ManaCost;
@@ -12888,9 +17247,10 @@ mod stage_a_validation_and_jump_tests {
                 filter: ObjectFilter::any(),
                 random: true,
                 whole_hand: false,
+                distinct_names: false,
             },
             ExtraActivationCost::Either(
-                Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+                Box::new(ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(2))),
                 Box::new(ExtraActivationCost::SacrificeSource),
             ),
             ExtraActivationCost::RemovePermanentCounters {
@@ -12925,8 +17285,242 @@ mod stage_a_validation_and_jump_tests {
                 ))],
             ),
         });
-        p.extra_activation_costs
+        p.activation_tables
+            .extra_costs
             .insert(ActivatedAbilityId(0), vec![ExtraActivationCost::Forage]);
         assert!(p.validate(&vocab).is_err());
+    }
+}
+
+#[cfg(test)]
+mod mega_wave_c2_tests {
+    use super::*;
+    use crate::mana::{HybridAlternative, HybridSide, HybridSymbol, ManaCost, ManaType};
+    use crate::object_identity::{CardId, GameObjects, ObjectDestination, ObjectZone};
+    use crate::priority::SeatId;
+
+    fn empty_vocab() -> CreatureTypeVocabulary {
+        CreatureTypeVocabulary::new(
+            "test-vocab".to_owned(),
+            [0u8; 32],
+            vec!["Human".to_owned(), "Wizard".to_owned()],
+        )
+        .unwrap()
+    }
+
+    fn blank_permanent() -> PermanentDefinition {
+        PermanentDefinition {
+            entry_tap: None,
+            attachment: None,
+            printed_pt: None,
+            casting_cost: None,
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: BTreeSet::new(),
+            x_mana_max_one_per_color: false,
+        }
+    }
+
+    #[test]
+    fn stickers_subtypes_phyrexian_hybrid_and_loyalty_x_validate() {
+        let vocab = empty_vocab();
+
+        // 1. CardType::Stickers + StickerSheetDef
+        assert!(!CardType::Stickers.is_permanent());
+        let mut sheet = Program::new(
+            BTreeSet::from([CardType::Stickers]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        sheet.sticker_sheet = Some(Box::new(StickerSheetDef {
+            ability_rows: vec![StickerAbilityRow {
+                ticket_cost: 2,
+                keywords: BTreeSet::from([KeywordAbility::Flying]),
+                activated: vec![],
+                triggered: vec![],
+                continuous: vec![],
+                graveyard_self_cast: None,
+            }],
+            pt_rows: vec![StickerPtRow {
+                ticket_cost: 3,
+                power: 4,
+                toughness: 2,
+            }],
+        }));
+        assert!(sheet.validate(&vocab).is_ok());
+
+        // 2. Five official subtypes round-trip
+        assert_eq!(
+            EnchantmentSubtype::from_wire_label("Plan"),
+            Some(EnchantmentSubtype::Plan)
+        );
+        assert_eq!(EnchantmentSubtype::Plan.wire_label(), "Plan");
+        for (label, expected) in [
+            ("Infinity", ArtifactSubtype::Infinity),
+            ("Stone", ArtifactSubtype::Stone),
+            ("Heartwood", ArtifactSubtype::Heartwood),
+            ("Vibranium", ArtifactSubtype::Vibranium),
+        ] {
+            assert_eq!(ArtifactSubtype::from_wire_label(label), Some(expected));
+            assert_eq!(expected.wire_label(), label);
+        }
+
+        // 3. 3-way Phyrexian hybrid mana {G/U/P}
+        let sym = HybridSymbol {
+            first: ManaType::Green,
+            alternative: HybridAlternative::ManaOrTwoLife(ManaType::Blue),
+        };
+        let base = ManaCost::one(ManaType::Green);
+        let mut c1 = base.clone();
+        assert_eq!(
+            c1.choose_hybrid(&[sym], &[HybridSide::First]),
+            Some(0.into())
+        );
+        assert_eq!(c1, ManaCost::one(ManaType::Green));
+        let mut c2 = base.clone();
+        assert_eq!(
+            c2.choose_hybrid(&[sym], &[HybridSide::Second]),
+            Some(0.into())
+        );
+        assert_eq!(c2, ManaCost::one(ManaType::Blue));
+        let mut c3 = base.clone();
+        assert_eq!(
+            c3.choose_hybrid(&[sym], &[HybridSide::Third]),
+            Some(2.into())
+        );
+        assert_eq!(c3, ManaCost::free());
+        assert_eq!(base.hybrid_prices(&[sym]).len(), 3);
+
+        // 4. Variable-X planeswalker loyalty + Sorcery//Planeswalker transform_back without printed loyalty
+        let mut pw_x = Program::new(
+            BTreeSet::from([CardType::Planeswalker]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        pw_x.loyalty_is_x = true;
+        assert!(pw_x.validate(&vocab).is_ok());
+
+        let pw_back = Program::new(
+            BTreeSet::from([CardType::Planeswalker]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        let mut sorcery_tdfc = Program::sorcery(
+            ManaCost::one(ManaType::Blue),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::DrawCards(Box::new(
+                    crate::toolbox::DrawCardsSpec::simple(
+                        crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        ValueExpr::literal(1),
+                    ),
+                ))],
+            ),
+        );
+        sorcery_tdfc.transform_back = Some(Box::new(pw_back));
+        assert!(sorcery_tdfc.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn validator_fixes_outside_the_game_learn_and_repeat_loop() {
+        let vocab = empty_vocab();
+
+        // up_to_one_target admits Spell
+        let mut up_to_spell = ExecutableBody::new(
+            BodyTarget::Spell {
+                include_abilities: false,
+                filter: SpellFilter::any(),
+            },
+            vec![Instruction::StackOp(Box::new(
+                crate::toolbox::StackOpSpec::counter_targeted(
+                    crate::toolbox::CounterDestination::Graveyard,
+                ),
+            ))],
+        );
+        up_to_spell.up_to_one_target = true;
+        assert!(up_to_spell.validate(&vocab).is_ok());
+
+        // Layer 5 ApplyContinuous targeting Spell is admitted (while Layer 2 Control remains rejected)
+        let color_spell = ExecutableBody::new(
+            BodyTarget::Spell {
+                include_abilities: false,
+                filter: SpellFilter::any(),
+            },
+            vec![Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec {
+                    selector: Some(crate::toolbox::ObjectQuery::Targets),
+                    payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                        crate::characteristics::ResolvedPartsSpec(vec![
+                            crate::characteristics::ResolvedPartSpec::Color(
+                                crate::characteristics::ColorOperation::Set(BTreeSet::from([
+                                    crate::characteristics::Color::Blue,
+                                ])),
+                            ),
+                        ]),
+                    )),
+                    duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    condition: None,
+                    one_shot: false,
+                    as_emblem: None,
+                    emblem_label: None,
+                    record_chosen_player: None,
+                },
+            ))],
+        );
+        assert!(color_spell.validate(&vocab).is_ok());
+
+        // OutsideTheGame seeding & lookup
+        let reg = GameObjects::new(0)
+            .seed_card(0, CardId(42), SeatId(0), ObjectDestination::OutsideTheGame)
+            .unwrap()
+            .next;
+        let ids = reg.outside_the_game(SeatId(0));
+        assert_eq!(ids.len(), 1);
+        assert_eq!(
+            reg.get(ids[0]).unwrap().zone(),
+            ObjectZone::OutsideTheGame(SeatId(0))
+        );
+
+        // Learn & generalized RepeatLoop validate
+        let learn_body = ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(
+                crate::toolbox::MutatePlayerSpec::learn(crate::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )),
+            ))],
+        );
+        assert!(learn_body.validate(&vocab).is_ok());
+
+        let dyn_loop = ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
+                ),
+                count: None,
+                continue_if: Some(crate::toolbox::ConditionExpr::BoundBool(
+                    crate::toolbox::BindingId(0),
+                )),
+                check_before_first: false,
+                optional_repeat_by: Some(crate::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )),
+                reset_continue_slot: Some(crate::toolbox::BindingId(0)),
+                player_rebind: None,
+                max_iterations: 16,
+                completed_iterations: 0,
+            }))],
+        );
+        assert!(dyn_loop.validate(&vocab).is_ok());
     }
 }

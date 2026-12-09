@@ -1,6 +1,13 @@
-import { useEffect, useId, useState, type ReactElement } from "react";
-import { ChevronDown } from "lucide-react";
-import { Checkbox, SelectMenu, TextField } from "@spellwake/ui";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { Checkbox, MultiSelect, TextField } from "@spellwake/ui";
 import {
   CARD_COLORS,
   CARD_TYPES,
@@ -12,10 +19,16 @@ import {
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
+import {
+  ALL_FORMATS_LABEL,
+  FormatSelector,
+} from "../../components/FormatSelector";
+import { SetBadge } from "../../components/SetBadge";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
+import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
+import { useScryfallSets } from "../../data/scryfall-sets";
 import * as s from "./cards.css";
 
-const ALL_FORMATS = "All formats";
 const toggle = <T,>(list: readonly T[], value: T): T[] =>
   list.includes(value)
     ? list.filter((item) => item !== value)
@@ -37,15 +50,30 @@ export function CardFilters({
   facets,
   sets,
   onChange,
+  hideSets = false,
+  customSetsOnly = false,
+  setsHeading = "Set",
 }: {
   query: CardQuery;
   facets: CardFacets;
-  sets: readonly { key: string; name: string; code: string | null }[];
+  sets: readonly {
+    key: string;
+    name: string;
+    code: string | null;
+    iconUrl?: string | null;
+  }[];
   onChange: (next: Partial<CardQuery>) => void;
+  /** Hide the Set facet entirely. */
+  hideSets?: boolean;
+  /** Use only the caller-supplied `sets` (e.g. Custom Sets) without merging Scryfall sets. */
+  customSetsOnly?: boolean;
+  /** Optional heading for the Set facet (defaults to "Set"). */
+  setsHeading?: string;
 }): ReactElement {
   const id = useId();
   const [setSearch, setSetSearch] = useState("");
-  const [isTypeOpen, setIsTypeOpen] = useState(false);
+  const setListRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(setListRef, setSearch);
   const [min, setMin] = useState(query.manaMin?.toString() ?? "");
   const [max, setMax] = useState(query.manaMax?.toString() ?? "");
   // Reset filters, or a removed chip, clears the typed bounds too.
@@ -70,69 +98,145 @@ export function CardFilters({
     if (a !== null && b !== null && b < a) return;
     onChange({ manaMin: a, manaMax: b });
   };
+  const scryfallSets = useScryfallSets();
+  const allSets = useMemo(() => {
+    if (customSetsOnly) {
+      return sets.map((set) => ({
+        key: set.key,
+        name: set.name,
+        code: set.code,
+        iconUrl: set.iconUrl ?? null,
+      }));
+    }
+    const scryfallByCode = new Map(
+      scryfallSets.map((set) => [set.key.toUpperCase(), set] as const),
+    );
+    const byKey = new Map<
+      string,
+      { key: string; name: string; code: string | null; iconUrl?: string | null }
+    >();
+    // Enrich any local listing set whose name is just its 3-letter code
+    // (e.g. "2X2" -> "Double Masters 2022", "2XM" -> "Double Masters")
+    // using Scryfall's authoritative full set name.
+    for (const set of sets) {
+      const upper = set.key.toUpperCase();
+      const sf = scryfallByCode.get(upper);
+      const enrichedName =
+        sf && (set.name === set.code || set.name.toUpperCase() === upper)
+          ? sf.name
+          : set.name;
+      byKey.set(upper, {
+        key: set.key,
+        name: enrichedName,
+        code: set.code ?? sf?.code ?? null,
+        iconUrl: set.iconUrl ?? null,
+      });
+    }
+    for (const set of scryfallSets) {
+      if (!byKey.has(set.key)) {
+        byKey.set(set.key, {
+          key: set.key,
+          name: set.name,
+          code: set.code,
+          iconUrl: null,
+        });
+      }
+    }
+    return [...byKey.values()];
+  }, [sets, scryfallSets, customSetsOnly]);
   const needle = setSearch.trim().toLowerCase();
-  const shownSets = sets.filter(
-    (set) =>
-      set.name.toLowerCase().includes(needle) ||
-      (set.code ?? "").toLowerCase().includes(needle),
+  const shownSets = useMemo(
+    () =>
+      allSets
+        .filter(
+          (set) =>
+            set.name.toLowerCase().includes(needle) ||
+            (set.code ?? "").toLowerCase().includes(needle),
+        )
+        .slice(0, needle ? 80 : 60),
+    [allSets, needle],
   );
+
+  const formatChoices = useMemo(() => {
+    if (!facets.formats) return null;
+    const names = Array.from(
+      new Set([...CONSTRUCTED_FORMAT_NAMES, ...facets.formats]),
+    );
+    return names.map((name) => ({ id: name, name }));
+  }, [facets.formats]);
 
   return (
     <>
-      {facets.formats && (
+      {formatChoices && (
         <section className={s.facet} aria-labelledby={`${id}-format`}>
           <h3 className={s.facetLabel} id={`${id}-format`}>
             Format
           </h3>
           <div>
-            <SelectMenu
-              label="Format"
-              value={query.format ?? ALL_FORMATS}
-              options={[ALL_FORMATS, ...facets.formats].map((value) => ({
-                value,
-                label: value,
-              }))}
+            <FormatSelector
+              formats={formatChoices}
+              scope="constructed"
+              valueMode="name"
+              includeAll
+              value={query.format ?? ALL_FORMATS_LABEL}
               onValueChange={(value) =>
-                onChange({ format: value === ALL_FORMATS ? null : value })
+                onChange({ format: value === ALL_FORMATS_LABEL ? null : value })
               }
             />
           </div>
         </section>
       )}
-      <section className={s.facet} aria-labelledby={`${id}-set`}>
-        <h3 className={s.facetLabel} id={`${id}-set`}>
-          Set
-        </h3>
-        <TextField
-          type="search"
-          label="Find sets"
-          placeholder="Find sets…"
-          value={setSearch}
-          onValueChange={setSetSearch}
-          hideLabel
-          treatment="compact-form"
-        />
-        {shownSets.length > 0 ? (
-          <div className={s.setList} role="group" aria-label="Sets">
-            {shownSets.map((set) => (
-              <span key={set.key} className={s.setOption}>
-                <Checkbox
-                  checked={query.sets.includes(set.key)}
-                  label={set.name}
-                  onCheckedChange={() =>
-                    onChange({ sets: toggle(query.sets, set.key) })
-                  }
-                />
-                {set.code && set.code !== set.name && (
-                  <span className={s.setCode}>{set.code}</span>
-                )}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className={s.quiet}>No sets found</p>
-        )}
-      </section>
+      {!hideSets && (
+        <section className={s.facet} aria-labelledby={`${id}-set`}>
+          <h3 className={s.facetLabel} id={`${id}-set`}>
+            {setsHeading}
+          </h3>
+          <TextField
+            type="search"
+            label={`Find ${setsHeading.toLowerCase()}s`}
+            placeholder={`Find ${setsHeading.toLowerCase()}s…`}
+            value={setSearch}
+            onValueChange={setSetSearch}
+            hideLabel
+            treatment="compact-form"
+          />
+          {shownSets.length > 0 ? (
+            <div
+              ref={setListRef}
+              className={s.setList}
+              role="group"
+              aria-label={`${setsHeading}s`}
+            >
+              {shownSets.map((set) => (
+                <span key={set.key} className={s.setOption}>
+                  <Checkbox
+                    checked={query.sets.includes(set.key)}
+                    label={set.name}
+                    onCheckedChange={() =>
+                      onChange({ sets: toggle(query.sets, set.key) })
+                    }
+                  />
+                  {set.iconUrl ? (
+                    <SetBadge
+                      setCode={set.code}
+                      setName={set.name}
+                      iconUrl={set.iconUrl}
+                      size="md"
+                    />
+                  ) : (
+                    set.code &&
+                    set.code !== set.name && (
+                      <SetBadge setCode={set.code} setName={set.name} size="md" />
+                    )
+                  )}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className={s.quiet}>No sets found</p>
+          )}
+        </section>
+      )}
       {facets.color && (
         <section className={s.facet} aria-labelledby={`${id}-color`}>
           <div className={s.facetHead}>
@@ -145,18 +249,21 @@ export function CardFilters({
                   ["color", "Color"],
                   ["identity", "Color identity"],
                 ] as const
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={query.colorMode === mode}
-                  className={s.segment}
-                  onClick={() => onChange({ colorMode: mode })}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([mode, label]) => {
+                const active = query.colorMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={s.segment}
+                    onClick={() => onChange({ colorMode: mode })}
+                  >
+                    <span className={s.segmentLabel}>{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className={s.symbols} role="group" aria-label="Colors">
@@ -174,15 +281,16 @@ export function CardFilters({
                 <img src={manaSymbolUrl(color)} alt="" />
               </button>
             ))}
+            <button
+              type="button"
+              className={s.symbol}
+              aria-pressed={query.colorless}
+              aria-label="Colorless"
+              onClick={() => onChange({ colorless: !query.colorless })}
+            >
+              <img src={manaSymbolUrl("C")} alt="" />
+            </button>
           </div>
-          {query.colors.length > 0 && (
-            <p className={s.quiet}>Contains any selected color</p>
-          )}
-          <Checkbox
-            checked={query.colorless}
-            label="Colorless"
-            onCheckedChange={(checked) => onChange({ colorless: checked })}
-          />
         </section>
       )}
       {facets.type && (
@@ -190,45 +298,13 @@ export function CardFilters({
           <h3 className={s.facetLabel} id={`${id}-type`}>
             Card type
           </h3>
-          <button
-            type="button"
-            className={s.typeTrigger}
-            aria-expanded={isTypeOpen}
-            aria-controls={`${id}-types`}
-            onClick={() => setIsTypeOpen((open) => !open)}
-          >
-            <span className={s.typeChosen}>
-              {query.types.length > 0 ? (
-                query.types.map((type) => (
-                  <span key={type} className={s.typePill}>
-                    {type}
-                  </span>
-                ))
-              ) : (
-                <span className={s.typeAny}>Any type</span>
-              )}
-            </span>
-            <ChevronDown className={s.chevron} aria-hidden="true" />
-          </button>
-          {isTypeOpen && (
-            <div
-              className={s.typeList}
-              id={`${id}-types`}
-              role="group"
-              aria-label="Card types"
-            >
-              {CARD_TYPES.map((type) => (
-                <Checkbox
-                  key={type}
-                  checked={query.types.includes(type)}
-                  label={type}
-                  onCheckedChange={() =>
-                    onChange({ types: toggle(query.types, type) })
-                  }
-                />
-              ))}
-            </div>
-          )}
+          <MultiSelect
+            label="Card type"
+            options={CARD_TYPES}
+            values={query.types}
+            placeholder="Any type"
+            onValuesChange={(types) => onChange({ types })}
+          />
         </section>
       )}
       {facets.rarity && (

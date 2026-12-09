@@ -1,5 +1,11 @@
-import { useId, useRef, type InputHTMLAttributes } from "react";
-import { Search, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from "react";
+import { Search, X } from "../icons";
 import * as s from "../controls.css";
 import { designPixels } from "../design-pixels";
 
@@ -10,9 +16,11 @@ export interface TextFieldProps extends Omit<
   label: string;
   value: string;
   onValueChange: (value: string) => void;
-  type?: "text" | "search" | "url" | "email" | "password";
+  type?: "text" | "search" | "url" | "email" | "password" | "number";
   hideLabel?: boolean;
   treatment?: "default" | "header" | "compact-form";
+  leading?: ReactNode;
+  trailing?: ReactNode;
   hint?: string;
   error?: string;
 }
@@ -25,11 +33,14 @@ export function TextField({
   type = "text",
   hideLabel = false,
   treatment = "default",
+  leading,
+  trailing,
   hint,
   error,
   readOnly,
   disabled,
   className,
+  style,
   "aria-describedby": describedBy,
   ...props
 }: TextFieldProps) {
@@ -41,8 +52,18 @@ export function TextField({
     .join(" ");
   const input = useRef<HTMLInputElement>(null);
   const search = type === "search";
+  const wantsAutoFocus =
+    Boolean(props.autoFocus) ||
+    (props as Record<string, unknown>)["data-autofocus"] !== undefined;
+  useEffect(() => {
+    if (!wantsAutoFocus || disabled) return;
+    const raf = window.requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [wantsAutoFocus, disabled]);
   return (
-    <div className={[s.field, className].filter(Boolean).join(" ")}>
+    <div className={[s.field, className].filter(Boolean).join(" ")} style={style}>
       <label className={hideLabel ? s.hidden : s.label} htmlFor={inputId}>
         {label}
       </label>
@@ -62,6 +83,7 @@ export function TextField({
             <Search />
           </span>
         )}
+        {leading}
         <input
           {...props}
           id={inputId}
@@ -88,6 +110,7 @@ export function TextField({
             <X size={designPixels(25)} aria-hidden="true" />
           </button>
         )}
+        {trailing}
       </div>
       {description && (
         <span

@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { motion, useMotionValue, useSpring } from "motion/react";
-import { useAllowsControlMotion } from "@spellwake/ui";
+import { Paintbrush } from "@spellwake/ui/icons";
 import type { BackdropArt } from "../../lib/backdrop-art";
+import { upscaleBackdropToCanvas } from "../../lib/upscale-backdrop";
 import * as s from "./backdrop.css";
 
 /** Scrim used when there is no artwork, or its brightness cannot be read. */
@@ -12,6 +19,7 @@ const UNREADABLE_SCRIM = 0.6;
 const TARGET_LUMINANCE = 0.1;
 const MINIMUM_SCRIM = 0.2;
 const MAXIMUM_SCRIM = 0.88;
+const CROSSFADE_MS = 700;
 
 /**
  * Scrim strength for an artwork: dark paintings keep their colour, bright ones
@@ -51,148 +59,189 @@ export function scrimFor(image: HTMLImageElement): number {
   }
 }
 
-const MOTE_COUNT = 34;
-/** Milliseconds between dust frames. */
-const MOTE_INTERVAL = 50;
-type Mote = {
-  x: number;
-  y: number;
-  radius: number;
-  drift: number;
-  rise: number;
-  phase: number;
+type ReadyBackdrop = {
+  art: BackdropArt;
+  scrim: number;
+  canvas: HTMLCanvasElement | null;
 };
 
-/** Dust catching the light. Slow, sparse and low contrast: texture, never a focal point. */
-function Motes(): ReactElement {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    let width = 0;
-    let height = 0;
-    let frame = 0;
-    let previous = performance.now();
-    const motes: Mote[] = Array.from({ length: MOTE_COUNT }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      radius: 0.6 + Math.random() * 1.5,
-      drift: (Math.random() - 0.5) * 0.006,
-      rise: 0.004 + Math.random() * 0.01,
-      phase: Math.random() * Math.PI * 2,
-    }));
-    const resize = (): void => {
-      const density = Math.min(window.devicePixelRatio, 2);
-      width = element.clientWidth;
-      height = element.clientHeight;
-      element.width = Math.round(width * density);
-      element.height = Math.round(height * density);
-      context.setTransform(density, 0, 0, density, 0, 0);
-    };
-    const draw = (now: number): void => {
-      frame = requestAnimationFrame(draw);
-      // Glass surfaces re-blur on every change beneath them, so dust updates at a third of the display rate.
-      if (now - previous < MOTE_INTERVAL) return;
-      const elapsed = Math.min(0.1, (now - previous) / 1000);
-      previous = now;
-      context.clearRect(0, 0, width, height);
-      for (const mote of motes) {
-        mote.y -= mote.rise * elapsed;
-        mote.x +=
-          (mote.drift + Math.sin(now / 2400 + mote.phase) * 0.004) * elapsed;
-        if (mote.y < -0.02) {
-          mote.y = 1.02;
-          mote.x = Math.random();
-        }
-        const twinkle = 0.5 + 0.5 * Math.sin(now / 1300 + mote.phase);
-        context.globalAlpha = 0.1 + 0.32 * twinkle;
-        context.fillStyle = "#ffd9a3";
-        context.beginPath();
-        context.arc(
-          mote.x * width,
-          mote.y * height,
-          mote.radius,
-          0,
-          Math.PI * 2,
-        );
-        context.fill();
-      }
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    resize();
-    const visibility = (): void => {
-      cancelAnimationFrame(frame);
-      if (document.visibilityState === "visible") {
-        previous = performance.now();
-        frame = requestAnimationFrame(draw);
-      }
-    };
-    document.addEventListener("visibilitychange", visibility);
-    visibility();
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, []);
-  return <canvas ref={canvas} className={s.motes} aria-hidden="true" />;
+type BackdropSurfaceProps = {
+  layer: ReadyBackdrop;
+  className: string;
+  style?: CSSProperties;
+  isReady?: boolean;
+};
+
+function BackdropSurface({
+  layer,
+  className,
+  style,
+  isReady,
+}: BackdropSurfaceProps): ReactElement {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useLayoutEffect(() => {
+    const source = layer.canvas;
+    const target = canvasRef.current;
+    if (!source || !target) return;
+    target.width = source.width;
+    target.height = source.height;
+    const ctx = target.getContext("2d", { alpha: false });
+    if (ctx) {
+      ctx.drawImage(source, 0, 0);
+    }
+  }, [layer.canvas]);
+
+  if (layer.canvas) {
+    return (
+      <canvas
+        ref={canvasRef}
+        className={className}
+        style={style}
+        data-ready={isReady}
+      />
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      style={style}
+      src={layer.art.url}
+      alt=""
+      crossOrigin="anonymous"
+      draggable={false}
+      data-ready={isReady}
+    />
+  );
 }
 
 /**
- * The surroundings behind every screen. It accepts any artwork: the image is
- * cropped around its own focal point, and a scrim sized to its brightness keeps
- * controls legible. Ambient motion is limited to drifting dust and a few pixels
- * of lean toward the pointer. Screens own all primary motion.
+ * The surroundings behind every screen. It accepts any artwork: the image
+ * decodes and upscales through WebGL2 FSR 1.0 onto a direct 2D canvas before
+ * revealing, crops around its focal point with a slow drift, crossfades
+ * seamlessly when swapped, pauses in hidden tabs, and applies a scrim sized
+ * to its brightness so controls stay legible.
  */
 export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
-  const animate = useAllowsControlMotion();
-  const [ready, setReady] = useState<{ url: string; scrim: number } | null>(
-    null,
+  const [ready, setReady] = useState<ReadyBackdrop | null>(null);
+  const [previous, setPrevious] = useState<ReadyBackdrop | null>(null);
+  const [isPaused, setIsPaused] = useState(
+    () =>
+      typeof document !== "undefined" && document.visibilityState !== "visible",
   );
-  const x = useMotionValue(0);
-  const y = useMotionValue(0);
-  const leanX = useSpring(x, { stiffness: 40, damping: 18, mass: 1.2 });
-  const leanY = useSpring(y, { stiffness: 40, damping: 18, mass: 1.2 });
+
   useEffect(() => {
-    if (!animate || !art || !window.matchMedia("(pointer: fine)").matches)
-      return;
-    const follow = (event: PointerEvent): void => {
-      x.set((0.5 - event.clientX / window.innerWidth) * 22);
-      y.set((0.5 - event.clientY / window.innerHeight) * 12);
+    const onVisibility = (): void => {
+      setIsPaused(document.visibilityState !== "visible");
     };
-    window.addEventListener("pointermove", follow, { passive: true });
-    return () => window.removeEventListener("pointermove", follow);
-  }, [animate, art, x, y]);
-  const isReady = art !== null && ready?.url === art.url;
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Preserve the outgoing artwork underneath while a replacement loads.
+  useEffect(() => {
+    if (ready && art && ready.art.url !== art.url) {
+      setPrevious(ready);
+    }
+  }, [art, ready]);
+
+  // Decode, measure scrim, and upscale incoming artwork before revealing it.
+  useEffect(() => {
+    if (!art) return;
+    let isCancelled = false;
+    const loader = new Image();
+    loader.crossOrigin = "anonymous";
+
+    const finalize = async (): Promise<void> => {
+      if (typeof loader.decode === "function") {
+        await loader.decode().catch(() => undefined);
+      }
+      if (isCancelled) return;
+      const scrim = scrimFor(loader);
+      const canvas = upscaleBackdropToCanvas(loader);
+      if (isCancelled) return;
+      setReady({ art, scrim, canvas });
+    };
+
+    loader.onload = () => {
+      void finalize();
+    };
+    loader.onerror = () => {
+      if (!isCancelled) {
+        console.error("Backdrop artwork failed to load.");
+      }
+    };
+    loader.src = art.url;
+
+    // If the image was already decoded in the browser cache, finalize immediately.
+    if (loader.complete && loader.naturalWidth > 0) {
+      loader.onload = null;
+      void finalize();
+    }
+
+    return () => {
+      isCancelled = true;
+      loader.onload = null;
+      loader.onerror = null;
+    };
+  }, [art]);
+
+  const isReady = art !== null && ready?.art.url === art.url;
+
+  // Release the outgoing layer once the incoming crossfade settles.
+  useEffect(() => {
+    if (!previous || !isReady) return;
+    const outgoing = previous;
+    const timer = window.setTimeout(() => {
+      setPrevious((current) => (current === outgoing ? null : current));
+    }, CROSSFADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [previous, isReady]);
+
+  const activeScrim = isReady
+    ? ready.scrim
+    : previous
+      ? previous.scrim
+      : DEFAULT_SCRIM;
+  const creditArtist = isReady ? art.artist : (previous?.art.artist ?? null);
+
   return (
     <div
       className={s.root}
       aria-hidden="true"
+      data-paused={isPaused}
       style={assignInlineVars({
-        [s.scrim]: String(isReady ? ready.scrim : DEFAULT_SCRIM),
+        [s.scrim]: String(activeScrim),
         [s.focusX]: `${(art?.focus.x ?? 0.5) * 100}%`,
         [s.focusY]: `${(art?.focus.y ?? 0.5) * 100}%`,
       })}
     >
-      {art && (
-        <motion.img
-          key={art.url}
-          className={s.art}
-          src={art.url}
-          alt=""
-          draggable={false}
-          data-ready={isReady}
-          style={{ x: leanX, y: leanY }}
-          onLoad={(event) =>
-            setReady({ url: art.url, scrim: scrimFor(event.currentTarget) })
-          }
-          onError={() => console.error("Backdrop artwork failed to load.")}
+      {previous && (
+        <BackdropSurface
+          key={`prev:${previous.art.url}`}
+          layer={previous}
+          className={s.previousArt}
+          style={{
+            objectPosition: `${previous.art.focus.x * 100}% ${previous.art.focus.y * 100}%`,
+          }}
         />
       )}
-      {animate && <Motes />}
+      {isReady && ready && (
+        <BackdropSurface
+          key={ready.art.url}
+          layer={ready}
+          className={s.art}
+          isReady
+        />
+      )}
       <div className={s.veil} />
+      {creditArtist && (
+        <div className={s.credit} data-ready={isReady || previous !== null}>
+          <Paintbrush className={s.creditIcon} strokeWidth={1.75} />
+          <span>{creditArtist}</span>
+        </div>
+      )}
     </div>
   );
 }

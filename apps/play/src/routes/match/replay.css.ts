@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens (no hard-coded chrome).
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
@@ -168,7 +169,7 @@ export const verifyFail = style({
 });
 export const verifyHash = style({
   margin: 0,
-  fontFamily: "monospace",
+  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
   fontSize: "11px",
   wordBreak: "break-all",
   color: t.color.ink,

@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * DEMO_DATA_MUST_DELETE — TEMPORARY 3D TABLETOP ENGINE DEV HARNESS ONLY
+ * ============================================================================
+ * Synthetic 3D match snapshot & decisions used solely by DEV-only `demo-match.ts`
+ * and `dev-scenarios.ts`. Tree-shaken out of production builds.
+ * DELETE once live match engine wiring replaces local 3D tabletop testing.
+ * ============================================================================
+ */
 import type {
   PlayerDecision,
   PlayerObject,

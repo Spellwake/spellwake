@@ -462,7 +462,7 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                                 by: crate::toolbox::PlayerSelector::Resolving(
                                     crate::program::ResolvingPlayer::Controller,
                                 ),
-                                permanent: false,
+                                duration: crate::characteristics::ResolvedDuration::UntilControllerNextTurn,
                             },
                         ),
                     ))],

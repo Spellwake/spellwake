@@ -182,6 +182,10 @@ fn planeswalker(subtype: PlaneswalkerSubtype, loyalty: i64) -> Program {
         BTreeSet::new(),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,
@@ -216,11 +220,15 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
     let mut spotlight = Program::artifact(Some(ManaCost::free()), vec![]);
     spotlight.continuous = Some(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
-        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(PermanentSelector {
-            controller: ControllerSelector::Opponents,
-            required_types: BTreeSet::from([CardType::Creature]),
-            ..PermanentSelector::default()
-        })),
+        rule: StaticRestriction::IgnoreOpponentsHexproof {
+            selector: Box::new(PermanentSelector {
+                controller: ControllerSelector::Opponents,
+                required_types: BTreeSet::from([CardType::Creature]),
+                ..PermanentSelector::default()
+            }),
+            include_shroud: false,
+            all_players: false,
+        },
     });
 
     let game = world(
@@ -513,6 +521,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector.clone()),
             auras_only: true,
             colors: ColorMask::EMPTY,
+            spells_only: false,
         },
     });
     let aura = Program::aura(Some(ManaCost::free()), EnchantRestriction::Creature);
@@ -575,6 +584,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector),
             auras_only: false,
             colors: ColorMask::WHITE,
+            spells_only: false,
         },
     });
 
@@ -870,12 +880,12 @@ fn cast_permission_reveal_library_top_and_hands() {
         }
     }
 
-    // Part B: RevealHands { opponents_only: true } vs { opponents_only: false }.
+    // Part B: RevealHands with Opponent vs AnyParticipant scope.
     let mut telepathy = Program::enchantment(None);
     telepathy.continuous = Some(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
-            opponents_only: true,
+            scope: spellwake_engine::program::PlayerRelation::Opponent,
         },
     });
     let game_opp_hands = world(
@@ -912,7 +922,7 @@ fn cast_permission_reveal_library_top_and_hands() {
     revelation.continuous = Some(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
-            opponents_only: false,
+            scope: spellwake_engine::program::PlayerRelation::AnyParticipant,
         },
     });
     let game_all_hands = world(vocab, vec![card(1, revelation, true)], vec![CardId(1)]);

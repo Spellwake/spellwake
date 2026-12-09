@@ -1,5 +1,4 @@
-import { ArrowRightLeft } from "lucide-react";
-import type { SVGProps } from "react";
+import { ArrowRightLeft, Users } from "../icons";
 import { useAnimationControls, motion } from "motion/react";
 import { useId, useLayoutEffect, useRef } from "react";
 import { FriendRequestIcon } from "./FriendRequestIcon";
@@ -18,17 +17,6 @@ type EventState =
 
 export type ConversationEventProps = EventContent & EventState;
 
-function GroupIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 44 27" fill="none" stroke="currentColor" {...props}>
-      <circle cx="22" cy="8" r="6" />
-      <circle cx="8" cy="10" r="4" />
-      <circle cx="36" cy="10" r="4" />
-      <path d="M10 25v-2c0-5 5-8 12-8s12 3 12 8v2M1 23v-1c0-4 3-7 8-7m26 0c5 0 8 3 8 7v1" />
-    </svg>
-  );
-}
-
 const content = {
   friend: {
     icon: FriendRequestIcon,
@@ -36,7 +24,7 @@ const content = {
     action: "Accept",
   },
   trade: { icon: ArrowRightLeft, title: "Trade offer", action: "Trade" },
-  game: { icon: GroupIcon, title: "Game invite", action: "Join" },
+  game: { icon: Users, title: "Game invite", action: "Join" },
 };
 
 /** The conversation supplies the authoritative event state. Opening a trade does not resolve it. */

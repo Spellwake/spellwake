@@ -108,6 +108,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     minimum: z.number().int().min(0).max(255),
     maximum: z.number().int().min(0).max(255),
     distinctTargets: z.boolean(),
+    allowRepeat: z.boolean().optional(),
     modes: z.array(z.strictObject({
       index: z.number().int().min(0).max(255),
       targetRequired: z.boolean(),
@@ -115,7 +116,7 @@ const rawDomain = z.discriminatedUnion("kind", [
       targets,
     })).max(PLAYER_ITEMS),
   }),
-  z.strictObject({kind:z.literal("madness-cast"),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
+  z.strictObject({kind:z.literal("madness-cast"),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}),
   z.strictObject({kind:z.literal("impulse-cast"),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
     allowsX:z.boolean().optional(),allowsAlternative:z.boolean().optional(),alternativeTargetless:z.boolean().optional(),alternativePrice:z.strictObject({generic:rulesCountSchema,required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}).optional(),
@@ -125,13 +126,13 @@ const rawDomain = z.discriminatedUnion("kind", [
     modes:z.strictObject({entwineIndex:z.number().int().nonnegative().optional(),minimum:z.number().int().min(0).max(255),maximum:z.number().int().min(0).max(255),allowRepeat:z.boolean(),
       modes:z.array(z.strictObject({multiple:z.tuple([z.number().int().min(0),z.number().int().min(0)]).optional(),index:z.number().int().min(0).max(255),targetRequired:z.boolean(),targets})).max(PLAYER_ITEMS)}).optional(),
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}),
-  z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
+  z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
   z.strictObject({
     kind: z.literal("library-search"),
     sharedLandType: z.boolean().optional(),
     forestAndPlains: z.boolean().optional(),
     maximum: z.number().int().nonnegative().optional(),
-    mode: z.enum(["single", "look-top", "explore", "divide-pile", "battlefield-then-hand", "battlefield-timestamp-order", "hand-batch", "exile-batch", "hand-graveyard"]).optional(),
+    mode: z.enum(["single", "look-top", "explore", "divide-pile", "battlefield-then-hand", "battlefield-or-hand", "battlefield-timestamp-order", "hand-batch", "exile-batch", "hand-graveyard"]).optional(),
     entryColorOffers: z.array(z.strictObject({
       object: playerHandleSchema,
       colors: z.array(playerManaColorSchema.exclude(["colourless"])).min(1).max(5).refine((xs) => uniquePlayerValues(xs, (x) => x)),
@@ -359,6 +360,9 @@ export const playerPromptCategorySchema = z.enum([
   "search",
   "tribute",
   "clash",
+  "tabletop-honor-system",
+  "subgame",
+  "physical-flip",
   "custom",
 ]);
 export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
@@ -396,6 +400,22 @@ export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
     candidates: z.array(playerHandleSchema).max(PLAYER_ITEMS).refine((xs) => uniquePlayerValues(xs, (x) => x)),
     pileCount: z.number().int().min(2).max(16),
     minPerPile: z.number().int().min(0).max(255),
+  }),
+  z.strictObject({
+    kind: z.literal("distribute"),
+    candidates: z.array(playerHandleSchema).max(PLAYER_ITEMS).refine((xs) => uniquePlayerValues(xs, (x) => x)),
+    total: z.number().int().min(0).max(65535),
+  }),
+  z.strictObject({
+    kind: z.literal("text"),
+    prompt: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
+  }),
+  z.strictObject({
+    kind: z.literal("artist"),
+  }),
+  z.strictObject({
+    kind: z.literal("artist-excluding"),
+    excluded: playerDisplayTextSchema(256).refine((v) => v.trim().length > 0),
   }),
 ]);
 export const playerDomainSchema = z.union([singleDomain,z.strictObject({
@@ -666,6 +686,13 @@ function allows(
       if (p.kind === "card-name" && rep.kind === "card-name") {
         return rep.name.trim().length > 0;
       }
+      if ((p.kind === "text" || p.kind === "artist") && rep.kind === "text") {
+        return rep.value.trim().length > 0;
+      }
+      if (p.kind === "artist-excluding" && rep.kind === "text") {
+        const trimmed = rep.value.trim();
+        return trimmed.length > 0 && trimmed.toLowerCase() !== p.excluded.trim().toLowerCase();
+      }
       if (p.kind === "partition" && rep.kind === "partition") {
         if (rep.piles.length !== p.pileCount) return false;
         if (!rep.piles.every((pile) => pile.length >= p.minPerPile)) return false;
@@ -673,6 +700,16 @@ function allows(
         return flat.length === p.candidates.length
           && uniquePlayerValues(flat, (x) => x)
           && flat.every((h) => p.candidates.includes(h));
+      }
+      if (p.kind === "distribute" && rep.kind === "distribution") {
+        let sum = 0;
+        const seen = new Set<string>();
+        for (const [handle, share] of rep.allocations) {
+          if (!p.candidates.includes(handle) || seen.has(handle)) return false;
+          seen.add(handle);
+          sum += share;
+        }
+        return sum === p.total;
       }
       return false;
     }
@@ -688,7 +725,8 @@ function allows(
     }
     case "trigger-modes":
       if (r.kind !== "trigger-modes" || r.modes.length < d.minimum || r.modes.length > d.maximum) return false;
-      return (!d.distinctTargets || uniquePlayerValues(r.modes.flatMap((mode) => mode.target === null ? (mode.targets ?? []) : [mode.target]), playerTargetKey))
+      return (Boolean(d.allowRepeat) || uniquePlayerValues(r.modes, (choice) => String(choice.mode)))
+        && (!d.distinctTargets || uniquePlayerValues(r.modes.flatMap((mode) => mode.target === null ? (mode.targets ?? []) : [mode.target]), playerTargetKey))
         && r.modes.every((choice) => {
           const mode = d.modes.find((offered) => offered.index === choice.mode);
           if (!mode) return false;
@@ -725,12 +763,18 @@ function allows(
     case "madness-cast":
     case "cascade-cast":
     case "rebound-cast":
-    case "suspended-cast": return r.kind==="decline" || (r.kind===(d.kind==="suspended-cast"?"suspend-cast":d.kind) && (r.target===null ? !d.targetRequired : d.targetRequired && hasTarget(d.targets,r.target)));
+    case "suspended-cast": return r.kind==="decline" || (r.kind===(d.kind==="suspended-cast"?"suspend-cast":d.kind) && (r.chosenX===undefined || !!d.allowsX) && (r.target===null ? !d.targetRequired : d.targetRequired && hasTarget(d.targets,r.target)));
     case "library-search": {
       if (d.mode === "hand-graveyard") {
         if (r.kind !== "search-hand-graveyard") return false;
         const chosen = [r.hand, r.graveyard].filter((value): value is string => value !== null);
         return chosen.length === Math.min(2, d.eligible.length) && (chosen.length === 0 || r.hand !== null) && uniquePlayerValues(chosen, (value) => value) && chosen.every((value) => d.eligible.some((option) => option.handle === value));
+      }
+      if (d.mode === "battlefield-or-hand") {
+        if (r.kind !== "search-to-destination") return false;
+        return r.object === null
+          ? !d.required && !r.battlefield
+          : d.eligible.some((option) => option.handle === r.object);
       }
       if (r.kind !== "objects" && r.kind !== "search-with-entry-colors" && r.kind !== "search-with-entry-choices") return false;
       const colors = r.kind === "objects" ? [] : r.colors;
@@ -994,6 +1038,26 @@ export function playerDecisionReferences(
       return d.domain.sources.every(
         (x) => objects.has(x.source) && x.targets.every(target),
       );
+    case "prompt-choice":
+      switch (d.domain.prompt.kind) {
+        case "objects":
+          return (
+            d.domain.prompt.hidden ||
+            d.domain.prompt.candidates.every((h) => objects.has(h))
+          );
+        case "partition":
+        case "distribute":
+          return d.domain.prompt.candidates.every((h) => objects.has(h));
+        case "players":
+          return d.domain.prompt.seats.every((s) => roster.includes(s));
+        case "options":
+        case "number":
+        case "card-name":
+        case "text":
+        case "artist":
+        case "artist-excluding":
+          return true;
+      }
     default:
       return true;
   }

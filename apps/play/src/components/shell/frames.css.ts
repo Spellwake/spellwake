@@ -1,6 +1,6 @@
 import { createVar, globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge, glassSurface, TOUCH_TARGET, touch } from "./glass.css";
+import { glassSurface, TOUCH_TARGET, touch } from "./glass.css";
 import { shellTokens } from "./shell.css";
 
 const compact = ':root[data-shell="compact"] &';
@@ -118,38 +118,42 @@ export const immersive = style({
 export const immersiveStage = style({ position: "absolute", inset: 0 });
 export const hudLeading = style({
   position: "absolute",
-  zIndex: 2,
+  zIndex: 3,
   top: safe("top", "14px"),
   left: safe("left", "16px"),
   display: "flex",
-  gap: "10px",
+  alignItems: "center",
+  gap: "8px",
 });
 export const hudTrailing = style({
   position: "absolute",
-  zIndex: 2,
+  zIndex: 3,
   top: safe("top", "14px"),
   right: safe("right", "16px"),
   display: "flex",
-  gap: "10px",
+  alignItems: "center",
+  gap: "8px",
   selectors: {
     // Beside the turn panel, which takes the corner on a phone held sideways.
     [compactLandscape]: { right: `calc(${safe("right", "16px")} + 336px)` },
   },
 });
 const rowFade =
-  "linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)";
-/** Seats in turn order. The row scrolls sideways when the table has more seats than width. */
+  "linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)";
+/** Table overview toggle joined directly to seats in turn order along top-center. */
 export const hudPlayers = style({
   position: "absolute",
   zIndex: 2,
-  top: safe("top", "10px"),
-  // Clear of the three corner controls: settings, table chat and the table view.
-  left: "220px",
-  right: "110px",
+  top: safe("top", "12px"),
+  // Clear of top-left (Settings + Table Chat) and top-right (Messages + Account).
+  left: "136px",
+  right: "136px",
   display: "flex",
-  gap: "14px",
-  paddingBlock: "4px",
-  paddingInline: "18px",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  paddingBlock: "4px 20px",
+  paddingInline: "14px",
   overflowX: "auto",
   overscrollBehaviorX: "contain",
   scrollbarWidth: "none",
@@ -162,25 +166,27 @@ export const hudPlayers = style({
     },
     // An upright phone has no room beside the corner controls, so seats take their own row.
     [compactPortrait]: {
-      top: `calc(${safe("top", "14px")} + 72px)`,
+      top: `calc(${safe("top", "14px")} + 62px)`,
       left: 0,
       right: 0,
+      justifyContent: "flex-start",
     },
     // On its side, a phone gives the right edge to the turn panel, so seats stop short of it.
-    [compactLandscape]: { left: "206px", right: "436px" },
+    [compactLandscape]: { left: "126px", right: "436px", justifyContent: "flex-start" },
   },
 });
-/** Turn state and the actions the match offers. */
+/** Turn state, secondary zone chips, mana pill, and offered actions docked at bottom-right. */
 export const hudSide = style({
   position: "absolute",
   zIndex: 2,
-  top: "84px",
-  right: safe("right", "16px"),
-  width: "404px",
+  top: "auto",
+  bottom: safe("bottom", "18px"),
+  right: safe("right", "18px"),
+  width: "344px",
   display: "flex",
   flexDirection: "column",
   alignItems: "flex-end",
-  gap: "14px",
+  gap: "9px",
   selectors: {
     // Upright, the actions sit above the tray where a thumb reaches them.
     [compactPortrait]: {
@@ -191,7 +197,7 @@ export const hudSide = style({
       alignItems: "stretch",
     },
     // Starting at the top edge leaves the panel clear of the tray on a short screen.
-    [compactLandscape]: { top: safe("top", "14px"), width: "320px" },
+    [compactLandscape]: { top: safe("top", "14px"), bottom: "auto", width: "320px" },
   },
 });
 // Upright, the turn panel spans the screen with the actions beneath it.
@@ -213,32 +219,54 @@ export const hudTray = style({
   height: trayHeight,
   paddingBottom: "env(safe-area-inset-bottom, 0px)",
 });
-/** Round glass control for the corners of an immersive screen. */
+/** Smoked dark glass Atelier control for match HUD corners and overview toggle. */
 export const hudButton = style({
-  ...glassSurface,
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "54px",
-  height: "54px",
+  width: "44px",
+  height: "44px",
   padding: 0,
   flexShrink: 0,
-  borderRadius: "50%",
-  border: `1px solid ${glassEdge}`,
+  borderRadius: "8px",
+  border: "1px solid rgba(215, 183, 124, 0.28)",
+  background: "rgba(12, 16, 23, 0.84)",
+  backdropFilter: "blur(14px)",
+  boxShadow: "0 6px 18px rgba(0, 0, 0, 0.36)",
   color: shellTokens.ink,
   cursor: "pointer",
   "@media": {
     [touch]: {
-      width: `max(54px, ${TOUCH_TARGET})`,
-      height: `max(54px, ${TOUCH_TARGET})`,
+      width: `max(44px, ${TOUCH_TARGET})`,
+      height: `max(44px, ${TOUCH_TARGET})`,
     },
     "(forced-colors: active)": { border: "1px solid CanvasText" },
   },
   selectors: {
-    "&:hover": { color: shellTokens.active },
+    "&:hover": {
+      color: shellTokens.active,
+      borderColor: "rgba(215, 183, 124, 0.56)",
+      background: "rgba(20, 26, 36, 0.9)",
+    },
+    '&[aria-expanded="true"], &[aria-pressed="true"]': {
+      color: "#fff5dc",
+      borderColor: "#d7b77c",
+      background:
+        "linear-gradient(145deg, rgba(215, 183, 124, 0.28), rgba(16, 20, 28, 0.9))",
+      boxShadow: "0 0 14px rgba(215, 183, 124, 0.32)",
+    },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
   },
 });
+/** Circular account avatar trigger sitting cleanly at top-right beside Messages. */
+export const hudAvatarButton = style([
+  hudButton,
+  {
+    borderRadius: "50%",
+    overflow: "hidden",
+    borderColor: "rgba(215, 183, 124, 0.42)",
+  },
+]);

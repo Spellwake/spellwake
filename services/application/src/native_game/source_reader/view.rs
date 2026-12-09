@@ -299,6 +299,62 @@ impl NativeSourceRepository {
         .map_err(|error| NativeSourceError(Failure::View(error)))?;
         Ok((record.receipt_id, view))
     }
+
+    /// Read an already-issued live player View without ever publishing or writing
+    /// any SQL record or artifact. Returns `Ok(None)` when no view exists for this cut.
+    pub(super) fn read_existing_live_view<'a>(
+        &self,
+        store: &NativeArtifactStore,
+        binding: NativeBinding,
+        recovered: &'a RecoveredNativeGame,
+        display: &dyn NativeDisplaySource,
+    ) -> Result<Option<RestoredNativeView<'a>>, NativeSourceError> {
+        let basis = recovered.checkpoint().basis().clone();
+        let viewer = binding.viewer;
+        let kind = disclosure(NativeDisclosure::LiveParticipant);
+        let arguments = json!({
+            "p_game": basis.game_id,
+            "p_context": basis.context_id,
+            "p_epoch": basis.epoch,
+            "p_revision": basis.revision,
+            "p_viewer": viewer,
+            "p_disclosure": kind,
+        });
+        let mut budget = RecordBudget::Unmetered;
+        let Some(record) = self.view_record("read_native_view_source", &arguments, &mut budget)?
+        else {
+            return Ok(None);
+        };
+        let through = recovered.source().last_event_sequence();
+        if record.version != "native-view-v1"
+            || record.basis != basis
+            || record.viewer_seat_id != viewer
+            || record.disclosure != kind
+            || record.opening_receipt_id != recovered.opening().receipt_ids().0
+            || record.checkpoint_id != recovered.source().checkpoint_ids().0
+            || record.through_event_sequence != *through
+        {
+            return Err(invalid());
+        }
+        let expected = NativeViewExpected::new(
+            record.view_ref,
+            basis,
+            viewer,
+            NativeDisclosure::LiveParticipant,
+            record.through_event_sequence,
+        )
+        .map_err(|error| NativeSourceError(Failure::View(error)))?;
+        let view = load_view(
+            store,
+            &expected,
+            recovered.checkpoint().state(),
+            binding,
+            display,
+        )
+        .map_err(|error| NativeSourceError(Failure::View(error)))?;
+        Ok(Some(view))
+    }
+
     fn view_record(
         &self,
         name: &str,

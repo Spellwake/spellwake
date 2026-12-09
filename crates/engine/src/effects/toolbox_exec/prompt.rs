@@ -12,7 +12,7 @@ use crate::{
     stack_window::StackEntry,
     toolbox::{
         ChoiceCategory, ChoiceRecord, ExecValue, PromptChoiceReply, PromptChoiceSpec, PromptDomain,
-        ResolvedPromptDomain, SelectionConstraint, SubtypeChoiceKind, TagValue,
+        ResolvedPromptDomain, SelectionConstraint, SubtypeChoiceKind, TagKey, TagValue,
     },
 };
 use spellwake_contracts::RulesInteger;
@@ -92,7 +92,16 @@ impl EffectWindow {
         ids: &[ObjectId],
         constraint: SelectionConstraint,
     ) -> Result<bool, EffectError> {
-        if ids.len() <= 1 {
+        if ids.is_empty() {
+            return Ok(true);
+        }
+        if ids.len() == 1
+            && !matches!(
+                constraint,
+                SelectionConstraint::MinDistinctCardTypes(_)
+                    | SelectionConstraint::MaxTotalManaValue(_)
+            )
+        {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;
@@ -176,6 +185,19 @@ impl EffectWindow {
                 }
                 true
             }
+            SelectionConstraint::MinDistinctCardTypes(min_types) => {
+                let mut all_types = BTreeSet::new();
+                for obj in &objects {
+                    all_types.extend(obj.current_types.iter().copied());
+                }
+                all_types.len() >= usize::from(min_types)
+            }
+            SelectionConstraint::MaxTotalManaValue(max_mv) => {
+                let total = objects.iter().fold(RulesInteger::from(0), |acc, obj| {
+                    acc.plus(&obj.defined.mana_value)
+                });
+                total <= RulesInteger::from(i64::from(max_mv))
+            }
         })
     }
 
@@ -215,6 +237,78 @@ impl EffectWindow {
         Ok(total <= limit)
     }
 
+    pub(super) fn satisfies_min_total_power(
+        &self,
+        entry: &StackEntry,
+        ids: &[ObjectId],
+        min_total_power: &crate::program::ValueExpr,
+    ) -> Result<bool, EffectError> {
+        let limit = self.resolve_value_expr_with_source(
+            entry.controller(),
+            min_total_power,
+            self.resolution_cursor(),
+            self.entry_source_object(Some(entry)),
+        )?;
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total = RulesInteger::from(0);
+        for &id in ids {
+            let Some(power) = evaluated.get(id).and_then(|obj| {
+                obj.power_toughness
+                    .as_ref()
+                    .map(|pt| pt.derived.power.clone())
+                    .or_else(|| {
+                        obj.defined
+                            .printed_pt
+                            .as_ref()
+                            .map(|pt| pt.baseline().power)
+                    })
+            }) else {
+                return Ok(false);
+            };
+            total = total.plus(&power);
+        }
+        Ok(total >= limit)
+    }
+
+    pub(super) fn can_satisfy_min_total_power(
+        &self,
+        entry: &StackEntry,
+        candidates: &[ObjectId],
+        max: usize,
+        min_total_power: &crate::program::ValueExpr,
+    ) -> Result<bool, EffectError> {
+        let limit = self.resolve_value_expr_with_source(
+            entry.controller(),
+            min_total_power,
+            self.resolution_cursor(),
+            self.entry_source_object(Some(entry)),
+        )?;
+        let evaluated = self.evaluated_characteristics()?;
+        let mut powers: Vec<RulesInteger> = candidates
+            .iter()
+            .filter_map(|&id| {
+                evaluated.get(id).and_then(|obj| {
+                    obj.power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone())
+                        .or_else(|| {
+                            obj.defined
+                                .printed_pt
+                                .as_ref()
+                                .map(|pt| pt.baseline().power)
+                        })
+                })
+            })
+            .filter(|p| *p > RulesInteger::from(0))
+            .collect();
+        powers.sort_by(|a, b| b.cmp(a));
+        let mut max_sum = RulesInteger::from(0);
+        for p in powers.into_iter().take(max) {
+            max_sum = max_sum.plus(&p);
+        }
+        Ok(max_sum >= limit)
+    }
+
     pub(super) fn record_choice_and_emit(
         &mut self,
         entry: &StackEntry,
@@ -223,6 +317,14 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let source = self.entry_source_object(Some(entry));
+        if meta.category == crate::toolbox::ChoiceCategory::Modal && meta.chosen_count > 0 {
+            let count = self
+                .characteristics
+                .modal_choices_this_turn
+                .entry(meta.chooser)
+                .or_insert(0);
+            *count = count.saturating_add(1);
+        }
         self.choice_history.push(ChoiceRecord {
             turn: self.current_turn_number,
             chooser: meta.chooser,
@@ -252,11 +354,215 @@ impl EffectWindow {
         )
     }
 
+    pub(super) fn available_option_indices(
+        &self,
+        source_id: Option<ObjectId>,
+        labels: &[String],
+        exclude_used_on_source: bool,
+    ) -> Vec<u8> {
+        labels
+            .iter()
+            .enumerate()
+            .filter_map(|(i, _)| {
+                let idx = u8::try_from(i).ok()?;
+                if exclude_used_on_source
+                    && let Some(src) = source_id
+                    && self
+                        .object_tags
+                        .has(src, &TagKey::Label(format!("used_option:{idx}")), None)
+                {
+                    return None;
+                }
+                Some(idx)
+            })
+            .collect()
+    }
+
+    /// CR 608.2d: Filter out impossible option branches (e.g. "discard a card" when hand is empty
+    /// or "sacrifice a permanent" when controlling none) whenever at least one other branch can be
+    /// performed. Falls back to `avail` if all branches are impossible.
+    // Explicit resolution context parameters keep feasibility filtering pure without bundling ad-hoc structs.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn feasible_option_indices(
+        &self,
+        entry: &StackEntry,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        spec: &PromptChoiceSpec,
+        labels: &[String],
+        exclude_used_on_source: bool,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+    ) -> Result<Vec<u8>, EffectError> {
+        let avail = self.available_option_indices(source_id, labels, exclude_used_on_source);
+        if spec.option_branches.len() != labels.len() || avail.len() < 2 {
+            return Ok(avail);
+        }
+        let mut feasible = Vec::with_capacity(avail.len());
+        for &idx in &avail {
+            let Some(branch) = spec.option_branches.get(usize::from(idx)) else {
+                feasible.push(idx);
+                continue;
+            };
+            let is_possible = match branch.instructions.as_slice() {
+                [crate::program::Instruction::ZoneOp(zop)] => {
+                    if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &zop.selection {
+                        let min_n = self
+                            .resolve_value_expr_with_source(
+                                controller,
+                                min.as_ref(),
+                                cursor,
+                                source_id,
+                            )?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        if min_n > 0 {
+                            let candidates = self.eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                &zop.source,
+                                cursor,
+                            )?;
+                            candidates.len() >= min_n
+                        } else {
+                            true
+                        }
+                    } else {
+                        true
+                    }
+                }
+                _ => true,
+            };
+            if is_possible {
+                feasible.push(idx);
+            }
+        }
+        if feasible.is_empty() {
+            Ok(avail)
+        } else {
+            Ok(feasible)
+        }
+    }
+
+    pub(super) fn resolve_mana_payment_spec(
+        &self,
+        entry: &StackEntry,
+        spec: &PromptChoiceSpec,
+    ) -> Result<Option<PromptChoiceSpec>, EffectError> {
+        let PromptDomain::ManaPayment {
+            fixed,
+            extra_generic,
+            snow_required,
+            paid_destination,
+            declined_destination,
+            from_object,
+            scaled_mana,
+        } = &spec.domain
+        else {
+            return Ok(Some(spec.clone()));
+        };
+        if from_object.is_none() && scaled_mana.is_none() {
+            return Ok(Some(spec.clone()));
+        }
+        let mut combined = fixed.clone();
+        if let Some(query) = from_object {
+            let ids = self.eval_object_query_at(
+                entry.controller(),
+                Some(entry),
+                query,
+                self.resolution_cursor(),
+            )?;
+            let Some(obj_cost) = ids
+                .first()
+                .and_then(|&id| self.copiable_program(id))
+                .and_then(|prog| prog.printed_mana_cost().cloned())
+            else {
+                return Ok(None);
+            };
+            combined.generic = combined.generic.plus(&obj_cost.generic);
+            for (mana_type, amount) in obj_cost.required {
+                let cur = combined
+                    .required
+                    .entry(mana_type)
+                    .or_insert_with(|| RulesInteger::from(0));
+                *cur = cur.plus(&amount);
+            }
+        }
+        if let Some((unit, count_expr)) = scaled_mana {
+            let n = self
+                .resolve_value_expr(entry.controller(), count_expr)?
+                .max(RulesInteger::from(0));
+            if n.is_positive() {
+                if unit.generic.is_positive() {
+                    combined.generic = combined.generic.plus(&unit.generic.times(&n));
+                }
+                for (mana_type, amount) in &unit.required {
+                    if amount.is_positive() {
+                        let cur = combined
+                            .required
+                            .entry(*mana_type)
+                            .or_insert_with(|| RulesInteger::from(0));
+                        *cur = cur.plus(&amount.times(&n));
+                    }
+                }
+            }
+        }
+        let resolved_extra = if let crate::program::ValueExpr::Literal(delta) =
+            extra_generic.as_ref()
+            && *delta < RulesInteger::from(0)
+        {
+            combined.generic = combined.generic.plus(delta).max(RulesInteger::from(0));
+            Box::new(crate::program::ValueExpr::literal(0))
+        } else {
+            extra_generic.clone()
+        };
+        let mut resolved = spec.clone();
+        resolved.domain = PromptDomain::ManaPayment {
+            fixed: combined,
+            extra_generic: resolved_extra,
+            snow_required: snow_required.clone(),
+            paid_destination: *paid_destination,
+            declined_destination: *declined_destination,
+            from_object: None,
+            scaled_mana: None,
+        };
+        Ok(Some(resolved))
+    }
+
+    fn distinct_power_count(&self, ids: &[ObjectId]) -> Result<usize, EffectError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let mut seen = BTreeSet::new();
+        for &id in ids {
+            let Some(obj) = evaluated.get(id) else {
+                continue;
+            };
+            let Some(power) = obj
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.power.clone())
+                .or_else(|| {
+                    obj.defined
+                        .printed_pt
+                        .as_ref()
+                        .map(|pt| pt.baseline().power)
+                })
+            else {
+                continue;
+            };
+            seen.insert(power);
+        }
+        Ok(seen.len())
+    }
+
     pub(super) fn resolve_prompt_domain(
         &self,
         entry: &StackEntry,
-        domain: &PromptDomain,
+        spec: &PromptChoiceSpec,
     ) -> Result<ResolvedPromptDomain, EffectError> {
+        let domain = &spec.domain;
         let controller = entry.controller();
         let cursor = self.resolution_cursor();
         let source_id = self.entry_source_object(Some(entry));
@@ -265,11 +571,16 @@ impl EffectWindow {
                 query,
                 min,
                 max,
+                constraint,
+                min_total_power,
                 hidden,
                 ..
             } => {
-                let candidates =
+                let mut candidates =
                     self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
                 let raw_min = self
                     .resolve_value_expr_with_source(controller, min, cursor, source_id)?
                     .to_usize()
@@ -278,13 +589,29 @@ impl EffectWindow {
                     .resolve_value_expr_with_source(controller, max, cursor, source_id)?
                     .to_usize()
                     .unwrap_or(candidates.len());
-                let clamped_max = raw_max.min(candidates.len());
+                let feasible_cap = if *constraint == Some(SelectionConstraint::DistinctPowers) {
+                    self.distinct_power_count(&candidates)?
+                } else {
+                    candidates.len()
+                };
+                let clamped_max = raw_max.min(feasible_cap);
                 let clamped_min = raw_min.min(clamped_max);
-                ResolvedPromptDomain::Objects {
-                    candidates,
-                    min: clamped_min,
-                    max: clamped_max,
-                    hidden: *hidden,
+                if let Some(expr) = min_total_power
+                    && !self.can_satisfy_min_total_power(entry, &candidates, clamped_max, expr)?
+                {
+                    ResolvedPromptDomain::Objects {
+                        candidates: Vec::new(),
+                        min: 0,
+                        max: 0,
+                        hidden: *hidden,
+                    }
+                } else {
+                    ResolvedPromptDomain::Objects {
+                        candidates,
+                        min: clamped_min,
+                        max: clamped_max,
+                        hidden: *hidden,
+                    }
                 }
             }
             PromptDomain::Players {
@@ -306,12 +633,78 @@ impl EffectWindow {
                 min,
                 max,
                 allow_repeat,
-            } => ResolvedPromptDomain::Options {
-                labels: labels.clone(),
-                min: *min,
-                max: *max,
-                allow_repeat: *allow_repeat,
-            },
+                secret: _,
+                exclude_used_on_source,
+                dynamic_count,
+            } => {
+                let avail = self.feasible_option_indices(
+                    entry,
+                    controller,
+                    source_id,
+                    spec,
+                    labels,
+                    *exclude_used_on_source,
+                    cursor,
+                )?;
+                let offered: Vec<String> = avail
+                    .iter()
+                    .filter_map(|&idx| labels.get(usize::from(idx)).cloned())
+                    .collect();
+                let cap = u8::try_from(offered.len()).unwrap_or(u8::MAX);
+                let (raw_min, raw_max) = match dynamic_count.as_deref() {
+                    None => (*min, *max),
+                    Some(crate::program::DynamicModalCount::ExactExpr(expr)) => {
+                        let n = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let n = u8::try_from(n).unwrap_or(u8::MAX);
+                        (n, n)
+                    }
+                    Some(crate::program::DynamicModalCount::UpToExpr(expr)) => {
+                        let n = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let n = u8::try_from(n).unwrap_or(u8::MAX);
+                        (0, n)
+                    }
+                    Some(crate::program::DynamicModalCount::RangeExpr { min, max }) => {
+                        let min_n = self
+                            .resolve_value_expr_with_source(controller, min, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let max_n = self
+                            .resolve_value_expr_with_source(controller, max, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        (
+                            u8::try_from(min_n).unwrap_or(u8::MAX),
+                            u8::try_from(max_n).unwrap_or(u8::MAX),
+                        )
+                    }
+                    Some(crate::program::DynamicModalCount::Random(n)) => (*n, *n),
+                    Some(crate::program::DynamicModalCount::EachModeDifferentPlayer) => {
+                        (*min, *max)
+                    }
+                };
+                let eff_max = if *allow_repeat {
+                    raw_max
+                } else {
+                    raw_max.min(cap)
+                };
+                let eff_min = raw_min.min(eff_max);
+                ResolvedPromptDomain::Options {
+                    labels: offered,
+                    min: eff_min,
+                    max: eff_max,
+                    allow_repeat: *allow_repeat,
+                }
+            }
             PromptDomain::Number { min, max } => {
                 let lo = self.resolve_value_expr_with_source(controller, min, cursor, source_id)?;
                 let hi = self.resolve_value_expr_with_source(controller, max, cursor, source_id)?;
@@ -321,8 +714,11 @@ impl EffectWindow {
             PromptDomain::Color { allowed } => ResolvedPromptDomain::Color {
                 allowed: color_mask_to_mana_set(*allowed),
             },
-            PromptDomain::CardType { allowed } => {
-                let types = if allowed.is_empty() {
+            PromptDomain::CardType {
+                allowed,
+                shared_among_linked_min,
+            } => {
+                let base_types = if allowed.is_empty() {
                     vec![
                         CardType::Artifact,
                         CardType::Battle,
@@ -336,6 +732,47 @@ impl EffectWindow {
                     ]
                 } else {
                     allowed.clone()
+                };
+                let types = if let Some(min_cards) = shared_among_linked_min {
+                    let target_obj = cursor
+                        .and_then(|c| c.results.as_enters_target)
+                        .or(source_id);
+                    let mut exiled_ids: Vec<ObjectId> = target_obj
+                        .and_then(|src| {
+                            self.independent_exile_links
+                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
+                        })
+                        .map(|ids| ids.iter().copied().collect())
+                        .unwrap_or_default();
+                    if exiled_ids.is_empty()
+                        && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                            self.payloads.get(&entry.id())
+                    {
+                        exiled_ids.extend(payload.exiled_cost_objects.iter().copied());
+                    }
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut counts: BTreeMap<CardType, usize> = BTreeMap::new();
+                    for id in exiled_ids {
+                        let card_types: BTreeSet<CardType> = evaluated
+                            .get(id)
+                            .map(|v| v.current_types.iter().copied().collect())
+                            .or_else(|| {
+                                self.copiable_program(id)
+                                    .map(|p| p.card_types.iter().copied().collect())
+                            })
+                            .unwrap_or_default();
+                        for ct in card_types {
+                            *counts.entry(ct).or_default() += 1;
+                        }
+                    }
+                    base_types
+                        .into_iter()
+                        .filter(|ct| {
+                            counts.get(ct).copied().unwrap_or(0) >= usize::from(*min_cards)
+                        })
+                        .collect()
+                } else {
+                    base_types
                 };
                 ResolvedPromptDomain::CardType { allowed: types }
             }
@@ -360,6 +797,15 @@ impl EffectWindow {
                         LandType::Forest,
                     ],
                 },
+                SubtypeChoiceKind::NonbasicLand => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL
+                        .into_iter()
+                        .filter(|lt| lt.basic().is_none())
+                        .collect(),
+                },
+                SubtypeChoiceKind::Land => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL.to_vec(),
+                },
                 SubtypeChoiceKind::Planeswalker => ResolvedPromptDomain::PlaneswalkerType {
                     allowed: PlaneswalkerSubtype::ALL.to_vec(),
                 },
@@ -367,20 +813,127 @@ impl EffectWindow {
             PromptDomain::CardName { nonland_only } => ResolvedPromptDomain::CardName {
                 nonland_only: *nonland_only,
             },
+            PromptDomain::Artist => ResolvedPromptDomain::Artist,
+            PromptDomain::ArtistExcluding(excluded) => {
+                ResolvedPromptDomain::ArtistExcluding(excluded.clone())
+            }
+            PromptDomain::Letter { consonants_only } => {
+                let labels = if *consonants_only {
+                    crate::toolbox::choice::CONSONANT_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                } else {
+                    crate::toolbox::choice::ALL_LETTER_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                };
+                ResolvedPromptDomain::Options {
+                    labels,
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                }
+            }
+            PromptDomain::PrintedCounterKind => ResolvedPromptDomain::Options {
+                labels: crate::effects::CounterKind::PERMANENT
+                    .iter()
+                    .map(|k| k.oracle_label().into_owned())
+                    .collect(),
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+            },
+            PromptDomain::CounterKindOn { query } => {
+                let mut candidates =
+                    self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
+                let mut kinds = BTreeSet::new();
+                for id in candidates {
+                    kinds.extend(self.characteristics.present_permanent_counter_kinds(id));
+                }
+                let labels: Vec<String> = kinds.iter().map(|k| format!("{k:?}")).collect();
+                if labels.is_empty() {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 0,
+                        max: 0,
+                        allow_repeat: false,
+                    }
+                } else {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    }
+                }
+            }
+            PromptDomain::AttackedDefenders {
+                attacker_controller,
+            } => {
+                let defenders = self.collect_attacked_defenders(
+                    controller,
+                    Some(entry),
+                    attacker_controller,
+                    cursor,
+                )?;
+                let labels: Vec<String> = defenders
+                    .iter()
+                    .map(|&(seat, pw)| match pw {
+                        None => format!("Player {}", seat.0),
+                        Some(id) => format!("Planeswalker {id:?}"),
+                    })
+                    .collect();
+                if labels.is_empty() {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 0,
+                        max: 0,
+                        allow_repeat: false,
+                    }
+                } else {
+                    ResolvedPromptDomain::Options {
+                        labels,
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    }
+                }
+            }
             PromptDomain::Partition {
                 query,
                 pile_count,
                 min_per_pile,
             } => {
-                let candidates =
+                let mut candidates =
                     self.eval_object_query_at(controller, Some(entry), query, cursor)?;
+                if let Ok(eval) = self.evaluated_characteristics() {
+                    candidates.retain(|id| !eval.get(*id).is_some_and(|o| o.cant_be_chosen));
+                }
                 ResolvedPromptDomain::Partition {
                     candidates,
                     pile_count: *pile_count,
                     min_per_pile: *min_per_pile,
                 }
             }
-            PromptDomain::ManaPayment { .. } => return Err(EffectError::InconsistentProgram),
+            PromptDomain::YesNo { prompt, .. } => ResolvedPromptDomain::Options {
+                labels: vec![format!("Yes — {prompt}"), format!("No — {prompt}")],
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+            },
+            PromptDomain::Text { prompt } => ResolvedPromptDomain::Text {
+                prompt: prompt.clone(),
+            },
+            PromptDomain::RandomOption { .. }
+            | PromptDomain::ManaPayment { .. }
+            | PromptDomain::SnowManaPayment { .. } => {
+                return Err(EffectError::InconsistentProgram);
+            }
         })
     }
 
@@ -407,6 +960,12 @@ impl EffectWindow {
             } if usize::from(*min) == candidates.len() && usize::from(*max) == candidates.len() => {
                 Some(PromptChoiceReply::Players(candidates.clone()))
             }
+            ResolvedPromptDomain::Options {
+                labels,
+                min: 0,
+                max: 0,
+                ..
+            } if labels.is_empty() => Some(PromptChoiceReply::Options(Vec::new())),
             ResolvedPromptDomain::Number { min, max } if min == max => {
                 Some(PromptChoiceReply::Number(min.clone()))
             }
@@ -419,6 +978,16 @@ impl EffectWindow {
                     Vec::new();
                     usize::from(*pile_count)
                 ]))
+            }
+            ResolvedPromptDomain::Distribute { candidates, total }
+                if candidates.is_empty() || *total == 0 =>
+            {
+                Some(PromptChoiceReply::Distribution(BTreeMap::new()))
+            }
+            ResolvedPromptDomain::Distribute { candidates, total } if candidates.len() == 1 => {
+                let mut dist = BTreeMap::new();
+                dist.insert(candidates[0], *total);
+                Some(PromptChoiceReply::Distribution(dist))
             }
             _ => None,
         }
@@ -437,12 +1006,13 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let mut option_indices = Vec::new();
-        let chosen_count: usize;
+        let mut chosen_count: usize;
         match reply {
             PromptChoiceReply::Objects(chosen) => {
                 if let PromptDomain::Objects {
                     constraint,
                     max_total_power,
+                    min_total_power,
                     ..
                 } = &spec.domain
                 {
@@ -453,6 +1023,22 @@ impl EffectWindow {
                     }
                     if let Some(expr) = max_total_power
                         && !self.satisfies_max_total_power(entry, &chosen, expr)?
+                    {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                    if let Some(expr) = min_total_power
+                        && !chosen.is_empty()
+                        && !self.satisfies_min_total_power(entry, &chosen, expr)?
+                    {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                    if let Some(expr) = min_total_power
+                        && chosen.is_empty()
+                        && let ResolvedPromptDomain::Objects {
+                            candidates, max, ..
+                        } = resolved_domain
+                        && self.can_satisfy_min_total_power(entry, candidates, *max, expr)?
+                        && !self.satisfies_min_total_power(entry, &chosen, expr)?
                     {
                         return Err(EffectError::SelectionOutsideDomain);
                     }
@@ -498,6 +1084,17 @@ impl EffectWindow {
                         }
                     }
                 }
+                if spec.category == crate::toolbox::ChoiceCategory::SourceChosenPermanent
+                    && let [chosen_id] = chosen.as_slice()
+                    && self.window.cards().get(*chosen_id).is_some_and(|card| {
+                        card.zone() == crate::object_identity::ObjectZone::Battlefield
+                    })
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .record_entry_chosen_permanent(source.id(), *chosen_id);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());
@@ -518,6 +1115,10 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Players(seats) => {
+                let append_to = match &spec.domain {
+                    PromptDomain::Players { append_to, .. } => *append_to,
+                    _ => None,
+                };
                 chosen_count = seats.len();
                 if let Some(&first) = seats.first()
                     && let crate::stack_window::StackKind::ActivatedAbility { source }
@@ -531,16 +1132,203 @@ impl EffectWindow {
                     if let Some(&first) = seats.first() {
                         cur.chosen_opponent = Some(first);
                     }
+                    if let Some(append_slot) = append_to {
+                        let mut acc = match cur.env.get(append_slot) {
+                            Some(ExecValue::Players(prev)) => prev.clone(),
+                            _ => Vec::new(),
+                        };
+                        for &seat in &seats {
+                            if !acc.contains(&seat) {
+                                acc.push(seat);
+                            }
+                        }
+                        cur.env.bind(append_slot, ExecValue::Players(acc));
+                    }
                     cur.env.bind(spec.bind_to, ExecValue::Players(seats));
                 }
             }
             PromptChoiceReply::Options(indices) => {
-                chosen_count = indices.len();
-                option_indices = indices.clone();
-                if let Some(cur) = self.resolution_cursor_mut() {
-                    let first = indices.first().copied().unwrap_or(0);
-                    cur.results.chosen_option_index = Some(first);
-                    cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                if let PromptDomain::CounterKindOn { query } = &spec.domain {
+                    let candidates = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        query,
+                        self.resolution_cursor(),
+                    )?;
+                    let mut kinds = BTreeSet::new();
+                    for id in candidates {
+                        kinds.extend(self.characteristics.present_permanent_counter_kinds(id));
+                    }
+                    let kinds_vec: Vec<crate::effects::CounterKind> = kinds.into_iter().collect();
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&kind) = kinds_vec.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.env.bind(spec.bind_to, ExecValue::CounterKind(kind));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if matches!(spec.domain, PromptDomain::PrintedCounterKind) {
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&kind) =
+                            crate::effects::CounterKind::PERMANENT.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.env.bind(spec.bind_to, ExecValue::CounterKind(kind));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if let PromptDomain::AttackedDefenders {
+                    attacker_controller,
+                } = &spec.domain
+                {
+                    let defenders = self.collect_attacked_defenders(
+                        entry.controller(),
+                        Some(entry),
+                        attacker_controller,
+                        self.resolution_cursor(),
+                    )?;
+                    chosen_count = indices.len();
+                    if let Some(&idx) = indices.first()
+                        && let Some(&def) = defenders.get(usize::from(idx))
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            match def {
+                                (seat, None) => {
+                                    cur.env.bind(spec.bind_to, ExecValue::Players(vec![seat]));
+                                }
+                                (_, Some(pw_id)) => {
+                                    cur.env.bind(spec.bind_to, ExecValue::Objects(vec![pw_id]));
+                                }
+                            }
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if let PromptDomain::Letter { consonants_only } = &spec.domain {
+                    let alphabet_pos = indices.first().copied().and_then(|idx| {
+                        let i = usize::from(idx);
+                        if *consonants_only {
+                            crate::toolbox::choice::CONSONANT_ALPHABET_INDICES
+                                .get(i)
+                                .copied()
+                        } else if i < 26 {
+                            Some(idx + 1)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(pos) = alphabet_pos {
+                        chosen_count = 1;
+                        let val = RulesInteger::from(i64::from(pos));
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(1));
+                            cur.results.last_action_succeeded = true;
+                            cur.results.chosen_number = Some(val.clone());
+                            cur.env.bind(spec.bind_to, ExecValue::Int(val));
+                        }
+                    } else {
+                        chosen_count = 0;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_count = Some(RulesInteger::from(0));
+                            cur.results.last_action_succeeded = false;
+                            cur.env.unbind(spec.bind_to);
+                        }
+                    }
+                } else if matches!(spec.domain, PromptDomain::YesNo { .. }) {
+                    let accepted = indices.first().copied() == Some(0);
+                    chosen_count = indices.len();
+                    option_indices = indices;
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_count =
+                            Some(RulesInteger::from_usize(chosen_count));
+                        cur.results.last_action_succeeded = accepted;
+                        cur.results.chosen_option_index = option_indices.first().copied();
+                        cur.env.bind(spec.bind_to, ExecValue::Bool(accepted));
+                    }
+                } else {
+                    let (is_secret, exclude_used, orig_labels) = match &spec.domain {
+                        PromptDomain::Options {
+                            labels,
+                            secret,
+                            exclude_used_on_source,
+                            ..
+                        } => (*secret, *exclude_used_on_source, Some(labels.as_slice())),
+                        _ => (false, false, None),
+                    };
+                    let source_id = self.entry_source_object(Some(entry));
+                    let mapped_indices: Vec<u8> = if let Some(labels) = orig_labels
+                        && (exclude_used || !spec.option_branches.is_empty())
+                    {
+                        let avail = self.feasible_option_indices(
+                            entry,
+                            entry.controller(),
+                            source_id,
+                            spec,
+                            labels,
+                            exclude_used,
+                            self.resolution_cursor(),
+                        )?;
+                        indices
+                            .iter()
+                            .filter_map(|&idx| avail.get(usize::from(idx)).copied())
+                            .collect()
+                    } else {
+                        indices
+                    };
+                    if exclude_used && let Some(src) = source_id {
+                        for &orig_idx in &mapped_indices {
+                            self.object_tags.set(
+                                src,
+                                TagKey::Label(format!("used_option:{orig_idx}")),
+                                TagValue::Flag(true),
+                            );
+                        }
+                    }
+                    chosen_count = mapped_indices.len();
+                    if !is_secret {
+                        option_indices = mapped_indices.clone();
+                    }
+                    if let Some(src) = source_id
+                        && let Some(&first) = mapped_indices.first()
+                    {
+                        self.characteristics
+                            .entry_player_option_choices
+                            .insert((src, chooser), first);
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_count =
+                            Some(RulesInteger::from_usize(chosen_count));
+                        if let Some(&first) = mapped_indices.first() {
+                            cur.results.chosen_option_index = Some(first);
+                            cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                        }
+                    }
                 }
             }
             PromptChoiceReply::Number(val) => {
@@ -552,18 +1340,31 @@ impl EffectWindow {
             }
             PromptChoiceReply::Color(color) => {
                 chosen_count = 1;
+                let mask = mana_to_color_mask(color);
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Player(
+                        chooser,
+                        "last_chosen_color_mask".to_owned(),
+                    ),
+                    crate::toolbox::StateTrackValue::Int(i64::from(mask.bits()).into()),
+                );
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.chosen_effect_color = Some(color);
-                    cur.env
-                        .bind(spec.bind_to, ExecValue::Colors(mana_to_color_mask(color)));
+                    cur.env.bind(spec.bind_to, ExecValue::Colors(mask));
                 }
             }
             PromptChoiceReply::CardType(ty) => {
                 chosen_count = 1;
+                let as_enters_obj = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.as_enters_target);
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.chosen_card_type = Some(ty);
                     cur.env
                         .bind(spec.bind_to, ExecValue::CardTypes(BTreeSet::from([ty])));
+                }
+                if let Some(obj) = as_enters_obj {
+                    self.characteristics.entry_chosen_card_types.insert(obj, ty);
                 }
             }
             PromptChoiceReply::CreatureType(sub) => {
@@ -611,6 +1412,15 @@ impl EffectWindow {
             }
             PromptChoiceReply::BasicLandType(lt) => {
                 chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_land_types
+                        .insert(source.id(), lt);
+                } else if let crate::stack_window::StackKind::CardSpell(id) = entry.kind() {
+                    self.characteristics.entry_land_types.insert(*id, lt);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.chosen_basic_land_type = Some(lt);
                     cur.env
@@ -619,9 +1429,43 @@ impl EffectWindow {
             }
             PromptChoiceReply::PlaneswalkerType(pw) => {
                 chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_planeswalker_types
+                        .insert(source.id(), pw);
+                } else if let crate::stack_window::StackKind::CardSpell(id) = entry.kind() {
+                    self.characteristics
+                        .entry_planeswalker_types
+                        .insert(*id, pw);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env
                         .bind(spec.bind_to, ExecValue::CardName(pw.label().to_owned()));
+                }
+            }
+            PromptChoiceReply::Artist(artist) => {
+                chosen_count = 1;
+                let normalized = artist.trim().to_ascii_lowercase();
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .eot_chosen_artists
+                        .entry(source.id())
+                        .or_default()
+                        .insert(normalized);
+                    self.characteristics
+                        .entry_chosen_artists
+                        .insert(source.id(), artist.clone());
+                } else if let crate::stack_window::StackKind::CardSpell(src_id) = entry.kind() {
+                    self.characteristics
+                        .entry_chosen_artists
+                        .insert(*src_id, artist.clone());
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env.bind(spec.bind_to, ExecValue::CardName(artist));
                 }
             }
             PromptChoiceReply::CardName(name) => {
@@ -652,6 +1496,44 @@ impl EffectWindow {
                     cur.env.bind(spec.bind_to, ExecValue::Piles(piles));
                 }
             }
+            PromptChoiceReply::Distribution(dist) => {
+                let recipients: Vec<ObjectId> = dist
+                    .into_iter()
+                    .filter_map(|(id, share)| (share > 0).then_some(id))
+                    .collect();
+                chosen_count = recipients.len();
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env.bind(spec.bind_to, ExecValue::Objects(recipients));
+                }
+            }
+            PromptChoiceReply::Text(text) => {
+                chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .ext
+                        .entry_chosen_text
+                        .insert(source.id(), text.clone());
+                } else if let crate::stack_window::StackKind::CardSpell(src_id) = entry.kind() {
+                    self.characteristics
+                        .ext
+                        .entry_chosen_text
+                        .insert(*src_id, text.clone());
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(RulesInteger::from(1));
+                    cur.results.last_action_succeeded = true;
+                    cur.env.bind(spec.bind_to, ExecValue::Text(text));
+                }
+            }
+        }
+        if matches!(
+            spec.category,
+            ChoiceCategory::PileSplit | ChoiceCategory::Guess
+        ) || matches!(spec.domain, PromptDomain::Partition { .. })
+        {
+            self.characteristics.record_guess_or_pile_entry(entry.id());
         }
         self.record_choice_and_emit(
             entry,
@@ -664,5 +1546,37 @@ impl EffectWindow {
             },
             append,
         )
+    }
+
+    /// Collect distinct players and planeswalkers currently being attacked by any creature
+    /// controlled by a seat in `attacker_controller`, in deterministic combat-map order.
+    fn collect_attacked_defenders(
+        &self,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        attacker_controller: &crate::toolbox::PlayerSelector,
+        cursor: Option<&crate::effects::ResolutionCursor>,
+    ) -> Result<Vec<(SeatId, Option<ObjectId>)>, EffectError> {
+        let attacker_seats =
+            self.eval_player_selector_at(controller, entry, attacker_controller, cursor)?;
+        let eval = self.evaluated_characteristics().ok();
+        let mut defenders = Vec::new();
+        if let Some(combat) = &self.combat {
+            for attacker in combat.attackers() {
+                let id = attacker.combatant().object();
+                let ctrl = eval
+                    .as_ref()
+                    .and_then(|e| e.get(id))
+                    .and_then(|o| o.controller)
+                    .or_else(|| self.window.cards().get(id).and_then(|c| c.controller()));
+                if ctrl.is_some_and(|c| attacker_seats.contains(&c)) {
+                    let def = (attacker.defender(), attacker.defending_planeswalker());
+                    if !defenders.contains(&def) {
+                        defenders.push(def);
+                    }
+                }
+            }
+        }
+        Ok(defenders)
     }
 }

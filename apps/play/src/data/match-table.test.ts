@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { playerSnapshotSchema } from "@spellwake/application-contracts";
 import { PREVIEW_SEATS, previewSnapshot } from "../match/preview-table";
+import { collectPlayerCounters } from "../match/seat-counters";
 import {
   layoutTable,
   overviewCells,
@@ -50,51 +51,75 @@ describe("laying out the table", () => {
     expect(squeezed).toEqual([...squeezed].sort((a, b) => a - b));
   });
 
-  test("your view shows your board and your hand, and no one else's cards", () => {
+  test("your view shows all seats on uniform 24x14 playmats plus your hand", () => {
     const layout = layoutTable(snapshot, { kind: "seat", seatId: you }, stage);
     expect(layout.tilted).toBe(true);
-    expect(new Set(layout.placements.map((p) => p.seatId))).toEqual(
-      new Set([you]),
-    );
+    expect(layout.playmats).toHaveLength(6);
+    const firstMat = layout.playmats[0]!;
+    for (const mat of layout.playmats) {
+      expect(mat.width).toBeCloseTo(firstMat.width, 4);
+      expect(mat.height).toBeCloseTo(firstMat.height, 4);
+      expect(mat.width / mat.height).toBeCloseTo(24 / 14, 4);
+    }
     const hand = layout.placements.filter((p) => p.zone === "hand");
     expect(hand).toHaveLength(10);
     expect(hand.every((p) => p.kind === "card")).toBe(true);
-    // Lands lie nearer the player than creatures do.
+    // Viewer's lands lie nearer the player than creatures do.
     const y = (kind: string) =>
-      layout.placements.find((p) =>
-        p.object?.publicProperties?.cardTypes.includes(kind as never),
+      layout.placements.find(
+        (p) =>
+          p.seatId === you &&
+          p.object?.publicProperties?.cardTypes.includes(kind as never),
       )!.y;
     expect(y("land")).toBeGreaterThan(y("creature"));
   });
 
-  test("another seat's hand is shown as backs", () => {
+  test("viewing an opponent's seat shows their hand (known faces + hidden backs) and tapped cards", () => {
     const layout = layoutTable(snapshot, { kind: "seat", seatId: alex }, stage);
     const hand = layout.placements.filter((p) => p.zone === "hand");
     expect(hand).toHaveLength(5);
     expect(hand.every((p) => p.kind === "back" && p.object === null)).toBe(
       true,
     );
-    // A tapped land lies on its side.
+    // Alex's tapped lands lie on their side.
     expect(
-      layout.placements.filter((p) => p.rotate === 90 && p.zone !== "hand"),
+      layout.placements.filter(
+        (p) => p.seatId === alex && p.rotate === 90 && p.zone !== "hand",
+      ),
     ).toHaveLength(2);
   });
 
-  test("the whole table gives six seats fixed cells and no hands", () => {
-    const layout = layoutTable(snapshot, { kind: "overview" }, stage);
-    expect(layout.tilted).toBe(false);
-    expect(layout.labels).toHaveLength(6);
-    expect(layout.placements.some((p) => p.zone === "hand")).toBe(false);
+  test("the whole table keeps every seat's exact physical playmat, cards, and your hand", () => {
+    const home = layoutTable(snapshot, { kind: "seat", seatId: you }, stage);
+    const whole = layoutTable(snapshot, { kind: "overview" }, stage);
+    expect(whole.tilted).toBe(false);
+    expect(whole.focusedSeatId).toBeNull();
+    expect(whole.labels).toHaveLength(6);
+    // Viewer hand stays right in place during overview.
+    expect(whole.placements.filter((p) => p.zone === "hand")).toHaveLength(10);
     expect(overviewCells(6).filter((cell) => cell.row === "top")).toHaveLength(
       3,
     );
-    // Every card stays on the stage.
-    for (const p of layout.placements) {
-      expect(p.x).toBeGreaterThan(0);
-      expect(p.x).toBeLessThan(stage.width);
-      expect(p.y).toBeGreaterThan(0);
-      expect(p.y).toBeLessThan(stage.height);
-    }
+    // Zero playmat shrinking or teleporting between seated and overview views.
+    expect(whole.playmats).toEqual(home.playmats);
+    // Zero card teleporting between seated and overview views (table cards keep identical coords).
+    const homeTable = home.placements.filter((p) => p.zone !== "hand");
+    const wholeTable = whole.placements.filter((p) => p.zone !== "hand");
+    expect(wholeTable.map((p) => [p.key, p.x, p.y, p.width])).toEqual(
+      homeTable.map((p) => [p.key, p.x, p.y, p.width]),
+    );
+  });
+
+  test("focusing another seat pans camera without shifting any playmat or card", () => {
+    const home = layoutTable(snapshot, { kind: "seat", seatId: you }, stage);
+    const opp = layoutTable(snapshot, { kind: "seat", seatId: alex }, stage);
+    expect(opp.focusedSeatId).toBe(alex);
+    expect(opp.playmats).toEqual(home.playmats);
+    const homeTable = home.placements.filter((p) => p.zone !== "hand");
+    const oppTable = opp.placements.filter((p) => p.zone !== "hand");
+    expect(oppTable.map((p) => [p.key, p.x, p.y, p.width])).toEqual(
+      homeTable.map((p) => [p.key, p.x, p.y, p.width]),
+    );
   });
 
   test("a card keeps one identity across views, so it travels", () => {
@@ -120,5 +145,33 @@ describe("laying out the table", () => {
       );
     expect(lowest(docked)).toBeLessThan(lowest(free));
     expect(lowest(docked)).toBeLessThan(phone.height - 230);
+  });
+});
+
+describe("on-board player seat counters", () => {
+  test("merges poison and custom player counters without duplicates and skips zeros", () => {
+    expect(
+      collectPlayerCounters({ poison: "0", counters: [] }),
+    ).toEqual([]);
+    expect(
+      collectPlayerCounters({
+        poison: "3",
+        counters: [
+          { name: "energy", count: "4" },
+          { name: "experience", count: "0" },
+          { name: "rad", count: "2" },
+        ],
+      }),
+    ).toEqual([
+      { key: "poison", label: "Poison", count: "3", tone: "poison" },
+      { key: "energy", label: "Energy", count: "4", tone: "energy" },
+      { key: "rad", label: "Rad", count: "2", tone: "rad" },
+    ]);
+    expect(
+      collectPlayerCounters({
+        poison: "2",
+        counters: [{ name: "poison", count: "2" }],
+      }),
+    ).toEqual([{ key: "poison", label: "Poison", count: "2", tone: "poison" }]);
   });
 });

@@ -1,12 +1,13 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage/dialog primitives and Sonner toast (remove FeedbackMessages and hard-coded chrome).
 import { useEffect, useState, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, Link2, Pencil, UsersRound } from "lucide-react";
+import { ChevronLeft, Link2, Pencil, UsersRound } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
   EmptyState,
-  FeedbackMessages,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { DeckBox } from "@spellwake/deck-box";
 import {
   canStart,
@@ -18,6 +19,7 @@ import { failed, succeeded, type Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import { DepartureDialog } from "./DepartureDialog";
 import { ChooseDeckDialog, InviteDialog } from "./LobbyChoosers";
+import { LobbyDraftStage } from "./LobbyDraftStage";
 import { RulesDrawer } from "./RulesDrawer";
 import { SeatRow } from "./SeatRow";
 import { useArrival } from "../../lib/arrival";
@@ -127,6 +129,7 @@ export function LobbyPage({
       : []),
     ...notice.items,
   ];
+  useToastFeedback(messages);
 
   return (
     // The whole lobby scrolls as one region on screens too short to hold it.
@@ -221,7 +224,11 @@ export function LobbyPage({
                 }
                 setController={
                   lobby.setController &&
-                  (seat.kind === "open" || seat.kind === "ai")
+                  (seat.kind === "open" ||
+                    seat.kind === "ai" ||
+                    (seat.kind === "you" &&
+                      seat.isHost &&
+                      lobby.seats.every((other) => other.kind !== "open")))
                     ? (kind) => {
                         const set = lobby.setController;
                         if (set) run(() => set(seat.id, kind));
@@ -239,6 +246,14 @@ export function LobbyPage({
               />
             ))}
           </ul>
+          {lobby.limitedDraft && (
+            <LobbyDraftStage
+              draft={lobby.limitedDraft}
+              onOutcome={(outcome) => {
+                if (outcome.status === "fail") notice.say(outcome.message);
+              }}
+            />
+          )}
         </section>
 
         <div className={s.side}>
@@ -313,14 +328,6 @@ export function LobbyPage({
         </div>
       </div>
 
-      {/* Toasts float in the gap above the actions, never over them. */}
-      <div className={s.notice}>
-        <FeedbackMessages
-          label="Lobby messages"
-          presentation="toast"
-          items={messages}
-        />
-      </div>
       <div className={s.footer}>
         {isCommitting ? (
           <p className={s.starting} role="status">
@@ -421,7 +428,7 @@ export function LobbyPage({
         </Dialog>
       )}
       {lobby.phase === "started" && (
-        <EmptyState title="Game started" description="Opening the table…" />
+        <EmptyState title="Game started" />
       )}
     </section>
   );

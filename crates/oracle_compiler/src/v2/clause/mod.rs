@@ -7,6 +7,7 @@
 //! - `subject_verbs.rs`: object/subject-initiated verb frames and trailing duration parsing.
 //! - `tokens.rs`: predefined, creature, and copy-token creation parser.
 
+mod exotic_patterns;
 pub(crate) mod player_actions;
 mod player_verbs;
 mod player_verbs_ext;
@@ -33,6 +34,7 @@ use crate::v2::ir::{
     PlayerActionKind, PlayerMutation, PlayerRef, RuleRestrictionKind, StaticAbility, SubjectRef,
     SubjectStaticRule, ValueExpr, VarName, ZoneDest, ZoneKind, ZoneOpKind,
 };
+use crate::v2::ir::{PlayerTargetCount, PlayerTargetFilter, PlayerTargetScope};
 use crate::v2::lexer::{Token, TokenKind, tokenize};
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
 use crate::v2::replacement::parse_replacement;
@@ -395,21 +397,21 @@ fn try_parse_each_friend_or_foe_sentence(
     if end_trim <= 2 {
         return None;
     }
-    let is_each = matches!(slice[0].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("each"));
-    let is_role = matches!(slice[1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case(role));
-    if !is_each || !is_role {
-        return None;
-    }
+    let role_pos = (0..end_trim.saturating_sub(1)).find(|&i| {
+        matches!(slice[i].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("each"))
+            && matches!(slice[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case(role))
+    })?;
     let mut synth = Vec::with_capacity(end_trim);
+    synth.extend_from_slice(&slice[..role_pos]);
     synth.push(Token {
-        kind: TokenKind::Word("That"),
-        span: slice[0].span,
+        kind: TokenKind::Word(if role_pos == 0 { "That" } else { "that" }),
+        span: slice[role_pos].span,
     });
     synth.push(Token {
         kind: TokenKind::Word("player"),
-        span: slice[1].span,
+        span: slice[role_pos + 1].span,
     });
-    synth.extend_from_slice(&slice[2..end_trim]);
+    synth.extend_from_slice(&slice[role_pos + 2..end_trim]);
     let mut ts = TokenStream::new(source, &synth, vocab, ParseStage::Effect);
     let effs = parse_effect_sentence(&mut ts).ok()?;
     (ts.is_eof() && !effs.is_empty()).then_some(effs)
@@ -467,6 +469,7 @@ fn try_merge_copy_for_each_other_followup(
         &["creatures", "and", "planeswalkers"],
         &["targets"],
         &["players"],
+        &["them"],
     ]) {
         return ts.is_eof();
     }
@@ -552,6 +555,9 @@ fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding
         match eff {
             Effect::AdjustLife { amount, .. } | Effect::DealDamage { amount, .. } => {
                 mark_rounding_in_value(amount, target);
+            }
+            Effect::CreateToken { count, .. } => {
+                mark_rounding_in_value(count, target);
             }
             Effect::ZoneOp { count, subject, .. } => {
                 if let Some(cs) = count {
@@ -812,57 +818,190 @@ fn try_parse_do_the_same_for_subtypes(
     Some(out)
 }
 
-fn try_parse_licid_body(
+fn try_parse_alt_cast_ignore_bracketed_body(
     source: &str,
     toks: &[Token<'_>],
     vocab: &Vocabulary,
 ) -> Option<Vec<Effect>> {
     let mut ts = TokenStream::new(source, toks, vocab, ParseStage::Effect);
-    let subj_ok = ts.eat_tilde() || (ts.eat_word("this") && ts.eat_word("creature"));
-    if !subj_ok
-        || !ts.eat_word("loses")
-        || !ts.eat_word("this")
-        || !ts.eat_word("ability")
-        || !ts.eat_word("and")
-        || !ts.eat_word("becomes")
-        || !ts.eat_word("an")
-        || !ts.eat_word("aura")
-        || !ts.eat_word("enchantment")
-        || !ts.eat_word("with")
-        || !ts.eat_word("enchant")
-        || !ts.eat_word("creature")
+    if let Ok(PlayerRef::You) = try_parse(&mut ts, parse_player_ref)
+        && ts.eat_phrase(&["may", "cast"])
+        && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+        && ts.eat_word("for")
+        && let Ok(cost) = try_parse(&mut ts, crate::v2::cost::parse_cost_list)
+        && !cost.is_empty()
+        && ts.eat_period()
+        && ts.eat_phrase(&["if", "you", "do"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["ignore", "the", "bracketed", "text"])
     {
-        return None;
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(vec![Effect::AlternativeCastIgnoreBracketedText { cost }]);
+        }
     }
-    if !matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period)) {
-        return None;
-    }
-    if !ts.eat_word("attach")
-        || !ts.eat_word("it")
-        || !ts.eat_word("to")
-        || !ts.eat_word("target")
-        || !ts.eat_word("creature")
+    None
+}
+
+fn try_parse_licid_body(
+    source: &str,
+    toks: &[Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<Vec<Effect>> {
+    // 1. Modern Licid (`~ loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay <cost> to end this effect.`)
+    //    and Playtest Licid (`Flanking Licid`: `~ loses this ability and becomes a creature enchantment that reads "<static>" instead of a creature. Move ~ onto target creature. You may pay <cost> to end this effect.`).
     {
-        return None;
+        let mut ts = TokenStream::new(source, toks, vocab, ParseStage::Effect);
+        let subj_ok = ts.eat_tilde() || (ts.eat_word("this") && ts.eat_word("creature"));
+        if subj_ok && ts.eat_phrase(&["loses", "this", "ability", "and", "becomes"]) {
+            if ts.eat_phrase(&["an", "aura", "enchantment", "with", "enchant", "creature"])
+                && matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period))
+                && ts.eat_phrase(&["attach", "it", "to", "target", "creature"])
+                && matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period))
+                && ts.eat_phrase(&["you", "may", "pay"])
+                && let Ok(end_cost) = try_parse(&mut ts, parse_cost_atom)
+                && ts.eat_phrase(&["to", "end", "this", "effect"])
+            {
+                let _ = ts.eat_period();
+                if ts.is_eof() {
+                    return Some(vec![Effect::LicidAttach { end_cost }]);
+                }
+            } else if ts.eat_phrase(&["a", "creature", "enchantment", "that", "reads"])
+                && let Some(TokenKind::Quoted(q)) = ts.peek().map(|t| &t.kind)
+            {
+                let quoted = (*q).to_string();
+                ts.next_tok();
+                if ts.eat_phrase(&["instead", "of", "a"])
+                    && let Ok(cre_flt) = try_parse(&mut ts, parse_object_filter)
+                    && ((cre_flt.all_types.0 | cre_flt.any_types.0) & CardTypeMask::CREATURE.0) != 0
+                    && ts.eat_period()
+                    && ts.eat_word("move")
+                    && matches!(
+                        try_parse(&mut ts, parse_subject_ref),
+                        Ok(SubjectRef::SelfObject)
+                    )
+                    && ts.eat_word("onto")
+                    && let Ok(tgt) = try_parse(&mut ts, parse_subject_ref)
+                    && matches!(tgt, SubjectRef::TargetObject { .. })
+                    && ts.eat_period()
+                    && matches!(try_parse(&mut ts, parse_player_ref), Ok(PlayerRef::You))
+                    && ts.eat_phrase(&["may", "pay"])
+                    && let Ok(end_cost) = try_parse(&mut ts, parse_cost_atom)
+                    && ts.eat_phrase(&["to", "end", "this", "effect"])
+                {
+                    let _ = ts.eat_period();
+                    if ts.is_eof()
+                        && let Ok(qtoks) = crate::v2::lexer::tokenize(&quoted)
+                    {
+                        let mut qts = TokenStream::new(&quoted, &qtoks, vocab, ParseStage::Static);
+                        let parsed_static = if let Ok(st) =
+                            crate::v2::static_ability::parse_static_ability(&mut qts)
+                            && qts.is_eof()
+                        {
+                            Some(st)
+                        } else {
+                            let mut qts2 =
+                                TokenStream::new(&quoted, &qtoks, vocab, ParseStage::Static);
+                            if qts2.eat_phrase(&["enchanted", "creature", "gains"])
+                                && let Ok(kw) = crate::v2::keywords::parse_keyword_kind(&mut qts2)
+                                && qts2.is_eof()
+                            {
+                                Some(crate::v2::ir::StaticAbility::GrantKeywords {
+                                    subject: SubjectRef::Anaphora(
+                                        crate::v2::ir::AnaphoraRef::EnchantedCreature,
+                                    ),
+                                    keywords: vec![crate::v2::ir::KeywordSpec {
+                                        kind: kw,
+                                        param: None,
+                                    }],
+                                    condition: None,
+                                })
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(granted_static) = parsed_static {
+                            return Some(vec![Effect::LicidAttachWithStatic {
+                                granted_static: Box::new(granted_static),
+                                end_cost,
+                            }]);
+                        }
+                    }
+                }
+            }
+        }
     }
-    if !matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period)) {
-        return None;
+
+    // 2. Playtest (`Zyym, Mesmeric Lord`): `<player> chooses an order for the cards in their hand, then reveals them one by one until you say stop. That player then discards the most recently revealed card.`
+    {
+        let mut ts = TokenStream::new(source, toks, vocab, ParseStage::Effect);
+        if let Ok(player) = try_parse(&mut ts, parse_player_ref)
+            && ts.eat_phrase(&["chooses", "an", "order", "for"])
+            && let Ok(hand_subj) = try_parse(&mut ts, parse_subject_ref)
+            && !matches!(hand_subj, SubjectRef::SelfObject)
+            && ts.eat_comma()
+            && ts.eat_phrase(&["then", "reveals"])
+            && let Ok(them) = try_parse(&mut ts, parse_subject_ref)
+            && matches!(them, SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::Them))
+            && ts.eat_phrase(&["one", "by", "one", "until"])
+            && let Ok(stopper) = try_parse(&mut ts, parse_player_ref)
+            && ts.eat_phrase(&["say", "stop"])
+            && ts.eat_period()
+            && matches!(
+                try_parse(&mut ts, parse_player_ref),
+                Ok(PlayerRef::ThatPlayer)
+            )
+            && ts.eat_phrase(&[
+                "then", "discards", "the", "most", "recently", "revealed", "card",
+            ])
+        {
+            let _ = ts.eat_period();
+            if ts.is_eof() {
+                return Some(vec![Effect::OrderAndRevealHandUntilStopThenDiscardLast {
+                    player,
+                    stopper,
+                }]);
+            }
+        }
     }
-    if !ts.eat_word("you") || !ts.eat_word("may") || !ts.eat_word("pay") {
-        return None;
+
+    // 3. Playtest (`Xyru Specter`): `<player> discards a card unless they challenge you. If challenged, and you show them <N> <flt> in your hand, they must discard <M> cards.`
+    {
+        let mut ts = TokenStream::new(source, toks, vocab, ParseStage::Effect);
+        if let Ok(target) = try_parse(&mut ts, parse_player_ref)
+            && ts.eat_phrase(&["discards", "a"])
+            && let Ok(disc_flt) = try_parse(&mut ts, parse_object_filter)
+            && disc_flt.any_card
+            && ts.eat_phrase(&["unless", "they", "challenge"])
+            && matches!(try_parse(&mut ts, parse_player_ref), Ok(PlayerRef::You))
+            && ts.eat_period()
+            && ts.eat_phrase(&["if", "challenged"])
+            && ts.eat_comma()
+            && ts.eat_word("and")
+            && matches!(try_parse(&mut ts, parse_player_ref), Ok(PlayerRef::You))
+            && ts.eat_phrase(&["show", "them"])
+            && let Some(rc) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && let Ok(reveal_filter) = try_parse(&mut ts, parse_object_filter)
+            && !reveal_filter.is_empty()
+            && ts.eat_comma()
+            && ts.eat_phrase(&["they", "must", "discard"])
+            && let Some(fc) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.eat_any_word(&["card", "cards"])
+        {
+            let _ = ts.eat_period();
+            if ts.is_eof() {
+                return Some(vec![Effect::DiscardUnlessChallenged {
+                    target,
+                    discard_count: 1,
+                    reveal_filter: Box::new(reveal_filter),
+                    reveal_count: rc,
+                    challenge_fail_discard: fc,
+                }]);
+            }
+        }
     }
-    let end_cost = try_parse(&mut ts, parse_cost_atom).ok()?;
-    if !ts.eat_word("to") || !ts.eat_word("end") || !ts.eat_word("this") || !ts.eat_word("effect") {
-        return None;
-    }
-    if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Period)) {
-        ts.next_tok();
-    }
-    if ts.is_eof() {
-        Some(vec![Effect::LicidAttach { end_cost }])
-    } else {
-        None
-    }
+
+    None
 }
 
 fn try_parse_count_the_number_sentence(
@@ -1111,6 +1250,50 @@ fn try_fold_delayed_enters_replacement(
     Ok(())
 }
 
+/// Fold a paired `If you do, add {M}.` sentence directly into the preceding
+/// `PayLifeAnyTimeAsManaAbility { life, add }` (including inside `ScopedDuration`).
+fn try_fold_pay_life_mana_ability_add(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let [
+        Effect::IfPrevious {
+            succeeded: true,
+            body,
+        },
+    ] = effs.as_slice()
+    else {
+        return Err(effs);
+    };
+    let [
+        Effect::MutatePlayer {
+            mutation: PlayerMutation::AddMana(crate::v2::ir::ManaSpec::Exact(mc)),
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Err(effs);
+    };
+    fn attach_add(effects: &mut [Effect], mc: &crate::v2::ir::ManaCost) -> bool {
+        match effects.last_mut() {
+            Some(Effect::MutatePlayer {
+                mutation: PlayerMutation::PayLifeAnyTimeAsManaAbility { add, .. },
+                ..
+            }) if add.symbols.is_empty() => {
+                *add = mc.clone();
+                true
+            }
+            Some(Effect::ScopedDuration { body, .. }) => attach_add(body, mc),
+            _ => false,
+        }
+    }
+    if attach_add(prev, mc) {
+        Ok(())
+    } else {
+        Err(effs)
+    }
+}
+
 /// Fold a trailing `If you do, ...` / `If you don't, ...` sentence (`Effect::IfPrevious`)
 /// into an immediately preceding `ReflexiveTrigger` (including one wrapped in a single-branch
 /// `BranchCondition`, e.g. `Priority Boarding`) so the follow-up stays inside the reflexive trigger.
@@ -1118,7 +1301,18 @@ fn try_fold_reflexive_if_previous(
     prev: &mut [Effect],
     effs: Vec<Effect>,
 ) -> Result<(), Vec<Effect>> {
-    if !matches!(effs.as_slice(), [Effect::IfPrevious { .. }]) {
+    let is_foldable = matches!(effs.as_slice(), [Effect::IfPrevious { .. }])
+        || matches!(
+            effs.as_slice(),
+            [Effect::ForEach {
+                over: crate::v2::ir::ForEachDomain::Object(flt),
+                ..
+            }] if flt
+                .predicates
+                .iter()
+                .any(|p| matches!(p, crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)))
+        );
+    if !is_foldable {
         return Err(effs);
     }
     let rbody_opt = match prev.last_mut() {
@@ -1137,6 +1331,58 @@ fn try_fold_reflexive_if_previous(
         return Err(effs);
     };
     rbody.extend(effs);
+    Ok(())
+}
+
+/// Fold trailing `It loses ... and gains ...` mutations into an immediately preceding
+/// `IfPrevious { succeeded: false, body }` branch that returns the object as a non-Aura
+/// enchantment (e.g. `Takklemaggot`), so those mutations do not apply to the `succeeded: true` branch.
+fn try_fold_non_aura_entry_followup(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    use crate::v2::ir::AnaphoraRef;
+    if effs.is_empty()
+        || !effs.iter().all(|e| {
+            matches!(
+                e,
+                Effect::MutateObject {
+                    subject: SubjectRef::SelfObject
+                        | SubjectRef::Anaphora(
+                            AnaphoraRef::It
+                                | AnaphoraRef::ThatPermanent
+                                | AnaphoraRef::ThatCard
+                                | AnaphoraRef::ThatObject
+                        ),
+                    mutation: ObjectMutation::LoseQuotedAbility(_)
+                        | ObjectMutation::GrantAbility(_),
+                    ..
+                }
+            )
+        })
+    {
+        return Err(effs);
+    }
+    let Some(Effect::IfPrevious {
+        succeeded: false,
+        body,
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let has_non_aura_entry = body.iter().any(|e| {
+        matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::EnterAsNonAuraEnchantment,
+                ..
+            }
+        )
+    });
+    if !has_non_aura_entry {
+        return Err(effs);
+    }
+    body.extend(effs);
     Ok(())
 }
 
@@ -1361,6 +1607,147 @@ fn find_last_exile_until_filter(
 }
 
 /// Parse a multi-sentence effect body into strictly-typed `Vec<Effect>` (fail-closed).
+fn try_parse_multi_sentence_wave13_body(
+    body: &str,
+    toks: &[Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<Vec<Effect>> {
+    let mut ts = TokenStream::new(body, toks, vocab, ParseStage::Effect);
+    let cp = ts.checkpoint();
+
+    // `Choose a triggered ability of <target>. It triggers. You control that ability.` (`Trigger Happy`)
+    if ts.eat_phrase(&["choose", "a", "triggered", "ability", "of"])
+        && let Ok(target) = try_parse(&mut ts, parse_subject_ref)
+        && ts.eat_period()
+        && ts.eat_phrase(&["it", "triggers"])
+        && ts.eat_period()
+        && ts.eat_phrase(&["you", "control", "that", "ability"])
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(vec![Effect::TriggerChosenAbilityOfTarget {
+                target,
+                controller: PlayerRef::You,
+            }]);
+        }
+    }
+    ts.restore(cp);
+
+    // `Choose an "until end of turn" or "this turn" effect. As long as ~ remains tapped, that effect doesn't end.` (`Grand Marshal Macie`)
+    if ts.eat_phrase(&["choose", "an"])
+        && matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(TokenKind::Quoted(q)) if q.eq_ignore_ascii_case("until end of turn")
+        )
+    {
+        let _ = ts.next_tok();
+        if ts.eat_word("or")
+            && matches!(
+                ts.peek().map(|t| &t.kind),
+                Some(TokenKind::Quoted(q)) if q.eq_ignore_ascii_case("this turn")
+            )
+        {
+            let _ = ts.next_tok();
+            if ts.eat_word("effect")
+                && ts.eat_period()
+                && ts.eat_phrase(&["as", "long", "as"])
+                && matches!(
+                    try_parse(&mut ts, parse_condition),
+                    Ok(crate::v2::ir::ConditionExpr::SubjectState {
+                        subject,
+                        state: crate::v2::ir::ObjectStateKind::Tapped,
+                        ..
+                    }) if matches!(subject.as_ref(), SubjectRef::SelfObject)
+                )
+                && ts.eat_comma()
+                && ts.eat_phrase(&["that", "effect", "doesn't", "end"])
+            {
+                let _ = ts.eat_period();
+                if ts.is_eof() {
+                    return Some(vec![Effect::SuspendTurnDurationEffectWhileTapped]);
+                }
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // `shuffle your library and deal it into <N> libraries. If anything refers to your library, choose one of your libraries for it.` (`Split Screen`)
+    if ts.eat_word("shuffle")
+        && matches!(
+            try_parse(&mut ts, parse_zone_ref),
+            Ok(crate::v2::ir::ZoneRef {
+                zone: ZoneKind::Library,
+                owner: crate::v2::ir::ZoneOwner::You,
+            })
+        )
+        && ts.eat_phrase(&["and", "deal", "it", "into"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(count) = u8::try_from(n)
+        && count >= 2
+        && ts.eat_word("libraries")
+        && ts.eat_period()
+        && parse_choose_one_of_libraries_sentence(&mut ts)
+    {
+        let _ = ts.eat_period();
+        if ts.is_eof() {
+            return Some(vec![Effect::DealLibraryIntoLibraries {
+                player: PlayerRef::You,
+                count,
+            }]);
+        }
+    }
+    ts.restore(cp);
+
+    // `Add or subtract <val> from a number or number word on <target> <dur>. This effect can't reduce a number below <min> or a number word below <min>.` (`Truss, Chief Engineer`)
+    if ts.eat_phrase(&["add", "or", "subtract"])
+        && let Ok(delta) = try_parse(&mut ts, parse_value_expr)
+        && ts.eat_phrase(&["from", "a", "number", "or", "number", "word", "on"])
+        && let Ok(target) = try_parse(&mut ts, parse_subject_ref)
+    {
+        let duration =
+            subject_verbs::parse_trailing_duration(&mut ts).unwrap_or(Duration::Permanent);
+        if ts.eat_period()
+            && ts.eat_phrase(&["this", "effect", "can't", "reduce", "a", "number", "below"])
+            && let Some(min_n) = ts.next_number(false)
+            && let Ok(min_value) = u32::try_from(min_n)
+            && ts.eat_phrase(&["or", "a", "number", "word", "below"])
+            && ts.next_number(false).is_some_and(|m| m == min_n)
+        {
+            let _ = ts.eat_period();
+            if ts.is_eof() {
+                return Some(vec![Effect::ModifyNumberOrWordOnObject {
+                    target,
+                    delta,
+                    min_value,
+                    duration,
+                }]);
+            }
+        }
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn parse_choose_one_of_libraries_sentence(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "anything", "refers", "to"])
+        && matches!(
+            try_parse(ts, parse_zone_ref),
+            Ok(crate::v2::ir::ZoneRef {
+                zone: ZoneKind::Library,
+                owner: crate::v2::ir::ZoneOwner::You,
+            })
+        )
+        && ts.eat_comma()
+        && ts.eat_phrase(&["choose", "one", "of", "your", "libraries", "for", "it"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
 pub fn parse_effect_body_str(
     body: &str,
     vocab: &Vocabulary,
@@ -1384,6 +1771,12 @@ fn parse_effect_body_str_inner(
     let toks = tokenize(body).map_err(|e| vec![e])?;
     if let Some(licid_effs) = try_parse_licid_body(body, &toks, vocab) {
         return Ok(licid_effs);
+    }
+    if let Some(alt_cast_effs) = try_parse_alt_cast_ignore_bracketed_body(body, &toks, vocab) {
+        return Ok(alt_cast_effs);
+    }
+    if let Some(w13_effs) = try_parse_multi_sentence_wave13_body(body, &toks, vocab) {
+        return Ok(w13_effs);
     }
     let mut out = Vec::new();
     let mut errors = Vec::new();
@@ -1610,12 +2003,26 @@ fn parse_effect_body_str_inner(
                         Ok(()) => return,
                         Err(e) => e,
                     };
+                    effs = match try_fold_pay_life_mana_ability_add(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs =
                         match try_fold_reflexive_if_previous(&mut out[prev_sentence_start..], effs)
                         {
                             Ok(()) => return,
                             Err(e) => e,
                         };
+                    effs = match try_fold_non_aura_entry_followup(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs = match try_fold_choose_branch_cant_be_regenerated(
                         &mut out[prev_sentence_start..],
                         effs,
@@ -1631,6 +2038,19 @@ fn parse_effect_body_str_inner(
                         Ok(()) => return,
                         Err(e) => e,
                     };
+                }
+                if slice_has_creature_type_of_your_choice(slice)
+                    && !effects_already_prompt_creature_type(&effs)
+                {
+                    effs.insert(
+                        0,
+                        Effect::PromptChoice {
+                            chooser: PlayerRef::You,
+                            kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                                crate::v2::ir::CharacteristicKind::CreatureType,
+                            ),
+                        },
+                    );
                 }
                 prev_sentence_start = out.len();
                 if let Some((expr, _)) = pending_count_x.take() {
@@ -1652,7 +2072,25 @@ fn parse_effect_body_str_inner(
     };
     let mut cur_start = 0usize;
     for (idx, tok) in toks.iter().enumerate() {
-        let is_period = matches!(tok.kind, TokenKind::Period);
+        let is_domain_dot = matches!(tok.kind, TokenKind::Period)
+            && toks.get(idx + 1).is_some_and(|next| {
+                next.span.start == tok.span.end
+                    && matches!(next.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("com"))
+            });
+        let is_ellipsis_dot = matches!(tok.kind, TokenKind::Period)
+            && (matches!(toks.get(idx + 1).map(|t| &t.kind), Some(TokenKind::Period))
+                || (idx > 0 && matches!(toks[idx - 1].kind, TokenKind::Period)));
+        let is_period =
+            (matches!(tok.kind, TokenKind::Period) && !is_domain_dot && !is_ellipsis_dot)
+                || (matches!(tok.kind, TokenKind::Bang)
+                    && toks.get(idx + 1).is_some_and(|next| {
+                        matches!(
+                            next.kind,
+                            TokenKind::Word(w)
+                                if w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                                    && SENTENCE_STARTERS.contains(&w)
+                        )
+                    }));
         let is_sentence_ending_quote = matches!(tok.kind, TokenKind::Quoted(q) if q.trim_end().ends_with('.'))
             && toks.get(idx + 1).is_some_and(|next| {
                 matches!(
@@ -1753,6 +2191,44 @@ fn parse_effect_body_str_inner(
             text: body.get(span.start..span.end).unwrap_or(body).to_string(),
         });
     }
+    // Fold a follow-up coin-flip result branch (`If you win/lose the flip, ...`) into a
+    // preceding `For each <object>, flip a coin.` loop when the loop body flips a coin
+    // (e.g. Fighting Chance).
+    let mut i = 0;
+    while i + 1 < out.len() {
+        let should_fold = matches!(
+            (&out[i], &out[i + 1]),
+            (
+                Effect::ForEach {
+                    over: ForEachDomain::Object(_),
+                    body,
+                },
+                Effect::BranchCondition {
+                    condition: crate::v2::ir::ConditionExpr::PlayerCheck {
+                        kind: crate::v2::ir::PlayerConditionKind::WonCoinFlip
+                            | crate::v2::ir::PlayerConditionKind::LostCoinFlip,
+                        ..
+                    }
+                    | crate::v2::ir::ConditionExpr::Flag(crate::v2::ir::ConditionFlag::WonCoinFlip),
+                    ..
+                }
+            ) if body.iter().any(|e| matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::Action(PlayerActionKind::FlipCoin),
+                    ..
+                }
+            ))
+        );
+        if should_fold {
+            let branch = out.remove(i + 1);
+            if let Effect::ForEach { body, .. } = &mut out[i] {
+                body.push(branch);
+            }
+        } else {
+            i += 1;
+        }
+    }
     if errors.is_empty() {
         Ok(out)
     } else {
@@ -1776,6 +2252,64 @@ pub fn parse_effect_sentence(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
 }
 
 fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
+    // `if a triggered ability of <subj> triggers, (that ability|it) triggers an additional time`
+    // (e.g. `Lwaxana Troi, Charming Guest`, inside `For as long as ~ remains tapped, ...`)
+    {
+        let tcp = ts.checkpoint();
+        if ts.eat_phrase(&["if", "a", "triggered", "ability", "of"])
+            && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && ts.eat_word("triggers")
+            && ts.eat_comma()
+            && ts.eat_any_phrase(&[
+                &["that", "ability", "triggers", "an", "additional", "time"],
+                &["it", "triggers", "an", "additional", "time"],
+            ])
+        {
+            return Ok(vec![Effect::ApplyContinuous {
+                effect: Box::new(crate::v2::ir::StaticAbility::SubjectRule {
+                    subject,
+                    rule: crate::v2::ir::SubjectStaticRule::TriggersAdditionalTime,
+                    condition: None,
+                }),
+                duration: Duration::Instant,
+            }]);
+        }
+        ts.restore(tcp);
+    }
+    // `On a <N> or (higher|lower), <effect>` (`Lobe Lobber`, `Mad Science Fair Project`)
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_phrase(&["on", "a"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_word("or")
+        {
+            let op_opt = if ts.eat_word("higher") {
+                Some(crate::ast::CompareOp::Ge)
+            } else if ts.eat_word("lower") {
+                Some(crate::ast::CompareOp::Le)
+            } else {
+                None
+            };
+            if let Some(op) = op_opt
+                && ts.eat_comma()
+                && let Ok(then_body) = try_parse(ts, parse_sentence_top)
+                && !then_body.is_empty()
+            {
+                return Ok(vec![Effect::BranchCondition {
+                    condition: crate::v2::ir::ConditionExpr::Compare {
+                        lhs: Box::new(ValueExpr::PriorActionCount(
+                            crate::v2::ir::PriorActionKind::DieRollResult,
+                        )),
+                        op,
+                        rhs: Box::new(ValueExpr::Const(n)),
+                    },
+                    then_body,
+                    else_body: Vec::new(),
+                }]);
+            }
+        }
+        ts.restore(ocp);
+    }
     // Strip optional Saga chapter flavor/ability word prefix (`Word ... --`) OR Pawprint modal prefix (`{P}+ --`)
     {
         let aw_cp = ts.checkpoint();
@@ -1811,17 +2345,154 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         }
     }
     // Strip optional leading `Then [,]`, `Also [,]`, `Simultaneously [,]`, or `Instead [,]` sequential/replacement connector
-    if ts.eat_any_word(&["then", "also", "simultaneously"]) {
+    // Preserve `simultaneously` before `planeswalk(s)` so `PlayerMutation::PlaneswalkTo { simultaneous: true, .. }` captures it.
+    let preserve_simultaneous = ts.peek_phrase(&["simultaneously", "planeswalk"])
+        || ts.peek_phrase(&["simultaneously", "planeswalks"]);
+    if ts.eat_any_word(&["then", "also"])
+        || (!preserve_simultaneous && ts.eat_word("simultaneously"))
+    {
         let _ = ts.eat_comma();
     }
     if let Some(effs) = sentence_ext::try_parse_whichever_is_greater_sentence(ts) {
         return Ok(effs);
     }
-    if ts.eat_word("instead") {
+    if !ts.peek_phrase(&["instead", "of"]) && ts.eat_word("instead") {
         let _ = ts.eat_comma();
         let _ = ts.eat_word("only");
         let body = parse_sentence_top(ts)?;
         return Ok(vec![Effect::ReplacePrevious(body)]);
+    }
+    // `As a team, <sentence>` (co-op PvE `Event` cards)
+    if ts.eat_phrase(&["as", "a", "team"]) && ts.eat_comma() {
+        let body = parse_sentence_top(ts)?;
+        return Ok(vec![Effect::AsATeam(body)]);
+    }
+    // CR 702.179: `Max speed is <N>` (`Start Your Engines!`)
+    {
+        let mcp = ts.checkpoint();
+        if ts.eat_phrase(&["max", "speed", "is"])
+            && let Some(n) = ts.next_number(false)
+            && let Ok(cap) = u8::try_from(n)
+        {
+            return Ok(vec![Effect::ApplyContinuous {
+                effect: Box::new(StaticAbility::MaxSpeed(cap)),
+                duration: Duration::Permanent,
+            }]);
+        }
+        ts.restore(mcp);
+    }
+    // `Each blank roll of the planar die is a {CHAOS} roll [until ...]` (`Chaotic Aether`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_phrase(&[
+            "each", "blank", "roll", "of", "the", "planar", "die", "is", "a",
+        ]) && matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(TokenKind::Mana(crate::v2::ir::ManaSymbol::Chaos))
+        ) {
+            ts.next_tok();
+            if ts.eat_word("roll") {
+                let dur =
+                    subject_combat::parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+                return Ok(vec![Effect::ApplyContinuous {
+                    effect: Box::new(StaticAbility::PlanarDieBlankIsChaos),
+                    duration: dur,
+                }]);
+            }
+        }
+        ts.restore(pcp);
+    }
+    // `Each of <subj>'s chaos abilities triggers` / `<subj>'s chaos ability/abilities trigger(s)` (`Pools of Becoming`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &[
+                "each",
+                "of",
+                "the",
+                "revealed",
+                "cards'",
+                "chaos",
+                "abilities",
+                "triggers",
+            ],
+            &[
+                "each",
+                "of",
+                "the",
+                "revealed",
+                "cards'",
+                "chaos",
+                "abilities",
+                "trigger",
+            ],
+            &[
+                "each",
+                "of",
+                "those",
+                "cards'",
+                "chaos",
+                "abilities",
+                "triggers",
+            ],
+            &[
+                "each",
+                "of",
+                "those",
+                "cards'",
+                "chaos",
+                "abilities",
+                "trigger",
+            ],
+            &[
+                "each",
+                "of",
+                "the",
+                "revealed",
+                "planes'",
+                "chaos",
+                "abilities",
+                "triggers",
+            ],
+            &[
+                "each",
+                "of",
+                "those",
+                "planes'",
+                "chaos",
+                "abilities",
+                "triggers",
+            ],
+        ]) {
+            return Ok(vec![mutate_player(
+                PlayerRef::You,
+                PlayerMutation::TriggerChaosOn {
+                    target: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThoseCards)),
+                },
+                Duration::Instant,
+            )]);
+        }
+        let _ = ts.eat_phrase(&["each", "of"]);
+        if let Ok(target) = try_parse(ts, parse_subject_ref)
+            && ts.eat_any_phrase(&[
+                &["'s", "chaos", "abilities", "triggers"],
+                &["'s", "chaos", "abilities", "trigger"],
+                &["'s", "chaos", "ability", "triggers"],
+                &["'", "chaos", "abilities", "triggers"],
+                &["'", "chaos", "abilities", "trigger"],
+                &["chaos", "abilities", "triggers"],
+                &["chaos", "abilities", "trigger"],
+            ])
+        {
+            return Ok(vec![mutate_player(
+                PlayerRef::You,
+                PlayerMutation::TriggerChaosOn {
+                    target: Box::new(target),
+                },
+                Duration::Instant,
+            )]);
+        }
+        ts.restore(pcp);
     }
     {
         let xcp = ts.checkpoint();
@@ -1952,9 +2623,11 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             Duration::UntilEndOfTurn,
         )]);
     }
-    if let Ok(extra) = try_parse(ts, player_actions::parse_extra_sentence_effect)
-        && ts.is_eof()
-    {
+    if let Ok(extra) = try_parse(ts, |s| {
+        let res = player_actions::parse_extra_sentence_effect(s)?;
+        s.expect_eof()?;
+        Ok(res)
+    }) {
         return Ok(extra);
     }
     if let Ok(ext) = try_parse(ts, |s| {
@@ -1966,6 +2639,13 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     }
     if let Ok(ext) = try_parse(ts, |s| {
         let res = sentence_ext::parse_leading_sentence_ext(s)?;
+        s.expect_eof()?;
+        Ok(res)
+    }) {
+        return Ok(ext);
+    }
+    if let Ok(ext) = try_parse(ts, |s| {
+        let res = exotic_patterns::parse_exotic_leading_sentence(s)?;
         s.expect_eof()?;
         Ok(res)
     }) {
@@ -1995,11 +2675,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
             if expr_ts.eat_comma() && !expr_ts.is_eof() {
@@ -2022,11 +2698,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
         }
@@ -2038,15 +2710,26 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         return Ok(vec![vc]);
     }
 
-    // 2. Leading `When you do, <effect>` / `When it regenerates this way, <effect>` (reflexive trigger)
+    // 2. Leading `When you do, <effect>` (reflexive trigger),
+    //    `When it regenerates this way, <effect>` (CR 701.15a / CR 603.7 delayed trigger),
     //    AND dedicated delayed triggers (`When excess damage is dealt`, `When damage is prevented`, `When you remove a counter`)
     //    AND `When/Whenever <trigger_header>, <effect>` / `When <player> next <trigger_event> [this turn], <effect>`
-    if (ts.eat_phrase(&["when", "you", "do"])
-        || ts.eat_phrase(&["when", "it", "regenerates", "this", "way"]))
-        && ts.eat_comma()
-    {
+    if ts.eat_phrase(&["when", "you", "do"]) && ts.eat_comma() {
         let body = parse_sentence_top(ts)?;
         return Ok(vec![Effect::ReflexiveTrigger(body)]);
+    }
+    if ts.eat_phrase(&["when", "it", "regenerates", "this", "way"]) && ts.eat_comma() {
+        let body = parse_sentence_top(ts)?;
+        return Ok(vec![Effect::DelayedTrigger {
+            trigger: DelayedTriggerKind::Event(crate::v2::ir::TriggerSpec {
+                events: vec![crate::v2::ir::TriggerEvent::SubjectState {
+                    subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
+                    event: crate::v2::ir::SubjectTriggerKind::Regenerates,
+                }],
+                intervening_if: None,
+            }),
+            body,
+        }]);
     }
     {
         let dcp = ts.checkpoint();
@@ -2354,6 +3037,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             let succeeded = if ts.eat_any_word(&["do", "does", "pay", "pays"]) {
                 Some(true)
             } else if ts.eat_any_word(&["don't", "doesn't", "can't", "didn't"]) {
+                let _ = ts.eat_word("pay");
                 Some(false)
             } else {
                 None
@@ -2436,6 +3120,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             parse_object_filter(ts)?
         };
         let _ = ts.eat_phrase(&["or", "activate", "an", "ability"]);
+        let _ = ts.eat_phrase(&["this", "turn"]);
         if !ts.eat_comma() {
             return Err(ts.err("expected `,` after mana spend rider condition"));
         }
@@ -2473,8 +3158,34 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let cp = ts.checkpoint();
         if ts.eat_word("if")
             && let Ok(cond) = try_parse(ts, parse_condition)
+                .or_else(|_| try_parse(ts, exotic_patterns::parse_exotic_condition))
             && ts.eat_comma()
         {
+            if let crate::v2::ir::ConditionExpr::Compare { lhs, .. } = &cond
+                && let ValueExpr::PlayerStat {
+                    player,
+                    stat: crate::ast::PlayerStatKind::LifeTotal,
+                } = lhs.as_ref()
+            {
+                let lcp = ts.checkpoint();
+                if ts.eat_phrase(&["it", "becomes"])
+                    && let Ok(val) = try_parse(ts, parse_value_expr)
+                    && (ts.is_eof()
+                        || matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Period)))
+                {
+                    let player = *player;
+                    return Ok(vec![Effect::BranchCondition {
+                        condition: cond,
+                        then_body: vec![Effect::AdjustLife {
+                            player,
+                            amount: val,
+                            op: crate::v2::ir::LifeOp::Set,
+                        }],
+                        else_body: Vec::new(),
+                    }]);
+                }
+                ts.restore(lcp);
+            }
             // Support trailing `instead` on conditional effects, while preserving full replacement sentences
             // (e.g. `If you win the flip, the next time ... deals double that damage instead`).
             let remaining = &ts.tokens[ts.pos..];
@@ -2669,6 +3380,18 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 &["that", "card", "remains", "exiled"],
             ]) {
                 Some(Duration::ForAsLongAsExiled)
+            } else if let Ok(top_subj) = try_parse(ts, |s| {
+                let subj = parse_subject_ref(s)?;
+                if !s.eat_phrase(&["remains", "on", "top", "of"]) {
+                    return Err(s.err("expected `remains on top of`"));
+                }
+                let zr = parse_zone_ref(s)?;
+                if zr.zone != ZoneKind::Library {
+                    return Err(s.err("expected library zone"));
+                }
+                Ok(subj)
+            }) {
+                Some(Duration::WhileRemainsOnTopOfLibrary(Box::new(top_subj)))
             } else if (ts.eat_tilde() || ts.eat_word("it"))
                 && ts.eat_phrase(&["remains", "attached", "to"])
                 && let Some(host_ref) = if ts.eat_word("it") {
@@ -2709,6 +3432,23 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             }
         }
         ts.restore(acp);
+    }
+    // `Until ~ is turned face down, <body>` (`Vesuvan Shapeshifter`)
+    {
+        let ucp = ts.checkpoint();
+        if ts.eat_word("until")
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && ts.eat_phrase(&["is", "turned", "face", "down"])
+            && ts.eat_comma()
+        {
+            let duration = Duration::UntilTurnedFaceDown(Box::new(subj));
+            let body_start = ts.pos;
+            let mut body = parse_sentence_top(ts)?;
+            let overwrite_eot = !tokens_have_explicit_eot(&ts.tokens[body_start..ts.pos]);
+            propagate_scoped_duration(&mut body, &duration, overwrite_eot);
+            return Ok(vec![Effect::ScopedDuration { duration, body }]);
+        }
+        ts.restore(ucp);
     }
     // `During <player>'s next turn, <effects | static>`
     {
@@ -2782,6 +3522,24 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         (
             &["until", "that", "player's", "next", "turn"],
             Duration::UntilNextTurnOf(PlayerRef::ThatPlayer),
+        ),
+        (
+            &["until", "the", "hydra's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Hydra,
+            )),
+        ),
+        (
+            &["until", "the", "horde's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Horde,
+            )),
+        ),
+        (
+            &["until", "xenagos's", "next", "turn"],
+            Duration::UntilNextTurnOf(PlayerRef::ChallengeDeck(
+                crate::v2::ir::ChallengeDeckPlayer::Xenagos,
+            )),
         ),
         (
             &["until", "your", "next", "end", "step"],
@@ -2897,9 +3655,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["for", "each", "of", "those"])
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && ts.eat_comma()
         {
+            if flt.any_permanent
+                && flt.zones.is_empty()
+                && flt.controller.is_none()
+                && flt.predicates.is_empty()
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+            }
             let body = parse_sentence_top(ts)?;
             return Ok(vec![Effect::ForEach {
                 over: ForEachDomain::Object(Box::new(flt)),
@@ -3244,6 +4010,12 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         any_card: true,
                         ..Default::default()
                     })))
+                } else if ts.eat_word("one") {
+                    Some(ForEachDomain::Object(Box::new(ObjectFilter {
+                        any_card: true,
+                        predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                        ..Default::default()
+                    })))
                 } else if ts.eat_word("copy") {
                     Some(ForEachDomain::Object(Box::new(ObjectFilter {
                         any_spell: true,
@@ -3328,11 +4100,34 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         }
         return Ok(out);
     }
-    // 7b1. `<player>'s life total becomes [equal to] <val>` / `it becomes [equal to] <val>`
+    // 7b1. `<player>'s life total becomes [equal to] <val>` / `half their starting life total [, rounded down/up]` (`Torgaar`, `Resolute Archangel`)
     {
         let lcp = ts.checkpoint();
         if let Some(player) = eat_possessive_life_total_becomes(ts) {
             let _ = ts.eat_phrase(&["equal", "to"]);
+            if ts.eat_word("half") {
+                let half_p = if ts.eat_phrase(&["your", "starting", "life", "total"]) {
+                    Some(PlayerRef::You)
+                } else if ts.eat_any_phrase(&[
+                    &["their", "starting", "life", "total"],
+                    &["that", "player's", "starting", "life", "total"],
+                ]) {
+                    Some(player)
+                } else {
+                    None
+                };
+                if let Some(hp) = half_p {
+                    let rounding = eat_rounding(ts, crate::ast::Rounding::Down);
+                    return Ok(vec![Effect::AdjustLife {
+                        player,
+                        amount: ValueExpr::HalfStartingLifeTotal {
+                            player: hp,
+                            rounding,
+                        },
+                        op: crate::v2::ir::LifeOp::Set,
+                    }]);
+                }
+            }
             if let Ok(amount) = try_parse(ts, parse_value_expr) {
                 return Ok(vec![Effect::AdjustLife {
                     player,
@@ -3424,7 +4219,37 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let bcp = ts.checkpoint();
         let mut power_only = false;
         let base_pt_subj = if ts.eat_phrase(&["the", "base", "power", "and", "toughness", "of"]) {
-            try_parse(ts, parse_subject_ref).ok()
+            let dcp = ts.checkpoint();
+            let dealt_subj =
+                if ts.eat_phrase(&["each", "creature", "that", "dealt", "damage", "to"]) {
+                    let target_subj = if ts.eat_tilde() {
+                        Some(SubjectRef::SelfObject)
+                    } else if ts.eat_word("it") {
+                        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+                    } else {
+                        None
+                    };
+                    if let Some(target_subj) = target_subj
+                        && ts.eat_phrase(&["this", "turn"])
+                    {
+                        let mut flt = ObjectFilter {
+                            any_types: CardTypeMask::CREATURE,
+                            ..Default::default()
+                        };
+                        flt.predicates.push(
+                            crate::v2::ir::FilterPredicate::DealtDamageToSubjectThisTurn(Box::new(
+                                target_subj,
+                            )),
+                        );
+                        Some(SubjectRef::Each(Box::new(flt)))
+                    } else {
+                        ts.restore(dcp);
+                        None
+                    }
+                } else {
+                    None
+                };
+            dealt_subj.or_else(|| try_parse(ts, parse_subject_ref).ok())
         } else if ts.eat_phrase(&["its", "base"]) {
             if ts.eat_phrase(&["power", "and", "toughness"]) {
                 Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
@@ -3776,7 +4601,8 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let body_slice = &ts.tokens[ts.pos..body_end];
         let cond_slice = &ts.tokens[if_idx + 1..];
         let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
-        let parsed_cond = parse_condition(&mut cond_ts)
+        let parsed_cond = try_parse(&mut cond_ts, parse_condition)
+            .or_else(|_| try_parse(&mut cond_ts, exotic_patterns::parse_exotic_condition))
             .ok()
             .filter(|_| cond_ts.is_eof());
         if let Some(cond) = parsed_cond {
@@ -3785,15 +4611,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 && body_ts.is_eof()
                 && !(body.len() > 1
                     && body.iter().any(|e| {
-                        matches!(e, Effect::BranchCondition { .. })
-                            || matches!(
-                                e,
-                                Effect::ApplyReplacement { replacement, .. }
-                                    if matches!(
-                                        replacement.as_ref(),
-                                        crate::v2::ir::Replacement::ConditionalEnters { .. }
-                                    )
-                            )
+                        matches!(
+                            e,
+                            Effect::BranchCondition { .. } | Effect::DelayedTrigger { .. }
+                        ) || matches!(
+                            e,
+                            Effect::ApplyReplacement { replacement, .. }
+                                if matches!(
+                                    replacement.as_ref(),
+                                    crate::v2::ir::Replacement::ConditionalEnters { .. }
+                                )
+                        )
                     }))
             {
                 ts.commit_substream_eof(ts.tokens.len(), &body_ts);
@@ -3852,7 +4680,8 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             }
         }
         let mut cond_ts = ts.sub_stream(tail_slice, ParseStage::Effect);
-        let parsed_cond = parse_condition(&mut cond_ts)
+        let parsed_cond = try_parse(&mut cond_ts, parse_condition)
+            .or_else(|_| try_parse(&mut cond_ts, exotic_patterns::parse_exotic_condition))
             .ok()
             .filter(|_| cond_ts.is_eof());
         if let Some(cond) = parsed_cond {
@@ -3884,7 +4713,10 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         }
     }
 
-    // 11. Trailing `at the beginning of <step>` / `at end of combat` / `when <trigger_event>` delayed suffix
+    // 11. Trailing `at the beginning of <step>` / `at end of combat` / `when <trigger_event>` / `whenever <player> casts a spell` delayed suffix
+    if let Some(effs) = exotic_patterns::try_parse_trailing_whenever(ts) {
+        return Ok(effs);
+    }
     if let Some(w_idx) = find_top_level_word(ts.tokens, ts.pos, "when")
         && w_idx > ts.pos
     {
@@ -3931,14 +4763,33 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let mut step_ts = ts.sub_stream(step_slice, ParseStage::Effect);
         const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
             (
+                &[
+                    "the",
+                    "declare",
+                    "attackers",
+                    "step",
+                    "on",
+                    "your",
+                    "next",
+                    "turn",
+                ],
+                crate::ast::TurnStepAst::DeclareAttackers,
+                crate::v2::ir::StepOwner::YourNext,
+            ),
+            (
                 &["that", "player's", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
             (
                 &["their", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
+            ),
+            (
+                &["your", "next", "upkeep", "step"],
+                crate::ast::TurnStepAst::Upkeep,
+                crate::v2::ir::StepOwner::YourNext,
             ),
             (
                 &["your", "next", "main", "phase", "this", "turn"],
@@ -3961,6 +4812,49 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
         ];
+        // Unhinged (`Time Machine`): `your upkeep on your turn X in the next game you play with one of your opponents in this game[, where X is <val>]`
+        let next_game_cp = step_ts.checkpoint();
+        if let Ok((
+            crate::ast::TurnStepAst::Upkeep,
+            crate::v2::ir::StepOwner::Your | crate::v2::ir::StepOwner::YourNext,
+        )) = try_parse(&mut step_ts, parse_step_with_owner)
+            && step_ts.eat_phrase(&["on", "your", "turn"])
+            && let Ok(ValueExpr::Var(crate::v2::ir::VarName::X)) =
+                try_parse(&mut step_ts, parse_value_expr)
+            && step_ts.eat_phrase(&["in", "the", "next", "game"])
+            && matches!(
+                try_parse(&mut step_ts, parse_player_ref),
+                Ok(PlayerRef::You)
+            )
+            && step_ts.eat_phrase(&["play", "with"])
+            && step_ts.next_number(false) == Some(1)
+            && step_ts.eat_phrase(&["of", "your", "opponents", "in", "this", "game"])
+        {
+            let turn_val = if step_ts.eat_comma()
+                && step_ts.eat_phrase(&["where", "x", "is"])
+                && let Ok(v) = try_parse(&mut step_ts, parse_value_expr)
+            {
+                v
+            } else {
+                ValueExpr::Var(crate::v2::ir::VarName::X)
+            };
+            if step_ts.is_eof() {
+                let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
+                if let Ok(body) = parse_clause_seq(&mut body_ts, None)
+                    && body_ts.is_eof()
+                {
+                    ts.commit_substream_eof(ts.tokens.len(), &body_ts);
+                    return Ok(vec![Effect::DelayedTrigger {
+                        trigger: DelayedTriggerKind::NextGameUpkeepOnTurn {
+                            turn: Box::new(turn_val),
+                        },
+                        body,
+                    }]);
+                }
+            }
+        }
+        step_ts.restore(next_game_cp);
+
         if let Ok((step, owner)) = EXTRA_STEPS
             .iter()
             .find_map(|&(p, s, o)| step_ts.eat_phrase(p).then_some((s, o)))
@@ -3974,15 +4868,31 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             };
             let trailing_unless = if trailing_cond.is_none() {
                 let ucp = step_ts.checkpoint();
-                if step_ts.eat_word("unless")
-                    && let Ok(payer) = try_parse(&mut step_ts, parse_player_ref)
-                    && step_ts.eat_any_word(&["pay", "pays"])
-                    && let Ok(cost) = try_parse(&mut step_ts, parse_unless_cost)
-                    && step_ts.eat_phrase(&["before", "that"])
-                {
-                    let _ = step_ts.eat_any_word(&["draw", "upkeep"]);
-                    if step_ts.eat_word("step") {
-                        Some((payer, cost))
+                if step_ts.eat_word("unless") {
+                    let payer_opt = if step_ts.eat_phrase(&[
+                        "that",
+                        "player",
+                        "or",
+                        "that",
+                        "planeswalker's",
+                        "controller",
+                    ]) {
+                        Some(PlayerRef::ThatPlayer)
+                    } else {
+                        try_parse(&mut step_ts, parse_player_ref).ok()
+                    };
+                    if let Some(payer) = payer_opt
+                        && step_ts.eat_any_word(&["pay", "pays"])
+                        && let Ok(cost) = try_parse(&mut step_ts, parse_unless_cost)
+                        && step_ts.eat_phrase(&["before", "that"])
+                    {
+                        let _ = step_ts.eat_any_word(&["draw", "upkeep"]);
+                        if step_ts.eat_word("step") {
+                            Some((payer, cost))
+                        } else {
+                            step_ts.restore(ucp);
+                            None
+                        }
                     } else {
                         step_ts.restore(ucp);
                         None
@@ -4002,11 +4912,24 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             } else {
                 None
             };
+            let trailing_then = if trailing_cond.is_none()
+                && trailing_unless.is_none()
+                && trailing_and.is_none()
+                && step_ts.eat_comma()
+                && step_ts.eat_word("then")
+            {
+                try_parse(&mut step_ts, parse_sentence_top).ok()
+            } else {
+                None
+            };
             if step_ts.is_eof() {
                 let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
-                if let Ok(body) = parse_clause_seq(&mut body_ts, None)
+                if let Ok(mut body) = parse_clause_seq(&mut body_ts, None)
                     && body_ts.is_eof()
                 {
+                    if let Some(extra) = trailing_then {
+                        body.extend(extra);
+                    }
                     ts.commit_substream_eof(ts.tokens.len(), &body_ts);
                     let delayed = Effect::DelayedTrigger {
                         trigger: DelayedTriggerKind::Step { step, owner },
@@ -4040,6 +4963,9 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     // 11b. Binary choice `<opt1> or <opt2>` (`pay 4 life or put the card on top of your library`)
     if let Some(or_idx) = find_top_level_word(ts.tokens, ts.pos, "or")
         && or_idx > ts.pos
+        && !ts.tokens[ts.pos..or_idx]
+            .iter()
+            .any(|t| matches!(&t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("can't")))
     {
         let left_slice = &ts.tokens[ts.pos..or_idx];
         let right_slice = &ts.tokens[or_idx + 1..];
@@ -4058,15 +4984,37 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         }
     }
 
-    // 11c. Clause sequence with automatic player-actor propagation, plus trailing `, rounded up/down` and `for each <expr>` fallbacks!
+    // 11c. Clause sequence with automatic player-actor propagation, plus trailing `, rounded up/down`, life-cap/up-to-times/sentence-modifier suffixes, and `for each <expr>` fallbacks!
     {
         let seq_cp = ts.checkpoint();
-        if let Ok(effs) = parse_clause_seq(ts, None) {
+        if let Ok(mut effs) = parse_clause_seq(ts, None) {
             if ts.is_eof() {
                 return Ok(effs);
             }
             let rcp = ts.checkpoint();
-            if ts.eat_rounded_modifier().is_some() && ts.is_eof() {
+            if exotic_patterns::try_apply_life_cap_suffix(ts, &mut effs) && ts.is_eof() {
+                return Ok(effs);
+            }
+            ts.restore(rcp);
+            if exotic_patterns::try_apply_up_to_times_suffix(ts, &mut effs) && ts.is_eof() {
+                return Ok(effs);
+            }
+            ts.restore(rcp);
+            if exotic_patterns::try_apply_trailing_sentence_modifier(ts, &mut effs) && ts.is_eof() {
+                return Ok(effs);
+            }
+            ts.restore(rcp);
+            if let Some(round_up) = ts.eat_rounded_modifier()
+                && ts.is_eof()
+            {
+                mark_rounding_in_effects(
+                    &mut effs,
+                    if round_up {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    },
+                );
                 return Ok(effs);
             }
             ts.restore(rcp);
@@ -4091,6 +5039,38 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             return Ok(effs);
         }
         ts.restore(seq_cp);
+        // Temporary continuous rule ending with `this turn` (e.g. `activated abilities of artifact tokens you control cost {2} less to activate this turn`).
+        let rem_len = ts.tokens.len().saturating_sub(ts.pos);
+        if rem_len >= 3
+            && matches!(ts.tokens[ts.tokens.len() - 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("this"))
+            && matches!(ts.tokens[ts.tokens.len() - 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("turn"))
+        {
+            let prefix = &ts.tokens[ts.pos..ts.tokens.len() - 2];
+            let mut st_ts = ts.sub_stream(prefix, ParseStage::Static);
+            if let Ok(st) = crate::v2::static_ability::parse_static_ability(&mut st_ts)
+                && st_ts.is_eof()
+            {
+                ts.commit_substream_eof(ts.tokens.len(), &st_ts);
+                return Ok(vec![apply_continuous(st, Duration::UntilEndOfTurn)]);
+            }
+        }
+        ts.restore(seq_cp);
+    }
+
+    // 11d. Standalone `Target <flt>` sentence (`Indicate`: `Target permanent.`).
+    // Must run only as a whole-sentence fallback after normal clause parsing fails so
+    // `or`-clause splitting never hijacks `Target <X> or <Y> <verb>...`.
+    {
+        let tcp = ts.checkpoint();
+        if ts.pos == 0
+            && ts.eat_word("target")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::TargetOnly(Box::new(flt))]);
+        }
+        ts.restore(tcp);
     }
 
     // 12. Clause sequence with automatic player-actor propagation.
@@ -4214,6 +5194,7 @@ fn wrap_optional_trailing_if(ts: &mut TokenStream<'_>, effs: Vec<Effect>) -> Vec
     let cp = ts.checkpoint();
     if ts.eat_word("if")
         && let Ok(cond) = try_parse(ts, parse_condition)
+            .or_else(|_| try_parse(ts, exotic_patterns::parse_exotic_condition))
     {
         return vec![Effect::BranchCondition {
             condition: cond,
@@ -4231,6 +5212,28 @@ fn parse_single_clause(
     ts: &mut TokenStream<'_>,
     inherited_actor: Option<PlayerRef>,
 ) -> PResult<(Vec<Effect>, Option<PlayerRef>)> {
+    // `all damage [already] dealt to <subj> is healed` / `all damage marked on <subj> is removed`
+    {
+        let hcp = ts.checkpoint();
+        if (ts.eat_phrase(&["all", "damage", "already", "dealt", "to"])
+            || ts.eat_phrase(&["all", "damage", "dealt", "to"])
+            || ts.eat_phrase(&["all", "damage", "marked", "on"]))
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && (ts.eat_phrase(&["is", "healed"]) || ts.eat_phrase(&["is", "removed"]))
+        {
+            return Ok((
+                vec![mutate_obj(
+                    subj,
+                    ObjectMutation::StateAction(
+                        crate::v2::ir::ObjectStateAction::RemoveAllMarkedDamage,
+                    ),
+                    Duration::Instant,
+                )],
+                inherited_actor,
+            ));
+        }
+        ts.restore(hcp);
+    }
     // A0. `you may spend [colorless] mana as though it were mana of any color/type to cast that spell / those spells / it`
     //     OR `[you] [may] pay <cost> rather than pay [~'s | this spell's | its | that spell's] mana cost` (Zendikar Traps, `Bolas's Citadel`, `Xander's Pact`)
     {
@@ -4243,6 +5246,7 @@ fn parse_single_clause(
                 &["its", "mana", "cost"],
                 &["that", "spell's", "mana", "cost"],
                 &["this", "spell's", "mana", "cost"],
+                &["that", "mana"],
             ]) || (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"])))
         {
             return Ok((
@@ -4299,11 +5303,13 @@ fn parse_single_clause(
                     ]);
                 }
                 if ok {
+                    let dur = subject_combat::parse_trailing_duration(ts)
+                        .unwrap_or(Duration::UntilEndOfTurn);
                     return Ok((
                         vec![player_action(
                             actor,
                             PlayerActionKind::SpendManaAsAnyType,
-                            Duration::UntilEndOfTurn,
+                            dur,
                         )],
                         Some(actor),
                     ));
@@ -4627,54 +5633,209 @@ fn parse_single_clause(
         ));
     }
 
-    // Explicit `You and <player2> [each] <verb1> [(, then | and | then) <verbN>]*`
-    // (`You and target opponent each create a Treasure token`, `Cait, Cage Brawler`, `Karazikar`)
+    // `only <player1> [and <player2>] can <perm1> [and <perm2>]` (`Choose Your Champion`)
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_word("only")
+            && let Ok(p1) = try_parse(ts, parse_player_ref)
+        {
+            let mut players = vec![p1];
+            loop {
+                let acp = ts.checkpoint();
+                if ts.eat_word("and")
+                    && let Ok(p_next) = try_parse(ts, parse_player_ref)
+                {
+                    players.push(p_next);
+                } else {
+                    ts.restore(acp);
+                    break;
+                }
+            }
+            if ts.eat_word("can") {
+                let mut permissions = Vec::new();
+                let mut perm_ok = true;
+                loop {
+                    if ts.eat_phrase(&["cast", "spells"]) {
+                        permissions.push(crate::v2::ir::PlayerActionPermission::CastSpells);
+                    } else if ts.eat_phrase(&["attack", "with", "creatures"]) {
+                        permissions
+                            .push(crate::v2::ir::PlayerActionPermission::AttackWithCreatures);
+                    } else {
+                        perm_ok = false;
+                        break;
+                    }
+                    let acp = ts.checkpoint();
+                    if !ts.eat_word("and") {
+                        ts.restore(acp);
+                        break;
+                    }
+                    // Trailing `and` requires another valid permission; otherwise fail closed.
+                }
+                if perm_ok && !permissions.is_empty() {
+                    let duration = subject_verbs::parse_trailing_duration(ts)
+                        .unwrap_or(Duration::UntilEndOfTurn);
+                    return Ok((
+                        vec![apply_continuous(
+                            StaticAbility::OnlyPlayersCan {
+                                players,
+                                permissions,
+                            },
+                            duration,
+                        )],
+                        None,
+                    ));
+                }
+            }
+        }
+        ts.restore(ocp);
+    }
+
+    // Explicit `You and <player2> [may] [each] <verb1> [(, then | and | then) <verbN>]*`
+    // (`You and target opponent each create a Treasure token`, `Cait, Cage Brawler`, `Karazikar`, `Mages' Contest`)
     // Emits every chained verb frame for BOTH `You` and `<player2>` (never drops `You`, rejects
     // `another`, and returns `None` as propagated actor so trailing clauses can't silently drop `You`).
     {
         let p2_cp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "and"])
-            && let Ok(other) = try_parse(ts, parse_player_ref)
-        {
-            let _ = ts.eat_word("each");
-            let mut combined = Vec::new();
-            let mut parsed_any = false;
-            loop {
-                let step_cp = ts.checkpoint();
-                if parsed_any {
-                    let had_comma = ts.eat_comma();
-                    let had_then = ts.eat_word("then");
-                    let had_and = !had_then && ts.eat_word("and");
-                    if !had_then && !had_and {
-                        ts.restore(step_cp);
-                        break;
-                    }
-                    let _ = had_comma;
+        if ts.eat_phrase(&["you", "and"]) {
+            let other_opt = if ts.eat_phrase(&["target", "spell's", "controller"]) {
+                Some(PlayerRef::TargetSpellController)
+            } else {
+                try_parse(ts, parse_player_ref).ok()
+            };
+            if let Some(other) = other_opt {
+                let mut optional = ts.eat_word("may");
+                let _ = ts.eat_word("each");
+                if !optional {
+                    optional = ts.eat_word("may");
                 }
-                let verb_cp = ts.checkpoint();
-                if let Ok((you_body, _)) =
-                    try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
-                {
-                    let end_pos = ts.pos;
-                    ts.restore(verb_cp);
-                    if let Ok((other_body, _)) =
-                        try_parse(ts, |s| parse_player_verb_frame(s, other))
-                        && ts.pos == end_pos
+                let mut combined = Vec::new();
+                let mut you_all = Vec::new();
+                let mut other_all = Vec::new();
+                let mut parsed_any = false;
+                loop {
+                    let step_cp = ts.checkpoint();
+                    if parsed_any {
+                        let had_comma = ts.eat_comma();
+                        let had_then = ts.eat_word("then");
+                        let had_and = !had_then && ts.eat_word("and");
+                        if !had_then && !had_and {
+                            ts.restore(step_cp);
+                            break;
+                        }
+                        let _ = had_comma;
+                    }
+                    let verb_cp = ts.checkpoint();
+                    if let Ok((you_body, _)) =
+                        try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
                     {
-                        combined.extend(you_body);
-                        combined.extend(other_body);
-                        parsed_any = true;
-                        continue;
+                        let end_pos = ts.pos;
+                        ts.restore(verb_cp);
+                        if let Ok((mut other_body, _)) =
+                            try_parse(ts, |s| parse_player_verb_frame(s, other))
+                            && ts.pos == end_pos
+                        {
+                            let other_zone_owner = match other {
+                                PlayerRef::TargetOpponent => {
+                                    Some(crate::v2::ir::ZoneOwner::TargetOpponent)
+                                }
+                                PlayerRef::TargetPlayer => {
+                                    Some(crate::v2::ir::ZoneOwner::TargetPlayer)
+                                }
+                                PlayerRef::ThatPlayer
+                                | PlayerRef::EachPlayer
+                                | PlayerRef::EachOpponent
+                                | PlayerRef::AnyOpponent => {
+                                    Some(crate::v2::ir::ZoneOwner::ThatPlayer)
+                                }
+                                _ => None,
+                            };
+                            if let Some(zo) = other_zone_owner {
+                                rewrite_you_zone_owners_in_effects(&mut other_body, zo);
+                            }
+                            if optional {
+                                you_all.extend(you_body);
+                                other_all.extend(other_body);
+                            } else if you_body.len() == 1
+                                && you_body == other_body
+                                && let Effect::ExchangeControl {
+                                    subject: SubjectRef::Group(flt),
+                                } = &you_body[0]
+                                && flt.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        crate::v2::ir::FilterPredicate::ControlledByPlayerRef(
+                                            PlayerRef::EachPlayer
+                                        )
+                                    )
+                                })
+                                && let Some(other_ctrl) = match other {
+                                    PlayerRef::TargetPlayer => {
+                                        Some(crate::ast::ControllerRelation::TargetPlayer)
+                                    }
+                                    PlayerRef::TargetOpponent => {
+                                        Some(crate::ast::ControllerRelation::TargetOpponent)
+                                    }
+                                    PlayerRef::AnyOpponent => {
+                                        Some(crate::ast::ControllerRelation::Opponent)
+                                    }
+                                    PlayerRef::ThatPlayer => {
+                                        Some(crate::ast::ControllerRelation::ThatPlayer)
+                                    }
+                                    _ => None,
+                                }
+                            {
+                                let mut your_flt = (**flt).clone();
+                                your_flt.controller = Some(crate::ast::ControllerRelation::You);
+                                your_flt.predicates.retain(|p| {
+                                    !matches!(
+                                        p,
+                                        crate::v2::ir::FilterPredicate::ControlledByPlayerRef(
+                                            PlayerRef::EachPlayer
+                                        )
+                                    )
+                                });
+                                let mut other_flt = your_flt.clone();
+                                other_flt.controller = Some(other_ctrl);
+                                combined.push(Effect::ExchangeControl {
+                                    subject: SubjectRef::Compound(vec![
+                                        SubjectRef::Group(Box::new(your_flt)),
+                                        SubjectRef::Group(Box::new(other_flt)),
+                                    ]),
+                                });
+                            } else {
+                                combined.extend(you_body);
+                                combined.extend(other_body);
+                            }
+                            parsed_any = true;
+                            continue;
+                        }
                     }
+                    ts.restore(step_cp);
+                    break;
                 }
-                ts.restore(step_cp);
-                break;
-            }
-            if parsed_any {
-                return Ok((combined, None));
+                if parsed_any {
+                    if optional {
+                        combined.push(Effect::Optional {
+                            actor: PlayerRef::You,
+                            body: you_all,
+                        });
+                        combined.push(Effect::Optional {
+                            actor: other,
+                            body: other_all,
+                        });
+                    }
+                    return Ok((combined, None));
+                }
             }
         }
         ts.restore(p2_cp);
+    }
+
+    // Stage 4C compound/quantified player clauses & exotic atomic clauses
+    if let Ok(res) = try_parse(ts, |s| {
+        exotic_patterns::parse_exotic_clause(s, inherited_actor)
+    }) {
+        return Ok(res);
     }
 
     // Compound possessive player actors and embedded blocking clauses
@@ -4720,8 +5881,59 @@ fn parse_single_clause(
     {
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {
-            let _ = ts.eat_word("each");
+            let had_each = ts.eat_word("each");
+            if player == PlayerRef::You && had_each {
+                let optional = ts.eat_word("may");
+                let _ = ts.eat_word("also");
+                let verb_cp = ts.checkpoint();
+                if let Ok((mut you_body, _)) =
+                    try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
+                {
+                    let end_pos = ts.pos;
+                    ts.restore(verb_cp);
+                    if let Ok((mut other_body, _)) =
+                        try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+                        && ts.pos == end_pos
+                    {
+                        rewrite_you_zone_owners_in_effects(
+                            &mut other_body,
+                            crate::v2::ir::ZoneOwner::ThatPlayer,
+                        );
+                        rewrite_you_each_revealed_preds(
+                            &mut you_body,
+                            PlayerRef::You,
+                            PlayerRef::ThatPlayer,
+                        );
+                        rewrite_you_each_revealed_preds(
+                            &mut other_body,
+                            PlayerRef::ThatPlayer,
+                            PlayerRef::You,
+                        );
+                        let mut effs = Vec::new();
+                        if optional {
+                            effs.push(Effect::Optional {
+                                actor: PlayerRef::You,
+                                body: you_body,
+                            });
+                            effs.push(Effect::Optional {
+                                actor: PlayerRef::ThatPlayer,
+                                body: other_body,
+                            });
+                        } else {
+                            effs.extend(you_body);
+                            effs.extend(other_body);
+                        }
+                        return Ok((effs, None));
+                    }
+                    ts.restore(verb_cp);
+                }
+            }
             let _ = ts.eat_word("also");
+            if !(ts.peek_phrase(&["simultaneously", "planeswalk"])
+                || ts.peek_phrase(&["simultaneously", "planeswalks"]))
+            {
+                let _ = ts.eat_word("simultaneously");
+            }
             let _ = ts.eat_phrase(&["chosen", "at", "random"]);
             if let Ok(res) = try_parse(ts, |s| {
                 sentence_ext::parse_player_relative_clause(s, player)
@@ -4758,16 +5970,54 @@ fn parse_single_clause(
                         }
                     }
                     ts.restore(wd_cp);
-                    if ts.eat_any_phrase(WHO_NEG)
-                        && let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player))
-                    {
-                        return Ok((
-                            vec![Effect::ForEach {
-                                over: ForEachDomain::EachPlayerWhoCant(player),
-                                body,
-                            }],
-                            Some(player),
-                        ));
+                    if ts.eat_any_phrase(WHO_NEG) {
+                        let after_neg = ts.checkpoint();
+                        // `<player> who didn't <prior_verb> <body_verb>` without `this way`
+                        // (e.g. `each opponent who didn't sacrifice a creature discards two cards`).
+                        // Preserves `prior_action` in IR and refuses turn/game-scoped predicates (`this turn`/`this game`).
+                        let prior_start = ts.pos;
+                        if let Ok((prior_action, _)) =
+                            try_parse(ts, |s| parse_player_verb_frame(s, player))
+                            && !prior_action.is_empty()
+                            && !ts.is_eof()
+                        {
+                            let prior_has_temporal =
+                                ts.tokens[prior_start..ts.pos].windows(2).any(|w| {
+                                    matches!(
+                                        (&w[0].kind, &w[1].kind),
+                                        (TokenKind::Word(a), TokenKind::Word(b))
+                                            if a.eq_ignore_ascii_case("this")
+                                                && (b.eq_ignore_ascii_case("turn")
+                                                    || b.eq_ignore_ascii_case("game"))
+                                    )
+                                });
+                            if !prior_has_temporal
+                                && let Ok((body, _)) =
+                                    try_parse(ts, |s| parse_player_verb_frame(s, player))
+                            {
+                                return Ok((
+                                    vec![Effect::ForEach {
+                                        over: ForEachDomain::EachPlayerWhoDidnt {
+                                            player,
+                                            prior_action,
+                                        },
+                                        body,
+                                    }],
+                                    Some(player),
+                                ));
+                            }
+                        }
+                        ts.restore(after_neg);
+                        if let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player))
+                        {
+                            return Ok((
+                                vec![Effect::ForEach {
+                                    over: ForEachDomain::EachPlayerWhoCant(player),
+                                    body,
+                                }],
+                                Some(player),
+                            ));
+                        }
                     }
                 }
                 ts.restore(wd_cp);
@@ -5049,6 +6299,10 @@ fn parse_single_clause(
                     | SubjectRef::PlayerWithCondition { .. }
                     | SubjectRef::PlayerOtherThanController { .. }
                     | SubjectRef::PlayersDealtCombatDamageBy { .. }
+            ) || matches!(
+                subj,
+                SubjectRef::TargetPlayer { count, .. }
+                    if !matches!(count, crate::v2::ir::TargetCount::Exact(1))
             );
             if is_player_matching_subj {
                 let _ = ts.eat_word("each");
@@ -5244,6 +6498,33 @@ pub(super) fn find_phrase_index(
 fn eat_possessive_life_total_becomes(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
     const TABLE: &[(&[&str], PlayerRef)] = &[
         (
+            &[
+                "up", "to", "one", "target", "player's", "life", "total", "becomes",
+            ],
+            PlayerRef::Targeted {
+                scope: PlayerTargetScope::AnyPlayer,
+                count: PlayerTargetCount::UpToOne,
+                filter: PlayerTargetFilter::Any,
+            },
+        ),
+        (
+            &[
+                "up",
+                "to",
+                "one",
+                "target",
+                "opponent's",
+                "life",
+                "total",
+                "becomes",
+            ],
+            PlayerRef::Targeted {
+                scope: PlayerTargetScope::Opponent,
+                count: PlayerTargetCount::UpToOne,
+                filter: PlayerTargetFilter::Any,
+            },
+        ),
+        (
             &["each", "player's", "life", "total", "becomes"],
             PlayerRef::EachPlayer,
         ),
@@ -5268,6 +6549,10 @@ fn eat_possessive_life_total_becomes(ts: &mut TokenStream<'_>) -> Option<PlayerR
             PlayerRef::ThatPlayer,
         ),
         (&["your", "life", "total", "becomes"], PlayerRef::You),
+        (
+            &["each", "opponent's", "life", "total", "becomes"],
+            PlayerRef::EachOpponent,
+        ),
     ];
     TABLE
         .iter()
@@ -5324,4 +6609,194 @@ pub(super) fn eat_possessive_next_turn_owner(ts: &mut TokenStream<'_>) -> Option
     TABLE
         .iter()
         .find_map(|&(phrase, player)| ts.eat_phrase(phrase).then_some(player))
+}
+
+fn filter_depends_on_prior_action(filter: &ObjectFilter) -> bool {
+    filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)
+                | crate::v2::ir::FilterPredicate::AmongPriorCards
+                | crate::v2::ir::FilterPredicate::PutIntoHandThisWay { .. }
+        )
+    })
+}
+
+fn value_expr_depends_on_prior_action(expr: &ValueExpr) -> bool {
+    match expr {
+        ValueExpr::PriorActionCount(_)
+        | ValueExpr::ManaPaidThisWay
+        | ValueExpr::PriorDifference
+        | ValueExpr::CountersChangedThisWay { .. }
+        | ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | ValueExpr::ManaByPlayerThisWay { .. }
+        | ValueExpr::ManaColorsSpentThisWay(_) => true,
+        ValueExpr::Count(filter) => filter_depends_on_prior_action(filter),
+        ValueExpr::Add(a, b)
+        | ValueExpr::Sub(a, b)
+        | ValueExpr::Mul(a, b)
+        | ValueExpr::Min(a, b) => {
+            value_expr_depends_on_prior_action(a) || value_expr_depends_on_prior_action(b)
+        }
+        ValueExpr::Div { expr, .. } => value_expr_depends_on_prior_action(expr),
+        _ => false,
+    }
+}
+
+/// CR 608.2c: When `, where X is <prior-action count>` trails a multi-effect sentence like
+/// `"Destroy all creatures, then create an X/X token, where X is the number of creatures
+/// destroyed this way"`, keep leading effects that do not reference `X` BEFORE `BindVariable`
+/// so `X` is evaluated after the preceding action has executed.
+fn wrap_bind_var_x_preserving_prior_action(
+    x_expr: ValueExpr,
+    mut body: Vec<Effect>,
+) -> Vec<Effect> {
+    if value_expr_depends_on_prior_action(&x_expr)
+        && let Some(first_x) = body
+            .iter()
+            .position(|eff| effects_reference_var_x(std::slice::from_ref(eff)))
+        && first_x > 0
+    {
+        let bound_tail = body.split_off(first_x);
+        body.push(Effect::BindVariable {
+            var: VarName::X,
+            expr: x_expr,
+            body: bound_tail,
+        });
+        return body;
+    }
+    vec![Effect::BindVariable {
+        var: VarName::X,
+        expr: x_expr,
+        body,
+    }]
+}
+
+fn slice_has_creature_type_of_your_choice(slice: &[Token<'_>]) -> bool {
+    const PHRASE: [&str; 7] = ["of", "the", "creature", "type", "of", "your", "choice"];
+    slice.windows(PHRASE.len()).any(|win| {
+        win.iter().zip(PHRASE.iter()).all(|(tok, expected)| {
+            matches!(tok.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case(expected))
+        })
+    })
+}
+
+fn effects_already_prompt_creature_type(effs: &[Effect]) -> bool {
+    effs.iter().any(|eff| {
+        matches!(
+            eff,
+            Effect::PromptChoice {
+                kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                    crate::v2::ir::CharacteristicKind::CreatureType
+                ),
+                ..
+            }
+        )
+    })
+}
+
+fn rewrite_you_zone_owners_in_effects(effs: &mut [Effect], target_owner: crate::v2::ir::ZoneOwner) {
+    for eff in effs {
+        match eff {
+            Effect::ZoneOp { from, to, .. } => {
+                for zr in from.iter_mut() {
+                    if zr.owner == crate::v2::ir::ZoneOwner::You {
+                        zr.owner = target_owner;
+                    }
+                }
+                if let Some(dest) = to
+                    && dest.owner == crate::v2::ir::ZoneOwner::You
+                {
+                    dest.owner = target_owner;
+                }
+            }
+            Effect::Optional { body, .. } => {
+                rewrite_you_zone_owners_in_effects(body, target_owner);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn rewrite_filter_revealed_preds(
+    flt: &mut crate::v2::ir::ObjectFilter,
+    self_player: PlayerRef,
+    other_player: PlayerRef,
+) {
+    for pred in &mut flt.predicates {
+        match pred {
+            crate::v2::ir::FilterPredicate::RevealedBy(PlayerRef::OtherChosenPlayer) => {
+                *pred = crate::v2::ir::FilterPredicate::RevealedBy(other_player);
+            }
+            crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                crate::v2::ir::PriorActionKind::RevealedThisWay,
+            ) => {
+                *pred = crate::v2::ir::FilterPredicate::RevealedBy(self_player);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn rewrite_subject_revealed_preds(
+    subj: &mut SubjectRef,
+    self_player: PlayerRef,
+    other_player: PlayerRef,
+) {
+    match subj {
+        SubjectRef::Group(f)
+        | SubjectRef::All(f)
+        | SubjectRef::Each(f)
+        | SubjectRef::Counted { filter: f, .. } => {
+            rewrite_filter_revealed_preds(f, self_player, other_player);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_value_revealed_preds(
+    val: &mut crate::v2::ir::ValueExpr,
+    self_player: PlayerRef,
+    other_player: PlayerRef,
+) {
+    match val {
+        crate::v2::ir::ValueExpr::ObjectStat { subject, .. } => {
+            rewrite_subject_revealed_preds(subject, self_player, other_player);
+        }
+        crate::v2::ir::ValueExpr::Add(a, b)
+        | crate::v2::ir::ValueExpr::Sub(a, b)
+        | crate::v2::ir::ValueExpr::Mul(a, b)
+        | crate::v2::ir::ValueExpr::Min(a, b) => {
+            rewrite_value_revealed_preds(a, self_player, other_player);
+            rewrite_value_revealed_preds(b, self_player, other_player);
+        }
+        crate::v2::ir::ValueExpr::Div { expr, .. } => {
+            rewrite_value_revealed_preds(expr, self_player, other_player);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_you_each_revealed_preds(
+    effs: &mut [Effect],
+    self_player: PlayerRef,
+    other_player: PlayerRef,
+) {
+    for eff in effs {
+        match eff {
+            Effect::ZoneOp { subject, .. } => {
+                rewrite_subject_revealed_preds(subject, self_player, other_player);
+            }
+            Effect::AdjustLife { amount, .. } => {
+                rewrite_value_revealed_preds(amount, self_player, other_player);
+            }
+            Effect::DealDamage { amount, .. } => {
+                rewrite_value_revealed_preds(amount, self_player, other_player);
+            }
+            Effect::Optional { body, .. } => {
+                rewrite_you_each_revealed_preds(body, self_player, other_player);
+            }
+            _ => {}
+        }
+    }
 }

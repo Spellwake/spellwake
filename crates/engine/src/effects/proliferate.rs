@@ -150,6 +150,10 @@ pub enum CounterKind {
     Shadow,
     Trample,
     Vigilance,
+    Decayed,
+    Defender,
+    Shroud,
+    Flash,
     /// CR 122.1d stun counter (replaces untapping with removing one stun counter).
     Stun,
     /// CR 122.1c shield counter (replaces destruction or prevents damage by removing one shield counter).
@@ -161,6 +165,10 @@ pub enum CounterKind {
         power: i8,
         toughness: i8,
     },
+    /// Layer 7b base-power-setting counter (e.g. "base power 4 counter" from `Two by Four`).
+    BasePower(i8),
+    /// Layer 7b base-toughness-setting counter (e.g. "base toughness 4 counter" from `Two by Four`).
+    BaseToughness(i8),
     /// Any other named permanent counter (CR 122.1) stored by normalized lowercase label.
     Custom(CustomCounterKey),
     Poison,
@@ -168,11 +176,13 @@ pub enum CounterKind {
     Energy,
     /// CR 725 rad counter on a player.
     Rad,
+    /// Acorn counter (`{A}`) on a player (Un-set / Acornellian counter).
+    Acorn,
 }
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 109] = {
+    pub const PERMANENT: [Self; 113] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -281,6 +291,10 @@ impl CounterKind {
             Shadow,
             Trample,
             Vigilance,
+            Decayed,
+            Defender,
+            Shroud,
+            Flash,
             Stun,
             Shield,
             Finality,
@@ -305,6 +319,10 @@ impl CounterKind {
             Self::Shadow => KeywordAbility::Shadow,
             Self::Trample => KeywordAbility::Trample,
             Self::Vigilance => KeywordAbility::Vigilance,
+            Self::Decayed => KeywordAbility::Decayed,
+            Self::Defender => KeywordAbility::Defender,
+            Self::Shroud => KeywordAbility::Shroud,
+            Self::Flash => KeywordAbility::Flash,
             _ => return None,
         })
     }
@@ -314,7 +332,7 @@ impl CounterKind {
     pub const fn is_player_counter(self) -> bool {
         matches!(
             self,
-            Self::Poison | Self::Experience | Self::Energy | Self::Rad
+            Self::Poison | Self::Experience | Self::Energy | Self::Rad | Self::Acorn
         )
     }
 
@@ -340,6 +358,8 @@ impl CounterKind {
                 let ts = if toughness >= 0 { "+" } else { "" };
                 Cow::Owned(format!("{ps}{power}/{ts}{toughness}"))
             }
+            Self::BasePower(power) => Cow::Owned(format!("base power {power}")),
+            Self::BaseToughness(toughness) => Cow::Owned(format!("base toughness {toughness}")),
             Self::Custom(key) => Cow::Owned(key.as_str().to_owned()),
             Self::Page => Cow::Borrowed("page"),
             Self::Quest => Cow::Borrowed("quest"),
@@ -445,6 +465,10 @@ impl CounterKind {
             Self::Shadow => Cow::Borrowed("shadow"),
             Self::Trample => Cow::Borrowed("trample"),
             Self::Vigilance => Cow::Borrowed("vigilance"),
+            Self::Decayed => Cow::Borrowed("decayed"),
+            Self::Defender => Cow::Borrowed("defender"),
+            Self::Shroud => Cow::Borrowed("shroud"),
+            Self::Flash => Cow::Borrowed("flash"),
             Self::Stun => Cow::Borrowed("stun"),
             Self::Shield => Cow::Borrowed("shield"),
             Self::Finality => Cow::Borrowed("finality"),
@@ -452,6 +476,7 @@ impl CounterKind {
             Self::Experience => Cow::Borrowed("experience"),
             Self::Energy => Cow::Borrowed("energy"),
             Self::Rad => Cow::Borrowed("rad"),
+            Self::Acorn => Cow::Borrowed("acorn"),
         }
     }
 
@@ -569,6 +594,10 @@ impl CounterKind {
             "shadow" => Self::Shadow,
             "trample" => Self::Trample,
             "vigilance" => Self::Vigilance,
+            "decayed" => Self::Decayed,
+            "defender" => Self::Defender,
+            "shroud" => Self::Shroud,
+            "flash" => Self::Flash,
             "stun" => Self::Stun,
             "shield" => Self::Shield,
             "finality" => Self::Finality,
@@ -576,8 +605,19 @@ impl CounterKind {
             "experience" => Self::Experience,
             "energy" => Self::Energy,
             "rad" => Self::Rad,
+            "acorn" => Self::Acorn,
             other => {
                 let trimmed = other.trim();
+                if let Some(rest) = trimmed.strip_prefix("base power ")
+                    && let Ok(power) = rest.trim().parse::<i8>()
+                {
+                    return Some(Self::BasePower(power));
+                }
+                if let Some(rest) = trimmed.strip_prefix("base toughness ")
+                    && let Ok(toughness) = rest.trim().parse::<i8>()
+                {
+                    return Some(Self::BaseToughness(toughness));
+                }
                 if let Some((p_str, t_str)) = trimmed.split_once('/')
                     && (p_str.starts_with('+') || p_str.starts_with('-'))
                     && (t_str.starts_with('+') || t_str.starts_with('-'))
@@ -771,7 +811,8 @@ impl CharacteristicState {
             | CounterKind::Experience
             | CounterKind::Poison
             | CounterKind::Energy
-            | CounterKind::Rad => return None,
+            | CounterKind::Rad
+            | CounterKind::Acorn => return None,
             _ => self.named_counters.entry(kind).or_default(),
         })
     }
@@ -804,7 +845,8 @@ impl CharacteristicState {
             CounterKind::Poison
             | CounterKind::Experience
             | CounterKind::Energy
-            | CounterKind::Rad => return 0.into(),
+            | CounterKind::Rad
+            | CounterKind::Acorn => return 0.into(),
             _ => {
                 return self
                     .named_counters
@@ -845,17 +887,26 @@ impl EffectWindow {
         kind: CounterKind,
     ) -> Result<RulesInteger, EffectError> {
         let source = match entry.kind() {
+            StackKind::CardSpell(source) => {
+                return Ok(self.counters_of_kind(*source, kind));
+            }
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
                 source.id()
             }
             _ => return Err(EffectError::InconsistentProgram),
         };
-        if self
-            .window
-            .cards()
-            .get(source)
-            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+            && !payload.departed_source_counters.is_empty()
         {
+            return Ok(payload
+                .departed_source_counters
+                .get(&kind)
+                .cloned()
+                .unwrap_or_else(|| 0.into()));
+        }
+        if self.window.cards().get(source).is_some_and(|card| {
+            matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
+        }) {
             return Ok(self.counters_of_kind(source, kind));
         }
         let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id()) else {
@@ -883,6 +934,23 @@ impl EffectWindow {
         }
     }
 
+    /// Total count of all counters of any kind on a player (CR 122.1).
+    pub fn player_total_counters(&self, player: SeatId) -> RulesInteger {
+        let mut total = self
+            .poison_counters(player)
+            .plus(&self.experience_counters(player));
+        for (kind, row) in &self.characteristics.player_counters {
+            if matches!(kind, CounterKind::Poison | CounterKind::Experience) {
+                continue;
+            }
+            if let Some(count) = row.get(&player) {
+                total = total.plus(count);
+            }
+        }
+        total
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn give_player_counters(
         &mut self,
         player: SeatId,
@@ -891,6 +959,8 @@ impl EffectWindow {
         entry: StackEntryId,
         source: crate::damage::DamageSourceId,
         controller: SeatId,
+        cause: EventCause,
+        append: &mut RulesJournal,
     ) -> Result<Option<RulesOccurrence>, EffectError> {
         if !amount.is_positive() {
             return Ok(None);
@@ -899,6 +969,13 @@ impl EffectWindow {
         if self.player_counter_prevented(&evaluated, player, kind)? {
             return Ok(None);
         }
+        let Some(effective_amount) = self.apply_put_counters_event_replacement(
+            &evaluated, None, player, kind, amount, cause, append,
+        )?
+        else {
+            return Ok(None);
+        };
+        let amount = &effective_amount;
         match kind {
             CounterKind::Poison => {
                 let before = self.poison_counters(player);
@@ -928,7 +1005,10 @@ impl EffectWindow {
                     after,
                 }))
             }
-            CounterKind::Energy | CounterKind::Rad | CounterKind::Custom(_) => {
+            CounterKind::Energy
+            | CounterKind::Rad
+            | CounterKind::Acorn
+            | CounterKind::Custom(_) => {
                 let before = self.player_counters_of_kind(player, kind);
                 let after = before.plus(amount);
                 self.characteristics
@@ -960,6 +1040,54 @@ impl EffectWindow {
         }
     }
 
+    pub(super) fn damage_followup_proliferate_choice(
+        &self,
+        chooser: SeatId,
+        domain: BTreeMap<TargetRef, BTreeSet<CounterKind>>,
+    ) -> ProliferateChoice {
+        ProliferateChoice {
+            revision: self.revision,
+            entry: StackEntryId::entry_replacement_creator(),
+            instruction: 0,
+            chooser,
+            domain,
+        }
+    }
+
+    pub(super) fn build_proliferate_domain(&self) -> BTreeMap<TargetRef, BTreeSet<CounterKind>> {
+        let mut domain = BTreeMap::new();
+        for object in self
+            .window
+            .cards()
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Battlefield)
+        {
+            let id = object.id();
+            let kinds = self.characteristics.present_permanent_counter_kinds(id);
+            if !kinds.is_empty() {
+                domain.insert(TargetRef::Object(id), kinds);
+            }
+        }
+        for &player in self.window.participants() {
+            let mut counters = BTreeSet::new();
+            if self.poison_counters(player).is_positive() {
+                counters.insert(CounterKind::Poison);
+            }
+            if self.experience_counters(player).is_positive() {
+                counters.insert(CounterKind::Experience);
+            }
+            for kind in [CounterKind::Energy, CounterKind::Rad, CounterKind::Acorn] {
+                if self.player_counters_of_kind(player, kind).is_positive() {
+                    counters.insert(kind);
+                }
+            }
+            if !counters.is_empty() {
+                domain.insert(TargetRef::Player(player), counters);
+            }
+        }
+        domain
+    }
+
     pub(super) fn proliferate_choice(&self) -> Result<ProliferateChoice, EffectError> {
         let is_proliferate = matches!(
             self.current_instruction()?,
@@ -982,36 +1110,7 @@ impl EffectWindow {
             .resolving()
             .filter(|entry| entry.id() == cursor.entry)
             .ok_or(EffectError::WrongResolutionFrame)?;
-        let mut domain = BTreeMap::new();
-        for object in self
-            .window
-            .cards()
-            .iter()
-            .filter(|o| o.zone() == ObjectZone::Battlefield)
-        {
-            let id = object.id();
-            let kinds = self.characteristics.present_permanent_counter_kinds(id);
-            if !kinds.is_empty() {
-                domain.insert(TargetRef::Object(id), kinds);
-            }
-        }
-        for &player in self.window.participants() {
-            let mut counters = BTreeSet::new();
-            if self.poison_counters(player).is_positive() {
-                counters.insert(CounterKind::Poison);
-            }
-            if self.experience_counters(player).is_positive() {
-                counters.insert(CounterKind::Experience);
-            }
-            for kind in [CounterKind::Energy, CounterKind::Rad] {
-                if self.player_counters_of_kind(player, kind).is_positive() {
-                    counters.insert(kind);
-                }
-            }
-            if !counters.is_empty() {
-                domain.insert(TargetRef::Player(player), counters);
-            }
-        }
+        let domain = self.build_proliferate_domain();
         Ok(ProliferateChoice {
             revision: self.revision,
             entry: entry.id(),
@@ -1019,6 +1118,108 @@ impl EffectWindow {
             chooser: entry.controller(),
             domain,
         })
+    }
+
+    /// Evaluate active `ReplaceableEvent::Proliferate` replacements (CR 701.27 / 614.1, e.g. Tekuthal).
+    pub(super) fn proliferate_repeat_count(&self, player: SeatId) -> Result<u8, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total: u16 = 1;
+        let mut skipped = false;
+        let mut check_rule =
+            |ctrl: SeatId,
+             src_obj: Option<ObjectId>,
+             ab: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::Proliferate { player: rel },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(&evaluated, cond, src_obj, ctrl, None)
+                {
+                    return;
+                }
+                let applies = match rel {
+                    crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::One(
+                        crate::program::ResolvingPlayer::Controller,
+                    ) => player == ctrl,
+                    crate::program::AffectedPlayers::EachOpponent
+                    | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::YourTeam => {
+                        crate::variants::are_teammates(&self.seat_teams, ctrl, player)
+                    }
+                    crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
+                    crate::program::AffectedPlayers::EachPlayer
+                    | crate::program::AffectedPlayers::One(_)
+                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                };
+                if !applies {
+                    return;
+                }
+                match action {
+                    crate::characteristics::StaticReplacementAction::Skip => {
+                        skipped = true;
+                    }
+                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                        add,
+                        multiply,
+                    } => {
+                        if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                            && let Some(u) = v.to_usize()
+                        {
+                            total = total.saturating_add(u16::try_from(u).unwrap_or(8));
+                        }
+                        if *multiply > 1 {
+                            total = total.saturating_mul(u16::from(*multiply));
+                        }
+                        total = total.min(8);
+                    }
+                    _ => {}
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let ab_active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if ab_active {
+                    check_rule(ctrl, Some(perm.object), ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                check_rule(active.controller, active.source_object, ab);
+            }
+        }
+        if skipped {
+            Ok(0)
+        } else {
+            Ok(u8::try_from(total).unwrap_or(8))
+        }
     }
 
     pub(super) fn proliferate(
@@ -1030,12 +1231,33 @@ impl EffectWindow {
         self.increase_existing_counters(frame, chosen, false, None, journal)
     }
 
+    pub(super) fn proliferate_damage_followup(
+        &mut self,
+        frame: &ProliferateChoice,
+        chosen: Vec<TargetRef>,
+        journal: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.increase_existing_counters_inner(frame, chosen, false, None, false, journal)
+    }
+
     fn increase_existing_counters(
         &mut self,
         frame: &ProliferateChoice,
         chosen: Vec<TargetRef>,
         double: bool,
         kind_filter: Option<CounterKind>,
+        journal: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.increase_existing_counters_inner(frame, chosen, double, kind_filter, true, journal)
+    }
+
+    fn increase_existing_counters_inner(
+        &mut self,
+        frame: &ProliferateChoice,
+        chosen: Vec<TargetRef>,
+        double: bool,
+        kind_filter: Option<CounterKind>,
+        advance_cursor: bool,
         journal: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let chosen_set = chosen.iter().copied().collect::<BTreeSet<_>>();
@@ -1069,15 +1291,34 @@ impl EffectWindow {
             let kinds = &kinds;
             match selected_object {
                 TargetRef::Player(player) => {
-                    if kinds.contains(&CounterKind::Poison) {
-                        let before = self
+                    if kinds.contains(&CounterKind::Poison)
+                        && !self.player_counter_prevented(
+                            &before.view().evaluated,
+                            player,
+                            CounterKind::Poison,
+                        )?
+                    {
+                        let prev = self
                             .poison
                             .get(&player)
                             .cloned()
                             .ok_or(EffectError::InconsistentProgram)?;
-                        let delta = if double { before.clone() } else { 1.into() };
-                        let after = before.plus(&delta);
-                        self.set_poison_counters(player, after);
+                        let raw_delta = if double { prev.clone() } else { 1.into() };
+                        if let Some(delta) = self.apply_put_counters_event_replacement(
+                            &before.view().evaluated,
+                            None,
+                            player,
+                            CounterKind::Poison,
+                            &raw_delta,
+                            EventCause::Instruction {
+                                entry: frame.entry,
+                                instruction: frame.instruction,
+                            },
+                            journal,
+                        )? {
+                            let after = prev.plus(&delta);
+                            self.set_poison_counters(player, after);
+                        }
                     }
                     if kinds.contains(&CounterKind::Experience) {
                         if double {
@@ -1095,7 +1336,7 @@ impl EffectWindow {
                             changes.push(self.give_experience_counter(player));
                         }
                     }
-                    for kind in [CounterKind::Energy, CounterKind::Rad] {
+                    for kind in [CounterKind::Energy, CounterKind::Rad, CounterKind::Acorn] {
                         if kinds.contains(&kind) {
                             let before = self.player_counters_of_kind(player, kind);
                             let delta = if double { before.clone() } else { 1.into() };
@@ -1282,6 +1523,19 @@ impl EffectWindow {
                 Ok(changes)
             },
         )?;
+        if !advance_cursor {
+            return Ok(());
+        }
+        if !double
+            && let Some(rem) = self.pending_proliferates
+            && rem > 1
+        {
+            self.pending_proliferates = Some(rem - 1);
+            return Ok(());
+        }
+        if !double {
+            self.pending_proliferates = None;
+        }
         self.advance_instruction()
     }
 }

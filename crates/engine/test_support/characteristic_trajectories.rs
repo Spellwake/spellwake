@@ -82,6 +82,10 @@ pub(crate) fn permanent(
         subtypes(vocabulary, labels),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: printed_pt.map(|(power, toughness)| pt(power, toughness).into()),
@@ -132,6 +136,7 @@ pub(crate) fn effect(parts: Vec<ResolvedPartSpec>, duration: ResolvedDuration) -
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     }
@@ -1650,6 +1655,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         )));
     }

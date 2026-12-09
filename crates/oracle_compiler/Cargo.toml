@@ -8,6 +8,7 @@ description = "Zero-unsafe recursive-descent Oracle clause compiler targeting Sp
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+spellwake-contracts.workspace = true
 
 [lints]
 workspace = true

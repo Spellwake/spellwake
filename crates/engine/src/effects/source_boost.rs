@@ -121,6 +121,23 @@ impl EffectWindow {
                         .is_some_and(|p| p.zone == ObjectZone::Battlefield)
                 })
                 .collect()),
+            EffectSubject::EntryChosenPermanent => {
+                let source_id = match entry.kind() {
+                    StackKind::TriggeredAbility { source }
+                    | StackKind::ActivatedAbility { source } => Some(source.id()),
+                    _ => None,
+                };
+                let chosen = entry.entry_chosen_permanent.or_else(|| {
+                    source_id.and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                });
+                Ok(chosen
+                    .into_iter()
+                    .filter(|id| {
+                        view.get(*id)
+                            .is_some_and(|p| p.zone == ObjectZone::Battlefield)
+                    })
+                    .collect())
+            }
             EffectSubject::LastMoved => Ok(self
                 .resolution_cursor()
                 .map(|cursor| {
@@ -376,9 +393,32 @@ impl EffectWindow {
             return Ok(());
         };
         let before = self.rules_snapshot(None)?;
-        let effect =
+        let related_player = self
+            .resolving_player(crate::program::ResolvingPlayer::UniqueRelatedPlayer)
+            .ok();
+        let trigger_subject = self
+            .execution_bindings(entry.id())
+            .and_then(|b| b.trigger.as_ref())
+            .and_then(|t| {
+                t.causes
+                    .members()
+                    .iter()
+                    .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+            });
+        let mut effect =
             self.characteristics
                 .add_effect_for_objects(entry.id(), affected, parts, duration)?;
+        self.characteristics
+            .set_effect_creator_controller(effect.id, entry.controller());
+        if related_player.is_some() || trigger_subject.is_some() {
+            self.characteristics.set_effect_trigger_context(
+                effect.id,
+                related_player,
+                trigger_subject,
+            );
+            effect.related_player = related_player;
+            effect.trigger_subject = trigger_subject;
+        }
         self.emit_from(
             EventCause::Instruction {
                 entry: entry.id(),

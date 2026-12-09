@@ -223,6 +223,7 @@ pub(super) enum Location {
     Mulligan {
         keep: bool,
     },
+    MulliganExileHandAndDraw {},
     RetainCopyTargets {},
     ChangeCopyTarget {
         #[serde(deserialize_with = "crate::provider_json::object")]
@@ -259,6 +260,13 @@ impl Location {
                     ObjectZone::Stack => (PlayerZoneKind::Stack, None),
                     ObjectZone::Exile => (PlayerZoneKind::Exile, None),
                     ObjectZone::Command => (PlayerZoneKind::Command, None),
+                    ObjectZone::OutsideTheGame(seat) => {
+                        (PlayerZoneKind::OutsideTheGame, Some(seat))
+                    }
+                    ObjectZone::Ante => (PlayerZoneKind::Ante, None),
+                    ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                        (PlayerZoneKind::AbsolutelyRemoved, None)
+                    }
                 };
                 let owner = owner
                     .map(|seat| {
@@ -438,11 +446,10 @@ impl Location {
                     }
                 }
             },
-            NativeReference::Mulligan(value) => Self::Mulligan {
-                keep: match value {
-                    MulliganChoice::Keep => true,
-                    MulliganChoice::Mulligan => false,
-                },
+            NativeReference::Mulligan(value) => match value {
+                MulliganChoice::Keep => Self::Mulligan { keep: true },
+                MulliganChoice::Mulligan => Self::Mulligan { keep: false },
+                MulliganChoice::ExileHandAndDraw => Self::MulliganExileHandAndDraw {},
             },
             NativeReference::CopyTargets(value) => match value {
                 CopyTargetChoice::Retain => Self::RetainCopyTargets {},
@@ -498,6 +505,13 @@ impl Location {
                     (PlayerZoneKind::Stack, None) => ObjectZone::Stack,
                     (PlayerZoneKind::Exile, None) => ObjectZone::Exile,
                     (PlayerZoneKind::Command, None) => ObjectZone::Command,
+                    (PlayerZoneKind::OutsideTheGame, Some(seat)) => {
+                        ObjectZone::OutsideTheGame(seat)
+                    }
+                    (PlayerZoneKind::Ante, None) => ObjectZone::Ante,
+                    (PlayerZoneKind::AbsolutelyRemoved, None) => {
+                        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever
+                    }
                     _ => return Err(NativeCodecError::InvalidRecord),
                 })
             }
@@ -673,6 +687,9 @@ impl Location {
             } else {
                 MulliganChoice::Mulligan
             }),
+            Self::MulliganExileHandAndDraw {} => {
+                NativeReference::Mulligan(MulliganChoice::ExileHandAndDraw)
+            }
             Self::RetainCopyTargets {} => NativeReference::CopyTargets(CopyTargetChoice::Retain),
             Self::ChangeCopyTarget { target } => {
                 NativeReference::CopyTargets(CopyTargetChoice::Change(target.resolve(scope)?))

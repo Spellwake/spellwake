@@ -12,6 +12,14 @@ services:
     envVars:
       - key: BUN_VERSION
         value: 1.3.11
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: VITE_APPLICATION_API_URL
+        sync: false
+      - key: VITE_TURNSTILE_SITE_KEY
+        sync: false
       - key: SPELLWAKE_RELEASE_ASSETS
         value: "true"
       - key: SPELLWAKE_ASSETS_TOKEN
@@ -30,6 +38,15 @@ services:
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
     routes:
       - type: rewrite
         source: /*

@@ -1,20 +1,143 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { Check, RefreshCw } from "lucide-react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { Check, RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
+import { SetBadge } from "../../components/SetBadge";
+import { InspectorArtStage, stageStyles } from "../../components/stage";
 import {
   copiesLabel,
-  otherPrintingLabel,
   printingLabel,
   type OwnedCard,
   type OwnedPrinting,
 } from "../../collection/card-sources";
-import { CardFace, type ArtState } from "./CardFace";
+import {
+  layoutRotationStep,
+  visibleFinishLabel,
+} from "../../cosmetics/card-foils";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import type { ArtState } from "./CardFace";
+import { CardPreviewStage } from "./CardPreviewStage";
 import * as s from "./cards.css";
+
+export interface CardPrintingRowItem {
+  readonly id: string;
+  readonly primaryLabel: ReactNode;
+  readonly secondaryLabel: string;
+  readonly thumbUrl: string | null;
+  readonly copies?: number | undefined;
+  readonly isUnlimitedBasic?: boolean | undefined;
+}
+
+function PrintingThumb({ url }: { url: string | null }): ReactElement {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+  if (!url || failed) return <span className={s.thumbBlank} />;
+  return (
+    <img
+      className={s.thumb}
+      src={url}
+      alt=""
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+/**
+ * Shared Printings radio list used identically by Collection Cards and Custom
+ * Cards inspectors so spacing, typography, thumbnails, and keyboard navigation
+ * are 100% consistent.
+ */
+export function CardPrintingsList({
+  headingId,
+  items,
+  selectedId,
+  onSelect,
+}: {
+  headingId: string;
+  items: readonly CardPrintingRowItem[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}): ReactElement {
+  return (
+    <>
+      <h3 className={s.printingsHeading} id={headingId}>
+        Printings
+      </h3>
+      <div
+        className={s.rows}
+        role="radiogroup"
+        aria-labelledby={headingId}
+        onKeyDown={(event) => {
+          const step =
+            event.key === "ArrowDown" || event.key === "ArrowRight"
+              ? 1
+              : event.key === "ArrowUp" || event.key === "ArrowLeft"
+                ? -1
+                : 0;
+          if (!step || items.length < 2) return;
+          event.preventDefault();
+          const index = items.findIndex((item) => item.id === selectedId);
+          const next = items[(index + step + items.length) % items.length];
+          if (!next) return;
+          onSelect(next.id);
+          const target = event.currentTarget.querySelector<HTMLElement>(
+            `[data-printing="${CSS.escape(next.id)}"]`,
+          );
+          target?.focus();
+        }}
+      >
+        {items.map((item) => {
+          const isChosen = item.id === selectedId;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={isChosen}
+              tabIndex={isChosen ? 0 : -1}
+              data-printing={item.id}
+              className={s.row}
+              onClick={() => onSelect(item.id)}
+            >
+              {isChosen ? (
+                <Check className={s.tick} aria-hidden="true" />
+              ) : (
+                <span />
+              )}
+              <PrintingThumb url={item.thumbUrl} />
+              <span className={s.rowText}>
+                <span>{item.primaryLabel}</span>
+                {item.secondaryLabel && <span>{item.secondaryLabel}</span>}
+              </span>
+              {item.isUnlimitedBasic ? (
+                <span className={s.rowCopies} aria-label="Unlimited copies">
+                  ×∞
+                </span>
+              ) : item.copies !== undefined ? (
+                <span
+                  className={s.rowCopies}
+                  aria-label={copiesLabel(item.copies)}
+                >
+                  ×{item.copies}
+                </span>
+              ) : (
+                <span />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 
 /**
  * The chosen card, read-only: its face large, its name and total copies, and
  * every owned printing with its own count. Choosing a printing changes the
- * face, never a count. A two-faced printing can be flipped.
+ * face, never a count. Two-faced printings can be flipped; landscape/split/flip
+ * layouts can be rotated 90 or 180 degrees.
  */
 export function CardInspector({
   card,
@@ -31,101 +154,125 @@ export function CardInspector({
   onArtState?: (state: ArtState) => void;
 }): ReactElement {
   const [isBack, setIsBack] = useState(false);
-  useEffect(() => setIsBack(false), [printing.id]);
+  const [rotated, setRotated] = useState(false);
+  useEffect(() => {
+    setIsBack(false);
+    setRotated(false);
+  }, [printing.id]);
   const shown =
     isBack && printing.backUrl ? printing.backUrl : printing.faceUrl;
+  const rotationStep = layoutRotationStep(printing.layout, card.type);
+  const activeRotation = rotated && rotationStep ? rotationStep : 0;
+
   return (
-    <div className={s.inspectorBody} data-in-dialog={inDialog || undefined}>
-      <div className={s.inspectorFace} data-card-landing="">
-        <CardFace
+    <div
+      className={stageStyles.inspectorBody}
+      data-in-dialog={inDialog || undefined}
+    >
+      <InspectorArtStage>
+        <CardPreviewStage
           url={shown}
           name={card.name}
+          finish={printing.finish}
+          promoTypes={printing.promoTypes}
+          serialNumber={printing.serialNumber}
+          borderColor={printing.borderColor}
+          squareCorners={printing.squareCorners}
+          rotation={activeRotation}
+          flipped={isBack}
+          size={inDialog ? "dialog" : "default"}
           reportStatus
-          loading="eager"
           {...(onArtState ? { onStateChange: onArtState } : {})}
         />
-      </div>
-      {printing.backUrl && (
+      </InspectorArtStage>
+      {(printing.backUrl || rotationStep) && (
         <span className={s.flip}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<RefreshCw />}
-            onClick={() => setIsBack((back) => !back)}
-          >
-            Flip card
-          </ActionButton>
+          {printing.backUrl && (
+            <ActionButton
+              treatment="compact-form"
+              icon={<RefreshCw />}
+              onClick={() => setIsBack((back) => !back)}
+            >
+              Flip card
+            </ActionButton>
+          )}
+          {rotationStep && (
+            <ActionButton
+              treatment="compact-form"
+              icon={<RotateCw />}
+              onClick={() => setRotated((value) => !value)}
+            >
+              {rotated ? "Reset orientation" : `Rotate ${rotationStep}°`}
+            </ActionButton>
+          )}
         </span>
       )}
-      <h2 className={s.inspectorName}>{card.name}</h2>
-      <p className={s.copies}>{copiesLabel(card.copies)}</p>
-      {(() => {
-        const otherNote = otherPrintingLabel(card, printing.id);
-        return otherNote ? (
-          <p className={s.otherPrintingsNote}>{otherNote}</p>
-        ) : null;
-      })()}
-      <h3 className={s.printingsHeading} id={`printings-${card.id}`}>
-        Owned printings
-      </h3>
-      <div
-        className={s.rows}
-        role="radiogroup"
-        aria-labelledby={`printings-${card.id}`}
-        onKeyDown={(event) => {
-          // Arrow keys move between printings, as in any radio group.
-          const step =
-            event.key === "ArrowDown" || event.key === "ArrowRight"
-              ? 1
-              : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                ? -1
-                : 0;
-          if (!step) return;
-          event.preventDefault();
-          const index = card.printings.findIndex((p) => p.id === printing.id);
-          const next =
-            card.printings[
-              (index + step + card.printings.length) % card.printings.length
-            ];
-          if (!next) return;
-          onChoosePrinting(next);
-          const target = event.currentTarget.querySelector<HTMLElement>(
-            `[data-printing="${CSS.escape(next.id)}"]`,
-          );
-          target?.focus();
-        }}
-      >
-        {card.printings.map((owned) => {
-          const isChosen = owned.id === printing.id;
-          return (
-            <button
-              key={owned.id}
-              type="button"
-              role="radio"
-              aria-checked={isChosen}
-              tabIndex={isChosen ? 0 : -1}
-              data-printing={owned.id}
-              className={s.row}
-              onClick={() => onChoosePrinting(owned)}
-            >
-              {isChosen ? (
-                <Check className={s.tick} aria-hidden="true" />
-              ) : (
-                <span />
-              )}
-              {owned.faceUrl ? (
-                <img className={s.thumb} src={owned.faceUrl} alt="" />
-              ) : (
-                <span className={s.thumbBlank} />
-              )}
-              <span className={s.rowText}>
-                <span>{printingLabel(owned)}</span>
-                <span>{owned.finish}</span>
+      {!inDialog && (
+        <div className={s.inspectorHeader}>
+          <h2 className={stageStyles.inspectorTitle}>{card.name}</h2>
+          <span
+            className={s.copiesBadge}
+            aria-label={
+              card.isUnlimitedBasic
+                ? "Unlimited copies"
+                : copiesLabel(card.copies)
+            }
+          >
+            {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
+          </span>
+        </div>
+      )}
+      <CardPrintingsList
+        headingId={`printings-${card.id}`}
+        selectedId={printing.id}
+        items={card.printings.map((owned) => {
+          const hasSet = Boolean(owned.setCode || owned.setName);
+          return {
+            id: owned.id,
+            primaryLabel: (
+              <span className={s.rowPrimary}>
+                {hasSet ? (
+                  <SetBadge
+                    setCode={owned.setCode}
+                    setName={owned.setName}
+                    variant="icon"
+                    size="md"
+                  />
+                ) : null}
+                {owned.number ? (
+                  <>
+                    {hasSet && <span aria-hidden="true">·</span>}
+                    <span>{owned.number}</span>
+                  </>
+                ) : !hasSet ? (
+                  <span>{printingLabel(owned)}</span>
+                ) : null}
               </span>
-              <span className={s.rowCopies}>{copiesLabel(owned.copies)}</span>
-            </button>
-          );
+            ),
+            secondaryLabel: [
+              visibleFinishLabel(owned.finish),
+              owned.serialNumber ? `#${owned.serialNumber}` : null,
+              owned.squareCorners ? "Square Corners" : null,
+              owned.borderColor &&
+              owned.borderColor !== "black" &&
+              owned.borderColor !== "borderless"
+                ? `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            thumbUrl: owned.faceUrl
+              ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
+              : null,
+            copies: owned.copies,
+            ...(owned.isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
+          };
         })}
-      </div>
+        onSelect={(id) => {
+          const found = card.printings.find((p) => p.id === id);
+          if (found) onChoosePrinting(found);
+        }}
+      />
     </div>
   );
 }

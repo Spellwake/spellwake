@@ -96,6 +96,51 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
+    // 0a. `choose(s) a kind of counter at random that <subj> doesn't have on it from among <k1>, ..., and <kN>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["a", "kind", "of", "counter", "at", "random", "that"],
+            &["a", "counter", "at", "random", "that"],
+        ]) && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && ts.eat_any_phrase(&[
+                &["doesn't", "have", "on", "it", "from", "among"],
+                &["does", "not", "have", "on", "it", "from", "among"],
+                &["doesn't", "already", "have", "on", "it", "from", "among"],
+            ])
+        {
+            let mut kinds = Vec::new();
+            while let Ok(k) = try_parse(ts, parse_counter_kind) {
+                kinds.push(k);
+                let scp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_conj = ts.eat_any_word(&["and", "or"]);
+                if !had_comma && !had_conj {
+                    ts.restore(scp);
+                    break;
+                }
+            }
+            if !kinds.is_empty() {
+                return choose(ChoiceKind::ChooseRandomMissingCounter { subject, kinds });
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 0a-2. `choose(s) a counter on <object-subject>` (e.g. Aven Courier)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["a", "counter", "on"],
+            &["a", "kind", "of", "counter", "on"],
+        ]) && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && !matches!(subject, SubjectRef::Compound(_) | SubjectRef::Player(_))
+        {
+            return choose(ChoiceKind::ChooseCounterOn(subject));
+        }
+        ts.restore(cp);
+    }
+
     // 0b. `choose(s) <N> abilities from among <kw1>, <kw2>, ..., and <kwN>`
     {
         let cp = ts.checkpoint();
@@ -271,25 +316,184 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
+    // 6b. `choose(s) a different (opponent | player | <flt> [from among them])` (`Dack Fayden`, `Manifold Insights`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "different"]) {
+            if ts.eat_word("opponent") {
+                return choose(ChoiceKind::ChooseObject(SubjectRef::Player(
+                    PlayerRef::AnotherOpponent,
+                )));
+            }
+            if ts.eat_word("player") {
+                return choose(ChoiceKind::ChooseObject(SubjectRef::Player(
+                    PlayerRef::AnyOtherPlayer,
+                )));
+            }
+            if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                && !flt.is_empty()
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::NotAlreadyChosen);
+                if ts.eat_phrase(&["from", "among", "them"])
+                    || ts.eat_phrase(&["from", "among", "those", "cards"])
+                {
+                    flt.predicates
+                        .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+                }
+                return choose(ChoiceKind::ChooseObject(SubjectRef::Group(Box::new(flt))));
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 6c. `choose(s) (one|a) [nonland] card of each color [from it | from among them]` (`Noxious Vapors`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_word(&["one", "a"]) {
+            let nonland = ts.eat_word("nonland");
+            if ts.eat_phrase(&["card", "of", "each", "color"]) {
+                let mut preds = vec![crate::v2::ir::FilterPredicate::CardOfEachColor { nonland }];
+                if ts.eat_phrase(&["from", "among", "them"]) || ts.eat_phrase(&["from", "it"]) {
+                    preds.push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+                }
+                let mut flt = ObjectFilter {
+                    any_card: true,
+                    predicates: preds,
+                    ..Default::default()
+                };
+                if nonland {
+                    flt.forbidden_types = flt.forbidden_types.union(CardTypeMask::LAND);
+                }
+                return choose(ChoiceKind::ChooseObject(SubjectRef::Group(Box::new(flt))));
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 6d. `choose(s) <flt> one at a time until each <flt2> has been chosen` (`Starlight Spectacular`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["one", "at", "a", "time", "until", "each"])
+            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            && !flt2.is_empty()
+            && ts.eat_phrase(&["has", "been", "chosen"])
+        {
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::ChooseCreaturesOneAtATimeUntilAllChosen(Box::new(flt)),
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+    }
+
+    // 6e. `choose(s) a number of <flt> equal to <val>` (`Balance`, `Restore Balance`, `Magus of the Balance`, `Balancing Act`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "number", "of"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["equal", "to"])
+        {
+            let vcp = ts.checkpoint();
+            if let Ok(val) = try_parse(ts, parse_value_expr) {
+                if matches!(val, ValueExpr::MinPlayerCount { .. }) {
+                    return Some(Ok((
+                        vec![mutate_player(
+                            actor,
+                            PlayerMutation::BalanceKeepFewest {
+                                filter: Box::new(flt),
+                            },
+                            Duration::Instant,
+                        )],
+                        (),
+                    )));
+                }
+                return choose(ChoiceKind::ChooseObject(SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: exact_count(val),
+                }));
+            }
+            ts.restore(vcp);
+            if ts.eat_phrase(&["the", "number", "of"])
+                && let Ok(ref_flt) = try_parse(ts, parse_object_filter)
+                && !ref_flt.is_empty()
+                && ts.eat_phrase(&["controlled", "by", "the", "player"])
+                && ts.eat_phrase(&["who", "controls", "the", "fewest"])
+            {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::BalanceKeepFewest {
+                            filter: Box::new(flt),
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 7. `choose(s) a number [...]` / `choose(s) 1, 2, or 3 [at random]`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["a", "number"]) {
-            if ts.eat_word("between") {
-                let _ = opt(ts, parse_value_expr);
-                if ts.eat_word("and") {
-                    let _ = opt(ts, parse_value_expr);
-                }
-            } else {
-                let ncp = ts.checkpoint();
-                if !(ts.next_number(false).is_some()
-                    && ts.eat_any_phrase(&[&["or", "greater"], &["or", "less"]]))
+            let kind = {
+                let gcp = ts.checkpoint();
+                if ts.eat_phrase(&["greater", "than"])
+                    && let Some(n) = ts.next_number(false)
                 {
-                    ts.restore(ncp);
+                    CharacteristicKind::NumberAtLeast(
+                        u8::try_from(n.saturating_add(1).max(0)).unwrap_or(1),
+                    )
+                } else {
+                    ts.restore(gcp);
+                    let bcp = ts.checkpoint();
+                    if ts.eat_word("between")
+                        && let Some(lo) = ts.next_number(false)
+                        && ts.eat_word("and")
+                        && let Some(hi) = ts.next_number(false)
+                    {
+                        let exclude_previously_chosen = ts
+                            .eat_phrase(&["that", "hasn't", "been", "chosen", "yet"])
+                            || ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
+                        CharacteristicKind::NumberInRange {
+                            min: u8::try_from(lo.max(0)).unwrap_or(0),
+                            max: u8::try_from(hi.max(0)).unwrap_or(0),
+                            exclude_previously_chosen,
+                        }
+                    } else {
+                        ts.restore(bcp);
+                        let ncp = ts.checkpoint();
+                        if let Some(n) = ts.next_number(false) {
+                            let v = u8::try_from(n.max(0)).unwrap_or(0);
+                            if ts.eat_phrase(&["or", "greater"]) {
+                                CharacteristicKind::NumberAtLeast(v)
+                            } else if ts.eat_phrase(&["or", "less"]) {
+                                CharacteristicKind::NumberAtMost(v)
+                            } else {
+                                ts.restore(ncp);
+                                CharacteristicKind::Number
+                            }
+                        } else {
+                            ts.restore(ncp);
+                            CharacteristicKind::Number
+                        }
+                    }
                 }
-            }
+            };
             let _ = ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
-            return choose(ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number));
+            if !ts.peek_phrase(&["and", "a"]) && !ts.peek_phrase(&["and", "an"]) {
+                return choose(ChoiceKind::ChooseCharacteristic(kind));
+            }
         }
         ts.restore(cp);
         if ts.next_number(false).is_some() && ts.eat_comma() && ts.next_number(false).is_some() {
@@ -331,9 +535,25 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
-    // 11. `choose(s) exactly <N> <flt>` / `up to <val> <flt>` / `the same number of <flt>` / `a party from among <flt>`
+    // 11. `choose(s) exactly <N> <flt>` / `<N> or <M> <flt>` / `up to <val> <flt>` / `the same number of <flt>` / `a party from among <flt>`
     {
         let cp = ts.checkpoint();
+        if let Some(min_n) = ts.next_number(false)
+            && ts.eat_word("or")
+            && let Some(max_n) = ts.next_number(false)
+            && min_n <= max_n
+            && let Ok(min) = u8::try_from(min_n)
+            && let Ok(max) = u8::try_from(max_n)
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            return choose(ChoiceKind::ChooseObjectsRange {
+                min,
+                max,
+                filter: Box::new(flt),
+            });
+        }
+        ts.restore(cp);
         if ts.eat_word("exactly")
             && let Ok(count) = try_parse(ts, parse_value_expr)
             && let Ok(flt) = try_parse(ts, parse_object_filter)
@@ -547,6 +767,25 @@ pub(super) fn try_parse_player_verb_ext(
     ts: &mut TokenStream<'_>,
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
+    // 3z. `place(s) <subj> anywhere within (their|your) program` (`The Grand Calcutron`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_any_word(&["place", "places"])
+            && let Ok(object) = try_parse(ts, parse_subject_ref)
+            && ts.eat_phrase(&["anywhere", "within"])
+            && ts.eat_any_phrase(&[&["their", "program"], &["your", "program"]])
+        {
+            return Some(Ok((
+                vec![Effect::PlaceInProgram {
+                    player: actor,
+                    object,
+                }],
+                (),
+            )));
+        }
+        ts.restore(pcp);
+    }
+
     // 4. `convert(s) <subj>`
     if ts.eat_any_word(&["convert", "converts"]) {
         if let Ok(subject) = try_parse(ts, parse_subject_ref) {
@@ -646,7 +885,16 @@ pub(super) fn try_parse_player_verb_ext(
                 } else {
                     SubjectRef::Anaphora(AnaphoraRef::ThatSpell)
                 };
-                return retarget(subj);
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::RetargetAtRandom {
+                            subject: Box::new(subj),
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
             }
         }
         ts.restore(cp);
@@ -834,7 +1082,12 @@ pub(super) fn try_parse_player_verb_ext(
             &["repeat", "this", "process"],
             &["repeats", "this", "process"],
         ]) {
-            if ts.eat_phrase(&["any", "number", "of", "times"]) {
+            if ts.eat_phrase(&["any", "number", "of", "times"])
+                || ts.eat_any_phrase(&[
+                    &["as", "many", "times", "as", "they", "choose"],
+                    &["as", "many", "times", "as", "you", "choose"],
+                ])
+            {
                 return Some(Ok((
                     vec![Effect::RepeatProcess {
                         until: None,
@@ -845,41 +1098,177 @@ pub(super) fn try_parse_player_verb_ext(
                     (),
                 )));
             }
-            if ts.eat_word("until")
-                && let Ok(cond) = try_parse(ts, parse_condition)
+            // `repeat this process except <player> can't choose <flt>` (`Forgotten Lore`, `Shrouded Lore`)
             {
-                let wcp = ts.checkpoint();
-                if !(ts.eat_comma() && ts.eat_phrase(&["whichever", "comes", "first"])) {
-                    ts.restore(wcp);
+                let ecp = ts.checkpoint();
+                if ts.eat_word("except")
+                    && let Ok(payer) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                    && ts.eat_phrase(&["can't", "choose"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && !flt.is_empty()
+                {
+                    return Some(Ok((
+                        vec![Effect::RepeatProcessExceptCantChoose {
+                            player: payer,
+                            filter: Box::new(flt),
+                        }],
+                        (),
+                    )));
                 }
-                return Some(Ok((
-                    vec![Effect::RepeatProcess {
-                        until: Some(cond),
-                        count: None,
-                        any_number: false,
-                        for_filters: Vec::new(),
-                    }],
-                    (),
-                )));
+                ts.restore(ecp);
+            }
+            if ts.eat_word("until") {
+                let ucp = ts.checkpoint();
+                let cond_opt = if let Ok(c) = try_parse(ts, parse_condition) {
+                    Some(c)
+                } else {
+                    ts.restore(ucp);
+                    if ts.eat_phrase(&["the", "tie", "is", "broken"]) {
+                        Some(crate::v2::ir::ConditionExpr::Not(Box::new(
+                            crate::v2::ir::ConditionExpr::Flag(
+                                crate::v2::ir::ConditionFlag::PlayersTiedForFewest,
+                            ),
+                        )))
+                    } else if ts.eat_phrase(&["both", "players'", "coins", "come", "up", "heads"]) {
+                        let _ = ts.eat_phrase(&["on", "the", "same", "flip"]);
+                        Some(crate::v2::ir::ConditionExpr::Flag(
+                            crate::v2::ir::ConditionFlag::BothCoinsHeads,
+                        ))
+                    } else if ts.eat_phrase(&["all", "cards", "in"])
+                        && let Ok(zone) = try_parse(ts, parse_zone_ref)
+                        && ts.eat_phrase(&["have", "been", "exiled"])
+                    {
+                        Some(crate::v2::ir::ConditionExpr::ZoneMetric {
+                            zone,
+                            kind: crate::v2::ir::ZoneMetricKind::IsEmpty,
+                            min_count: 0,
+                        })
+                    } else {
+                        ts.restore(ucp);
+                        if let Ok(flt) = try_parse(ts, parse_object_filter)
+                            && !flt.is_empty()
+                            && ts.eat_word("or")
+                            && let Ok(cnt) = try_parse(ts, parse_value_expr)
+                            && ts.eat_phrase(&["cards", "have", "been", "put", "into"])
+                            && let Ok(zone) = try_parse(ts, parse_zone_ref)
+                            && ts.eat_phrase(&["this", "way"])
+                        {
+                            Some(
+                                crate::v2::ir::ConditionExpr::PutIntoZoneUntilFilterOrCount {
+                                    filter: Box::new(flt),
+                                    max_cards: Box::new(cnt),
+                                    zone,
+                                },
+                            )
+                        } else {
+                            None
+                        }
+                    }
+                };
+                if let Some(cond) = cond_opt {
+                    let wcp = ts.checkpoint();
+                    if !(ts.eat_comma() && ts.eat_phrase(&["whichever", "comes", "first"])) {
+                        ts.restore(wcp);
+                    }
+                    return Some(Ok((
+                        vec![Effect::RepeatProcess {
+                            until: Some(cond),
+                            count: None,
+                            any_number: false,
+                            for_filters: Vec::new(),
+                        }],
+                        (),
+                    )));
+                }
             }
             if ts.eat_word("for") {
+                // `repeat this process for <keyword_list>` (`Kathril`)
+                {
+                    let kcp = ts.checkpoint();
+                    if let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+                        && kws.len() >= 2
+                    {
+                        return Some(Ok((
+                            vec![mutate_player(
+                                actor,
+                                PlayerMutation::RepeatProcessForKeywords(
+                                    kws.into_iter().map(|k| k.kind).collect(),
+                                ),
+                                Duration::Instant,
+                            )],
+                            (),
+                        )));
+                    }
+                    ts.restore(kcp);
+                }
                 let mut for_filters = Vec::new();
                 let mut ok = true;
-                loop {
-                    if let Ok(flt) = try_parse(ts, parse_object_filter)
-                        && !flt.is_empty()
-                    {
-                        for_filters.push(flt);
-                    } else {
-                        ok = false;
-                        break;
+                // First try a list of standalone card-type nouns (`artifacts and creatures`,
+                // `lands, artifacts, and creatures`) so `parse_object_filter` does not merge
+                // them into a single disjunctive filter.
+                {
+                    let tcp = ts.checkpoint();
+                    let mut type_filters = Vec::new();
+                    let mut type_ok = true;
+                    loop {
+                        let w = ts.peek_word().map(str::to_ascii_lowercase);
+                        let ct = match w.as_deref() {
+                            Some("land" | "lands") => Some(CardTypeMask::LAND),
+                            Some("artifact" | "artifacts") => Some(CardTypeMask::ARTIFACT),
+                            Some("creature" | "creatures") => Some(CardTypeMask::CREATURE),
+                            Some("enchantment" | "enchantments") => Some(CardTypeMask::ENCHANTMENT),
+                            Some("planeswalker" | "planeswalkers") => {
+                                Some(CardTypeMask::PLANESWALKER)
+                            }
+                            Some("battle" | "battles") => Some(CardTypeMask::BATTLE),
+                            _ => None,
+                        };
+                        if let Some(mask) = ct {
+                            ts.next_word();
+                            type_filters.push(ObjectFilter {
+                                any_types: mask,
+                                ..Default::default()
+                            });
+                        } else {
+                            type_ok = false;
+                            break;
+                        }
+                        let scp = ts.checkpoint();
+                        let had_comma = ts.eat_comma();
+                        let had_and = ts.eat_word("and");
+                        if !had_comma && !had_and {
+                            ts.restore(scp);
+                            break;
+                        }
                     }
-                    let scp = ts.checkpoint();
-                    let had_comma = ts.eat_comma();
-                    let had_and = ts.eat_word("and");
-                    if !had_comma && !had_and {
-                        ts.restore(scp);
-                        break;
+                    if type_ok
+                        && !type_filters.is_empty()
+                        && (ts.is_eof()
+                            || matches!(
+                                ts.peek().map(|t| &t.kind),
+                                Some(TokenKind::Period | TokenKind::Comma)
+                            ))
+                    {
+                        for_filters = type_filters;
+                    } else {
+                        ts.restore(tcp);
+                        loop {
+                            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                                && !flt.is_empty()
+                            {
+                                for_filters.push(flt);
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                            let scp = ts.checkpoint();
+                            let had_comma = ts.eat_comma();
+                            let had_and = ts.eat_word("and");
+                            if !had_comma && !had_and {
+                                ts.restore(scp);
+                                break;
+                            }
+                        }
                     }
                 }
                 if ok && !for_filters.is_empty() {
@@ -970,14 +1359,20 @@ pub(super) fn try_parse_player_verb_ext(
                     Some(VoteDomain::Colors(mask))
                 } else {
                     ts.restore(col_cp);
-                    // Object filter (`a creature ...`, `an artifact ...`, `a permanent [or player]`)
+                    // Object filter (`a creature ...`, `an artifact ...`, `up to one creature`, `a permanent [or player]`)
                     let obj_cp = ts.checkpoint();
-                    let starts_obj = ts.peek_word().is_some_and(|w| {
-                        matches!(
-                            w.to_ascii_lowercase().as_str(),
-                            "a" | "an" | "another" | "target"
-                        )
-                    });
+                    let up_to_obj = if ts.eat_phrase(&["up", "to"]) {
+                        ts.next_number(false).is_some_and(|n| n >= 1)
+                    } else {
+                        false
+                    };
+                    let starts_obj = up_to_obj
+                        || ts.peek_word().is_some_and(|w| {
+                            matches!(
+                                w.to_ascii_lowercase().as_str(),
+                                "a" | "an" | "another" | "target"
+                            )
+                        });
                     let obj_domain = if starts_obj
                         && let Ok(flt) = try_parse(ts, parse_object_filter)
                         && !flt.is_empty()
@@ -1059,18 +1454,61 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
-    // 14c. Secretly choose (`secretly choose(s) <characteristic | number 0 or greater | object> [, then those choices are revealed]`)
+    // 14c. Secretly choose (`secretly choose(s) <characteristic | number 0 or greater | number list | named options | object> [, then those choices are revealed]`)
     {
         let cp = ts.checkpoint();
         if ts.eat_word("secretly") && ts.eat_any_word(&["choose", "chooses"]) {
             let kind_opt = if ts.eat_phrase(&["a", "number"]) {
-                if ts.eat_phrase(&["greater", "than", "0"]) {
-                    Some(ChoiceKind::ChooseNumberWithMin(1))
-                } else {
-                    let _ =
-                        ts.eat_any_phrase(&[&["0", "or", "greater"], &["zero", "or", "greater"]]);
-                    Some(ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number))
-                }
+                let inner = {
+                    let gcp = ts.checkpoint();
+                    if ts.eat_phrase(&["greater", "than"])
+                        && let Some(n) = ts.next_number(false)
+                    {
+                        ChoiceKind::ChooseNumberWithMin(
+                            u8::try_from(n.saturating_add(1).max(0)).unwrap_or(1),
+                        )
+                    } else {
+                        ts.restore(gcp);
+                        let bcp = ts.checkpoint();
+                        if ts.eat_word("between")
+                            && let Some(lo) = ts.next_number(false)
+                            && ts.eat_word("and")
+                            && let Some(hi) = ts.next_number(false)
+                        {
+                            let exclude_previously_chosen = ts
+                                .eat_phrase(&["that", "hasn't", "been", "chosen", "yet"])
+                                || ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
+                            ChoiceKind::ChooseCharacteristic(CharacteristicKind::NumberInRange {
+                                min: u8::try_from(lo.max(0)).unwrap_or(0),
+                                max: u8::try_from(hi.max(0)).unwrap_or(0),
+                                exclude_previously_chosen,
+                            })
+                        } else {
+                            ts.restore(bcp);
+                            let ncp = ts.checkpoint();
+                            if let Some(n) = ts.next_number(false) {
+                                let v = u8::try_from(n.max(0)).unwrap_or(0);
+                                if ts.eat_phrase(&["or", "greater"]) {
+                                    ChoiceKind::ChooseCharacteristic(
+                                        CharacteristicKind::NumberAtLeast(v),
+                                    )
+                                } else if ts.eat_phrase(&["or", "less"]) {
+                                    ChoiceKind::ChooseCharacteristic(
+                                        CharacteristicKind::NumberAtMost(v),
+                                    )
+                                } else {
+                                    ts.restore(ncp);
+                                    ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number)
+                                }
+                            } else {
+                                ts.restore(ncp);
+                                ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number)
+                            }
+                        }
+                    }
+                };
+                let _ = ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
+                Some(inner)
             } else if ts.eat_phrase(&["odd", "or", "even"]) {
                 Some(ChoiceKind::ChooseCharacteristic(
                     CharacteristicKind::OddOrEven,
@@ -1178,24 +1616,102 @@ pub(super) fn try_parse_player_verb_ext(
                     (),
                 )));
             }
+            // Secretly choose `<N1>, <N2>, or <N3>` (`Expert-Level Safe`) or `<opt1> or <opt2>` (`Prisoner's Dilemma`)
+            if let Some(options) = try_parse_secret_named_options(ts) {
+                let rcp = ts.checkpoint();
+                let _ = ts.eat_comma();
+                let reveal = ts.eat_any_phrase(&[
+                    &["then", "those", "choices", "are", "revealed"],
+                    &["then", "those", "numbers", "are", "revealed"],
+                    &["then", "reveal", "those", "choices"],
+                    &["then", "reveal", "them"],
+                ]);
+                if !reveal {
+                    ts.restore(rcp);
+                }
+                let mut out = vec![mutate_player(
+                    actor,
+                    PlayerMutation::ChooseFromNamedOptions {
+                        options,
+                        secret: true,
+                        unique_not_chosen: false,
+                    },
+                    Duration::Instant,
+                )];
+                if reveal {
+                    out.push(player_action(
+                        actor,
+                        PlayerActionKind::RevealChoicesSimultaneously,
+                        Duration::Instant,
+                    ));
+                }
+                return Some(Ok((out, ())));
+            }
         }
         ts.restore(cp);
     }
 
-    // 14d. Guess (`guess(es) whether <cond>`)
+    // 14d. Guess (`guess(es) whether <cond> | which number you chose | that card's name`)
     {
         let cp = ts.checkpoint();
-        if ts.eat_any_word(&["guess", "guesses"])
-            && ts.eat_word("whether")
-            && let Ok(condition) = try_parse(ts, parse_condition)
-        {
-            return Some(Ok((
-                vec![Effect::Guess {
-                    guesser: actor,
-                    condition,
-                }],
-                (),
-            )));
+        if ts.eat_any_word(&["guess", "guesses"]) {
+            if ts.eat_any_phrase(&[
+                &["which", "number", "you", "chose"],
+                &["which", "number", "they", "chose"],
+            ]) {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::GuessNumberChosen,
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+            if ts.eat_phrase(&["that", "card's", "name"]) {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::GuessCardNameOnDraft {
+                            drafter: PlayerRef::ThatPlayer,
+                            filter: Box::new(crate::v2::ir::ObjectFilter::default()),
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+            if ts.eat_word("whether") {
+                let wcp = ts.checkpoint();
+                if let Ok(condition) = try_parse(ts, parse_condition) {
+                    return Some(Ok((
+                        vec![Effect::Guess {
+                            guesser: actor,
+                            condition,
+                        }],
+                        (),
+                    )));
+                }
+                ts.restore(wcp);
+                if ts.eat_phrase(&["the", "top", "card", "of"])
+                    && let Ok(zone) = try_parse(ts, parse_zone_ref)
+                    && ts.eat_phrase(&["is", "the", "chosen", "kind"])
+                {
+                    return Some(Ok((
+                        vec![Effect::Guess {
+                            guesser: actor,
+                            condition: crate::v2::ir::ConditionExpr::TopCardMatches {
+                                zone,
+                                filter: Box::new(ObjectFilter {
+                                    predicates: vec![crate::v2::ir::FilterPredicate::OfChosenKind],
+                                    ..Default::default()
+                                }),
+                            },
+                        }],
+                        (),
+                    )));
+                }
+            }
         }
         ts.restore(cp);
     }
@@ -1220,6 +1736,58 @@ pub(super) fn try_parse_player_verb_ext(
         }
         ts.restore(cp);
         if ts.eat_any_phrase(&[&["does", "the", "same"], &["do", "the", "same"]]) {
+            let wcp = ts.checkpoint();
+            if ts.eat_phrase(&["with", "the", "top"]) {
+                let single = ts.eat_word("card");
+                let count_opt = if single {
+                    Some(ValueExpr::Const(1))
+                } else if let Ok(v) = try_parse(ts, parse_value_expr)
+                    && ts.eat_any_word(&["cards", "card"])
+                {
+                    Some(v)
+                } else {
+                    None
+                };
+                if let Some(count) = count_opt
+                    && ts.eat_word("of")
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                {
+                    let subj = if single {
+                        SubjectRef::TopCardOf(zr)
+                    } else {
+                        SubjectRef::Counted {
+                            filter: Box::new(ObjectFilter {
+                                any_card: true,
+                                zones: vec![zr],
+                                ..Default::default()
+                            }),
+                            count: exact_count(count),
+                        }
+                    };
+                    return Some(Ok((
+                        vec![mutate_player(
+                            actor,
+                            PlayerMutation::DoTheSameWith(Box::new(subj)),
+                            Duration::Instant,
+                        )],
+                        (),
+                    )));
+                }
+                ts.restore(wcp);
+            } else if ts.eat_word("with")
+                && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::DoTheSameWith(Box::new(subj)),
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            } else {
+                ts.restore(wcp);
+            }
             return Some(Ok((
                 vec![player_action(
                     actor,
@@ -1284,15 +1852,313 @@ pub(super) fn try_parse_player_verb_ext(
         }
         ts.restore(cp);
         if ts.eat_any_phrase(&[&["start", "the", "bidding"], &["starts", "the", "bidding"]])
-            && ts.eat_phrase(&["with", "a", "bid", "of"])
-            && let Some(initial_bid) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+            && (ts.eat_phrase(&["with", "a", "bid", "of"]) || ts.eat_word("at"))
+        {
+            if ts.eat_phrase(&["any", "number"]) {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::BidLife {
+                            target: None,
+                            initial_any_number: true,
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+            if let Some(initial_bid) = ts.next_number(false).and_then(|v| u16::try_from(v).ok()) {
+                return Some(Ok((
+                    vec![Effect::BiddingAction(
+                        crate::v2::ir::BiddingActionKind::Start {
+                            player: actor,
+                            initial_bid,
+                        },
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `bid(s) life [for control of <subj>]` (`Illicit Auction`, `Pain's Reward`, `Mages' Contest`)
+        if ts.eat_any_phrase(&[&["bid", "life"], &["bids", "life"]]) {
+            let fcp = ts.checkpoint();
+            let target = if ts.eat_phrase(&["for", "control", "of"])
+                && let Ok(s) = try_parse(ts, parse_subject_ref)
+            {
+                Some(Box::new(s))
+            } else {
+                ts.restore(fcp);
+                None
+            };
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::BidLife {
+                        target,
+                        initial_any_number: false,
+                    },
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // Inline loyalty delta `+1` / `-2` (`Comet, Stellar Pup`)
+        if matches!(
+            ts.peek().map(|t| &t.kind),
+            Some(TokenKind::Plus | TokenKind::Minus)
+        ) {
+            let is_plus = matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Plus));
+            ts.next_tok();
+            let delta = if !is_plus && ts.eat_word("x") {
+                Some(crate::v2::ir::LoyaltyDelta::MinusX)
+            } else if let Some(n) = ts.next_number(false)
+                && let Ok(mag) = i16::try_from(n)
+            {
+                Some(crate::v2::ir::LoyaltyDelta::Fixed(if is_plus {
+                    mag
+                } else {
+                    -mag
+                }))
+            } else {
+                None
+            };
+            if let Some(delta) = delta {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::AdjustLoyaltyInline(delta),
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `activate(s) ~'s loyalty abilities (two|twice) more times <dur>` (`Comet, Stellar Pup`)
+        // OR `activate(s) one of its loyalty abilities once <dur> [as though ...]` (`The Chain Veil`)
+        if ts.eat_any_word(&["activate", "activates"]) {
+            if let Some(subj) = eat_loyalty_abilities_ref(ts)
+                && ts.eat_any_phrase(&[&["two", "more", "times"], &["twice", "more"]])
+            {
+                let base = Effect::ActivateLoyaltyTwiceThisTurn {
+                    subject: Some(subj),
+                    additional: true,
+                };
+                let eff = match super::subject_combat::parse_trailing_duration(ts) {
+                    None | Some(Duration::UntilEndOfTurn) => base,
+                    Some(duration) => Effect::ScopedDuration {
+                        duration,
+                        body: vec![base],
+                    },
+                };
+                return Some(Ok((vec![eff], ())));
+            }
+            ts.restore(cp);
+            if ts.eat_any_word(&["activate", "activates"])
+                && ts.eat_phrase(&["one", "of"])
+                && let Some(subj) = eat_loyalty_abilities_ref(ts)
+                && ts.eat_word("once")
+            {
+                let mut dur = super::subject_combat::parse_trailing_duration(ts)
+                    .unwrap_or(Duration::UntilEndOfTurn);
+                let as_cp = ts.checkpoint();
+                if ts.eat_phrase(&["as", "though"]) {
+                    if ts.eat_phrase(&["none", "of"])
+                        && let Some(s2) = eat_loyalty_abilities_ref(ts)
+                        && s2 == subj
+                        && ts.eat_phrase(&["have", "been", "activated"])
+                    {
+                        if let Some(d2) = super::subject_combat::parse_trailing_duration(ts) {
+                            dur = d2;
+                        }
+                    } else {
+                        ts.restore(as_cp);
+                    }
+                }
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::ActivateLoyaltyAsThoughUnactivated(Box::new(subj)),
+                        dur,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `reroll(s) any number of (~'s | its) stored results` (`Centaur of Attention`)
+        if ts.eat_any_word(&["reroll", "rerolls"])
+            && ts.eat_phrase(&["any", "number", "of"])
+            && (ts.eat_word("its") || (ts.eat_tilde() && ts.eat_word("'s")))
+            && ts.eat_phrase(&["stored", "results"])
         {
             return Some(Ok((
-                vec![Effect::BiddingAction(
-                    crate::v2::ir::BiddingActionKind::Start {
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::RerollStoredResults,
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // `hide(s) at least one item` (`Goblin Game`)
+        if ts.eat_any_word(&["hide", "hides"]) && ts.eat_phrase(&["at", "least", "one", "item"]) {
+            return Some(Ok((
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::HideAtLeastOneItem,
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // `determine(s) the highest and lowest numbers [revealed this way]` (`Wheel of Misfortune`)
+        if ts.eat_any_word(&["determine", "determines"])
+            && ts.eat_phrase(&["the", "highest", "and", "lowest", "numbers"])
+        {
+            let _ = ts.eat_phrase(&["revealed", "this", "way"]);
+            return Some(Ok((
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::DetermineHighestAndLowest,
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // `redistribute(s) any number of [players'] life totals` (`Reverse the Sands`, `You Live Only Because I Will It`)
+        if ts.eat_any_word(&["redistribute", "redistributes"])
+            && ts.eat_any_phrase(&[
+                &["any", "number", "of", "players'", "life", "totals"],
+                &["any", "number", "of", "life", "totals"],
+            ])
+        {
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::RedistributeLifeTotals,
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // `reduce(s) <possessive_player> speed by <val>` (`Spikeshell Harrier`)
+        if ts.eat_any_word(&["reduce", "reduces"]) {
+            let target_p =
+                if ts.eat_phrase(&["that", "opponent's"]) || ts.eat_phrase(&["that", "player's"]) {
+                    Some(PlayerRef::ThatPlayer)
+                } else if ts.eat_phrase(&["target", "opponent's"]) {
+                    Some(PlayerRef::TargetOpponent)
+                } else if ts.eat_phrase(&["target", "player's"]) {
+                    Some(PlayerRef::TargetPlayer)
+                } else if ts.eat_word("your") {
+                    Some(PlayerRef::You)
+                } else if ts.eat_word("their") {
+                    Some(actor)
+                } else {
+                    None
+                };
+            if let Some(tp) = target_p
+                && ts.eat_phrase(&["speed", "by"])
+                && let Ok(amount) = try_parse(ts, parse_value_expr)
+            {
+                return Some(Ok((
+                    vec![mutate_player(
+                        tp,
+                        PlayerMutation::ReduceSpeed { amount, floor: 0 },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `simultaneously untap(s) each <flt1> and tap(s) each <flt2>` (`Sands of Time`)
+        // OR `simultaneously sacrifice(s) <s1> and return(s) <s2> <dest>` (`Goblin Welder`)
+        if ts.eat_word("simultaneously") {
+            let scp = ts.checkpoint();
+            if ts.eat_any_word(&["untap", "untaps"])
+                && ts.eat_word("each")
+                && let Ok(flt1) = try_parse(ts, parse_object_filter)
+                && ts.eat_word("and")
+                && ts.eat_any_word(&["tap", "taps"])
+                && ts.eat_word("each")
+                && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            {
+                return Some(Ok((
+                    vec![mutate_obj(
+                        SubjectRef::Each(Box::new(flt1)),
+                        ObjectMutation::ToggleTapUntapAll(Box::new(flt2)),
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+            ts.restore(scp);
+            if ts.eat_any_word(&["sacrifice", "sacrifices"])
+                && let Ok(sacrifice) = try_parse(ts, parse_subject_ref)
+                && ts.eat_word("and")
+                && ts.eat_any_word(&["return", "returns"])
+                && let Ok(return_card) = try_parse(ts, parse_subject_ref)
+                && let Ok((dest, _mods)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
+                && dest.zone == ZoneKind::Battlefield
+            {
+                return Some(Ok((
+                    vec![Effect::SimultaneousZoneSwap {
                         player: actor,
-                        initial_bid,
-                    },
+                        sacrifice,
+                        return_card,
+                    }],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `divide(s) [all] <flt> into a "<l1>" pile and a "<l2>" pile` (`Raging River`)
+        if ts.eat_any_word(&["divide", "divides"]) {
+            let _ = ts.eat_word("all");
+            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                && !flt.is_empty()
+                && ts.eat_phrase(&["into", "a"])
+                && let Some(l1) = ts.next_quoted()
+                && ts.eat_phrase(&["pile", "and", "a"])
+                && let Some(l2) = ts.next_quoted()
+                && ts.eat_word("pile")
+            {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::DivideCreaturesIntoLabeledPiles {
+                            filter: Box::new(flt),
+                            labels: vec![
+                                l1.trim_end_matches('.').to_string(),
+                                l2.trim_end_matches('.').to_string(),
+                            ],
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `count(s) the colors of <subj>` (`Evolving Door`)
+        if ts.eat_any_word(&["count", "counts"])
+            && ts.eat_phrase(&["the", "colors", "of"])
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && !matches!(subj, SubjectRef::Player(_))
+        {
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::CountColors(Box::new(subj)),
+                    Duration::Instant,
                 )],
                 (),
             )));
@@ -1330,11 +2196,23 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
-    // 15. `note(s) the name of <subj>` / `note(s) the <stat> of each card as it's put into <zone>`
+    // 15. `note(s) <characteristic | stat on zone change | name of <subj>>`
     {
         let cp = ts.checkpoint();
         if ts.eat_any_word(&["note", "notes"]) {
-            if ts.eat_phrase(&["the", "name", "of"])
+            if let Some(kind) = parse_note_characteristic(ts) {
+                return Some(Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::NoteCharacteristic(kind),
+                        Duration::Instant,
+                    )],
+                    (),
+                )));
+            }
+            ts.restore(cp);
+            if ts.eat_any_word(&["note", "notes"])
+                && ts.eat_phrase(&["the", "name", "of"])
                 && let Ok(s) = try_parse(ts, parse_subject_ref)
             {
                 return Some(Ok((
@@ -1371,6 +2249,157 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
+    None
+}
+
+fn eat_loyalty_abilities_ref(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    let subj = if ts.eat_word("its") {
+        Some(SubjectRef::Anaphora(AnaphoraRef::It))
+    } else if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else {
+        None
+    };
+    if let Some(s) = subj
+        && ts.eat_any_phrase(&[&["loyalty", "abilities"], &["loyalty", "ability"]])
+    {
+        return Some(s);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_note_characteristic(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::NoteKind> {
+    use crate::v2::ir::NoteKind;
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["your", "life", "total"], &["their", "life", "total"]]) {
+        return Some(NoteKind::LifeTotal);
+    }
+    if ts.eat_phrase(&["its", "creature", "types"]) {
+        return Some(NoteKind::CreatureTypes);
+    }
+    if ts.eat_phrase(&["its", "name"]) {
+        return Some(NoteKind::CardName);
+    }
+    if ts.eat_phrase(&["the", "player", "who", "passed", "it", "to", "you"]) {
+        return Some(NoteKind::PlayerWhoPassed);
+    }
+    let kind_opt = if ts.eat_phrase(&["the", "number", "and", "kind", "of", "counters"]) {
+        Some(NoteKind::NumberAndKindOfCounters)
+    } else if ts.eat_phrase(&["the", "type", "and", "amount", "of", "mana"]) {
+        Some(NoteKind::ManaTypeAndAmountSpent)
+    } else if ts.eat_phrase(&["the", "type", "of", "mana"]) {
+        Some(NoteKind::ManaTypeSpent)
+    } else if ts.eat_phrase(&["one", "of", "its", "creature", "types"]) {
+        Some(NoteKind::UnnotedCreatureType)
+    } else {
+        None
+    };
+    let Some(kind) = kind_opt else {
+        ts.restore(cp);
+        return None;
+    };
+    match kind {
+        NoteKind::NumberAndKindOfCounters => {
+            if ts.eat_phrase(&["that", "were", "on"])
+                && let Ok(s) = try_parse(ts, parse_subject_ref)
+                && !matches!(s, SubjectRef::Player(_))
+            {
+                return Some(kind);
+            }
+        }
+        NoteKind::ManaTypeSpent | NoteKind::ManaTypeAndAmountSpent => {
+            if ts.eat_phrase(&["spent", "to", "pay"])
+                && ts.eat_any_phrase(&[
+                    &["this", "activation", "cost"],
+                    &["that", "cost"],
+                    &["its", "mana", "cost"],
+                ])
+            {
+                return Some(kind);
+            }
+        }
+        NoteKind::UnnotedCreatureType => {
+            if ts.eat_phrase(&["that", "hasn't", "been", "noted", "for"])
+                && eat_proper_name_words(ts)
+            {
+                return Some(kind);
+            }
+        }
+        _ => return Some(kind),
+    }
+    ts.restore(cp);
+    None
+}
+
+fn try_parse_secret_named_options(ts: &mut TokenStream<'_>) -> Option<Vec<String>> {
+    let cp = ts.checkpoint();
+    // 1. Numeric list: `1, 2, or 3` (`Expert-Level Safe`)
+    if let Some(first_n) = ts.next_number(false) {
+        let mut opts = vec![first_n.to_string()];
+        let mut saw_or = false;
+        loop {
+            let lcp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_or = ts.eat_word("or");
+            if (had_comma || had_or)
+                && let Some(next_n) = ts.next_number(false)
+            {
+                saw_or |= had_or;
+                opts.push(next_n.to_string());
+                continue;
+            }
+            ts.restore(lcp);
+            break;
+        }
+        if opts.len() >= 2 && saw_or {
+            return Some(opts);
+        }
+        ts.restore(cp);
+    }
+    // 2. Named word options: binary/multi-choice named labels (e.g. `silence or betray`)
+    let mut opts = Vec::new();
+    let mut saw_or = false;
+    loop {
+        let mut words = Vec::new();
+        while words.len() < 2
+            && let Some(w) = ts.peek_word()
+        {
+            if w.eq_ignore_ascii_case("or")
+                || w.eq_ignore_ascii_case("and")
+                || w.eq_ignore_ascii_case("then")
+            {
+                break;
+            }
+            ts.next_word();
+            words.push(w.to_ascii_lowercase());
+        }
+        if words.is_empty() {
+            break;
+        }
+        opts.push(words.join(" "));
+        let lcp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_or = ts.eat_word("or");
+        if had_or {
+            saw_or = true;
+            continue;
+        }
+        if had_comma
+            && !ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("then"))
+        {
+            continue;
+        }
+        ts.restore(lcp);
+        break;
+    }
+    if opts.len() >= 2 && saw_or {
+        return Some(opts);
+    }
+    ts.restore(cp);
     None
 }
 
@@ -1411,6 +2440,26 @@ pub(super) fn try_parse_double_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "value", "of", "x"]) {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::DoubleVariableX,
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    if ts.eat_phrase(&["the", "life", "stakes", "with", "each", "flip"]) {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::DoubleLifeStakesWithEachFlip,
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
     const LIFE_OWNER_TABLE: &[(&[&str], Option<PlayerRef>)] = &[
         (&["your", "life", "total"], None),
         (&["their", "life", "total"], None),
@@ -1498,6 +2547,29 @@ pub(super) fn try_parse_have_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "value", "of", "x", "become"])
+        && let Some(n) = ts.next_number(false).and_then(|v| u32::try_from(v).ok())
+    {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::SetVariableX(n),
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["any", "number", "of", "them", "phase", "out"]) {
+        return Some(Ok((
+            vec![mutate_obj(
+                SubjectRef::Anaphora(AnaphoraRef::Them),
+                ObjectMutation::StateAction(ObjectStateAction::PhaseOut),
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
     if let Ok(subject) = try_parse(ts, parse_subject_ref) {
         if ts.eat_word("assign")
             && ts.eat_any_word(&["its", "their"])
@@ -1547,6 +2619,29 @@ pub(super) fn try_parse_roll_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "planar", "die"]) {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::RollPlanarDie,
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    if ts.eat_any_phrase(&[
+        &["to", "visit", "your", "attractions"],
+        &["to", "visit", "their", "attractions"],
+    ]) {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::RollToVisitAttractions,
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
     if ts.eat_word("again") {
         return Some(Ok((
             vec![player_action(
@@ -1578,7 +2673,7 @@ pub(super) fn try_parse_roll_ext(
             (),
         )));
     }
-    let count_expr = if ts.eat_any_word(&["a", "an"]) {
+    let mut count_expr = if ts.eat_any_word(&["a", "an"]) {
         ValueExpr::Const(1)
     } else if let Ok(v) = try_parse(ts, parse_value_expr) {
         v
@@ -1586,31 +2681,52 @@ pub(super) fn try_parse_roll_ext(
         ts.restore(cp);
         return None;
     };
-    const DIE_WORDS: &[(&[&str], u8)] = &[
-        (&["four-sided", "die"], 4),
-        (&["four-sided", "dice"], 4),
-        (&["six-sided", "die"], 6),
-        (&["six-sided", "dice"], 6),
-        (&["twenty-sided", "die"], 20),
-        (&["twenty-sided", "dice"], 20),
-    ];
-    let sides = DIE_WORDS
-        .iter()
-        .find_map(|&(p, s)| ts.eat_phrase(p).then_some(s))
-        .or_else(|| {
-            let w = ts.peek_word()?;
-            let s = w
-                .strip_prefix('d')
-                .or_else(|| w.strip_prefix('D'))?
-                .parse::<u8>()
-                .ok()?;
-            ts.next_word();
-            Some(s)
-        });
-    let Some(sides) = sides else {
+    let Some(sides) = eat_die_spec(ts) else {
         ts.restore(cp);
         return None;
     };
+    if ts.eat_word("twice") {
+        count_expr = match count_expr {
+            ValueExpr::Const(n) => ValueExpr::Const(n.saturating_mul(2)),
+            other => ValueExpr::Mul(Box::new(other), Box::new(ValueExpr::Const(2))),
+        };
+    }
+    // `plus an additional <die_spec> <for_each>` (`Mr. House`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_phrase(&["plus", "an", "additional"])
+            && let Some(extra_sides) = eat_die_spec(ts)
+            && extra_sides == sides
+        {
+            let bonus_opt = opt(ts, crate::v2::value::parse_for_each_expr).or_else(|| {
+                let fcp = ts.checkpoint();
+                if ts.eat_phrase(&["for", "each", "mana", "from"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && !flt.is_empty()
+                {
+                    let _ = ts.eat_phrase(&["spent", "to", "activate", "this", "ability"]);
+                    return Some(ValueExpr::ManaSpentFromFilter(Box::new(flt)));
+                }
+                ts.restore(fcp);
+                None
+            });
+            if let Some(bonus) = bonus_opt {
+                count_expr = ValueExpr::Add(Box::new(count_expr), Box::new(bonus));
+            } else {
+                ts.restore(pcp);
+            }
+        } else {
+            ts.restore(pcp);
+        }
+    }
+    // Optional `for each <expr>` (`Iron Mastiff`)
+    if let Some(fe) = opt(ts, crate::v2::value::parse_for_each_expr) {
+        count_expr = if count_expr == ValueExpr::Const(1) {
+            fe
+        } else {
+            ValueExpr::Mul(Box::new(count_expr), Box::new(fe))
+        };
+    }
     if ts.eat_phrase(&["and", "add"])
         && let Ok(add) = try_parse(ts, parse_value_expr)
     {
@@ -1623,6 +2739,79 @@ pub(super) fn try_parse_roll_ext(
             }],
             (),
         )));
+    }
+    if ts.eat_phrase(&["and", "subtract"])
+        && let Ok(sub) = try_parse(ts, parse_value_expr)
+    {
+        return Some(Ok((
+            vec![mutate_player(
+                actor,
+                PlayerMutation::RollDieAndIgnore {
+                    sides,
+                    count: count_expr,
+                    keep_highest_only: false,
+                    ignore_lowest: false,
+                    subtract: Some(Box::new(sub)),
+                },
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    if ts.eat_any_phrase(&[
+        &["and", "ignore", "the", "lower", "roll"],
+        &["and", "ignore", "the", "lowest", "roll"],
+    ]) {
+        return Some(Ok((
+            vec![mutate_player(
+                actor,
+                PlayerMutation::RollDieAndIgnore {
+                    sides,
+                    count: count_expr,
+                    keep_highest_only: false,
+                    ignore_lowest: true,
+                    subtract: None,
+                },
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    if ts.eat_phrase(&["and", "ignore", "all", "but", "the", "highest", "roll"]) {
+        return Some(Ok((
+            vec![mutate_player(
+                actor,
+                PlayerMutation::RollDieAndIgnore {
+                    sides,
+                    count: count_expr,
+                    keep_highest_only: true,
+                    ignore_lowest: false,
+                    subtract: None,
+                },
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    {
+        let scp = ts.checkpoint();
+        if ts.eat_phrase(&["and", "store", "those", "results", "on"])
+            && let Ok(target) = try_parse(ts, parse_subject_ref)
+        {
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::RollDieAndStore {
+                        sides,
+                        count: count_expr,
+                        target: Box::new(target),
+                    },
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        ts.restore(scp);
     }
     let mut out = if let ValueExpr::Const(c) = count_expr {
         vec![mutate_player(
@@ -1650,6 +2839,55 @@ pub(super) fn try_parse_roll_ext(
         ));
     }
     Some(Ok((out, ())))
+}
+
+fn eat_die_spec(ts: &mut TokenStream<'_>) -> Option<u8> {
+    const DIE_WORDS: &[(&[&str], u8)] = &[
+        (&["four-sided", "die"], 4),
+        (&["four-sided", "dice"], 4),
+        (&["six-sided", "die"], 6),
+        (&["six-sided", "dice"], 6),
+        (&["eight-sided", "die"], 8),
+        (&["eight-sided", "dice"], 8),
+        (&["ten-sided", "die"], 10),
+        (&["ten-sided", "dice"], 10),
+        (&["twelve-sided", "die"], 12),
+        (&["twelve-sided", "dice"], 12),
+        (&["twenty-sided", "die"], 20),
+        (&["twenty-sided", "dice"], 20),
+    ];
+    if let Some(s) = DIE_WORDS
+        .iter()
+        .find_map(|&(p, s)| ts.eat_phrase(p).then_some(s))
+    {
+        return Some(s);
+    }
+    // Numeric `<N>-sided die|dice` (`"Name Sticker" Goblin`: `roll a 20-sided die`)
+    {
+        let ncp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Minus))
+        {
+            ts.next_tok();
+            if ts.eat_word("sided")
+                && ts.eat_any_word(&["die", "dice"])
+                && let Ok(s) = u8::try_from(n)
+            {
+                return Some(s);
+            }
+        }
+        ts.restore(ncp);
+    }
+    if let Some(w) = ts.peek_word()
+        && let Some(s) = w
+            .strip_prefix('d')
+            .or_else(|| w.strip_prefix('D'))
+            .and_then(|rest| rest.parse::<u8>().ok())
+    {
+        ts.next_word();
+        return Some(s);
+    }
+    None
 }
 
 /// Extended `from ...` zone/collection tail for `cast` and `play`.
@@ -1825,7 +3063,55 @@ pub(super) fn try_parse_play_ext(
         )));
     }
     ts.restore(cp);
+    // `play a land or cast a spell from <zone>` (`X`: `You may play a land or cast a spell from the hand ~ is in.`)
+    if ts.eat_phrase(&["a", "land", "or", "cast", "a", "spell", "from"])
+        && let Ok(zone) = try_parse(ts, parse_zone_ref)
+    {
+        let dur = super::subject_combat::parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+        return Some(Ok((
+            vec![apply_continuous(
+                StaticAbility::ZoneCastPermission {
+                    player: actor,
+                    filter: None,
+                    subject: None,
+                    zone: Some(zone),
+                    mode: crate::v2::ir::CastPermissionMode::PlayFromZone {
+                        top_only: false,
+                        lands: true,
+                        spells: true,
+                    },
+                    condition: None,
+                },
+                dur,
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["lands", "and", "cast", "spells", "from"]) {
+        if ts.eat_any_phrase(&[
+            &["one", "of", "those", "piles"],
+            &["one", "of", "the", "piles"],
+        ]) {
+            let free = ts.eat_any_phrase(&[
+                &["without", "paying", "their", "mana", "costs"],
+                &["without", "paying", "its", "mana", "cost"],
+            ]);
+            let dur =
+                super::subject_combat::parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+            return Some(Ok((
+                vec![mutate_player(
+                    actor,
+                    PlayerMutation::GrantPlayPermission {
+                        cast_only: false,
+                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::OnePile)),
+                        free,
+                    },
+                    dur,
+                )],
+                (),
+            )));
+        }
         let mut top_only = ts.eat_phrase(&["the", "top", "of"]);
         let zone_opt = if let Some((z, ext_top)) = eat_extended_cast_source(ts) {
             top_only |= ext_top;
@@ -1844,6 +3130,24 @@ pub(super) fn try_parse_play_ext(
             let dur = super::subject_combat::parse_trailing_duration(ts)
                 .unwrap_or(Duration::UntilEndOfTurn);
             let _ = eat_free(ts);
+            // `as though those cards were in <zone>` (`Shaman's Trance`)
+            {
+                let as_cp = ts.checkpoint();
+                if ts.eat_phrase(&["as", "though", "those", "cards", "were", "in"])
+                    && let Ok(as_zone) = try_parse(ts, parse_zone_ref)
+                    && as_zone.zone == ZoneKind::Graveyard
+                {
+                    return Some(Ok((
+                        vec![mutate_player(
+                            actor,
+                            PlayerMutation::PlayFromOtherGraveyardsAsOwn,
+                            dur,
+                        )],
+                        (),
+                    )));
+                }
+                ts.restore(as_cp);
+            }
             return Some(Ok((
                 vec![apply_continuous(
                     StaticAbility::ZoneCastPermission {
@@ -1931,16 +3235,44 @@ pub(super) fn try_parse_flip_ext(
     None
 }
 
-/// Parse `for each other <flt> [or player] (that|the) spell [or ability] could target`.
+/// Parse `for each other <flt> [, <flt> ...] [, and/or player | or player] (that|the) spell [or ability] could target`.
 pub(super) fn try_eat_copy_for_each_other_filter(
     ts: &mut TokenStream<'_>,
 ) -> Option<(ObjectFilter, bool)> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["for", "each", "other"])
-        && let Ok(flt) = try_parse(ts, parse_object_filter)
-        && !flt.is_empty()
+        && let Ok(first_flt) = try_parse(ts, parse_object_filter)
+        && !first_flt.is_empty()
     {
-        let include_players = ts.eat_phrase(&["or", "player"]);
+        let mut alts = vec![first_flt];
+        let mut include_players = false;
+        loop {
+            let lcp = ts.checkpoint();
+            let ate_comma = ts.eat_comma();
+            if ts.eat_any_phrase(&[&["and/or", "player"], &["or", "player"], &["and", "player"]]) {
+                include_players = true;
+                break;
+            }
+            if ate_comma {
+                let _ = ts.eat_any_word(&["or", "and/or"]);
+                if let Ok(next_flt) = try_parse(ts, parse_object_filter)
+                    && !next_flt.is_empty()
+                {
+                    alts.push(next_flt);
+                    continue;
+                }
+            }
+            ts.restore(lcp);
+            break;
+        }
+        let flt = if alts.len() == 1 {
+            alts.pop().unwrap_or_default()
+        } else {
+            ObjectFilter {
+                predicates: vec![crate::v2::ir::FilterPredicate::AnyOfFilters(alts)],
+                ..Default::default()
+            }
+        };
         let has_pred_could_target = flt.predicates.iter().any(|p| {
             matches!(
                 p,

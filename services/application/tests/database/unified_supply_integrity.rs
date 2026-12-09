@@ -1,0 +1,298 @@
+//! Live PostgreSQL integration tests for Phase 1: Single Unified Supply System
+//! (`app.set_supply_pool` + `app.sealed_product` + `app.buy_sealed_product` +
+//! escrow-gated `app.event_supply_reservation` with Smooth V2 off-the-shelf pricing,
+//! per-event caps, expiry sweep, and RLS isolation).
+use super::{TestResult, account, connection, operation, set_auth_claims};
+use serde_json::Value;
+use tokio_postgres::error::SqlState;
+use uuid::Uuid;
+
+async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> TestResult {
+    let owner: Uuid = c
+        .query_one(
+            "SELECT id FROM app.asset_owner WHERE account_id=$1 AND state='active'",
+            &[&actor],
+        )
+        .await?
+        .get(0);
+    let coin: Uuid = c
+        .query_one(
+            "SELECT id FROM app.asset_definition WHERE kind='coin' AND currency_key='coin'",
+            &[],
+        )
+        .await?
+        .get(0);
+    let inv: Uuid = c
+        .query_one("SELECT app.ensure_inventory($1,$2)", &[&owner, &coin])
+        .await?
+        .get(0);
+    let op = operation(c, actor).await?;
+    c.execute(
+        "INSERT INTO app.ledger_posting(operation_id,inventory_asset_id,direction,quantity,source_kind,source_ref) \
+         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::text)",
+        &[&op, &inv, &amount],
+    )
+    .await?;
+    c.execute(
+        "UPDATE app.ledger_operation SET state='committed' WHERE id=$1",
+        &[&op],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn create_coin_hold(
+    c: &tokio_postgres::Client,
+    actor: Uuid,
+    amount: i64,
+    ref_key: &str,
+) -> Result<Uuid, Box<dyn std::error::Error + Send + Sync>> {
+    let owner: Uuid = c
+        .query_one(
+            "SELECT id FROM app.asset_owner WHERE account_id=$1 AND state='active'",
+            &[&actor],
+        )
+        .await?
+        .get(0);
+    let coin: Uuid = c
+        .query_one(
+            "SELECT id FROM app.asset_definition WHERE kind='coin' AND currency_key='coin'",
+            &[],
+        )
+        .await?
+        .get(0);
+    let inv: Uuid = c
+        .query_one("SELECT app.ensure_inventory($1,$2)", &[&owner, &coin])
+        .await?
+        .get(0);
+    let op = operation(c, actor).await?;
+    let hold: Uuid = c
+        .query_one(
+            "INSERT INTO app.asset_hold(owner_id,purpose,commitment_ref,state,operation_id) \
+             VALUES($1,'event_entry',$2,'held',$3) RETURNING id",
+            &[&owner, &ref_key, &op],
+        )
+        .await?
+        .get(0);
+    c.execute(
+        "INSERT INTO app.hold_line(hold_id,inventory_asset_id,quantity) VALUES($1,$2,$3::bigint::numeric)",
+        &[&hold, &inv, &amount],
+    )
+    .await?;
+    c.execute(
+        "UPDATE app.ledger_operation SET state='committed' WHERE id=$1",
+        &[&op],
+    )
+    .await?;
+    Ok(hold)
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_enforce_caps()
+-> TestResult {
+    let c = connection().await?;
+    let (host, host_sub) = account(&c).await?;
+    let (buyer, buyer_sub) = account(&c).await?;
+    credit_coins(&c, host, 250_000).await?;
+    credit_coins(&c, buyer, 250_000).await?;
+
+    let set_code = format!(
+        "U{}",
+        Uuid::new_v4().simple().to_string()[..5].to_uppercase()
+    );
+    let sku_key = format!("sku-play-{}", Uuid::new_v4().simple());
+    let sp_id: Uuid = c
+        .query_one(
+            "INSERT INTO app.sealed_product ( \
+                sku_key, set_code, title, product_line, physical_model_kind, \
+                legality_scope, pack_count, card_count, is_container, \
+                msrp_usd_cents, base_price_coins, pack_equivalent_units, active \
+             ) VALUES ( \
+                $1, $2, 'Test Play Booster', 'play_booster', 'booster_pack', \
+                'standard', 1, 14, false, 549, 1000, 1, true \
+             ) RETURNING id",
+            &[&sku_key, &set_code],
+        )
+        .await?
+        .get(0);
+
+    let release_ref = format!("rel:{}", Uuid::new_v4().simple());
+    let pub_res: Value = c
+        .query_one(
+            "SELECT app.publish_set_supply_pool($1, 100, 100, 10000, 100, 'quarterly', $2)",
+            &[&set_code, &release_ref],
+        )
+        .await?
+        .get(0);
+    assert_eq!(pub_res["status"], "success", "{pub_res}");
+    let pool_id = Uuid::parse_str(pub_res["data"]["poolId"].as_str().unwrap())?;
+
+    // Unprivileged roles cannot invoke internal reservation functions.
+    for role in ["anon", "authenticated"] {
+        c.batch_execute(&format!("SET ROLE {role}")).await?;
+        assert_eq!(
+            c.query_one("SELECT app.sweep_expired_supply_reservations()", &[])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        c.batch_execute("RESET ROLE").await?;
+    }
+
+    // Reserve 70 packs for an event prize pool -> requires sufficient active event_entry coin hold.
+    let event_ref = Uuid::new_v4();
+    let tiny_hold = create_coin_hold(&c, host, 1, &format!("{event_ref}:tiny")).await?;
+    let res_underfunded: Value = c
+        .query_one(
+            "SELECT app.reserve_set_supply_units($1,$2,$3,$4,'prize_pack',10,$5,clock_timestamp() + interval '30 minutes')",
+            &[&pool_id, &sp_id, &event_ref, &host, &tiny_hold],
+        )
+        .await?
+        .get(0);
+    assert_eq!(res_underfunded["status"], "fail", "{res_underfunded}");
+
+    let hold_id = create_coin_hold(&c, host, 150_000, &event_ref.to_string()).await?;
+    let res_past: Value = c
+        .query_one(
+            "SELECT app.reserve_set_supply_units($1,$2,$3,$4,'prize_pack',10,$5,clock_timestamp() - interval '1 minute')",
+            &[&pool_id, &sp_id, &event_ref, &host, &hold_id],
+        )
+        .await?
+        .get(0);
+    assert_eq!(res_past["status"], "fail", "{res_past}");
+
+    let res_70: Value = c
+        .query_one(
+            "SELECT app.reserve_set_supply_units($1,$2,$3,$4,'prize_pack',70,$5,clock_timestamp() + interval '30 minutes')",
+            &[&pool_id, &sp_id, &event_ref, &host, &hold_id],
+        )
+        .await?
+        .get(0);
+    assert_eq!(res_70["status"], "success", "{res_70}");
+
+    // Exceeding the 72-pack prize cap for the same event is rejected cleanly.
+    let res_over: Value = c
+        .query_one(
+            "SELECT app.reserve_set_supply_units($1,$2,$3,$4,'prize_pack',3,$5,clock_timestamp() + interval '30 minutes')",
+            &[&pool_id, &sp_id, &event_ref, &host, &hold_id],
+        )
+        .await?
+        .get(0);
+    assert_eq!(res_over["status"], "fail", "{res_over}");
+    assert!(res_over["data"]["limit"].is_string(), "{res_over}");
+
+    // Read shop as buyer: only 30 packs remain available and Smooth V2 unit price has already shifted up (> 1000).
+    set_auth_claims(&c, buyer_sub).await?;
+    let shop: Value = c
+        .query_one("SELECT app.read_set_supply_shop($1)", &[&set_code])
+        .await?
+        .get(0);
+    c.batch_execute("RESET ROLE").await?;
+    let pool_view = &shop["data"]["pools"][0];
+    assert_eq!(pool_view["reservedPackUnits"].as_i64(), Some(70));
+    let prod_view = &pool_view["products"][0];
+    assert_eq!(prod_view["availableQuantity"].as_i64(), Some(30));
+    let shifted_unit_price: i64 = prod_view["unitQuoteCoins"].as_str().unwrap().parse()?;
+    assert!(
+        shifted_unit_price > 1_000,
+        "expected Smooth V2 shift, got {shifted_unit_price}"
+    );
+
+    // Buyer cannot oversell into reserved stock (31 fails; 10 succeeds).
+    let req_fail = Uuid::new_v4();
+    let buy_fail: Value = c
+        .query_one(
+            "SELECT app.buy_sealed_product($1,$2,$3,31,'200000',$4)",
+            &[&buyer, &pool_id, &sp_id, &req_fail],
+        )
+        .await?
+        .get(0);
+    assert_eq!(buy_fail["status"], "fail", "{buy_fail}");
+
+    let req_ok = Uuid::new_v4();
+    let buy_ok: Value = c
+        .query_one(
+            "SELECT app.buy_sealed_product($1,$2,$3,10,'200000',$4)",
+            &[&buyer, &pool_id, &sp_id, &req_ok],
+        )
+        .await?
+        .get(0);
+    assert_eq!(buy_ok["status"], "success", "{buy_ok}");
+    assert_eq!(buy_ok["data"]["remainingPackUnits"].as_i64(), Some(90));
+
+    // RLS: host can read own reservation; buyer cannot read host's reservation.
+    set_auth_claims(&c, host_sub).await?;
+    let host_seen: i64 = c
+        .query_one(
+            "SELECT count(*) FROM app.event_supply_reservation WHERE event_ref=$1",
+            &[&event_ref],
+        )
+        .await?
+        .get(0);
+    assert_eq!(host_seen, 1);
+    c.batch_execute("RESET ROLE").await?;
+
+    set_auth_claims(&c, buyer_sub).await?;
+    let buyer_seen: i64 = c
+        .query_one(
+            "SELECT count(*) FROM app.event_supply_reservation WHERE event_ref=$1",
+            &[&event_ref],
+        )
+        .await?
+        .get(0);
+    assert_eq!(buyer_seen, 0);
+    c.batch_execute("RESET ROLE").await?;
+
+    // Consume reservation -> remaining drops from 90 to 20, reserved drops from 70 to 0.
+    let consumed: i32 = c
+        .query_one(
+            "SELECT app.consume_event_supply_reservations($1)",
+            &[&event_ref],
+        )
+        .await?
+        .get(0);
+    assert_eq!(consumed, 1);
+    let row = c
+        .query_one(
+            "SELECT remaining_pack_units, reserved_pack_units FROM app.set_supply_pool WHERE id=$1",
+            &[&pool_id],
+        )
+        .await?;
+    let (rem, res): (i64, i64) = (row.get(0), row.get(1));
+    assert_eq!(rem, 20);
+    assert_eq!(res, 0);
+
+    // Slippage guard rejects purchase when max_total_coins is below Smooth V2 quote.
+    let req_slip = Uuid::new_v4();
+    let buy_slip: Value = c
+        .query_one(
+            "SELECT app.buy_sealed_product($1,$2,$3,5,'100',$4)",
+            &[&buyer, &pool_id, &sp_id, &req_slip],
+        )
+        .await?
+        .get(0);
+    assert_eq!(buy_slip["status"], "fail", "{buy_slip}");
+    assert!(buy_slip["data"]["price"].is_string(), "{buy_slip}");
+
+    // Buying remaining 20 packs exhausts the pool cleanly.
+    let req_exhaust = Uuid::new_v4();
+    let buy_exhaust: Value = c
+        .query_one(
+            "SELECT app.buy_sealed_product($1,$2,$3,20,'200000',$4)",
+            &[&buyer, &pool_id, &sp_id, &req_exhaust],
+        )
+        .await?
+        .get(0);
+    assert_eq!(buy_exhaust["status"], "success", "{buy_exhaust}");
+    let pool_state: String = c
+        .query_one(
+            "SELECT state FROM app.set_supply_pool WHERE id=$1",
+            &[&pool_id],
+        )
+        .await?
+        .get(0);
+    assert_eq!(pool_state, "exhausted");
+    Ok(())
+}

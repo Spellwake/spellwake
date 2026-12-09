@@ -2,13 +2,15 @@
 
 use crate::ast::{CardTypeMask, CombatState, CompareOp, ControllerRelation, PlayerStatKind};
 use crate::v2::filter::{
-    eat_phrase_groups, eat_phrase_table, parse_object_filter, parse_player_ref, parse_zone_ref,
+    eat_phrase_groups, eat_phrase_table, parse_object_filter, parse_one_proper_card_name,
+    parse_player_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
     AnaphoraRef, ConditionExpr, CountSpec, FilterFlags, FilterPredicate, ObjectFilter,
-    PlayerConditionKind, PlayerRef, PriorActionKind, SubjectRef, TargetCount, TurnEventKind,
-    ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
+    PlayerConditionKind, PlayerRef, PriorActionKind, SharedProperty, SubjectRef, TargetCount,
+    TurnEventKind, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
 };
+use crate::v2::ir::{PlayerTargetCount, PlayerTargetFilter, PlayerTargetScope};
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 
@@ -183,6 +185,19 @@ fn eat_player_with_condition_tails(
             );
             continue;
         }
+        if ts.eat_phrase(&["and", "is", "their", "opponent"]) {
+            cond = ConditionExpr::And(
+                Box::new(cond),
+                Box::new(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                    filter: Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::IsOpponentOfThatPlayer],
+                        ..Default::default()
+                    }),
+                }),
+            );
+            continue;
+        }
         break;
     }
     cond
@@ -220,6 +235,25 @@ fn build_margin_compare(
 
 fn parse_player_whose_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["coin", "comes", "up"], &["coin", "came", "up"]]) {
+        let heads = if ts.eat_word("heads") {
+            Some(true)
+        } else if ts.eat_word("tails") {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(heads) = heads {
+            return Ok(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::PlayerCoinOutcome { heads }],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(cp);
+    }
     if ts.eat_word("graveyard") && ts.eat_any_word(&["has", "had"]) {
         let margin = if ts.eat_phrase(&["at", "least"]) {
             ts.next_number(false)
@@ -240,6 +274,10 @@ fn parse_player_whose_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionEx
             if ts.eat_word("than") {
                 let rhs_owner = if ts.eat_phrase(&["your", "graveyard"]) {
                     Some(ZoneOwner::You)
+                } else if ts.eat_phrase(&["their", "graveyard"])
+                    || ts.eat_phrase(&["that", "player's", "graveyard"])
+                {
+                    Some(ZoneOwner::ThatPlayer)
                 } else if ts.eat_phrase(&["an", "opponent's", "graveyard"]) {
                     Some(ZoneOwner::Opponent)
                 } else if ts.eat_phrase(&["target", "player's", "graveyard"]) {
@@ -309,6 +347,244 @@ pub(super) fn parse_extended_player_who_condition(
             player: p,
             kind: PlayerConditionKind::ChoseLowestNumber,
         });
+    }
+    if ts.eat_phrase(&["chose", "that", "number"]) {
+        return Ok(ConditionExpr::SubjectMatches {
+            subject: Box::new(SubjectRef::Player(p)),
+            filter: Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::PlayerChoseNumber {
+                    highest: false,
+                    lowest: false,
+                    negated: false,
+                    exact_that_number: true,
+                }],
+                ..Default::default()
+            }),
+        });
+    }
+    if ts.eat_phrase(&["revealed", "the", "fewest", "items"]) {
+        return Ok(ConditionExpr::SubjectMatches {
+            subject: Box::new(SubjectRef::Player(p)),
+            filter: Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::PlayerRevealedExtremeItems { fewest: true }],
+                ..Default::default()
+            }),
+        });
+    }
+    if ts.eat_phrase(&["revealed", "the", "most", "items"]) {
+        return Ok(ConditionExpr::SubjectMatches {
+            subject: Box::new(SubjectRef::Player(p)),
+            filter: Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::PlayerRevealedExtremeItems { fewest: false }],
+                ..Default::default()
+            }),
+        });
+    }
+    {
+        let gcp = ts.checkpoint();
+        let revealed = if ts.eat_word("exiled") {
+            Some(false)
+        } else if ts.eat_any_word(&["reveals", "revealed"]) {
+            Some(true)
+        } else {
+            None
+        };
+        if let Some(revealed) = revealed
+            && ts.eat_phrase(&["the", "card", "with", "the", "greatest"])
+            && ts.eat_phrase(&["mana", "value"])
+        {
+            return Ok(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(p)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::PlayerExiledGreatestManaValue { revealed }],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(gcp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_word("discarded")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && flt.predicates.iter().any(|pr| {
+                matches!(
+                    pr,
+                    FilterPredicate::SharesAnyCardTypeWith(_)
+                        | FilterPredicate::SharesPropertyWith {
+                            property: SharedProperty::CardType,
+                            ..
+                        }
+                )
+            })
+        {
+            let _ = ts.eat_phrase(&["you", "discarded"]);
+            return Ok(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(p)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::PlayerDiscardedSharedCardType],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(dcp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_phrase(&["drafted", "a", "card", "named"])
+            && let Some(name) = parse_one_proper_card_name(ts)
+        {
+            return Ok(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(p)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::PlayerDraftedCardsNamed(name)],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(dcp);
+    }
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_word("chose")
+            && let Some(opt_word) = ts.peek_word()
+        {
+            let low = opt_word.to_ascii_lowercase();
+            let reserved = matches!(
+                low.as_str(),
+                "a" | "an"
+                    | "the"
+                    | "that"
+                    | "this"
+                    | "one"
+                    | "two"
+                    | "more"
+                    | "less"
+                    | "no"
+                    | "not"
+                    | "to"
+                    | "it"
+                    | "them"
+                    | "other"
+                    | "another"
+                    | "each"
+                    | "any"
+                    | "all"
+                    | "some"
+                    | "highest"
+                    | "lowest"
+                    | "same"
+                    | "different"
+                    | "color"
+                    | "number"
+                    | "creature"
+                    | "card"
+                    | "land"
+                    | "artifact"
+                    | "enchantment"
+                    | "planeswalker"
+                    | "permanent"
+                    | "player"
+                    | "opponent"
+            );
+            if !reserved && opt_word.chars().all(|c| c.is_ascii_alphabetic()) {
+                ts.next_word();
+                if is_safe_compound_follow(ts)
+                    || ts.peek_word().is_some_and(|w| {
+                        matches!(
+                            w.to_ascii_lowercase().as_str(),
+                            "may"
+                                | "draws"
+                                | "draw"
+                                | "creates"
+                                | "create"
+                                | "gains"
+                                | "gain"
+                                | "loses"
+                                | "lose"
+                                | "discards"
+                                | "discard"
+                                | "sacrifices"
+                                | "sacrifice"
+                                | "puts"
+                                | "put"
+                                | "exiles"
+                                | "exile"
+                                | "pays"
+                                | "pay"
+                                | "reveals"
+                                | "reveal"
+                                | "gets"
+                                | "get"
+                                | "takes"
+                                | "take"
+                                | "mills"
+                                | "mill"
+                        )
+                    })
+                {
+                    return Ok(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(p)),
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::PlayerChoseOption(low)],
+                            ..Default::default()
+                        }),
+                    });
+                }
+            }
+        }
+        ts.restore(ocp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_any_word(&["does", "did", "do"])
+            && (is_safe_compound_follow(ts)
+                || ts.peek_word().is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "may"
+                            | "can't"
+                            | "cannot"
+                            | "draws"
+                            | "draw"
+                            | "creates"
+                            | "create"
+                            | "gains"
+                            | "gain"
+                            | "loses"
+                            | "lose"
+                            | "discards"
+                            | "discard"
+                            | "sacrifices"
+                            | "sacrifice"
+                            | "puts"
+                            | "put"
+                            | "exiles"
+                            | "exile"
+                            | "pays"
+                            | "pay"
+                            | "reveals"
+                            | "reveal"
+                            | "gets"
+                            | "get"
+                            | "scries"
+                            | "scry"
+                            | "surveils"
+                            | "surveil"
+                            | "mills"
+                            | "mill"
+                    )
+                }))
+        {
+            return Ok(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(p)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::PlayerWhoDid],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(dcp);
     }
     if ts.eat_any_phrase(&[
         &["attacked", "you", "during", "their", "last", "turn"],
@@ -705,7 +981,26 @@ pub(super) fn parse_extended_player_who_condition(
                                     Some(n),
                                 ));
                             }
-                        } else if other_p != PlayerRef::ThatPlayer {
+                        } else if other_p == PlayerRef::ThatPlayer {
+                            return Ok(ConditionExpr::SubjectMatches {
+                                subject: Box::new(SubjectRef::Player(p)),
+                                filter: Box::new(ObjectFilter {
+                                    predicates: vec![
+                                        FilterPredicate::PlayerFilterCountComparison {
+                                            filter: Box::new(flt),
+                                            op: if is_more {
+                                                CompareOp::Gt
+                                            } else {
+                                                CompareOp::Lt
+                                            },
+                                            reference: other_p,
+                                            is_opponent: false,
+                                        },
+                                    ],
+                                    ..Default::default()
+                                }),
+                            });
+                        } else {
                             return Ok(if is_more {
                                 ConditionExpr::ControlsMoreThan {
                                     player: p,
@@ -1160,33 +1455,233 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         }
         ts.restore(dcp);
         let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
-        if ts.eat_phrase(&["dealt", "combat", "damage", "by"]) {
-            let src_opt = if ts.eat_tilde() {
-                Some(ObjectFilter {
-                    predicates: vec![FilterPredicate::NamedSelf],
-                    ..Default::default()
-                })
-            } else {
-                try_parse(ts, parse_object_filter).ok()
-            };
-            if let Some(src) = src_opt {
-                let this_game = if ts.eat_phrase(&["this", "game"]) {
-                    Some(true)
-                } else if ts.eat_phrase(&["this", "turn"]) {
-                    Some(false)
+        if ts.eat_word("dealt") {
+            let combat_only = ts.eat_word("combat");
+            if ts.eat_phrase(&["damage", "by"]) {
+                let is_self = ts.eat_tilde();
+                let src_opt = if is_self {
+                    Some(ObjectFilter {
+                        predicates: vec![FilterPredicate::NamedSelf],
+                        ..Default::default()
+                    })
                 } else {
-                    None
+                    try_parse(ts, parse_object_filter).ok()
                 };
-                if let Some(this_game) = this_game {
-                    return Some(SubjectRef::PlayersDealtCombatDamageBy {
-                        player: p,
-                        source: Box::new(src),
-                        this_game,
-                    });
+                if let Some(src) = src_opt {
+                    let this_game = if ts.eat_phrase(&["this", "game"]) {
+                        Some(true)
+                    } else if ts.eat_phrase(&["this", "turn"]) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(this_game) = this_game {
+                        if combat_only {
+                            return Some(SubjectRef::PlayersDealtCombatDamageBy {
+                                player: p,
+                                source: Box::new(src),
+                                this_game,
+                            });
+                        }
+                        let pred = if is_self && this_game {
+                            FilterPredicate::DealtDamageBySelfThisGame
+                        } else {
+                            FilterPredicate::DealtDamageBy {
+                                source: Box::new(src),
+                                combat_only: false,
+                                this_turn: !this_game,
+                            }
+                        };
+                        return Some(SubjectRef::PlayerWithCondition {
+                            player: p,
+                            condition: Box::new(ConditionExpr::SubjectMatches {
+                                subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                                filter: Box::new(ObjectFilter {
+                                    predicates: vec![pred],
+                                    ..Default::default()
+                                }),
+                            }),
+                        });
+                    }
                 }
             }
         }
         ts.restore(dcp);
+    }
+    // `<player> (it | ~) has dealt damage to this game` (`The Fallen`)
+    {
+        let fcp = ts.checkpoint();
+        if (ts.eat_word("it") || ts.eat_tilde())
+            && ts.eat_phrase(&["has", "dealt", "damage", "to"])
+            && ts.eat_phrase(&["this", "game"])
+        {
+            return Some(SubjectRef::PlayerWithCondition {
+                player: p,
+                condition: Box::new(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                    filter: Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::DealtDamageBySelfThisGame],
+                        ..Default::default()
+                    }),
+                }),
+            });
+        }
+        ts.restore(fcp);
+    }
+    // `<player> with (fewer|more) cards in hand than <player>` (`Tales of the Ancestors`)
+    // `<player> with the (highest|lowest) number` (`Menacing Ogre`)
+    {
+        let wcp = ts.checkpoint();
+        if ts.eat_word("with") {
+            if let Some(op) = eat_phrase_table(
+                ts,
+                &[
+                    (&["fewer", "cards", "in", "hand", "than"], CompareOp::Lt),
+                    (&["more", "cards", "in", "hand", "than"], CompareOp::Gt),
+                ],
+            ) && let Ok(reference) = try_parse(ts, parse_player_ref)
+            {
+                return Some(SubjectRef::PlayerWithCondition {
+                    player: p,
+                    condition: Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::PlayerStatComparison {
+                                stat: PlayerStatKind::CardsInHand,
+                                op,
+                                reference,
+                            }],
+                            ..Default::default()
+                        }),
+                    }),
+                });
+            }
+            ts.restore(wcp);
+            if ts.eat_phrase(&["with", "the", "highest", "number"]) {
+                return Some(SubjectRef::PlayerWithCondition {
+                    player: p,
+                    condition: Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::PlayerChoseNumber {
+                                highest: true,
+                                lowest: false,
+                                negated: false,
+                                exact_that_number: false,
+                            }],
+                            ..Default::default()
+                        }),
+                    }),
+                });
+            }
+            if ts.eat_phrase(&["with", "the", "lowest", "number"]) {
+                return Some(SubjectRef::PlayerWithCondition {
+                    player: p,
+                    condition: Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::PlayerChoseNumber {
+                                highest: false,
+                                lowest: true,
+                                negated: false,
+                                exact_that_number: false,
+                            }],
+                            ..Default::default()
+                        }),
+                    }),
+                });
+            }
+        }
+        ts.restore(wcp);
+    }
+    // `<player> you noted for cards named <Name>` (`Cogwork Tracker`)
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "noted", "for", "cards", "named"])
+            && let Some(name) = parse_one_proper_card_name(ts)
+        {
+            return Some(SubjectRef::PlayerWithCondition {
+                player: p,
+                condition: Box::new(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                    filter: Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::PlayerNotedForCardsNamed(name)],
+                        ..Default::default()
+                    }),
+                }),
+            });
+        }
+        ts.restore(ncp);
+    }
+    // `<player> [at random] that (~|it) didn't attack during (your|their) last combat` (`Territorial Hellkite`)
+    {
+        let rcp = ts.checkpoint();
+        let at_random = ts.eat_phrase(&["at", "random"]);
+        if ts.eat_word("that")
+            && (ts.eat_tilde() || ts.eat_word("it"))
+            && ts.eat_phrase(&["didn't", "attack", "during"])
+            && ts.eat_any_phrase(&[&["your", "last", "combat"], &["their", "last", "combat"]])
+        {
+            let flags = if at_random {
+                FilterFlags::AT_RANDOM
+            } else {
+                FilterFlags::EMPTY
+            };
+            return Some(SubjectRef::PlayerWithCondition {
+                player: p,
+                condition: Box::new(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                    filter: Box::new(ObjectFilter {
+                        flags,
+                        predicates: vec![FilterPredicate::NotAttackedBySelfLastCombat],
+                        ..Default::default()
+                    }),
+                }),
+            });
+        }
+        ts.restore(rcp);
+    }
+    // `<player> that opponent is attacking` (`Tahngarth`)
+    if ts.eat_phrase(&["that", "opponent", "is", "attacking"]) {
+        return Some(SubjectRef::PlayerWithCondition {
+            player: p,
+            condition: Box::new(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::AttackingSameTargetAsOpponent],
+                    ..Default::default()
+                }),
+            }),
+        });
+    }
+    // `<player> chosen at random [from among your opponents]` (`Explosion of Riches`)
+    if ts.eat_phrase(&["chosen", "at", "random"]) {
+        let opponents_only = ts.eat_any_phrase(&[
+            &["from", "among", "your", "opponents"],
+            &["from", "among", "opponents"],
+        ]);
+        if !opponents_only {
+            let _ = ts.eat_phrase(&["from", "among", "all", "players"]);
+        }
+        let narrowed_player = if opponents_only {
+            match p {
+                PlayerRef::AnyPlayer => PlayerRef::AnyOpponent,
+                PlayerRef::TargetPlayer => PlayerRef::TargetOpponent,
+                other => other,
+            }
+        } else {
+            p
+        };
+        return Some(SubjectRef::PlayerWithCondition {
+            player: narrowed_player,
+            condition: Box::new(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                filter: Box::new(ObjectFilter {
+                    flags: FilterFlags::AT_RANDOM,
+                    ..Default::default()
+                }),
+            }),
+        });
     }
     if ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"]) {
         return Some(SubjectRef::PlayersDealtCombatDamageBy {
@@ -1372,6 +1867,31 @@ fn parse_target_player_tail(
     count: TargetCount,
     another: bool,
 ) -> SubjectRef {
+    if count == TargetCount::Exact(1) && ts.eat_phrase(&["whose", "turn", "it", "is"]) {
+        return SubjectRef::Player(if opponent_only {
+            PlayerRef::Targeted {
+                scope: PlayerTargetScope::Opponent,
+                count: PlayerTargetCount::One,
+                filter: PlayerTargetFilter::WhoseTurnItIs,
+            }
+        } else {
+            PlayerRef::Targeted {
+                scope: PlayerTargetScope::AnyPlayer,
+                count: PlayerTargetCount::One,
+                filter: PlayerTargetFilter::WhoseTurnItIs,
+            }
+        });
+    }
+    if count == TargetCount::AnyNumber
+        && !opponent_only
+        && ts.eat_phrase(&["other", "than", "that", "player"])
+    {
+        return SubjectRef::Player(PlayerRef::Targeted {
+            scope: PlayerTargetScope::AnyPlayer,
+            count: PlayerTargetCount::AnyNumber,
+            filter: PlayerTargetFilter::OtherThanThatPlayer,
+        });
+    }
     let target_player = || SubjectRef::TargetPlayer {
         opponent_only,
         count,
@@ -1454,7 +1974,102 @@ fn parse_target_player_tail(
 
 /// Strictly-typed [`SubjectRef`] parser (handles `~`, `any target`, `target ...`, `up to N target ...`,
 /// `another target ...`, `all ...`, `each ...`, anaphoric references, and players).
+fn try_parse_top_cards_of_zone(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let tcp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "top"]) {
+        let cnt = ts.next_number(false).unwrap_or(1);
+        if (ts.eat_word("card") || ts.eat_word("cards"))
+            && ts.eat_word("of")
+            && let Ok(zref) = try_parse(ts, parse_zone_ref)
+        {
+            return Some(SubjectRef::Counted {
+                filter: Box::new(ObjectFilter {
+                    any_card: true,
+                    zones: vec![zref],
+                    ..Default::default()
+                }),
+                count: CountSpec {
+                    count: ValueExpr::Const(cnt),
+                    up_to: false,
+                    any_number: false,
+                },
+            });
+        }
+    }
+    ts.restore(tcp);
+    None
+}
+
 pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    if let Some(top_subj) = try_parse_top_cards_of_zone(ts) {
+        return Ok(top_subj);
+    }
+    // `the controller of the last <source filter> that dealt [combat] damage to <player> this turn` (e.g. Suffocation).
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "controller", "of", "the", "last"])
+            && let Ok(mut src_flt) = try_parse(ts, parse_object_filter)
+        {
+            let mut extracted: Option<(PlayerRef, bool)> = None;
+            if let Some(pos) = src_flt.predicates.iter().position(|p| {
+                matches!(
+                    p,
+                    FilterPredicate::DealtDamageToPlayer { .. }
+                        | FilterPredicate::DealtDamageToSubjectThisTurn(_)
+                )
+            }) {
+                match src_flt.predicates.remove(pos) {
+                    FilterPredicate::DealtDamageToPlayer {
+                        player,
+                        combat_only,
+                    } => {
+                        extracted = Some((player, combat_only));
+                    }
+                    FilterPredicate::DealtDamageToSubjectThisTurn(subj) => {
+                        if let SubjectRef::Player(p) = *subj {
+                            extracted = Some((p, false));
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                let dcp = ts.checkpoint();
+                if ts.eat_phrase(&["that", "dealt"]) {
+                    let combat_only = ts.eat_word("combat");
+                    if ts.eat_phrase(&["damage", "to"])
+                        && let Ok(p) = try_parse(ts, parse_player_ref)
+                        && ts.eat_phrase(&["this", "turn"])
+                    {
+                        extracted = Some((p, combat_only));
+                    } else {
+                        ts.restore(dcp);
+                    }
+                }
+            }
+            if let Some((recipient, combat_only)) = extracted {
+                return Ok(SubjectRef::LastDamageSourceController {
+                    source: Box::new(src_flt),
+                    recipient,
+                    combat_only,
+                });
+            }
+        }
+        ts.restore(cp);
+    }
+    // Definite plural `the cards from <zone>` (e.g. Head Games, Jester's Mask) denotes all cards in that zone.
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "cards", "from"])
+            && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        {
+            return Ok(SubjectRef::All(Box::new(ObjectFilter {
+                zones: vec![zone],
+                any_card: true,
+                ..ObjectFilter::default()
+            })));
+        }
+        ts.restore(cp);
+    }
     if ts.eat_tilde() {
         let cp = ts.checkpoint();
         if ts.eat_word("and") {
@@ -1490,6 +2105,33 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     SubjectRef::SelfObject,
                     SubjectRef::Group(Box::new(other_flt)),
                 ]));
+            }
+        }
+        ts.restore(cp);
+        if ts.eat_word("and") {
+            let up_to = ts.eat_phrase(&["up", "to"]);
+            if let Some(n) = ts.next_number(false)
+                && n >= 1
+            {
+                let other = ts.eat_word("other");
+                if let Ok(mut extra) = try_parse(ts, parse_object_filter)
+                    && is_safe_compound_follow(ts)
+                {
+                    if other {
+                        extra.flags = extra.flags.union(FilterFlags::EXCLUDE_SELF);
+                    }
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::SelfObject,
+                        SubjectRef::Counted {
+                            filter: Box::new(extra),
+                            count: CountSpec {
+                                count: ValueExpr::Const(n),
+                                up_to,
+                                any_number: false,
+                            },
+                        },
+                    ]));
+                }
             }
         }
         ts.restore(cp);
@@ -1564,19 +2206,25 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: true,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "targets"],
-        &["up", "to", "two", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: false,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "other", "targets"],
-        &["up", "to", "two", "other", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "other", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: true,
@@ -1799,6 +2447,59 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             }
             ts.restore(dmg_cp);
         }
+        {
+            let nm_cp = ts.checkpoint();
+            if ts.eat_phrase(&["whose", "name", "begins", "with"])
+                && parse_same_letter_as_exiled_card(ts)
+            {
+                return Ok(SubjectRef::Compound(vec![
+                    SubjectRef::TargetObject {
+                        filter: Box::new(ObjectFilter {
+                            any_types: any_target_obj_types(),
+                            predicates: vec![FilterPredicate::NameBeginsWithSameLetterAsExiled],
+                            ..Default::default()
+                        }),
+                        count: TargetCount::Exact(1),
+                        another: false,
+                    },
+                    SubjectRef::PlayerWithCondition {
+                        player: PlayerRef::TargetPlayer,
+                        condition: Box::new(ConditionExpr::SubjectMatches {
+                            subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                            filter: Box::new(ObjectFilter {
+                                predicates: vec![FilterPredicate::NameBeginsWithSameLetterAsExiled],
+                                ..Default::default()
+                            }),
+                        }),
+                    },
+                ]));
+            }
+            ts.restore(nm_cp);
+        }
+        // `any target without a hat` (`Goblin Girder Gang`)
+        if ts.eat_phrase(&["without", "a", "hat"]) {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::TargetObject {
+                    filter: Box::new(ObjectFilter {
+                        any_types: any_target_obj_types(),
+                        predicates: vec![FilterPredicate::HasHat { negated: true }],
+                        ..Default::default()
+                    }),
+                    count: TargetCount::Exact(1),
+                    another: false,
+                },
+                SubjectRef::PlayerWithCondition {
+                    player: PlayerRef::TargetPlayer,
+                    condition: Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::HasHat { negated: true }],
+                            ..Default::default()
+                        }),
+                    }),
+                },
+            ]));
+        }
         return Ok(SubjectRef::AnyTarget);
     }
     if ts.eat_phrase(&["both", "creatures"]) {
@@ -1840,6 +2541,54 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     if ts.eat_phrase(&["enchanted", "permanent"]) {
         return Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedPermanent));
     }
+    if ts.eat_phrase(&["enchanted", "library"]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedLibrary));
+    }
+    if ts.eat_phrase(&["the", "second", "permanent"]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::SecondPermanent));
+    }
+    if ts.eat_phrase(&["the", "moved", "counter"]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::MovedCounter));
+    }
+    if ts.eat_phrase(&["each", "creature", "in", "that", "band"]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::EachCreatureInThatBand));
+    }
+    if ts.eat_phrase(&["the", "player", "with", "the", "lowest", "result"]) {
+        return Ok(SubjectRef::Player(PlayerRef::PlayerWithLowestDieResult));
+    }
+    // Named challenge-deck boss permanent (`Xenagos Ascended` in Defeat a God).
+    if ts.eat_phrase(&["xenagos", "ascended"]) {
+        return Ok(SubjectRef::Group(Box::new(ObjectFilter {
+            predicates: vec![FilterPredicate::Named("Xenagos Ascended".to_owned())],
+            ..Default::default()
+        })));
+    }
+    if ts.eat_phrase(&["this", "boss"]) {
+        return Ok(SubjectRef::SelfObject);
+    }
+    if ts.eat_phrase(&["both", "of", "them"]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::Them));
+    }
+    if ts.eat_any_phrase(&[
+        &["the", "first", "creature", "they", "chose"],
+        &["the", "first", "creature", "you", "chose"],
+        &["the", "first", "creature", "chosen"],
+    ]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::FirstCreature));
+    }
+    if ts.eat_any_phrase(&[
+        &["the", "second", "creature", "they", "chose"],
+        &["the", "second", "creature", "you", "chose"],
+        &["the", "second", "creature", "chosen"],
+    ]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::SecondCreature));
+    }
+    if ts.eat_any_phrase(&[
+        &["the", "token", "they", "created"],
+        &["the", "token", "you", "created"],
+    ]) {
+        return Ok(SubjectRef::Anaphora(AnaphoraRef::ThatToken));
+    }
 
     // Targeted objects & targeted players (`up to two target ...`, `another target ...`, `any number of target ...`, `target ...`)
     {
@@ -1854,8 +2603,10 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     .map(TargetCount::UpTo)
             }
         } else if ts.eat_phrase(&["one", "or", "two"]) {
-            Some(TargetCount::UpTo(2))
-        } else if ts.eat_any_phrase(&[&["one", "or", "more"], &["any", "number", "of"]]) {
+            Some(TargetCount::Range(1, 2))
+        } else if ts.eat_phrase(&["one", "or", "more"]) {
+            Some(TargetCount::OneOrMore)
+        } else if ts.eat_phrase(&["any", "number", "of"]) {
             Some(TargetCount::AnyNumber)
         } else if ts
             .peek_word()
@@ -1875,6 +2626,10 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             Some(TargetCount::Exact(1))
         } else if ts.eat_word("x") {
             Some(TargetCount::VariableX)
+        } else if ts.eat_word("y") {
+            Some(TargetCount::NamedVariable('Y'))
+        } else if ts.eat_word("z") {
+            Some(TargetCount::NamedVariable('Z'))
         } else if let Some(n) = ts.next_number(false) {
             u16::try_from(n).ok().map(TargetCount::Exact)
         } else {
@@ -2104,11 +2859,32 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(cp);
     }
 
-    // `your commander`, `their hand`, `your hand`, `that player's hand`
+    // `your commander`, `one of your commanders`, `their hand`, `your hand`, `that player's hand`
+    if ts.eat_phrase(&["one", "of", "your", "commanders"]) {
+        return Ok(SubjectRef::Counted {
+            filter: Box::new(ObjectFilter {
+                flags: FilterFlags::IS_COMMANDER,
+                owner: Some(ControllerRelation::OwnerYou),
+                ..Default::default()
+            }),
+            count: crate::v2::ir::CountSpec {
+                count: ValueExpr::Const(1),
+                up_to: false,
+                any_number: false,
+            },
+        });
+    }
     if ts.eat_phrase(&["your", "commander"]) {
         return Ok(SubjectRef::Group(Box::new(ObjectFilter {
             flags: FilterFlags::IS_COMMANDER,
             owner: Some(ControllerRelation::OwnerYou),
+            ..Default::default()
+        })));
+    }
+    if ts.eat_phrase(&["your", "ring-bearer"]) {
+        return Ok(SubjectRef::Group(Box::new(ObjectFilter {
+            subtypes: vec!["Ring-bearer".to_owned()],
+            controller: Some(ControllerRelation::You),
             ..Default::default()
         })));
     }
@@ -2196,9 +2972,11 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             let icp = ts.checkpoint();
             let had_comma = ts.eat_comma();
             let had_and = ts.eat_word("and");
+            let had_all = ts.eat_word("all");
             if (had_comma || had_and)
-                && ts.eat_word("all")
+                && (had_all || had_and)
                 && let Ok(next_flt) = try_parse(ts, parse_object_filter)
+                && !next_flt.is_empty()
             {
                 items.push(SubjectRef::All(Box::new(next_flt)));
                 if had_and {
@@ -2231,6 +3009,37 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             }
         }
         ts.restore(acp);
+    }
+
+    // Strictly-typed `a random [other] (opponent|player)` (e.g. `Alexander, Ship's Fool`).
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "random"]) {
+            let random_player = if ts.eat_phrase(&["other", "opponent"]) {
+                Some(PlayerRef::EachOtherOpponent)
+            } else if ts.eat_phrase(&["other", "player"]) {
+                Some(PlayerRef::EachOtherPlayer)
+            } else if ts.eat_word("opponent") {
+                Some(PlayerRef::AnyOpponent)
+            } else if ts.eat_word("player") {
+                Some(PlayerRef::AnyPlayer)
+            } else {
+                None
+            };
+            if let Some(player) = random_player {
+                return Ok(SubjectRef::PlayerWithCondition {
+                    player,
+                    condition: Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Player(PlayerRef::ThatPlayer)),
+                        filter: Box::new(ObjectFilter {
+                            flags: FilterFlags::AT_RANDOM,
+                            ..Default::default()
+                        }),
+                    }),
+                });
+            }
+        }
+        ts.restore(rcp);
     }
 
     // `each opponent dealt combat damage this game by <flt>` & `<player> who controls ...`
@@ -2274,6 +3083,46 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 }
                 ts.restore(ycp);
                 if p == PlayerRef::You
+                    && ts.eat_phrase(&["and", "each", "opponent", "who"])
+                    && let Ok(cond) = try_parse(ts, parse_extended_player_who_condition)
+                {
+                    let cond = eat_player_with_condition_tails(ts, cond);
+                    let next_is_singular_clause_verb = ts.peek_word().is_some_and(|w| {
+                        matches!(
+                            w.to_ascii_lowercase().as_str(),
+                            "draws"
+                                | "loses"
+                                | "gains"
+                                | "discards"
+                                | "sacrifices"
+                                | "exiles"
+                                | "creates"
+                                | "puts"
+                                | "reveals"
+                                | "shuffles"
+                                | "searches"
+                                | "chooses"
+                                | "returns"
+                                | "mills"
+                                | "pays"
+                                | "takes"
+                                | "gets"
+                                | "has"
+                                | "is"
+                        )
+                    });
+                    if !next_is_singular_clause_verb {
+                        return Ok(SubjectRef::Compound(vec![
+                            SubjectRef::Player(PlayerRef::You),
+                            SubjectRef::PlayerWithCondition {
+                                player: PlayerRef::EachOpponent,
+                                condition: Box::new(cond),
+                            },
+                        ]));
+                    }
+                }
+                ts.restore(ycp);
+                if p == PlayerRef::You
                     && ts.eat_word("and")
                     && let Ok(p2) = try_parse(ts, parse_player_ref)
                     && p2 != PlayerRef::You
@@ -2301,6 +3150,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                                     | "search"
                                     | "choose"
                                     | "return"
+                                    | "bid"
                             )
                         })
                     {
@@ -2368,8 +3218,15 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 &["of", "those", "cards"],
                 &["of", "those", "creatures"],
                 &["of", "those", "permanents"],
+                &["of", "those", "lands"],
+                &["of", "those", "artifacts"],
+                &["of", "those", "enchantments"],
+                &["of", "those", "planeswalkers"],
                 &["of", "those", "copies"],
                 &["of", "those", "tokens"],
+                &["of", "the", "other", "creatures"],
+                &["of", "the", "other", "permanents"],
+                &["of", "the", "other", "cards"],
                 &["of", "the", "copies"],
                 &["of", "the", "tokens"],
                 &["of", "the", "chosen", "cards"],
@@ -2377,6 +3234,22 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 &["of", "the", "chosen", "permanents"],
                 &["of", "those"],
             ]) {
+                if let Some(chooser) = super::try_eat_of_player_choice(ts) {
+                    return Ok(SubjectRef::Counted {
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![
+                                FilterPredicate::AmongPriorCards,
+                                FilterPredicate::OfPlayerChoice(chooser),
+                            ],
+                            ..Default::default()
+                        }),
+                        count: CountSpec {
+                            count: ValueExpr::Const(n),
+                            up_to: false,
+                            any_number: false,
+                        },
+                    });
+                }
                 return Ok(SubjectRef::OneOfThem(ValueExpr::Const(n)));
             }
             if !is_either
@@ -2464,6 +3337,20 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
 
     if ts.eat_phrase(&["the", "last", "chosen", "card"]) {
         return Ok(SubjectRef::LastChosenCard);
+    }
+    if ts.eat_phrase(&["the", "cards", "you", "dropped"]) {
+        return Ok(SubjectRef::DroppedCards);
+    }
+    if ts.eat_phrase(&[
+        "the",
+        "closest",
+        "permanent",
+        "the",
+        "finger",
+        "points",
+        "to",
+    ]) {
+        return Ok(SubjectRef::ClosestPermanentPointedTo);
     }
     {
         let cr_cp = ts.checkpoint();
@@ -2605,6 +3492,33 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 return Ok(SubjectRef::Compound(vec![SubjectRef::Anaphora(an), other]));
             }
             ts.restore(acp);
+            if ts.eat_word("and") {
+                let up_to = ts.eat_phrase(&["up", "to"]);
+                if let Some(n) = ts.next_number(false)
+                    && n >= 1
+                {
+                    let other = ts.eat_word("other");
+                    if let Ok(mut extra) = try_parse(ts, parse_object_filter)
+                        && is_safe_compound_follow(ts)
+                    {
+                        if other {
+                            extra.flags = extra.flags.union(FilterFlags::EXCLUDE_SELF);
+                        }
+                        return Ok(SubjectRef::Compound(vec![
+                            SubjectRef::Anaphora(an),
+                            SubjectRef::Counted {
+                                filter: Box::new(extra),
+                                count: CountSpec {
+                                    count: ValueExpr::Const(n),
+                                    up_to,
+                                    any_number: false,
+                                },
+                            },
+                        ]));
+                    }
+                }
+            }
+            ts.restore(acp);
             if ts.eat_word("and")
                 && let Ok(other_flt) = try_parse(ts, parse_object_filter)
                 && is_safe_compound_follow(ts)
@@ -2670,19 +3584,28 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     {
         let mcp = ts.checkpoint();
         let mut items = vec![SubjectRef::Group(Box::new(flt.clone()))];
-        let mut saw_conj = false;
+        // 0 = "and", 1 = "or", 2 = "and/or"
+        let mut conj_kind: Option<u8> = None;
         loop {
             let icp = ts.checkpoint();
             let had_comma = ts.eat_comma();
-            let had_conj = ts.eat_word("and/or") || ts.eat_word("and") || ts.eat_word("or");
-            if (had_comma || had_conj)
+            let cur_conj = if ts.eat_word("and/or") {
+                Some(2u8)
+            } else if ts.eat_word("and") {
+                Some(0u8)
+            } else if ts.eat_word("or") {
+                Some(1u8)
+            } else {
+                None
+            };
+            if (had_comma || cur_conj.is_some())
                 && ts
                     .peek_word()
                     .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"))
                 && let Ok(next_flt) = try_parse(ts, parse_object_filter)
             {
-                if had_conj {
-                    saw_conj = true;
+                if let Some(ck) = cur_conj {
+                    conj_kind = Some(ck);
                     items.push(SubjectRef::Group(Box::new(next_flt)));
                     break;
                 }
@@ -2701,7 +3624,9 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             ts.restore(icp);
             break;
         }
-        if saw_conj && items.len() >= 2 {
+        if let Some(ck) = conj_kind
+            && items.len() >= 2
+        {
             // Optional shared post-modifier tail on the list (`from among ...`, `of their choice`, etc.)
             let mut shared = ObjectFilter::default();
             let _ = super::post_modifiers::parse_filter_post_modifiers(ts, &mut shared);
@@ -2721,6 +3646,48 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                             .extend(shared.predicates.iter().cloned());
                     }
                 }
+            } else if let Some(SubjectRef::Group(last_flt)) = items.last() {
+                // When the final item's `parse_object_filter` already consumed a trailing
+                // shared controller/owner/zone modifier (e.g., `an artifact, a creature, and a
+                // land from among the permanents controlled by the player to their left`),
+                // distribute that modifier to preceding bare items that lack one of their own.
+                let last_ctrl_preds: Vec<_> = last_flt
+                    .predicates
+                    .iter()
+                    .filter(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                    .cloned()
+                    .collect();
+                let last_ctrl = last_flt.controller;
+                let last_owner = last_flt.owner;
+                let last_zones = last_flt.zones.clone();
+                let has_trailing_scope = last_ctrl.is_some()
+                    || last_owner.is_some()
+                    || !last_zones.is_empty()
+                    || !last_ctrl_preds.is_empty();
+                let earlier_bare = items[..items.len() - 1].iter().all(|item| {
+                    matches!(
+                        item,
+                        SubjectRef::Group(f)
+                            if f.controller.is_none()
+                                && f.owner.is_none()
+                                && f.zones.is_empty()
+                                && !f
+                                    .predicates
+                                    .iter()
+                                    .any(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                    )
+                });
+                if has_trailing_scope && earlier_bare {
+                    let prefix_len = items.len() - 1;
+                    for item in &mut items[..prefix_len] {
+                        if let SubjectRef::Group(item_flt) = item {
+                            item_flt.controller = last_ctrl;
+                            item_flt.owner = last_owner;
+                            item_flt.zones.extend(last_zones.iter().copied());
+                            item_flt.predicates.extend(last_ctrl_preds.iter().cloned());
+                        }
+                    }
+                }
             }
             if items.len() >= 3
                 || !shared.is_empty()
@@ -2729,7 +3696,17 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     .peek_word()
                     .is_some_and(|w| w.eq_ignore_ascii_case("and"))
             {
-                return Ok(SubjectRef::Compound(items));
+                return Ok(match ck {
+                    0 => SubjectRef::Compound(items),
+                    1 => SubjectRef::CompoundChoice {
+                        items,
+                        and_or: false,
+                    },
+                    _ => SubjectRef::CompoundChoice {
+                        items,
+                        and_or: true,
+                    },
+                });
             }
         }
         ts.restore(mcp);
@@ -2788,6 +3765,29 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             ]));
         }
         ts.restore(wcp);
+    }
+    // `<flt> or the top card of <zone>` (`Eladamri`) and `<flt> or <anaphora>` (`Cloak and Dagger`)
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_phrase(&["or", "the", "top", "card", "of"])
+            && let Ok(zref) = try_parse(ts, parse_zone_ref)
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::TopCardOf(zref),
+            ]));
+        }
+        ts.restore(ocp);
+        if ts.eat_word("or")
+            && let Some(anaph) = parse_anaphora(ts)
+            && is_safe_compound_follow(ts)
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::Anaphora(anaph),
+            ]));
+        }
+        ts.restore(ocp);
     }
     Ok(SubjectRef::Group(Box::new(flt)))
 }
@@ -2898,29 +3898,8 @@ fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRe
         });
     }
     // `the top [<N>] card(s) of <zone>`
-    {
-        let tcp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "top"]) {
-            let cnt = ts.next_number(false).unwrap_or(1);
-            if (ts.eat_word("card") || ts.eat_word("cards"))
-                && ts.eat_word("of")
-                && let Ok(zref) = try_parse(ts, parse_zone_ref)
-            {
-                return Ok(SubjectRef::Counted {
-                    filter: Box::new(ObjectFilter {
-                        any_card: true,
-                        zones: vec![zref],
-                        ..Default::default()
-                    }),
-                    count: CountSpec {
-                        count: ValueExpr::Const(cnt),
-                        up_to: false,
-                        any_number: false,
-                    },
-                });
-            }
-        }
-        ts.restore(tcp);
+    if let Some(top_subj) = try_parse_top_cards_of_zone(ts) {
+        return Ok(top_subj);
     }
     // `any number of <flt>`
     {
@@ -3055,6 +4034,7 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
                 &["the", "rest", "of", "the", "revealed", "cards"],
                 &["the", "rest", "of", "the", "milled", "cards"],
                 &["the", "rest", "of", "those", "exiled", "cards"],
+                &["the", "other", "cards", "they", "revealed", "this", "way"],
                 &["the", "rest", "of", "those", "revealed", "cards"],
                 &["the", "rest", "of", "the", "cards"],
                 &["the", "rest", "of", "those", "cards"],
@@ -3226,6 +4206,18 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (
             &[
+                &["that", "attacking", "creature"],
+                &["that", "blocking", "creature"],
+                &["that", "blocked", "creature"],
+                &["that", "artifact", "creature"],
+                &["that", "enchantment", "creature"],
+                &["the", "other", "attacking", "creature"],
+                &["the", "other", "blocking", "creature"],
+            ],
+            AnaphoraRef::ThatCreature,
+        ),
+        (
+            &[
                 &["one", "pile"],
                 &["that", "pile"],
                 &["the", "chosen", "pile"],
@@ -3235,14 +4227,6 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         (
             &[&["the", "other", "pile"], &["the", "other"]],
             AnaphoraRef::OtherPile,
-        ),
-        (
-            &[
-                &["that", "attacking", "creature"],
-                &["that", "blocking", "creature"],
-                &["that", "blocked", "creature"],
-            ],
-            AnaphoraRef::ThatCreature,
         ),
         (
             &[
@@ -3351,11 +4335,26 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
             ],
             AnaphoraRef::ThatPermanent,
         ),
-        (&[&["that", "creature"]], AnaphoraRef::ThatCreature),
+        (&[&["the", "first", "creature"]], AnaphoraRef::FirstCreature),
+        (
+            &[&["the", "second", "creature"]],
+            AnaphoraRef::SecondCreature,
+        ),
+        (
+            &[
+                &["the", "targeted", "creature"],
+                &["the", "creature", "dealt", "damage"],
+                &["that", "artifact", "creature"],
+                &["that", "creature"],
+                &["that", "host"],
+            ],
+            AnaphoraRef::ThatCreature,
+        ),
         (
             &[
                 &["that", "card", "or", "creature"],
                 &["that", "creature", "or", "card"],
+                &["that", "nonland", "card"],
                 &["that", "card"],
             ],
             AnaphoraRef::ThatCard,
@@ -3390,6 +4389,80 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ts.eat_phrase(&["the", "card"]);
         return Some(AnaphoraRef::ThatCard);
     }
+    if ts.peek_phrase(&["the", "creature"])
+        && match ts.peek_n(2).map(|t| &t.kind) {
+            None
+            | Some(
+                TokenKind::Period | TokenKind::Comma | TokenKind::Semicolon | TokenKind::Colon,
+            ) => true,
+            Some(TokenKind::Word(w)) => matches!(
+                w.to_ascii_lowercase().as_str(),
+                "dies"
+                    | "attacks"
+                    | "blocks"
+                    | "deals"
+                    | "can't"
+                    | "cannot"
+                    | "can"
+                    | "becomes"
+                    | "gets"
+                    | "gains"
+                    | "loses"
+                    | "has"
+                    | "doesn't"
+                    | "didn't"
+                    | "is"
+                    | "isn't"
+                    | "was"
+                    | "wasn't"
+                    | "phases"
+                    | "would"
+                    | "must"
+                    | "may"
+                    | "fights"
+                    | "enters"
+                    | "leaves"
+                    | "untaps"
+                    | "taps"
+                    | "remains"
+                    | "returns"
+                    | "regenerates"
+                    | "and"
+                    | "or"
+                    | "to"
+                    | "onto"
+                    | "into"
+                    | "under"
+                    | "until"
+                    | "instead"
+                    | "unless"
+                    | "if"
+            ),
+            _ => false,
+        }
+    {
+        ts.eat_phrase(&["the", "creature"]);
+        return Some(AnaphoraRef::ThatCreature);
+    }
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_word("that")
+            && ts.peek_word().is_some_and(|w| {
+                w.len() > 4
+                    && w[..4].eq_ignore_ascii_case("non-")
+                    && w[4..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_uppercase())
+            })
+        {
+            ts.next_word();
+            if ts.eat_word("creature") {
+                return Some(AnaphoraRef::ThatCreature);
+            }
+        }
+        ts.restore(ncp);
+    }
     const ANAPHORA_TAIL_2: &[(&[&[&str]], AnaphoraRef)] = &[
         (
             &[&["that", "spell"], &["that", "ability"]],
@@ -3397,6 +4470,7 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (&[&["that", "token"]], AnaphoraRef::ThatToken),
         (&[&["that", "land"]], AnaphoraRef::ThatLand),
+        (&[&["that", "plane"]], AnaphoraRef::ThatObject),
         (&[&["those", "creatures"]], AnaphoraRef::ThoseCreatures),
         (
             &[
@@ -3417,4 +4491,13 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         (&[&["them"]], AnaphoraRef::Them),
     ];
     eat_phrase_groups(ts, ANAPHORA_TAIL_2)
+}
+
+fn parse_same_letter_as_exiled_card(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "same", "letter", "as", "the", "exiled", "card"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
 }

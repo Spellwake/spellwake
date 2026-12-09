@@ -1,5 +1,6 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors, solid hairline borders, and non-glass fills with shared obsidian-glass tokens and dividerTokens.cutX/cutY.
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -42,7 +43,7 @@ export const page = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: "48px 5% 40px 70px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 40px`,
   selectors: { [phone]: { padding: "18px 16px 150px" } },
 });
 export const head = style({
@@ -170,7 +171,7 @@ export const host = style({ color: champagne });
 export const divider = style({
   alignSelf: "stretch",
   margin: "14px 0",
-  background: rule,
+  background: dividerTokens.cutY,
   "@container": { [NARROW]: { display: "none" } },
 });
 export const controls = style({

@@ -9,21 +9,48 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAtom } from "jotai";
-import { AudioLines, Droplet, Music, Volume2, X } from "lucide-react";
+import {
+  Activity,
+  AudioLines,
+  Camera,
+  Droplet,
+  Eye,
+  Monitor,
+  Music,
+  Sun,
+  Users,
+  Volume2,
+  X,
+  Zap,
+} from "@spellwake/ui/icons";
+import {
+  CAMERA_ANGLE_OPTIONS,
+  GRAPHICS_QUALITY_OPTIONS,
+  parseCameraAngleMode,
+  parseGraphicsQuality,
+  type RoomCatalogEntry,
+} from "@spellwake/game-scene";
 import {
   ChatComposer,
   ChatMessage,
   ConfirmationDialog,
   Dialog,
+  RadioGroup,
   RangeSlider,
+  SelectMenu,
   SettingSwitch,
+  toast,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchChatEntry } from "../../match/match-sources";
 import {
   CHAT_LIMIT,
+  devSceneOptionsAtom,
+  isDeveloperToolsEnabled,
   matchPreferences,
   readPreferences,
   settleDraft,
+  type DevSceneOptions,
   type MatchPreferences,
 } from "../../match/table-panels";
 import * as s from "./match.css";
@@ -62,10 +89,8 @@ export function TableChat({
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState(false);
   const newest = messages.at(-1);
 
-  // New messages follow only a reader who is already at the newest one.
   useLayoutEffect(() => {
     const node = log.current;
     if (!open || !node) return;
@@ -82,11 +107,9 @@ export function TableChat({
   const submit = async (text: string) => {
     if (!send || sending) return;
     setSending(true);
-    setRefused(false);
     const accepted = await send(text).catch(() => false);
     setSending(false);
-    setRefused(!accepted);
-    // Only the exact text that was sent is cleared.
+    if (!accepted) toast.error("Couldn’t send message.");
     setDraft((current) => settleDraft(current, text, accepted));
   };
 
@@ -97,8 +120,7 @@ export function TableChat({
           className={s.chatPanel}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
-          initial={reduced ? false : { opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={false}
           exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
           transition={{
             duration: reduced ? 0 : 0.24,
@@ -147,11 +169,6 @@ export function TableChat({
               ))
             )}
           </div>
-          {refused && (
-            <p className={s.chatRefused} role="status">
-              Couldn’t send message.
-            </p>
-          )}
           {watching || !send ? (
             <ChatComposer mode="watching" />
           ) : (
@@ -162,10 +179,7 @@ export function TableChat({
               pending={sending}
               value={draft}
               placeholder="Message the table…"
-              onChange={(text) => {
-                setDraft(text);
-                if (refused) setRefused(false);
-              }}
+              onChange={setDraft}
               onSend={(text) => void submit(text)}
             />
           )}
@@ -181,25 +195,44 @@ const CHANNELS = [
   { key: "effects", name: "Sound effects", Icon: AudioLines },
 ] as const;
 
+const SEAT_PREVIEW_OPTIONS = [
+  { value: "auto", label: "Auto" },
+  { value: "2", label: "2P" },
+  { value: "4", label: "4P" },
+  { value: "6", label: "6P" },
+] as const;
+
 /**
- * Match settings, as approved (CM-06, CM-07, CM-10A): three volumes and
- * Auto-tap mana, each kept as it is changed, with Concede beneath them for a
- * player still in the game.
+ * Match settings: audio, gameplay, 3D graphics quality & camera angle, plus
+ * non-production developer options (Free-Look camera, perf HUD, lighting diagnostic).
  */
 export function MatchSettings({
   open,
   onClose,
   onConcede,
+  rooms = [],
 }: {
   open: boolean;
   onClose: () => void;
   /** Absent for a player who is watching. */
   onConcede?: (() => void) | undefined;
+  /** Available 3D room scenes from the configured room catalog. */
+  rooms?: readonly RoomCatalogEntry[];
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
+  const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
   const preferences = readPreferences(stored);
   const change = (next: Partial<MatchPreferences>) =>
     store({ ...preferences, ...next });
+  const changeDev = (next: Partial<DevSceneOptions>) =>
+    setDevOptions((current) => ({ ...current, ...next }));
+
+  const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const roomSelectOptions = [
+    { value: "auto", label: "Default Room" },
+    ...rooms.map((room) => ({ value: room.id, label: room.name })),
+  ];
+
   return (
     <Dialog open={open} title="Settings" size="compact" onClose={onClose}>
       <div className={s.settings}>
@@ -233,6 +266,131 @@ export function MatchSettings({
             onCheckedChange={(autoTap) => change({ autoTap })}
           />
         </div>
+        <div className={s.setting}>
+          <span className={s.settingName}>
+            <Zap aria-hidden="true" />
+            Fast animations (Spike Mode)
+          </span>
+          <SettingSwitch
+            label="Fast animations"
+            checked={preferences.spikeFastMode}
+            onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
+          />
+        </div>
+
+        <p className={s.settingSectionHeading}>Graphics</p>
+        <div className={s.settingStack}>
+          <span className={s.settingName}>
+            <Monitor aria-hidden="true" />
+            Quality
+          </span>
+          <RadioGroup
+            label="Graphics quality"
+            treatment="chips"
+            value={preferences.graphicsQuality}
+            options={GRAPHICS_QUALITY_OPTIONS}
+            onValueChange={(value) =>
+              change({ graphicsQuality: parseGraphicsQuality(value) })
+            }
+          />
+        </div>
+        <div className={s.settingStack}>
+          <span className={s.settingName}>
+            <Camera aria-hidden="true" />
+            Camera angle
+          </span>
+          <RadioGroup
+            label="Camera angle"
+            treatment="chips"
+            value={preferences.cameraAngle}
+            options={CAMERA_ANGLE_OPTIONS}
+            onValueChange={(value) =>
+              change({ cameraAngle: parseCameraAngleMode(value) })
+            }
+          />
+        </div>
+        {rooms.length > 1 && (
+          <div className={s.setting}>
+            <span className={s.settingName}>Room</span>
+            <span className={s.settingControl}>
+              <SelectMenu
+                label="3D room scene"
+                value={preferences.roomId}
+                options={roomSelectOptions}
+                onValueChange={(roomId) => change({ roomId })}
+              />
+            </span>
+          </div>
+        )}
+
+        {devEnabled && (
+          <>
+            <p className={s.settingSectionHeading}>
+              <span>Developer</span>
+              <span className={s.devOnlyBadge}>DEV ONLY</span>
+            </p>
+            <div className={s.setting}>
+              <span className={s.settingName}>
+                <Eye aria-hidden="true" />
+                Free-Look camera
+              </span>
+              <SettingSwitch
+                label="Free-Look camera"
+                checked={devOptions.freeLook}
+                onCheckedChange={(freeLook) => changeDev({ freeLook })}
+              />
+            </div>
+            <div className={s.setting}>
+              <span className={s.settingName}>
+                <Activity aria-hidden="true" />
+                Performance HUD
+              </span>
+              <SettingSwitch
+                label="Performance HUD"
+                checked={devOptions.showPerfHud}
+                onCheckedChange={(showPerfHud) => changeDev({ showPerfHud })}
+              />
+            </div>
+            <div className={s.setting}>
+              <span className={s.settingName}>
+                <Sun aria-hidden="true" />
+                Cycles lightmaps
+              </span>
+              <SettingSwitch
+                label="Cycles lightmaps"
+                checked={devOptions.lightingMode === "baked"}
+                onCheckedChange={(baked) =>
+                  changeDev({ lightingMode: baked ? "baked" : "raw" })
+                }
+              />
+            </div>
+            <div className={s.settingStack}>
+              <span className={s.settingName}>
+                <Users aria-hidden="true" />
+                Room chairs
+              </span>
+              <RadioGroup
+                label="Preview room chair layout"
+                treatment="chips"
+                value={
+                  devOptions.previewSeatCount === null
+                    ? "auto"
+                    : String(devOptions.previewSeatCount)
+                }
+                options={SEAT_PREVIEW_OPTIONS}
+                onValueChange={(value) =>
+                  changeDev({
+                    previewSeatCount:
+                      value === "2" || value === "4" || value === "6"
+                        ? (Number(value) as 2 | 4 | 6)
+                        : null,
+                  })
+                }
+              />
+            </div>
+          </>
+        )}
+
         {onConcede && (
           <button type="button" className={s.concedeEntry} onClick={onConcede}>
             Concede
@@ -261,6 +419,11 @@ export function ConcedeConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement {
+  useToastFeedback(
+    open && failed
+      ? [{ id: "concede-failed", tone: "error", text: "Couldn’t concede." }]
+      : [],
+  );
   return (
     <ConfirmationDialog
       open={open}
@@ -274,12 +437,6 @@ export function ConcedeConfirmation({
       dismissOnBackdrop
       onCancel={onCancel}
       onConfirm={onConfirm}
-    >
-      {failed && (
-        <p className={s.concedeFailed} role="alert">
-          Couldn’t concede.
-        </p>
-      )}
-    </ConfirmationDialog>
+    />
   );
 }

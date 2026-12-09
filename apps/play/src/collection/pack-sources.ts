@@ -3,6 +3,11 @@
  * reads them from the account or the local preview.
  */
 
+import type {
+  SealedProductLine,
+  SealedProductModelKind,
+} from "@spellwake/sealed-products";
+
 /** One product of owned packs. */
 export type OwnedPack = {
   /** The owned pack asset an opening names. */
@@ -15,11 +20,23 @@ export type OwnedPack = {
   setCode: string | null;
   /** Optional server-synced Scryfall key art crop URL for the pack wrapper. */
   keyArtUrl?: string | null;
+  /** Canonical sealed product line (e.g. booster_box, prerelease_pack, commander_deck). */
+  productLine?: SealedProductLine;
+  /** Canonical 3D model geometry kind for this product. */
+  modelKind?: SealedProductModelKind;
+  /** Child pack count for containers (e.g. 36 for a booster box). */
+  packCount?: number | null;
   owned: number;
   /** Reserved in a trade: still owned, not available to open. */
   held: number;
   available: number;
 };
+
+import type {
+  CardBorderColor,
+  NeonInkColor,
+  PatternFoilKind,
+} from "../cosmetics/card-foils";
 
 /** A card an opening gave. Duplicates arrive as separate cards. */
 export type PackCard = {
@@ -28,6 +45,30 @@ export type PackCard = {
   /** The printed face, or null where no artwork is available. */
   faceUrl: string | null;
   finish: string;
+  /** "known" starts face-up immediately (precons, buy-a-box promos, bundle lands); "mystery" starts face-down. */
+  reveal?: "mystery" | "known";
+  promoTypes?: readonly string[] | null;
+  neonColor?: NeonInkColor;
+  patternKind?: PatternFoilKind;
+  serialNumber?: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
+};
+
+/** A sealed child product yielded by opening a container (e.g. booster packs from a box, boxes from a case). */
+export type SealedGrantItem = {
+  key: string;
+  sealedProductId: string | null;
+  inventoryAssetId: string | null;
+  skuKey: string;
+  title: string;
+  setCode: string | null;
+  setName: string;
+  keyArtUrl: string | null;
+  productLine: SealedProductLine;
+  modelKind: SealedProductModelKind;
+  packCount: number | null;
+  quantity: number;
 };
 
 /**
@@ -41,8 +82,12 @@ export type OpeningStage =
 export type Opening = {
   packId: string;
   product: string;
+  productLine?: SealedProductLine;
+  modelKind?: SealedProductModelKind;
+  packCount?: number | null;
   stage: OpeningStage;
   cards: readonly PackCard[] | null;
+  sealedGrants?: readonly SealedGrantItem[] | null;
 };
 
 export type PacksGap =

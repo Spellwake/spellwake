@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ActionButton, Dialog } from "@spellwake/ui";
+import { ConfirmationDialog } from "@spellwake/ui";
 import type { Departure } from "../../lobby/lobby-sources";
 
 /**
@@ -45,53 +45,40 @@ export function DepartureDialog({
       text: isHost ? "The lobby remains open." : "You’re still in this lobby.",
     },
   }[departure.stage];
-  const isBusy =
+
+  const isPending =
     departure.stage === "pending" ||
     (departure.stage === "unconfirmed" && departure.isChecking);
+  const isUnconfirmed = departure.stage === "unconfirmed";
+  const isCheckAction = isUnconfirmed || departure.stage === "rejected";
+
+  const cancelLabel =
+    departure.stage === "rejected"
+      ? "Back to lobby"
+      : isUnconfirmed
+        ? `${verb} lobby`
+        : "Cancel";
+  const confirmLabel =
+    departure.stage === "pending"
+      ? isHost
+        ? "Closing…"
+        : "Leaving…"
+      : isCheckAction
+        ? "Check status"
+        : `${verb} lobby`;
+
   return (
-    <Dialog
+    <ConfirmationDialog
       open
       title={copy.title}
-      size="compact"
-      busy={isBusy || departure.stage === "unconfirmed"}
-      onClose={onCancel}
-      actions={
-        departure.stage === "confirm" ? (
-          <>
-            <ActionButton onClick={onCancel}>Cancel</ActionButton>
-            <ActionButton emphasis="primary" onClick={onConfirm}>
-              {verb} lobby
-            </ActionButton>
-          </>
-        ) : departure.stage === "pending" ? (
-          <>
-            <ActionButton disabled>Cancel</ActionButton>
-            <ActionButton emphasis="primary" pending>
-              {isHost ? "Closing…" : "Leaving…"}
-            </ActionButton>
-          </>
-        ) : departure.stage === "unconfirmed" ? (
-          <>
-            <ActionButton disabled>{verb} lobby</ActionButton>
-            <ActionButton
-              emphasis="primary"
-              pending={departure.isChecking}
-              onClick={onCheck}
-            >
-              Check status
-            </ActionButton>
-          </>
-        ) : (
-          <>
-            <ActionButton onClick={onCancel}>Back to lobby</ActionButton>
-            <ActionButton emphasis="primary" onClick={onCheck}>
-              Check status
-            </ActionButton>
-          </>
-        )
-      }
-    >
-      <p>{copy.text}</p>
-    </Dialog>
+      description={copy.text}
+      tone={isCheckAction ? "gold" : "danger"}
+      pending={isPending}
+      locked={isUnconfirmed}
+      cancelLabel={cancelLabel}
+      confirmLabel={confirmLabel}
+      onCancel={onCancel}
+      onConfirm={isCheckAction ? onCheck : onConfirm}
+    />
   );
 }

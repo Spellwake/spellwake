@@ -2,6 +2,7 @@ import {
   playerTargetKey,
   type PlayerChoice,
   type PlayerDomain,
+  type PlayerPayment,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
 
@@ -261,5 +262,906 @@ export function attackCostPayment(
         amount: String(amount),
       })) as Reply<"pay-attack-cost">["payment"]["spend"],
     },
+  };
+}
+
+export type ManaColor = PlayerPayment["spend"][number]["color"];
+export type ColoredMana = Exclude<ManaColor, "colourless">;
+
+/** Parse a canonical decimal integer string (signed) for rules-integer domains. */
+export function parseRulesInteger(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+/** Parse a non-negative integer string for X-cost inputs. */
+export function parseRulesCount(raw: string): bigint | null {
+  const parsed = parseRulesInteger(raw);
+  return parsed !== null && parsed >= 0n ? parsed : null;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  prompt-choice (all sub-domains and categories)                            */
+/* -------------------------------------------------------------------------- */
+
+export type PromptCategory = Domain<"prompt-choice">["category"];
+export type PromptDomain = Domain<"prompt-choice">["prompt"];
+export type PromptSubDomain<Kind extends PromptDomain["kind"]> = Extract<
+  PromptDomain,
+  { kind: Kind }
+>;
+
+const PROMPT_CATEGORY_LABELS: Record<PromptCategory, string | null> = {
+  generic: null,
+  modal: "Modal Choice",
+  "villainous-choice": "Villainous Choice",
+  dilemma: "Dilemma",
+  vote: "Vote",
+  "pile-split": "Pile Split",
+  search: "Search",
+  tribute: "Tribute",
+  clash: "Clash",
+  "tabletop-honor-system": "Tabletop Honor System",
+  subgame: "Subgame",
+  "physical-flip": "Physical Flip",
+  custom: "Custom",
+};
+
+export function promptCategoryLabel(category: PromptCategory): string | null {
+  return PROMPT_CATEGORY_LABELS[category];
+}
+
+export function promptObjectsToggle(
+  prompt: PromptSubDomain<"objects">,
+  chosen: readonly string[],
+  handle: string,
+): string[] {
+  if (!prompt.candidates.includes(handle)) return [...chosen];
+  if (chosen.includes(handle)) return chosen.filter((item) => item !== handle);
+  const max = Number(prompt.maximum);
+  if (chosen.length >= max) {
+    if (max === 1) return [handle];
+    return [...chosen];
+  }
+  return [...chosen, handle];
+}
+
+export function promptObjectsReady(
+  prompt: PromptSubDomain<"objects">,
+  chosen: readonly string[],
+): boolean {
+  return (
+    BigInt(chosen.length) >= BigInt(prompt.minimum) &&
+    BigInt(chosen.length) <= BigInt(prompt.maximum) &&
+    new Set(chosen).size === chosen.length &&
+    chosen.every((handle) => prompt.candidates.includes(handle))
+  );
+}
+
+export function promptObjectsReply(
+  chosen: readonly string[],
+): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "objects", objects: [...chosen] },
+  };
+}
+
+export function promptPlayersToggle(
+  prompt: PromptSubDomain<"players">,
+  chosen: readonly string[],
+  seatId: string,
+): string[] {
+  if (!prompt.seats.includes(seatId)) return [...chosen];
+  if (chosen.includes(seatId)) return chosen.filter((item) => item !== seatId);
+  if (chosen.length >= prompt.maximum) {
+    if (prompt.maximum === 1) return [seatId];
+    return [...chosen];
+  }
+  return [...chosen, seatId];
+}
+
+export function promptPlayersReady(
+  prompt: PromptSubDomain<"players">,
+  chosen: readonly string[],
+): boolean {
+  return (
+    chosen.length >= prompt.minimum &&
+    chosen.length <= prompt.maximum &&
+    new Set(chosen).size === chosen.length &&
+    chosen.every((seat) => prompt.seats.includes(seat))
+  );
+}
+
+export function promptPlayersReply(
+  chosen: readonly string[],
+): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "players", seats: [...chosen] },
+  };
+}
+
+export function promptOptionsToggle(
+  prompt: PromptSubDomain<"options">,
+  chosen: readonly string[],
+  handle: string,
+): string[] {
+  if (!prompt.options.some((opt) => opt.handle === handle)) return [...chosen];
+  if (!prompt.allowRepeat) {
+    if (chosen.includes(handle)) return chosen.filter((item) => item !== handle);
+    if (chosen.length >= prompt.maximum) {
+      if (prompt.maximum === 1) return [handle];
+      return [...chosen];
+    }
+    return [...chosen, handle];
+  }
+  return chosen.length < prompt.maximum ? [...chosen, handle] : [...chosen];
+}
+
+export function promptOptionsStep(
+  prompt: PromptSubDomain<"options">,
+  chosen: readonly string[],
+  handle: string,
+  delta: 1 | -1,
+): string[] {
+  if (!prompt.options.some((opt) => opt.handle === handle)) return [...chosen];
+  if (delta > 0) {
+    if (chosen.length >= prompt.maximum) return [...chosen];
+    if (!prompt.allowRepeat && chosen.includes(handle)) return [...chosen];
+    return [...chosen, handle];
+  }
+  const index = chosen.lastIndexOf(handle);
+  if (index === -1) return [...chosen];
+  const next = [...chosen];
+  next.splice(index, 1);
+  return next;
+}
+
+export function promptOptionsReady(
+  prompt: PromptSubDomain<"options">,
+  chosen: readonly string[],
+): boolean {
+  return (
+    chosen.length >= prompt.minimum &&
+    chosen.length <= prompt.maximum &&
+    (prompt.allowRepeat || new Set(chosen).size === chosen.length) &&
+    chosen.every((handle) => prompt.options.some((opt) => opt.handle === handle))
+  );
+}
+
+export function promptOptionsReply(
+  chosen: readonly string[],
+): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "options", options: [...chosen] },
+  };
+}
+
+export function promptNumberReady(
+  prompt: PromptSubDomain<"number">,
+  raw: string,
+): boolean {
+  const value = parseRulesInteger(raw);
+  if (value === null) return false;
+  return value >= BigInt(prompt.minimum) && value <= BigInt(prompt.maximum);
+}
+
+export function promptNumberReply(raw: string): Reply<"prompt-choice"> {
+  const parsed = parseRulesInteger(raw);
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "number", value: (parsed ?? 0n).toString() },
+  };
+}
+
+export function promptCardNameReady(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed.length >= 1 && trimmed.length <= 256 && !trimmed.includes("\0");
+}
+
+export function promptCardNameReply(raw: string): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "card-name", name: raw.trim() },
+  };
+}
+
+export function promptTextReady(
+  prompt: PromptSubDomain<"text" | "artist" | "artist-excluding">,
+  raw: string,
+): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 1 || trimmed.length > 1024 || trimmed.includes("\0")) {
+    return false;
+  }
+  if (prompt.kind === "artist-excluding") {
+    return trimmed.toLowerCase() !== prompt.excluded.trim().toLowerCase();
+  }
+  return true;
+}
+
+export function promptTextReply(raw: string): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "text", value: raw.trim() },
+  };
+}
+
+/** Partition assignment: candidate handle -> pile index (0..pileCount-1). */
+export type PromptPartitionDraft = Readonly<Record<string, number>>;
+
+export function initialPromptPartitionDraft(
+  prompt: PromptSubDomain<"partition">,
+): PromptPartitionDraft {
+  const draft: Record<string, number> = {};
+  prompt.candidates.forEach((handle, index) => {
+    draft[handle] = index % prompt.pileCount;
+  });
+  return draft;
+}
+
+export function promptPartitionAssign(
+  prompt: PromptSubDomain<"partition">,
+  draft: PromptPartitionDraft,
+  handle: string,
+  pileIndex: number,
+): PromptPartitionDraft {
+  if (
+    !prompt.candidates.includes(handle) ||
+    !Number.isInteger(pileIndex) ||
+    pileIndex < 0 ||
+    pileIndex >= prompt.pileCount
+  ) {
+    return draft;
+  }
+  return { ...draft, [handle]: pileIndex };
+}
+
+export function promptPartitionPiles(
+  prompt: PromptSubDomain<"partition">,
+  draft: PromptPartitionDraft,
+): string[][] {
+  const piles: string[][] = Array.from({ length: prompt.pileCount }, () => []);
+  for (const handle of prompt.candidates) {
+    const pileIndex = draft[handle];
+    if (
+      pileIndex !== undefined &&
+      Number.isInteger(pileIndex) &&
+      pileIndex >= 0 &&
+      pileIndex < prompt.pileCount
+    ) {
+      piles[pileIndex]!.push(handle);
+    }
+  }
+  return piles;
+}
+
+export function promptPartitionReady(
+  prompt: PromptSubDomain<"partition">,
+  draft: PromptPartitionDraft,
+): boolean {
+  const piles = promptPartitionPiles(prompt, draft);
+  const flat = piles.flat();
+  return (
+    piles.length === prompt.pileCount &&
+    piles.every((pile) => pile.length >= prompt.minPerPile) &&
+    flat.length === prompt.candidates.length
+  );
+}
+
+export function promptPartitionReply(
+  prompt: PromptSubDomain<"partition">,
+  draft: PromptPartitionDraft,
+): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "partition", piles: promptPartitionPiles(prompt, draft) },
+  };
+}
+
+/** Prompt distribution: candidate handle -> allocated share. */
+export type PromptDistributeDraft = Readonly<Record<string, number>>;
+
+export function promptDistributeLeft(
+  prompt: PromptSubDomain<"distribute">,
+  draft: PromptDistributeDraft,
+): number {
+  const assigned = prompt.candidates.reduce(
+    (sum, handle) => sum + (draft[handle] ?? 0),
+    0,
+  );
+  return prompt.total - assigned;
+}
+
+export function promptDistributeStep(
+  prompt: PromptSubDomain<"distribute">,
+  draft: PromptDistributeDraft,
+  handle: string,
+  delta: 1 | -1,
+): PromptDistributeDraft {
+  if (!prompt.candidates.includes(handle)) return draft;
+  const current = draft[handle] ?? 0;
+  const next = current + delta;
+  if (next < 0 || next > 65535) return draft;
+  if (delta > 0 && promptDistributeLeft(prompt, draft) <= 0) return draft;
+  return { ...draft, [handle]: next };
+}
+
+export function promptDistributeReady(
+  prompt: PromptSubDomain<"distribute">,
+  draft: PromptDistributeDraft,
+): boolean {
+  return promptDistributeLeft(prompt, draft) === 0;
+}
+
+export function promptDistributeReply(
+  prompt: PromptSubDomain<"distribute">,
+  draft: PromptDistributeDraft,
+): Reply<"prompt-choice"> {
+  const allocations: [string, number][] = [];
+  for (const handle of prompt.candidates) {
+    const share = draft[handle] ?? 0;
+    if (share > 0) allocations.push([handle, share]);
+  }
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "distribution", allocations },
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  distribution                                                              */
+/* -------------------------------------------------------------------------- */
+
+/** Amount allocated per target, keyed by `playerTargetKey(target)`. */
+export type DistributionDraft = Readonly<Record<string, number>>;
+
+export function distributionLeft(
+  domain: Domain<"distribution">,
+  draft: DistributionDraft,
+): number {
+  const assigned = domain.targets.reduce(
+    (sum, target) => sum + (draft[playerTargetKey(target)] ?? 0),
+    0,
+  );
+  return Number(domain.required) - assigned;
+}
+
+export function distributionStep(
+  domain: Domain<"distribution">,
+  draft: DistributionDraft,
+  target: PlayerTarget,
+  delta: 1 | -1,
+): DistributionDraft {
+  if (!has(domain.targets, target)) return draft;
+  const key = playerTargetKey(target);
+  const current = draft[key] ?? 0;
+  const minPer = Math.max(1, Number(domain.minimumPerTarget));
+  const left = distributionLeft(domain, draft);
+  if (delta > 0) {
+    const step = current === 0 ? minPer : 1;
+    if (left < step) return draft;
+    return { ...draft, [key]: current + step };
+  }
+  if (current <= 0) return draft;
+  const next = current <= minPer ? 0 : current - 1;
+  return { ...draft, [key]: next };
+}
+
+export function distributionReady(
+  domain: Domain<"distribution">,
+  draft: DistributionDraft,
+): boolean {
+  const minPer = Number(domain.minimumPerTarget);
+  return (
+    distributionLeft(domain, draft) === 0 &&
+    domain.targets.every((target) => {
+      const amount = draft[playerTargetKey(target)] ?? 0;
+      return amount === 0 || amount >= minPer;
+    })
+  );
+}
+
+export function distributionReply(
+  domain: Domain<"distribution">,
+  draft: DistributionDraft,
+): Reply<"distribution"> {
+  const allocations: Reply<"distribution">["allocations"] = [];
+  for (const target of domain.targets) {
+    const amount = draft[playerTargetKey(target)] ?? 0;
+    if (amount > 0) allocations.push({ target, amount: String(amount) });
+  }
+  return { kind: "distribution", allocations };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  payment                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export type PaymentDraft = Readonly<Partial<Record<ManaColor, number>>>;
+
+const paymentMinOf = (domain: Domain<"payment">, color: ManaColor): number =>
+  Number(domain.minimumSpend.find((entry) => entry.color === color)?.amount ?? "0");
+
+const paymentMaxOf = (domain: Domain<"payment">, color: ManaColor): number =>
+  Number(domain.maximumSpend.find((entry) => entry.color === color)?.amount ?? "0");
+
+export function paymentTotal(draft: PaymentDraft): number {
+  return Object.values(draft).reduce((sum, amount) => sum + (amount ?? 0), 0);
+}
+
+export function initialPaymentDraft(domain: Domain<"payment">): PaymentDraft {
+  const next: Partial<Record<ManaColor, number>> = {};
+  for (const entry of domain.maximumSpend) {
+    next[entry.color] = paymentMinOf(domain, entry.color);
+  }
+  if (!domain.upTo) {
+    let remaining = Number(domain.total) - paymentTotal(next);
+    for (const entry of domain.maximumSpend) {
+      if (remaining <= 0) break;
+      const current = next[entry.color] ?? 0;
+      const room = Number(entry.amount) - current;
+      const add = Math.min(remaining, room);
+      if (add > 0) {
+        next[entry.color] = current + add;
+        remaining -= add;
+      }
+    }
+  }
+  return next;
+}
+
+export function paymentStep(
+  domain: Domain<"payment">,
+  draft: PaymentDraft,
+  color: ManaColor,
+  delta: 1 | -1,
+): PaymentDraft {
+  const min = paymentMinOf(domain, color);
+  const max = paymentMaxOf(domain, color);
+  const current = draft[color] ?? min;
+  const next = current + delta;
+  if (next < min || next > max) return draft;
+  if (delta > 0 && paymentTotal(draft) >= Number(domain.total)) return draft;
+  return { ...draft, [color]: next };
+}
+
+export function paymentReady(
+  domain: Domain<"payment">,
+  draft: PaymentDraft,
+): boolean {
+  const sum = paymentTotal(draft);
+  const required = Number(domain.total);
+  const totalOk = domain.upTo ? sum <= required : sum === required;
+  if (!totalOk) return false;
+  return domain.maximumSpend.every((entry) => {
+    const value = draft[entry.color] ?? 0;
+    const min = paymentMinOf(domain, entry.color);
+    return value >= min && value <= Number(entry.amount);
+  });
+}
+
+export function paymentReply(draft: PaymentDraft): Reply<"pay"> {
+  const spend = (Object.entries(draft) as [ManaColor, number | undefined][])
+    .filter(([, amount]) => (amount ?? 0) > 0)
+    .map(([color, amount]) => ({ color, amount: String(amount) }));
+  return { kind: "pay", payment: { spend } };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  library-search                                                            */
+/* -------------------------------------------------------------------------- */
+
+export type LibrarySearchDraft = {
+  selected: string[];
+  hand: string | null;
+  graveyard: string | null;
+  battlefield: boolean;
+  colors: Readonly<Record<string, ColoredMana>>;
+  reveals: Readonly<Record<string, string | null>>;
+};
+
+export function librarySearchMax(domain: Domain<"library-search">): number {
+  if (domain.mode === "divide-pile") return 5;
+  if (domain.mode === "hand-batch" || domain.mode === "exile-batch") {
+    return domain.maximum ?? 3;
+  }
+  if (
+    domain.mode &&
+    domain.mode !== "single" &&
+    domain.mode !== "look-top" &&
+    domain.mode !== "explore"
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
+export function initialLibrarySearchDraft(
+  domain: Domain<"library-search">,
+): LibrarySearchDraft {
+  const colors: Record<string, ColoredMana> = {};
+  for (const offer of domain.entryColorOffers ?? []) {
+    if (offer.colors[0]) colors[offer.object] = offer.colors[0];
+  }
+  const reveals: Record<string, string | null> = {};
+  for (const offer of domain.entryRevealOffers ?? []) {
+    reveals[offer.object] = null;
+  }
+  return {
+    selected: [],
+    hand: null,
+    graveyard: null,
+    battlefield: true,
+    colors,
+    reveals,
+  };
+}
+
+export function librarySearchToggle(
+  domain: Domain<"library-search">,
+  draft: LibrarySearchDraft,
+  handle: string,
+): LibrarySearchDraft {
+  if (!domain.eligible.some((opt) => opt.handle === handle)) return draft;
+  if (domain.mode === "battlefield-or-hand") {
+    const selected = draft.selected[0] === handle ? [] : [handle];
+    return { ...draft, selected };
+  }
+  const max = librarySearchMax(domain);
+  if (draft.selected.includes(handle)) {
+    return {
+      ...draft,
+      selected: draft.selected.filter((item) => item !== handle),
+    };
+  }
+  if (draft.selected.length >= max) {
+    if (max === 1) return { ...draft, selected: [handle] };
+    return draft;
+  }
+  return { ...draft, selected: [...draft.selected, handle] };
+}
+
+export function librarySearchSetHandGraveyard(
+  domain: Domain<"library-search">,
+  draft: LibrarySearchDraft,
+  slot: "hand" | "graveyard",
+  handle: string,
+): LibrarySearchDraft {
+  if (!domain.eligible.some((opt) => opt.handle === handle)) return draft;
+  if (slot === "hand") {
+    const nextHand = draft.hand === handle ? null : handle;
+    const nextGraveyard = draft.graveyard === nextHand ? null : draft.graveyard;
+    return { ...draft, hand: nextHand, graveyard: nextGraveyard };
+  }
+  const nextGraveyard = draft.graveyard === handle ? null : handle;
+  const nextHand = draft.hand === nextGraveyard ? null : draft.hand;
+  return { ...draft, hand: nextHand, graveyard: nextGraveyard };
+}
+
+export function librarySearchEntering(
+  domain: Domain<"library-search">,
+  draft: LibrarySearchDraft,
+): string[] {
+  return domain.mode === "battlefield-then-hand"
+    ? draft.selected.slice(0, 1)
+    : draft.selected;
+}
+
+export function librarySearchReady(
+  domain: Domain<"library-search">,
+  draft: LibrarySearchDraft,
+): boolean {
+  if (domain.mode === "hand-graveyard") {
+    const expected = Math.min(2, domain.eligible.length);
+    const chosen = [draft.hand, draft.graveyard].filter(
+      (value): value is string => value !== null,
+    );
+    return (
+      chosen.length === expected &&
+      (chosen.length === 0 || draft.hand !== null) &&
+      new Set(chosen).size === chosen.length
+    );
+  }
+  if (domain.mode === "battlefield-or-hand") {
+    const chosen = draft.selected[0] ?? null;
+    return chosen !== null || !domain.required;
+  }
+  const max = librarySearchMax(domain);
+  if (draft.selected.length > max) return false;
+  if (domain.required && draft.selected.length === 0) return false;
+  const entering = librarySearchEntering(domain, draft);
+  for (const offer of domain.entryColorOffers ?? []) {
+    if (entering.includes(offer.object)) {
+      const chosenColor = draft.colors[offer.object];
+      if (!chosenColor || !offer.colors.includes(chosenColor)) return false;
+    }
+  }
+  for (const offer of domain.entryRevealOffers ?? []) {
+    if (entering.includes(offer.object)) {
+      const chosenCard = draft.reveals[offer.object] ?? null;
+      if (chosenCard !== null && !offer.cards.includes(chosenCard)) return false;
+    }
+  }
+  return true;
+}
+
+export function librarySearchReply(
+  domain: Domain<"library-search">,
+  draft: LibrarySearchDraft,
+): PlayerChoice {
+  if (domain.mode === "hand-graveyard") {
+    return {
+      kind: "search-hand-graveyard",
+      hand: draft.hand,
+      graveyard: draft.graveyard,
+    };
+  }
+  if (domain.mode === "battlefield-or-hand") {
+    const object = draft.selected[0] ?? null;
+    return {
+      kind: "search-to-destination",
+      object,
+      battlefield: object !== null && draft.battlefield,
+    };
+  }
+  const entering = librarySearchEntering(domain, draft);
+  const matchingColors = (domain.entryColorOffers ?? [])
+    .filter((offer) => entering.includes(offer.object))
+    .map((offer) => ({
+      object: offer.object,
+      color: draft.colors[offer.object] ?? offer.colors[0]!,
+    }));
+  const matchingReveals = (domain.entryRevealOffers ?? [])
+    .filter((offer) => entering.includes(offer.object))
+    .map((offer) => ({
+      object: offer.object,
+      card: draft.reveals[offer.object] ?? null,
+    }));
+  if (matchingReveals.length > 0) {
+    return {
+      kind: "search-with-entry-choices",
+      objects: [...draft.selected],
+      colors: matchingColors,
+      reveals: matchingReveals,
+    };
+  }
+  if (matchingColors.length > 0) {
+    return {
+      kind: "search-with-entry-colors",
+      objects: [...draft.selected],
+      colors: matchingColors,
+    };
+  }
+  return { kind: "objects", objects: [...draft.selected] };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Cast-on-resolution domains                                                */
+/* -------------------------------------------------------------------------- */
+
+export type CastFaceDomain = Extract<
+  PlayerDomain,
+  {
+    kind:
+      | "impulse-cast"
+      | "madness-cast"
+      | "suspended-cast"
+      | "rebound-cast"
+      | "cascade-cast";
+  }
+>;
+
+export type CastDraft = {
+  target: PlayerTarget | null;
+  chosenX: string;
+  useAlternative: boolean;
+  fixedTargets: (PlayerTarget | null)[];
+  permanentTargets: PlayerTarget[];
+  modes: ModesDraft;
+  hybridChoices: ("first" | "second")[];
+};
+
+export function initialCastDraft(face: CastFaceDomain): CastDraft {
+  return {
+    target: null,
+    chosenX: "0",
+    useAlternative: false,
+    fixedTargets:
+      face.kind === "impulse-cast" && face.fixedTargets
+        ? face.fixedTargets.map((slot) => (slot.length === 1 ? slot[0]! : null))
+        : [],
+    permanentTargets: [],
+    modes: [],
+    hybridChoices:
+      face.kind === "impulse-cast" && face.hybridSymbols
+        ? face.hybridSymbols.map(() => "first")
+        : [],
+  };
+}
+
+export function castFacePayment(
+  face: CastFaceDomain,
+  pool: readonly { color: string; amount: number }[],
+  useAlternative: boolean,
+): PlayerPayment | null {
+  if (face.kind !== "madness-cast" && face.kind !== "impulse-cast") return null;
+  const price =
+    face.kind === "impulse-cast" && useAlternative && face.alternativePrice
+      ? face.alternativePrice
+      : { generic: face.generic, required: face.required };
+  if (BigInt(price.generic) === 0n && price.required.length === 0) return null;
+  const left = new Map(pool.map((entry) => [entry.color, entry.amount]));
+  const spend = new Map<string, number>();
+  const take = (color: string, amount: number): number => {
+    const taken = Math.min(amount, left.get(color) ?? 0);
+    if (taken > 0) {
+      left.set(color, (left.get(color) ?? 0) - taken);
+      spend.set(color, (spend.get(color) ?? 0) + taken);
+    }
+    return taken;
+  };
+  for (const req of price.required) {
+    const needed = Number(req.amount);
+    if (take(req.color, needed) < needed) return null;
+  }
+  let generic = Number(price.generic);
+  for (const color of left.keys()) {
+    if (generic <= 0) break;
+    generic -= take(color, generic);
+  }
+  if (generic > 0) return null;
+  return {
+    spend: [...spend].map(([color, amount]) => ({
+      color: color as ManaColor,
+      amount: String(amount),
+    })),
+  };
+}
+
+export function castFaceReady(
+  face: CastFaceDomain,
+  draft: CastDraft,
+): boolean {
+  if (face.allowsX && parseRulesCount(draft.chosenX) === null) return false;
+  if (face.kind === "impulse-cast") {
+    if (draft.useAlternative && face.alternativeTargetless) return true;
+    if (face.fixedTargets) {
+      return (
+        draft.fixedTargets.length === face.fixedTargets.length &&
+        face.fixedTargets.every((slot, index) => {
+          const picked = draft.fixedTargets[index];
+          return picked !== null && picked !== undefined && has(slot, picked);
+        })
+      );
+    }
+    if (face.permanentTargets) {
+      return (
+        draft.permanentTargets.length >= face.permanentTargets.minimum &&
+        draft.permanentTargets.length <= face.permanentTargets.maximum &&
+        draft.permanentTargets.every((t) =>
+          has(face.permanentTargets!.targets, t),
+        )
+      );
+    }
+    if (face.modes) {
+      const m = face.modes;
+      if (draft.modes.length < m.minimum || draft.modes.length > m.maximum) {
+        return false;
+      }
+      if (
+        !m.allowRepeat &&
+        new Set(draft.modes.map((entry) => entry.mode)).size !==
+          draft.modes.length
+      ) {
+        return false;
+      }
+      return draft.modes.every((entry) => {
+        const offered = m.modes.find((opt) => opt.index === entry.mode);
+        if (!offered) return false;
+        const [least, most] =
+          offered.multiple ?? (offered.targetRequired ? [1, 1] : [0, 0]);
+        return entry.targets.length >= least && entry.targets.length <= most;
+      });
+    }
+  }
+  if (face.targetRequired) {
+    return draft.target !== null && has(face.targets, draft.target);
+  }
+  return true;
+}
+
+export function castFaceReply(
+  face: CastFaceDomain,
+  draft: CastDraft,
+  pool: readonly { color: string; amount: number }[],
+  variant?: { face?: "split-left" | "split-right"; adventure?: boolean },
+): PlayerChoice {
+  const chosenX = face.allowsX
+    ? (parseRulesCount(draft.chosenX) ?? 0n).toString()
+    : undefined;
+  const payment = castFacePayment(face, pool, draft.useAlternative);
+  const variantFields = variant?.adventure
+    ? { adventure: true as const }
+    : variant?.face
+      ? { face: variant.face }
+      : {};
+
+  if (face.kind === "impulse-cast") {
+    const targetlessAlt = draft.useAlternative && !!face.alternativeTargetless;
+    const base: Reply<"impulse-cast"> = {
+      kind: "impulse-cast",
+      ...variantFields,
+      ...(chosenX !== undefined ? { chosenX } : {}),
+      ...(draft.useAlternative ? { useAlternative: true } : {}),
+      ...(!draft.useAlternative &&
+      face.hybridSymbols?.length &&
+      draft.hybridChoices.length === face.hybridSymbols.length
+        ? { hybridChoices: [...draft.hybridChoices] }
+        : {}),
+      ...(!targetlessAlt && face.fixedTargets
+        ? {
+            fixedTargets: draft.fixedTargets.filter(
+              (t): t is PlayerTarget => t !== null,
+            ),
+          }
+        : {}),
+      ...(!targetlessAlt && face.permanentTargets
+        ? { permanentTargets: [...draft.permanentTargets] }
+        : {}),
+      ...(!targetlessAlt && face.modes
+        ? {
+            modes: draft.modes.map((entry) => {
+              const offered = face.modes!.modes.find(
+                (opt) => opt.index === entry.mode,
+              );
+              return offered?.multiple
+                ? {
+                    mode: entry.mode,
+                    target: null,
+                    targets: [...entry.targets],
+                  }
+                : { mode: entry.mode, target: entry.targets[0] ?? null };
+            }),
+          }
+        : {}),
+      target:
+        targetlessAlt ||
+        face.fixedTargets ||
+        face.permanentTargets ||
+        face.modes
+          ? null
+          : face.targetRequired
+            ? draft.target
+            : null,
+      payment,
+    };
+    return base;
+  }
+
+  if (face.kind === "madness-cast") {
+    return {
+      kind: "madness-cast",
+      ...variantFields,
+      ...(chosenX !== undefined ? { chosenX } : {}),
+      target: face.targetRequired ? draft.target : null,
+      payment,
+    };
+  }
+
+  const kind = face.kind === "suspended-cast" ? "suspend-cast" : face.kind;
+  return {
+    kind,
+    ...variantFields,
+    ...(chosenX !== undefined ? { chosenX } : {}),
+    target: face.targetRequired ? draft.target : null,
+    payment: null,
   };
 }

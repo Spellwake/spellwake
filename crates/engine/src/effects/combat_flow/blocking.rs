@@ -7,32 +7,217 @@ use crate::{
 };
 
 impl EffectWindow {
+    fn can_block_as_though_untapped(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker_id: ObjectId,
+    ) -> bool {
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        ctrl,
+                        selector,
+                        blocker_id,
+                        &self.name_rules,
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule: crate::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker_id,
+                    &self.name_rules,
+                )
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn additional_blockers_from_combat_rules(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker_id: ObjectId,
+    ) -> usize {
+        let mut total = 0usize;
+        let eval_expr =
+            |src_id: Option<ObjectId>, ctrl: SeatId, expr: &crate::program::ValueExpr| {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: src_id.unwrap_or(ObjectId::SENTINEL),
+                    controller: ctrl,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                let val = crate::characteristics::eval_world_value_expr(&ctx, expr);
+                if val.is_positive() {
+                    val.to_usize().unwrap_or(0)
+                } else {
+                    0
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanBlockAdditionalExpr(expr),
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        ctrl,
+                        selector,
+                        blocker_id,
+                        &self.name_rules,
+                    )
+                {
+                    total = total.saturating_add(eval_expr(Some(perm.object), ctrl, expr));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule: crate::characteristics::CombatTargetRule::CanBlockAdditionalExpr(expr),
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker_id,
+                    &self.name_rules,
+                )
+            {
+                total =
+                    total.saturating_add(eval_expr(active.source_object, active.controller, expr));
+            }
+        }
+        total
+    }
+
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
+        let max_blockers: Option<usize> = evaluated
+            .objects
+            .values()
+            .filter(|view| view.zone == ObjectZone::Battlefield)
+            .filter_map(|view| view.abilities.combat_limits.max_blockers.map(usize::from))
+            .min();
         let single_blocker = combat.one_blocker_for.contains(&actor)
+            || max_blockers == Some(1)
             || evaluated.objects.values().any(|view| {
                 view.zone == ObjectZone::Battlefield && view.abilities.combat_limits.one_blocker
             });
         let defenders_lands = landwalk_abilities(&evaluated, actor);
-        let blockers: Vec<_> = self
-            .window
-            .cards()
-            .iter()
-            .filter(|card| {
-                card.zone() == ObjectZone::Battlefield
-                    && card.controller() == Some(actor)
-                    && card.tapped() == Some(false)
-            })
-            .filter_map(|card| evaluated.get(card.id()))
-            .filter(|current| {
-                current.is_creature()
-                    && !current.has_type(CardType::Battle)
-                    && !current.has_keyword(KeywordAbility::Decayed)
-                    && self.blessing_allows_combat(current, actor)
-                    && self.soulbond_allows_combat(current, &evaluated)
-            })
-            .collect();
+        let player_cant_block = self.temporary_rules.iter().any(|active| {
+            matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantBlock,
+                    ..
+                }
+            ) && self.temporary_rule_applies_to_player(active, actor)
+        });
+        let blockers: Vec<_> = if player_cant_block {
+            Vec::new()
+        } else {
+            self.window
+                .cards()
+                .iter()
+                .filter(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && card.controller() == Some(actor)
+                        && (card.tapped() == Some(false)
+                            || self.can_block_as_though_untapped(&evaluated, card.id()))
+                })
+                .filter_map(|card| evaluated.get(card.id()))
+                .filter(|current| {
+                    current.is_creature()
+                        && !current.has_type(CardType::Battle)
+                        && !current.has_keyword(KeywordAbility::Decayed)
+                        && self.blessing_allows_combat(current, actor)
+                        && self.soulbond_allows_combat(current, &evaluated)
+                })
+                .collect()
+        };
         let barred_blocks: BTreeSet<_> = evaluated
             .objects
             .values()
@@ -72,11 +257,10 @@ impl EffectWindow {
             } else {
                 1
             };
-            if attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AtLeastThreeBlockers)
-            {
-                minimum = 3;
+            for restriction in &attacker.blocking_restrictions {
+                if let BlockingRestriction::AtLeastBlockers(count) = *restriction {
+                    minimum = minimum.max(usize::from(count));
+                }
             }
             if attacker
                 .blocking_restrictions
@@ -147,19 +331,23 @@ impl EffectWindow {
                 && blocker.printed_text.continuous.iter().chain(&blocker.printed_text.additional_battlefield_abilities)
                     .any(|ability| matches!(ability, crate::characteristics::StaticContinuousAbility::Modifier { id, rule: crate::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch }
                         if blocker.abilities.continuous == Some(*id) || blocker.abilities.additional_battlefield_abilities.contains(id)));
-            let raw = granted + usize::from(monarch);
+            let dynamic_extra = self.additional_blockers_from_combat_rules(&evaluated, blocker.object);
+            let raw = granted + usize::from(monarch) + dynamic_extra;
             let count = max_blocks.map_or(raw, |m| raw.min(m.saturating_sub(1)));
             (count > 0).then_some((blocker.object, count))
         }).collect();
         let mut must_block = self.must_block_this_turn.clone();
         let mut must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize> = BTreeMap::new();
+        let mut require_at_least_one_filtered_block: Vec<(ObjectId, BTreeSet<ObjectId>)> =
+            Vec::new();
         for &attacker_id in &attackers {
             if let Some(attacker) = evaluated.get(attacker_id)
                 && let Some(attacker_ctrl) = attacker.controller
             {
                 let excluded = BTreeSet::new();
                 for rule in &attacker.blocking_restrictions {
-                    if let BlockingRestriction::MustBeBlockedByAllMatching(filter) = rule {
+                    if let BlockingRestriction::MustBeBlockedByMatching { filter, all } = rule {
+                        let mut matching = BTreeSet::new();
                         for blocker in &blockers {
                             if self.matches_object_filter(
                                 *filter,
@@ -169,10 +357,17 @@ impl EffectWindow {
                                 &excluded,
                                 &evaluated,
                             ) {
-                                *must_block_pairs
-                                    .entry((blocker.object, attacker_id))
-                                    .or_default() += 1;
+                                if *all {
+                                    *must_block_pairs
+                                        .entry((blocker.object, attacker_id))
+                                        .or_default() += 1;
+                                } else {
+                                    matching.insert(blocker.object);
+                                }
                             }
+                        }
+                        if !*all && !matching.is_empty() {
+                            require_at_least_one_filtered_block.push((attacker_id, matching));
                         }
                     }
                 }
@@ -207,18 +402,121 @@ impl EffectWindow {
                 }
             }
         }
+        // CR 509.1c: A player is never forced to pay a cost to satisfy a blocking requirement.
+        let zero_cost = crate::combat::AttackCost::default();
+        let mut must_be_blocked = self.must_be_blocked_this_turn.clone();
+        must_block_pairs.retain(|&(blocker_id, attacker_id), _| {
+            self.blocker_declaration_cost(
+                &[crate::combat::BlockDeclaration {
+                    blocker: blocker_id,
+                    attacker: attacker_id,
+                }],
+                &evaluated,
+            )
+            .is_ok_and(|c| c == zero_cost)
+        });
+        must_block.retain(|&blocker_id, _| {
+            choices.get(&blocker_id).is_some_and(|legal| {
+                legal.iter().any(|&attacker_id| {
+                    self.blocker_declaration_cost(
+                        &[crate::combat::BlockDeclaration {
+                            blocker: blocker_id,
+                            attacker: attacker_id,
+                        }],
+                        &evaluated,
+                    )
+                    .is_ok_and(|c| c == zero_cost)
+                })
+            })
+        });
+        must_be_blocked.retain(|&attacker_id, _| {
+            blockers.iter().any(|b| {
+                choices
+                    .get(&b.object)
+                    .is_some_and(|legal| legal.contains(&attacker_id))
+                    && self
+                        .blocker_declaration_cost(
+                            &[crate::combat::BlockDeclaration {
+                                blocker: b.object,
+                                attacker: attacker_id,
+                            }],
+                            &evaluated,
+                        )
+                        .is_ok_and(|c| c == zero_cost)
+            })
+        });
+        require_at_least_one_block.retain(|&attacker_id| {
+            blockers.iter().any(|b| {
+                choices
+                    .get(&b.object)
+                    .is_some_and(|legal| legal.contains(&attacker_id))
+                    && self
+                        .blocker_declaration_cost(
+                            &[crate::combat::BlockDeclaration {
+                                blocker: b.object,
+                                attacker: attacker_id,
+                            }],
+                            &evaluated,
+                        )
+                        .is_ok_and(|c| c == zero_cost)
+            })
+        });
+        let filtered_block_reqs: Vec<(ObjectId, BTreeSet<ObjectId>)> =
+            require_at_least_one_filtered_block
+                .into_iter()
+                .filter_map(|(attacker_id, matching)| {
+                    let free: BTreeSet<ObjectId> = matching
+                        .into_iter()
+                        .filter(|&b| {
+                            choices
+                                .get(&b)
+                                .is_some_and(|legal| legal.contains(&attacker_id))
+                                && self
+                                    .blocker_declaration_cost(
+                                        &[crate::combat::BlockDeclaration {
+                                            blocker: b,
+                                            attacker: attacker_id,
+                                        }],
+                                        &evaluated,
+                                    )
+                                    .is_ok_and(|c| c == zero_cost)
+                        })
+                        .collect();
+                    (!free.is_empty()).then_some((attacker_id, free))
+                })
+                .collect();
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
-                .chosen_by(combat.blocking_chooser.unwrap_or(actor))
+                .chosen_by(
+                    combat
+                        .blocking_chooser
+                        .or(self.turn_blocking_chooser)
+                        .or_else(|| {
+                            let attacking_player_chooses = evaluated.objects.values().any(|perm| {
+                                perm.zone == ObjectZone::Battlefield
+                                    && perm.has_battlefield_rule(|rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                                rule: crate::characteristics::StaticModifierRule::AttackingPlayerChoosesBlockers,
+                                                ..
+                                            }
+                                        )
+                                    })
+                            });
+                            attacking_player_chooses
+                                .then(|| self.window.active_participant())
+                                .flatten()
+                        })
+                        .unwrap_or(actor),
+                )
                 .with_single_blocker(single_blocker)
+                .with_max_blockers(max_blockers)
                 .with_at_most_one_blocker(at_most_one_blocker)
                 .with_additional_blockers(additional)
-                .with_block_requirements(
-                    &must_block,
-                    &self.must_be_blocked_this_turn,
-                    require_at_least_one_block,
-                )
-                .with_must_block_pairs(must_block_pairs),
+                .with_block_requirements(&must_block, &must_be_blocked, require_at_least_one_block)
+                .with_must_block_pairs(must_block_pairs)
+                .with_require_at_least_one_filtered_block(filtered_block_reqs),
         )
     }
 }
@@ -246,6 +544,9 @@ fn landwalk_abilities(
         }
         if land.current_supertypes.contains(&Supertype::Snow) {
             evasion.insert(SnowLandwalk);
+            if land.current_land_subtypes.contains(&LandType::Plains) {
+                evasion.insert(SnowPlainswalk);
+            }
             if land.current_land_subtypes.contains(&LandType::Forest) {
                 evasion.insert(SnowForestwalk);
             }
@@ -317,6 +618,7 @@ fn landwalk_ignore_target(keyword: KeywordAbility) -> Option<BlockingKeywordIgno
         | KeywordAbility::NonbasicLandwalk
         | KeywordAbility::LegendaryLandwalk
         | KeywordAbility::SnowLandwalk
+        | KeywordAbility::SnowPlainswalk
         | KeywordAbility::SnowForestwalk
         | KeywordAbility::SnowSwampwalk
         | KeywordAbility::ArtifactLandwalk => Some(BlockingKeywordIgnore::Landwalk(None)),
@@ -325,6 +627,176 @@ fn landwalk_ignore_target(keyword: KeywordAbility) -> Option<BlockingKeywordIgno
 }
 
 impl EffectWindow {
+    /// Maximum number of attacking creatures `blocker` may simultaneously block under CR 509.1a.
+    pub(in crate::effects) fn max_attackers_blocker_can_block(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker: &ObjectCharacteristics,
+    ) -> usize {
+        let max_blocks = blocker
+            .blocking_restrictions
+            .iter()
+            .filter_map(|rule| match rule {
+                BlockingRestriction::CannotBlockMoreThan(n) => Some(usize::from(*n)),
+                _ => None,
+            })
+            .min();
+        if let Some(0) = max_blocks {
+            return 0;
+        }
+        if blocker
+            .blocking_restrictions
+            .contains(&BlockingRestriction::CanBlockAnyNumber)
+        {
+            return max_blocks.unwrap_or(usize::MAX);
+        }
+        let granted = blocker
+            .blocking_restrictions
+            .iter()
+            .filter(|rule| **rule == BlockingRestriction::AdditionalBlock)
+            .count();
+        let monarch = blocker.controller.is_some()
+            && blocker.controller == self.characteristics.monarch
+            && blocker
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&blocker.printed_text.additional_battlefield_abilities)
+                .any(|ability| {
+                    matches!(
+                        ability,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            id,
+                            rule: crate::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch
+                        } if blocker.abilities.continuous == Some(*id)
+                            || blocker.abilities.additional_battlefield_abilities.contains(id)
+                    )
+                });
+        let dynamic_extra = self.additional_blockers_from_combat_rules(evaluated, blocker.object);
+        let raw = 1usize
+            .saturating_add(granted)
+            .saturating_add(usize::from(monarch))
+            .saturating_add(dynamic_extra);
+        max_blocks.map_or(raw, |m| raw.min(m))
+    }
+
+    /// Evaluate whether two creatures in `subjects` can legally exchange blocking relationships
+    /// (`as_attackers == false`: Sorrow's Path; `as_attackers == true`: General Jarkeld).
+    pub(in crate::effects) fn can_exchange_blockers(
+        &self,
+        subjects: &[ObjectId],
+        as_attackers: bool,
+    ) -> Result<bool, EffectError> {
+        let [id_a, id_b] = subjects else {
+            return Ok(false);
+        };
+        if id_a == id_b {
+            return Ok(false);
+        }
+        let Some(combat) = &self.combat else {
+            return Ok(false);
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let (Some(view_a), Some(view_b)) = (evaluated.get(*id_a), evaluated.get(*id_b)) else {
+            return Ok(false);
+        };
+        if !as_attackers {
+            let (Some(blk_a), Some(blk_b)) = (combat.blocker(*id_a), combat.blocker(*id_b)) else {
+                return Ok(false);
+            };
+            let atk_a = blk_a.attackers();
+            let atk_b = blk_b.attackers();
+            if self.max_attackers_blocker_can_block(&evaluated, view_a) < atk_b.len()
+                || self.max_attackers_blocker_can_block(&evaluated, view_b) < atk_a.len()
+            {
+                return Ok(false);
+            }
+            for (blocker_view, target_attackers) in [(view_a, atk_b), (view_b, atk_a)] {
+                let Some(def) = blocker_view.controller else {
+                    return Ok(false);
+                };
+                let def_lands = landwalk_abilities(&evaluated, def);
+                for &atk_id in target_attackers {
+                    let Some(atk_combat) = combat.attacker(atk_id) else {
+                        return Ok(false);
+                    };
+                    if atk_combat.defender() != def {
+                        return Ok(false);
+                    }
+                    let Some(atk_view) = evaluated.get(atk_id) else {
+                        return Ok(false);
+                    };
+                    if !self.can_block(&evaluated, atk_view, blocker_view, &def_lands)? {
+                        return Ok(false);
+                    }
+                }
+            }
+            return Ok(true);
+        }
+
+        let (Some(atk_a), Some(atk_b)) = (combat.attacker(*id_a), combat.attacker(*id_b)) else {
+            return Ok(false);
+        };
+        let blockers_of = |atk_id: ObjectId| -> Vec<ObjectId> {
+            combat
+                .blockers()
+                .filter(|b| b.attackers().contains(&atk_id))
+                .map(|b| b.combatant().object())
+                .collect()
+        };
+        let blk_a = blockers_of(*id_a);
+        let blk_b = blockers_of(*id_b);
+        for (atk_combat, atk_view, new_blockers) in
+            [(atk_a, view_a, &blk_b), (atk_b, view_b, &blk_a)]
+        {
+            if !new_blockers.is_empty() {
+                let mut minimum = if atk_view.has_keyword(KeywordAbility::Menace) {
+                    2usize
+                } else {
+                    1usize
+                };
+                let mut maximum: Option<usize> = None;
+                for restriction in &atk_view.blocking_restrictions {
+                    match *restriction {
+                        BlockingRestriction::AtLeastBlockers(count) => {
+                            minimum = minimum.max(usize::from(count));
+                        }
+                        BlockingRestriction::AtMostOneBlocker => {
+                            maximum = Some(maximum.map_or(1, |m| m.min(1)));
+                        }
+                        BlockingRestriction::CannotBeBlockedByMoreThan(n) => {
+                            let cap = usize::from(n);
+                            maximum = Some(maximum.map_or(cap, |m| m.min(cap)));
+                        }
+                        _ => {}
+                    }
+                }
+                if new_blockers.len() < minimum {
+                    return Ok(false);
+                }
+                if maximum.is_some_and(|cap| new_blockers.len() > cap) {
+                    return Ok(false);
+                }
+            }
+            for &blk_id in new_blockers {
+                let Some(blk_view) = evaluated.get(blk_id) else {
+                    return Ok(false);
+                };
+                let Some(def) = blk_view.controller else {
+                    return Ok(false);
+                };
+                if atk_combat.defender() != def {
+                    return Ok(false);
+                }
+                let def_lands = landwalk_abilities(&evaluated, def);
+                if !self.can_block(&evaluated, atk_view, blk_view, &def_lands)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
     fn can_block(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -333,6 +805,9 @@ impl EffectWindow {
         defenders_lands: &BTreeSet<KeywordAbility>,
     ) -> Result<bool, CombatError> {
         use KeywordAbility::*;
+        let virtual_keywords = self.block_as_though_keywords(evaluated, attacker, blocker);
+        let blocker_has =
+            |kw: KeywordAbility| blocker.has_keyword(kw) || virtual_keywords.contains(&kw);
         if blocker
             .blocking_restrictions
             .iter()
@@ -343,9 +818,9 @@ impl EffectWindow {
                 BlockingRestriction::CannotBlockSubtype(kind) => {
                     attacker.current_creature_subtypes.contains(kind)
                 }
-                BlockingRestriction::CannotBlockMatching(filter) => {
+                BlockingRestriction::CannotBlockMatching(filter, anchor) => {
                     let excluded = BTreeSet::new();
-                    blocker.controller.is_some_and(|ctrl| {
+                    anchor.or(blocker.controller).is_some_and(|ctrl| {
                         self.matches_object_filter(
                             *filter,
                             attacker,
@@ -445,9 +920,14 @@ impl EffectWindow {
                     return Ok(false);
                 }
                 BlockingRestriction::OnlyBlockedByFlyingOrReach
-                    if !blocker.has_keyword(Flying) && !blocker.has_keyword(Reach) =>
+                    if !blocker_has(Flying) && !blocker_has(Reach) =>
                 {
                     return Ok(false);
+                }
+                BlockingRestriction::OnlyBlockedByFlyingOrObjects(allowed) => {
+                    if !blocker_has(Flying) && !allowed.contains(&blocker.object) {
+                        return Ok(false);
+                    }
                 }
                 BlockingRestriction::CannotBeBlockedBySubtype(kind)
                     if blocker.current_creature_subtypes.contains(kind) =>
@@ -530,6 +1010,16 @@ impl EffectWindow {
                         return Ok(false);
                     }
                 }
+                BlockingRestriction::BlockedOnlyBySameSector => {
+                    let key = crate::toolbox::TagKey::Partition(
+                        crate::characteristics::CharacteristicState::SPACE_SECTOR_PARTITION_ID,
+                    );
+                    let att_sector = self.object_tags.get(attacker.object, &key);
+                    let blk_sector = self.object_tags.get(blocker.object, &key);
+                    if att_sector.is_some() && att_sector != blk_sector {
+                        return Ok(false);
+                    }
+                }
                 _ => {}
             }
         }
@@ -544,6 +1034,40 @@ impl EffectWindow {
         ) {
             return Ok(false);
         }
+        if attacker.keywords.iter().any(|kw| match kw {
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::Clause(clause),
+            ) => {
+                let prot_source = crate::effects::protection::ProtectionSource::from(blocker);
+                Self::protection_clause_matches(
+                    clause,
+                    &prot_source,
+                    attacker.controller,
+                    Some(attacker),
+                    evaluated,
+                    Some(self),
+                )
+            }
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::WithCounter(_),
+            ) => blocker.has_any_counter,
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::Dynamic(dq),
+            ) => {
+                let prot_source = crate::effects::protection::ProtectionSource::from(blocker);
+                Self::dynamic_protection_matches(
+                    *dq,
+                    &prot_source,
+                    attacker.controller,
+                    Some(attacker),
+                    evaluated,
+                    Some(self),
+                )
+            }
+            _ => false,
+        }) {
+            return Ok(false);
+        }
         if attacker.keywords.intersection(defenders_lands).any(|&kw| {
             landwalk_ignore_target(kw)
                 .is_none_or(|target| !keyword_ignored_for_blocking(attacker, blocker, target))
@@ -552,12 +1076,14 @@ impl EffectWindow {
         }
         let flying_blocked = attacker.has_keyword(Flying)
             && !keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Flying)
-            && !(blocker.has_keyword(Flying) || blocker.has_keyword(Reach));
+            && !(blocker_has(Flying) || blocker_has(Reach));
         let shadow_blocked =
             if keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Shadow) {
                 !attacker.has_keyword(Shadow) && blocker.has_keyword(Shadow)
+            } else if attacker.has_keyword(Shadow) {
+                !blocker_has(Shadow)
             } else {
-                attacker.has_keyword(Shadow) != blocker.has_keyword(Shadow)
+                blocker.has_keyword(Shadow)
             };
         let horsemanship_blocked = attacker.has_keyword(Horsemanship)
             && !keyword_ignored_for_blocking(
@@ -565,7 +1091,7 @@ impl EffectWindow {
                 blocker,
                 BlockingKeywordIgnore::Horsemanship,
             )
-            && !blocker.has_keyword(Horsemanship);
+            && !blocker_has(Horsemanship);
         if flying_blocked || shadow_blocked || horsemanship_blocked {
             return Ok(false);
         }
@@ -592,8 +1118,255 @@ impl EffectWindow {
                 .power_toughness
                 .as_ref()
                 .ok_or(CombatError::InvalidContext)?;
-            return Ok(blocker_pt.derived.power <= attacker_pt.derived.power);
+            if blocker_pt.derived.power > attacker_pt.derived.power {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(Daunt) {
+            let blocker_pt = blocker
+                .power_toughness
+                .as_ref()
+                .ok_or(CombatError::InvalidContext)?;
+            if blocker_pt.derived.power <= 2.into() {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(Nimble) {
+            let blocker_pt = blocker
+                .power_toughness
+                .as_ref()
+                .ok_or(CombatError::InvalidContext)?;
+            if blocker_pt.derived.power >= 3.into() {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(ArtMenace) {
+            let figures = self
+                .window
+                .cards()
+                .get(blocker.object)
+                .and_then(|obj| obj.base_program(&self.programs))
+                .and_then(|prog| prog.printing_metadata.as_deref())
+                .and_then(|meta| meta.art_figure_count)
+                .unwrap_or(0);
+            if figures < 2 {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(Blurry) {
+            let allowed = blocker.controller.is_some_and(|def_seat| {
+                self.characteristics
+                    .blurry_cast_glasses_seats
+                    .get(&attacker.object)
+                    .map_or_else(
+                        || {
+                            self.characteristics
+                                .wearing_glasses_seats
+                                .contains(&def_seat)
+                        },
+                        |snap| snap.contains(&def_seat),
+                    )
+            });
+            if !allowed {
+                return Ok(false);
+            }
+        }
+        if attacker.has_keyword(Denimwalk)
+            && blocker.controller.is_some_and(|def_seat| {
+                self.characteristics.wearing_denim_seats.contains(&def_seat)
+            })
+        {
+            return Ok(false);
+        }
+        if attacker.has_keyword(Planeswalkerwalk)
+            && blocker.controller.is_some_and(|def_seat| {
+                evaluated.objects.values().any(|obj| {
+                    obj.zone == ObjectZone::Battlefield
+                        && obj.controller == Some(def_seat)
+                        && obj.has_type(CardType::Planeswalker)
+                })
+            })
+        {
+            return Ok(false);
         }
         Ok(true)
+    }
+}
+
+impl EffectWindow {
+    /// Collect keywords `blocker` is treated as having when blocking `attacker` via
+    /// `CombatTargetRule::CanBlockAsThoughKeyword` (CR 509.1a, e.g. Dragon Hunter).
+    fn block_as_though_keywords(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: &ObjectCharacteristics,
+        blocker: &ObjectCharacteristics,
+    ) -> BTreeSet<KeywordAbility> {
+        let mut keywords = BTreeSet::new();
+        let excluded = BTreeSet::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule:
+                        crate::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                            filter,
+                            keyword,
+                        },
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        perm_ctrl,
+                        selector,
+                        blocker.object,
+                        &self.name_rules,
+                    )
+                    && self.matches_object_filter(
+                        **filter,
+                        attacker,
+                        perm_ctrl,
+                        Some(perm.object),
+                        &excluded,
+                        evaluated,
+                    )
+                {
+                    keywords.insert(*keyword);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule:
+                    crate::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                        filter,
+                        keyword,
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker.object,
+                    &self.name_rules,
+                )
+                && self.matches_object_filter(
+                    **filter,
+                    attacker,
+                    active.controller,
+                    active.source_object,
+                    &excluded,
+                    evaluated,
+                )
+            {
+                keywords.insert(*keyword);
+            }
+        }
+        keywords
+    }
+
+    /// Resolve Camouflage's blocker-pile random assignment for `defender`:
+    /// validates pile count equals attacking creatures defending against `defender`,
+    /// validates each creature appears in at most `1 + additional_blocks` piles,
+    /// deterministically assigns each pile to a distinct attacker using `seed`,
+    /// and returns `(blocker, attacker)` pairs for every creature that can legally
+    /// block its assigned attacker.
+    ///
+    /// # Errors
+    /// Returns an error if Camouflage is not active this turn, combat is absent,
+    /// pile count does not match attacker count, or a creature is placed in too many piles.
+    pub fn resolve_camouflage_blocker_piles(
+        &self,
+        defender: SeatId,
+        piles: &[Vec<ObjectId>],
+        seed: u64,
+    ) -> Result<Vec<(ObjectId, ObjectId)>, EffectError> {
+        if !self.turn_camouflage_blockers {
+            return Err(EffectError::InconsistentProgram);
+        }
+        let combat = self
+            .combat
+            .as_ref()
+            .ok_or(EffectError::InconsistentProgram)?;
+        let attackers: Vec<ObjectId> = combat
+            .attackers()
+            .filter(|att| att.defender() == defender)
+            .map(|att| att.combatant().object())
+            .collect();
+        if piles.len() != attackers.len() {
+            return Err(EffectError::InconsistentProgram);
+        }
+        if attackers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let mut appearances: BTreeMap<ObjectId, usize> = BTreeMap::new();
+        for pile in piles {
+            let mut seen_in_pile = BTreeSet::new();
+            for &blocker_id in pile {
+                if !seen_in_pile.insert(blocker_id) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                let blocker = evaluated
+                    .get(blocker_id)
+                    .ok_or(EffectError::UnknownObject)?;
+                if blocker.zone != ObjectZone::Battlefield
+                    || blocker.controller != Some(defender)
+                    || !blocker.is_creature()
+                {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                let count = appearances.entry(blocker_id).or_insert(0);
+                *count += 1;
+                let max_blocks = self.max_attackers_blocker_can_block(&evaluated, blocker);
+                if *count > max_blocks {
+                    return Err(EffectError::InconsistentProgram);
+                }
+            }
+        }
+        // Deterministic Fisher-Yates shuffle of pile indices to assign each pile to a distinct attacker.
+        let mut perm: Vec<usize> = (0..attackers.len()).collect();
+        let mut state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        for i in (1..perm.len()).rev() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let j = (state as usize) % (i + 1);
+            perm.swap(i, j);
+        }
+        let defenders_lands = landwalk_abilities(&evaluated, defender);
+        let mut assignments = Vec::new();
+        for (att_idx, &attacker_id) in attackers.iter().enumerate() {
+            let pile = &piles[perm[att_idx]];
+            let Some(attacker) = evaluated.get(attacker_id) else {
+                continue;
+            };
+            for &blocker_id in pile {
+                let Some(blocker) = evaluated.get(blocker_id) else {
+                    continue;
+                };
+                if blocker.tapped == Some(true)
+                    && !self.can_block_as_though_untapped(&evaluated, blocker_id)
+                {
+                    continue;
+                }
+                if self.can_block(&evaluated, attacker, blocker, &defenders_lands)? {
+                    assignments.push((blocker_id, attacker_id));
+                }
+            }
+        }
+        Ok(assignments)
     }
 }

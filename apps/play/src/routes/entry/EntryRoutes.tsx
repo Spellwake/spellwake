@@ -12,14 +12,14 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { isTauri } from "@tauri-apps/api/core";
+import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { sendEmailCode, verifyEmailCode } from "../../auth/email-code";
 import {
   CODE_LENGTH,
   emailProblem,
-  registrationProblem,
+  normalizeEmail,
   RESEND_WAIT_SECONDS,
-  usernameProblem,
 } from "../../auth/entry-flow";
 import {
   authDestination,
@@ -31,20 +31,18 @@ import {
   type SignInProvider,
 } from "../../auth/oauth";
 import { endCurrentSession } from "../../auth/services";
-import { ownerBearer } from "../../data/account";
 import {
   holdInvite,
   inviteLocation,
   readInvite,
   takeHeldInvite,
 } from "../../data/room-invite";
+import { useConnectedOnboarding } from "../../play/connected-onboarding";
 import {
   CodeScreen,
   DeletionPendingScreen,
   ReturnScreen,
   SignInScreen,
-  UsernameScreen,
-  type EntryNotice,
 } from "./EntryScreens";
 
 /**
@@ -53,12 +51,9 @@ import {
  * accepted code is never treated as signed in until the API says so.
  */
 const SIGN_IN = "/sign-in";
-const USERNAME = "/username";
-const NOTICE_MS = 4000;
+const ONBOARDING = "/onboarding";
 /** How long an accepted provider return may take to appear as a session. */
 const SESSION_WAIT_MS = 10_000;
-const working = (text: string): EntryNotice => ({ text, tone: "working" });
-const passive = (text: string): EntryNotice => ({ text, tone: "info" });
 /**
  * Where an allowed destination actually lands. Entry goes straight to the
  * final screen, because a redirect that leads to another redirect can stall
@@ -69,26 +64,28 @@ const landing = (destination: string): string =>
 const browserCallback = (): string =>
   browserAuthCallback(window.location.origin, import.meta.env.BASE_URL);
 
-/** A passive notice that clears itself. A working notice stays until its work ends. */
-function useNotice(): [
-  EntryNotice | null,
-  (notice: EntryNotice | null) => void,
-] {
-  const [notice, setNotice] = useState<EntryNotice | null>(null);
-  useEffect(() => {
-    if (!notice || notice.tone === "working") return;
-    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-  return [notice, setNotice];
-}
-
-/** True while the account has not settled into the app: the frame then shows no navigation. */
+/**
+ * True while the account has not settled into the app (auth still loading,
+ * signed out, or onboarding still in progress / unresolved): the frame then
+ * shows no navigation so the normal app never flashes before entry/onboarding.
+ */
 export function useIsEnteringAccount(): boolean {
   const { state } = useAccount();
-  return !(
-    state.status === "unconfigured" ||
-    (state.status === "ready" && state.session.accountId !== null)
+  const onboarding = useConnectedOnboarding();
+  const location = useLocation();
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(location.search).get("preview") === "demo"
+  ) {
+    return false;
+  }
+  if (state.status === "unconfigured") return false;
+  if (state.status !== "ready" || state.session.accountId === null) {
+    return true;
+  }
+  if (onboarding.state.status === "unavailable") return false;
+  return (
+    onboarding.state.status !== "ready" || !onboarding.state.data.completed
   );
 }
 
@@ -154,6 +151,7 @@ function AccountReturn(): ReactElement | null {
  */
 export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   const { state } = useAccount();
+  const onboarding = useConnectedOnboarding();
   const location = useLocation();
   const navigate = useNavigate();
   const isSignedOut = state.status === "signed_out";
@@ -170,6 +168,12 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
     const invite = takeHeldInvite();
     if (invite) void navigate(inviteLocation(invite), { replace: true });
   }, [isSettled, navigate]);
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(location.search).get("preview") === "demo"
+  ) {
+    return children;
+  }
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {
     const next = authDestination(location.pathname);
@@ -183,14 +187,29 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   }
   if (state.status === "ready") {
     if (state.session.state === "deletion_pending") return <DeletionPending />;
-    return state.session.accountId ? (
-      children
-    ) : (
-      <Navigate to={USERNAME} replace />
-    );
+    if (!state.session.accountId) return <Navigate to={ONBOARDING} replace />;
+    if (
+      onboarding.state.status === "idle" ||
+      onboarding.state.status === "loading"
+    ) {
+      // Wait quietly over the backdrop until onboarding status resolves so the
+      // normal app never flashes before routing straight into onboarding.
+      return null;
+    }
+    if (
+      onboarding.state.status === "ready" &&
+      !onboarding.state.data.completed &&
+      location.pathname !== ONBOARDING
+    ) {
+      return <Navigate to={ONBOARDING} replace />;
+    }
+    return children;
   }
   return <AccountReturn />;
 }
+
+const TURNSTILE_SITE_KEY =
+  (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || "";
 
 /** AE-01 to AE-03: providers, or an email and its one-time code. */
 export function EntryRoute({
@@ -199,10 +218,13 @@ export function EntryRoute({
   mode: "sign-in" | "sign-up";
 }): ReactElement | null {
   const { state, services } = useAccount();
+  const onboarding = useConnectedOnboarding();
   const navigate = useNavigate();
   const [parameters] = useSearchParams();
   const next = authDestination(parameters.get("next"));
   const [email, setEmail] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetNonce, setCaptchaResetNonce] = useState(0);
   /** The exact address a code was sent to, or null on the entry step. */
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -210,7 +232,9 @@ export function EntryRoute({
   const [busy, setBusy] = useState<
     "sending" | "provider" | "checking" | "resending" | "verified" | null
   >(null);
-  const [notice, setNotice] = useNotice();
+  const [pendingProvider, setPendingProvider] = useState<SignInProvider | null>(
+    null,
+  );
   const [focusField, setFocusField] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -230,6 +254,7 @@ export function EntryRoute({
   const end = (): void => {
     inFlight.current = false;
     setBusy(null);
+    setPendingProvider(null);
   };
   useEffect(
     () => () => {
@@ -243,17 +268,27 @@ export function EntryRoute({
     return () => window.clearTimeout(timer);
   }, [resendAt, now]);
 
-  if (state.status === "unconfigured" || !services)
-    return <Navigate to="/" replace />;
-  if (state.status === "ready")
-    return (
-      <Navigate
-        to={state.session.accountId ? landing(next) : USERNAME}
-        replace
-      />
-    );
+  if (state.status === "ready") {
+    if (!state.session.accountId) return <Navigate to={ONBOARDING} replace />;
+    if (
+      onboarding.state.status === "idle" ||
+      onboarding.state.status === "loading"
+    ) {
+      return null;
+    }
+    if (
+      onboarding.state.status === "ready" &&
+      !onboarding.state.data.completed
+    ) {
+      return <Navigate to={ONBOARDING} replace />;
+    }
+    return <Navigate to={landing(next)} replace />;
+  }
   // An accepted code, or a session found on arrival, waits on the account itself.
-  if (busy === "verified" || state.status !== "signed_out")
+  if (
+    busy === "verified" ||
+    (state.status !== "signed_out" && state.status !== "unconfigured")
+  )
     return state.status === "loading" && busy !== "verified" ? null : (
       <AccountReturn />
     );
@@ -271,35 +306,47 @@ export function EntryRoute({
       setFocusField((value) => value + 1);
       return;
     }
-    if (!begin("sending")) return;
-    const address = email.trim();
-    const mine = ++attempt.current;
-    setNotice(working("Sending code…"));
-    const result = await sendEmailCode({ auth: live.auth }, address);
-    if (mine !== attempt.current) return;
-    end();
-    if (result !== "sent") {
-      setNotice(passive("Couldn’t send code."));
+    if (!live) {
+      toast.error("Sign-in isn’t available right now.");
       return;
     }
-    setNotice(null);
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setError("Complete the verification check to continue.");
+      return;
+    }
+    if (!begin("sending")) return;
+    const address = normalizeEmail(email);
+    const mine = ++attempt.current;
+    const result = await sendEmailCode(
+      { auth: live.auth },
+      address,
+      captchaToken ?? undefined,
+    );
+    if (mine !== attempt.current) return;
+    end();
+    if (TURNSTILE_SITE_KEY) {
+      setCaptchaToken(null);
+      setCaptchaResetNonce((n) => n + 1);
+    }
+    if (result !== "sent") {
+      toast.error("Couldn’t send code.");
+      return;
+    }
     setError(null);
     setCode("");
     restartCooldown();
     setSentTo(address);
   }
   async function verify(candidate: string): Promise<void> {
-    if (sentTo === null || candidate.length !== CODE_LENGTH) return;
+    if (!live || sentTo === null || candidate.length !== CODE_LENGTH) return;
     if (!begin("checking")) return;
     const mine = ++attempt.current;
-    setNotice(working("Checking code…"));
     const result = await verifyEmailCode(
       { auth: live.auth },
       sentTo,
       candidate,
     );
     if (mine !== attempt.current) return;
-    setNotice(null);
     if (result === "verified") {
       // The account provider now reads the canonical session and decides the destination.
       // The entry stays locked until it does.
@@ -311,29 +358,34 @@ export function EntryRoute({
       setCode("");
       setError("Invalid or expired code.");
       setFocusField((value) => value + 1);
-    } else setNotice(passive("Couldn’t verify code."));
+    } else toast.error("Couldn’t verify code.");
   }
   async function resend(): Promise<void> {
-    if (sentTo === null || !begin("resending")) return;
+    if (!live || sentTo === null || !begin("resending")) return;
     const mine = ++attempt.current;
     const result = await sendEmailCode({ auth: live.auth }, sentTo);
     if (mine !== attempt.current) return;
     end();
     if (result !== "sent") {
       // No new countdown and no claim of success.
-      setNotice(passive("Couldn’t resend code."));
+      toast.error("Couldn’t resend code.");
       return;
     }
     setCode("");
     setError(null);
     restartCooldown();
-    setNotice({ text: "Code resent.", tone: "done" });
+    toast.success("Code resent.");
   }
   async function openProvider(provider: SignInProvider): Promise<void> {
+    if (!live) {
+      toast.error("Sign-in isn’t available right now.");
+      return;
+    }
     if (!begin("provider")) return;
+    setPendingProvider(provider);
     const native = isTauri();
     const mine = ++attempt.current;
-    if (native) setNotice(passive("Continue in your browser."));
+    if (native) toast("Continue in your browser.");
     const isOpen = await beginProviderSignIn(
       live,
       provider,
@@ -344,7 +396,7 @@ export function EntryRoute({
     if (mine !== attempt.current) return;
     // On the web the page is leaving. In the app the entry stays usable beside the browser.
     if (native || !isOpen) end();
-    if (!isOpen) setNotice(passive("Couldn’t start sign-in."));
+    if (!isOpen) toast.error("Couldn’t start sign-in.");
   }
 
   if (sentTo !== null)
@@ -356,7 +408,6 @@ export function EntryRoute({
         isChecking={busy === "checking"}
         isResending={busy === "resending"}
         resendIn={Math.max(0, (resendAt - now) / 1000)}
-        notice={notice}
         focusField={focusField}
         onCodeChange={(value) => {
           setCode(value);
@@ -373,7 +424,6 @@ export function EntryRoute({
           setSentTo(null);
           setCode("");
           setError(null);
-          setNotice(null);
         }}
       />
     );
@@ -383,8 +433,15 @@ export function EntryRoute({
       email={email}
       error={error}
       isBusy={busy !== null}
-      notice={notice}
+      isSendingEmail={busy === "sending"}
+      pendingProvider={pendingProvider}
       focusField={focusField}
+      turnstileSiteKey={TURNSTILE_SITE_KEY || null}
+      turnstileResetNonce={captchaResetNonce}
+      onTurnstileToken={(token) => {
+        setCaptchaToken(token);
+        if (token) setError(null);
+      }}
       onEmailChange={(value) => {
         setEmail(value);
         setError(null);
@@ -445,80 +502,6 @@ export function AuthCallbackRoute(): ReactElement {
     <ReturnScreen
       state={outcome === "failed" ? "failed" : "checking"}
       onBack={() => void navigate(SIGN_IN, { replace: true })}
-    />
-  );
-}
-
-/** AE-04: a signed-in person with no account yet chooses their one public name. */
-export function UsernameRoute(): ReactElement | null {
-  const { state, services, refresh } = useAccount();
-  const [username, setUsername] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
-  const [notice, setNotice] = useNotice();
-  const [focusField, setFocusField] = useState(0);
-  const inFlight = useRef(false);
-
-  if (state.status === "unconfigured" || !services)
-    return <Navigate to="/" replace />;
-  if (state.status === "signed_out") return <Navigate to={SIGN_IN} replace />;
-  if (state.status !== "ready") return <AccountReturn />;
-  if (state.session.accountId)
-    return <Navigate to={landing(authDestination(null))} replace />;
-  const session = state.session;
-  const live = services;
-
-  async function create(): Promise<void> {
-    const problem = usernameProblem(username);
-    if (problem) {
-      setError(problem);
-      setFocusField((value) => value + 1);
-      return;
-    }
-    // One registration at a time. The name stays in the field whatever happens.
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setIsCreating(true);
-    setNotice(working("Creating account…"));
-    try {
-      const result = await live.api.register(
-        await ownerBearer(live, session),
-        username,
-      );
-      if (result.status === "success") {
-        // The canonical session now names the account, which moves this screen on.
-        await refresh();
-        return;
-      }
-      const reason =
-        result.status === "fail"
-          ? registrationProblem(result.data)
-          : { notice: "Couldn’t create account." };
-      if ("field" in reason) {
-        setNotice(null);
-        setError(reason.field);
-        setFocusField((value) => value + 1);
-      } else setNotice(passive(reason.notice));
-    } catch {
-      setNotice(passive("Couldn’t create account."));
-    } finally {
-      inFlight.current = false;
-      setIsCreating(false);
-    }
-  }
-
-  return (
-    <UsernameScreen
-      username={username}
-      error={error}
-      isCreating={isCreating}
-      notice={notice}
-      focusField={focusField}
-      onUsernameChange={(value) => {
-        setUsername(value);
-        setError(null);
-      }}
-      onSubmit={() => void create()}
     />
   );
 }

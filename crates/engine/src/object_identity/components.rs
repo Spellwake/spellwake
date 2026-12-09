@@ -119,6 +119,70 @@ impl GameObjects {
         Ok(new_host)
     }
 
+    /// Combine two exiled physical meld cards owned by `owner` into a single
+    /// battlefield permanent with their combined back face (CR 701.37a, 712.4).
+    pub(crate) fn meld_exiled_pair(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+        owner: SeatId,
+        controller: SeatId,
+        definition: Program,
+    ) -> Result<GameObject, ObjectIdentityError> {
+        if first == second || definition.permanent().is_none() {
+            return Err(ObjectIdentityError::InvalidCombination);
+        }
+        let first_obj = self.get(first).ok_or(ObjectIdentityError::UnknownObject)?;
+        let second_obj = self.get(second).ok_or(ObjectIdentityError::UnknownObject)?;
+        if first_obj.zone != ObjectZone::Exile
+            || second_obj.zone != ObjectZone::Exile
+            || first_obj.owner != owner
+            || second_obj.owner != owner
+        {
+            return Err(ObjectIdentityError::InvalidCombination);
+        }
+        let (Some(first_card), Some(second_card)) = (first_obj.card_id(), second_obj.card_id())
+        else {
+            return Err(ObjectIdentityError::InvalidCombination);
+        };
+        let (id, next_identity) = self.allocate_identity()?;
+        let revision = self.next_revision(self.revision)?;
+        let melded = GameObject {
+            combined: Some(Box::new(CombinedPermanent {
+                additional: vec![ObjectOrigin::Card(second_card)],
+                top_face: Box::new(definition.clone()),
+                definition,
+                mutations: 0,
+                meld_face: Some([first_card, second_card]),
+            })),
+            other_arrivals: None,
+            id,
+            origin: ObjectOrigin::Card(first_card),
+            owner,
+            zone: ObjectZone::Battlefield,
+            controller: Some(controller),
+            default_controller: Some(controller),
+            tapped: Some(false),
+            corpse_return: false,
+            unearthed: false,
+            adventure: false,
+            prototype: false,
+            split_half: None,
+            last_transformed_at: None,
+            transformed: false,
+            face_down: None,
+            control_history: Some(ControlHistory::new(revision)),
+        };
+        self.current.remove(&first);
+        self.current.remove(&second);
+        self.current.insert(id, melded.clone());
+        self.by_card.insert(first_card, id);
+        self.by_card.insert(second_card, id);
+        self.next_identity = next_identity;
+        self.revision = revision;
+        Ok(melded)
+    }
+
     /// Materialize each underlying component when the single permanent leaves. All
     /// resulting cards and tokens receive new identities and revert to their own faces.
     pub(super) fn separate_components(

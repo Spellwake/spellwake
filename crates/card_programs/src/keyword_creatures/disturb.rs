@@ -104,6 +104,9 @@ pub(super) fn compile(
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        exclude_from_zone: None,
+        cast_from_exile: false,
     });
     program.disturb = Some(Box::new(Disturb {
         cost,

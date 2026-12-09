@@ -32,7 +32,11 @@ fn fleshwrither_sacrifices_at_sorcery_speed_and_transfigures_only_an_equal_value
     assert_eq!(ability.mana_cost, fixed_cost("{1}{B}{B}").unwrap());
     assert_eq!(ability.source_cost, SourceCost::Sacrifice);
     assert_eq!(
-        flesh.program.activation_restrictions.get(&ability.id),
+        flesh
+            .program
+            .activation_tables
+            .restrictions
+            .get(&ability.id),
         Some(&ActivationRestriction::Sorcery)
     );
     let activation_id = ability.id;

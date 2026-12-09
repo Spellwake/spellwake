@@ -35,8 +35,17 @@ pub enum CreatedZoneEffect {
     FinalityCounter,
     /// Duration-scoped temporary rule replacing any battlefield departure with exile.
     TemporaryLeaveExile(u64),
+    StaticLeaveExile(crate::characteristics::StaticAbilityId),
     /// Duration-scoped generalized zone replacement ability installed by a resolving effect.
     TemporaryZoneReplacement(u64),
+    /// Static or temporary `ReplaceableEvent::Destroy` replacement (CR 701.7 / 614.1).
+    DestroyReplacement {
+        source: Option<ObjectId>,
+        ability: crate::characteristics::StaticAbilityId,
+        controller: SeatId,
+        temp_rule_id: Option<u64>,
+        is_regenerate: bool,
+    },
 }
 /// Actual source incarnation plus its copiable definition-local identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,6 +76,10 @@ pub enum ZoneEventKey {
         before: ObjectId,
     },
     DrawReveal {
+        before: ObjectId,
+    },
+    /// A CR 116.2 discard-from-hand special action (Circling Vultures).
+    DiscardSpecialAction {
         before: ObjectId,
     },
     /// A cost paid for an already announced spell or activated ability.
@@ -107,6 +120,7 @@ impl ZoneEventKey {
             | Self::ManaCost { before, .. }
             | Self::PermanentEntry { before, .. }
             | Self::DrawReveal { before }
+            | Self::DiscardSpecialAction { before }
             | Self::LandPlay { before }
             | Self::DamageFollowup { before, .. } => before,
         }
@@ -133,6 +147,7 @@ impl ZoneEventKey {
             },
             Self::PermanentEntry { entry, .. } => Self::PermanentEntry { entry, before },
             Self::DrawReveal { .. } => Self::DrawReveal { before },
+            Self::DiscardSpecialAction { .. } => Self::DiscardSpecialAction { before },
             Self::LandPlay { .. } => Self::LandPlay { before },
             Self::DamageFollowup { batch, .. } => Self::DamageFollowup { batch, before },
         }
@@ -406,6 +421,7 @@ pub struct ZoneReplacementBatch {
     candidates: BTreeMap<ZoneEventKey, ZoneCandidate>,
     sources: BTreeMap<ZoneEffectInstance, ZoneReplacementSource>,
     matching_subjects: BTreeSet<(ZoneEffectInstance, ObjectId)>,
+    cast_from_exile_objects: BTreeSet<ObjectId>,
     applied: BTreeMap<ZoneEventKey, BTreeSet<ZoneEffectInstance>>,
     optional: BTreeMap<ZoneApplication, ZoneOptionalAnswer>,
     history: Vec<ZoneReplacementStep>,
@@ -529,15 +545,53 @@ impl ZoneReplacementBatch {
                 })
         })
     }
+    pub(super) fn destroy_replacement_saves(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            ObjectId,
+            Option<ObjectId>,
+            crate::characteristics::StaticAbilityId,
+            SeatId,
+            Option<u64>,
+            bool,
+        ),
+    > + '_ {
+        self.applied.iter().flat_map(|(event, effects)| {
+            effects
+                .iter()
+                .filter_map(move |effect| match effect.created {
+                    Some(CreatedZoneEffect::DestroyReplacement {
+                        source,
+                        ability,
+                        controller,
+                        temp_rule_id,
+                        is_regenerate,
+                    }) => Some((
+                        event.before(),
+                        source,
+                        ability,
+                        controller,
+                        temp_rule_id,
+                        is_regenerate,
+                    )),
+                    _ => None,
+                })
+        })
+    }
     pub(super) fn saved_from_destruction(&self, object: ObjectId) -> bool {
         self.regenerated(object)
             || self.shield_counter_saves().any(|id| id == object)
             || self.umbra_armor_saves().any(|(id, _)| id == object)
+            || self
+                .destroy_replacement_saves()
+                .any(|(id, ..)| id == object)
     }
     pub(super) fn has_destruction_saves(&self) -> bool {
         self.regenerations().next().is_some()
             || self.shield_counter_saves().next().is_some()
             || self.umbra_armor_saves().next().is_some()
+            || self.destroy_replacement_saves().next().is_some()
     }
     pub(super) fn entry_controller(&self, object: ObjectId) -> Option<SeatId> {
         self.selected_controllers
@@ -618,8 +672,11 @@ impl ZoneReplacementBatch {
         rules: &[ZoneReplacementAbility],
     ) {
         let is_entry = |rule: &ZoneReplacementAbility| {
-            rule.subject == ZoneReplacementSubject::SourceSelf
-                && matches!(&rule.actions, ZoneActionPredicate::OneOf(actions) if actions.contains(&ZoneActionKind::EffectEnterBattlefield))
+            matches!(
+                rule.subject,
+                ZoneReplacementSubject::SourceSelf
+                    | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
+            ) && matches!(&rule.actions, ZoneActionPredicate::OneOf(actions) if actions.contains(&ZoneActionKind::EffectEnterBattlefield))
         };
         sources.retain(|instance, source| {
             instance.source != before.id()
@@ -722,8 +779,21 @@ impl ZoneReplacementBatch {
                 &copy.definition.zone_replacements,
             );
             let subject = EntryCopySubject::Card(object);
-            if let Some(n) = devour::multiplier(&copy.definition) {
-                self.devour.rules.insert(subject, (controller, n));
+            let mut specs = devour::multipliers(&copy.definition);
+            if let Some(obj) = self.evaluated.get(object) {
+                for kw in &obj.keywords {
+                    if let crate::characteristics::KeywordAbility::Devour(n) = kw
+                        && *n > 0
+                    {
+                        specs.push(devour::DevourSpec {
+                            filter: None,
+                            multiplier: Some(*n),
+                        });
+                    }
+                }
+            }
+            if !specs.is_empty() {
+                self.devour.rules.insert(subject, (controller, specs));
             } else {
                 self.devour.rules.remove(&subject);
             }
@@ -785,6 +855,7 @@ impl ZoneReplacementBatch {
                 CreatedZoneEffect::Regenerate { .. }
                     | CreatedZoneEffect::ShieldCounter
                     | CreatedZoneEffect::UmbraArmor { .. }
+                    | CreatedZoneEffect::DestroyReplacement { .. }
             )
         ) {
             let destroyed = match candidate.reason {
@@ -800,7 +871,13 @@ impl ZoneReplacementBatch {
             };
             let prohibited = matches!(
                 source.instance.created,
-                Some(CreatedZoneEffect::Regenerate { .. })
+                Some(
+                    CreatedZoneEffect::Regenerate { .. }
+                        | CreatedZoneEffect::DestroyReplacement {
+                            is_regenerate: true,
+                            ..
+                        }
+                )
             ) && self
                 .evaluated
                 .get(candidate.before.id())
@@ -813,10 +890,55 @@ impl ZoneReplacementBatch {
             }
         }
         let definition = &source.definition;
-        !self
-            .applied
-            .get(&application.event)
-            .is_some_and(|used| used.contains(&application.effect))
+        let matches_zone_kind = |kind: crate::program::SourceZoneKind| match kind {
+            crate::program::SourceZoneKind::Battlefield => {
+                candidate.before.zone() == ObjectZone::Battlefield
+            }
+            crate::program::SourceZoneKind::Graveyard => {
+                matches!(candidate.before.zone(), ObjectZone::Graveyard(_))
+            }
+            crate::program::SourceZoneKind::Hand => {
+                matches!(candidate.before.zone(), ObjectZone::Hand(_))
+            }
+            crate::program::SourceZoneKind::Exile => candidate.before.zone() == ObjectZone::Exile,
+            crate::program::SourceZoneKind::Command => {
+                candidate.before.zone() == ObjectZone::Command
+            }
+            crate::program::SourceZoneKind::Stack => candidate.before.zone() == ObjectZone::Stack,
+            crate::program::SourceZoneKind::Library => {
+                matches!(candidate.before.zone(), ObjectZone::Library(_))
+            }
+        };
+        let from_zone_ok = definition.from_zone.is_none_or(matches_zone_kind)
+            && definition
+                .exclude_from_zone
+                .is_none_or(|excluded| !matches_zone_kind(excluded));
+        let cast_from_exile = self
+            .cast_from_exile_objects
+            .contains(&candidate.before.id());
+        let origin_ok = if matches!(
+            definition.subject,
+            ZoneReplacementSubject::MatchingNotCast { .. }
+        ) {
+            if definition.from_zone.is_some() {
+                from_zone_ok || (definition.cast_from_exile && cast_from_exile)
+            } else {
+                true
+            }
+        } else if definition.cast_from_exile {
+            if definition.from_zone.is_some() {
+                from_zone_ok || cast_from_exile
+            } else {
+                cast_from_exile
+            }
+        } else {
+            from_zone_ok
+        };
+        origin_ok
+            && !self
+                .applied
+                .get(&application.event)
+                .is_some_and(|used| used.contains(&application.effect))
             && !self.optional.contains_key(&application)
             && (definition.destination == candidate.current
                 || (source.instance.created == Some(CreatedZoneEffect::Commander)
@@ -827,6 +949,7 @@ impl ZoneReplacementBatch {
                         Some(
                             CreatedZoneEffect::CorpseReturn
                                 | CreatedZoneEffect::TemporaryLeaveExile(_)
+                                | CreatedZoneEffect::StaticLeaveExile(_)
                         )
                     ))
                     && matches!(
@@ -834,9 +957,17 @@ impl ZoneReplacementBatch {
                         PublicZoneDestination::Hand
                             | PublicZoneDestination::Library
                             | PublicZoneDestination::Command
-                    )))
+                    ))
+                || (definition.actions == ZoneActionPredicate::Any
+                    && definition.from_zone == Some(crate::program::SourceZoneKind::Battlefield)
+                    && definition.replace_with == PublicZoneDestination::Battlefield
+                    && candidate.current != PublicZoneDestination::Battlefield))
             && match &definition.actions {
                 ZoneActionPredicate::Any => true,
+                ZoneActionPredicate::AnyExceptCycleDiscard => !matches!(
+                    candidate.reason,
+                    crate::occurrence::ZoneReason::CycleDiscard { .. }
+                ),
                 ZoneActionPredicate::OneOf(actions) => actions.contains(&candidate.action),
             }
             && match definition.objects {
@@ -856,9 +987,24 @@ impl ZoneReplacementBatch {
                             .matching_subjects
                             .contains(&(application.effect, candidate.before.id()))
                 }
+                ZoneReplacementSubject::ControllerDiscardByOpponent => {
+                    candidate.action == ZoneActionKind::EffectDiscard
+                        && self
+                            .matching_subjects
+                            .contains(&(application.effect, candidate.before.id()))
+                }
+                ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
+                    candidate.before.id() == source.instance.source
+                        && candidate.action == ZoneActionKind::EffectEnterBattlefield
+                        && self
+                            .matching_subjects
+                            .contains(&(application.effect, candidate.before.id()))
+                }
                 ZoneReplacementSubject::Matching { .. }
                 | ZoneReplacementSubject::MatchingNotCast { .. }
-                | ZoneReplacementSubject::DamagedBySourceThisTurn => self
+                | ZoneReplacementSubject::DamagedBySourceThisTurn
+                | ZoneReplacementSubject::DamagedByMatchingThisTurn(_)
+                | ZoneReplacementSubject::MatchingEnchantedPlayer { .. } => self
                     .matching_subjects
                     .contains(&(application.effect, candidate.before.id())),
             }
@@ -1266,6 +1412,9 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    exclude_from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1287,6 +1436,7 @@ impl EffectWindow {
                     definition.subject,
                     ZoneReplacementSubject::SourceSelf
                         | ZoneReplacementSubject::SourceSelfDiscardByOpponent
+                        | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
                 ) {
                     continue;
                 }
@@ -1343,6 +1493,9 @@ impl EffectWindow {
                         destination: PublicZoneDestination::Graveyard,
                         replace_with: PublicZoneDestination::Exile,
                         choice: ZoneReplacementChoice::Mandatory,
+                        from_zone: None,
+                        exclude_from_zone: None,
+                        cast_from_exile: false,
                     };
                     if sources
                         .insert(
@@ -1379,6 +1532,9 @@ impl EffectWindow {
                         objects: ZoneObjectKind::Either,
                         subject: ZoneReplacementSubject::SourceSelf,
                         choice: ZoneReplacementChoice::Mandatory,
+                        from_zone: None,
+                        exclude_from_zone: None,
+                        cast_from_exile: false,
                     };
                     sources.insert(
                         instance,
@@ -1412,6 +1568,9 @@ impl EffectWindow {
                     objects: ZoneObjectKind::Either,
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    exclude_from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1445,6 +1604,9 @@ impl EffectWindow {
                     objects: ZoneObjectKind::Either,
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    exclude_from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1454,6 +1616,210 @@ impl EffectWindow {
                         definition,
                     },
                 );
+            }
+            if let Some(before_view) = evaluated.get(before.id()) {
+                let excluded = BTreeSet::new();
+                for perm in evaluated
+                    .objects
+                    .values()
+                    .filter(|p| p.zone == ObjectZone::Battlefield)
+                {
+                    let Some(perm_ctrl) = perm.controller else {
+                        continue;
+                    };
+                    for ab in perm
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&perm.printed_text.additional_battlefield_abilities)
+                    {
+                        let ab_active = perm.abilities.continuous == Some(ab.id())
+                            || perm
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&ab.id());
+                        if !ab_active {
+                            continue;
+                        }
+                        let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                            id: ab_id,
+                            event,
+                            condition,
+                            action:
+                                crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                    optional: false,
+                                    body,
+                                },
+                        } = ab
+                        else {
+                            continue;
+                        };
+                        let (filter, is_leaves_battlefield) = match event {
+                            crate::characteristics::ReplaceableEvent::Destroy { filter } => {
+                                (filter, false)
+                            }
+                            crate::characteristics::ReplaceableEvent::LeavesBattlefield {
+                                filter,
+                            } => (filter, true),
+                            _ => continue,
+                        };
+                        if let Some(cond) = condition
+                            && !self.eval_static_source_condition_at(
+                                &evaluated,
+                                cond.as_ref(),
+                                Some(perm.object),
+                                perm_ctrl,
+                                None,
+                            )
+                        {
+                            continue;
+                        }
+                        if !self.matches_object_filter(
+                            *filter,
+                            before_view,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            &evaluated,
+                        ) {
+                            continue;
+                        }
+                        let is_regenerate = matches!(
+                            body.instructions.as_slice(),
+                            [crate::program::Instruction::MutateObject(spec)]
+                                if matches!(spec.op, crate::toolbox::ObjectMutation::Regenerate)
+                        );
+                        let instance = ZoneEffectInstance {
+                            source: before.id(),
+                            ability: ZoneReplacementAbilityId(0),
+                            unearth: false,
+                            madness: false,
+                            created: Some(CreatedZoneEffect::DestroyReplacement {
+                                source: Some(perm.object),
+                                ability: *ab_id,
+                                controller: perm_ctrl,
+                                temp_rule_id: None,
+                                is_regenerate,
+                            }),
+                        };
+                        let definition = ZoneReplacementAbility {
+                            id: instance.ability,
+                            actions: if is_leaves_battlefield {
+                                ZoneActionPredicate::Any
+                            } else {
+                                ZoneActionPredicate::OneOf(BTreeSet::from([
+                                    ZoneActionKind::StateBased,
+                                    ZoneActionKind::EffectDestroy,
+                                ]))
+                            },
+                            destination: PublicZoneDestination::Graveyard,
+                            replace_with: PublicZoneDestination::Battlefield,
+                            objects: ZoneObjectKind::Either,
+                            subject: ZoneReplacementSubject::SourceSelf,
+                            choice: ZoneReplacementChoice::Mandatory,
+                            from_zone: is_leaves_battlefield
+                                .then_some(crate::program::SourceZoneKind::Battlefield),
+                            exclude_from_zone: None,
+                            cast_from_exile: false,
+                        };
+                        sources.insert(
+                            instance,
+                            ZoneReplacementSource {
+                                instance,
+                                before: before.clone(),
+                                definition,
+                            },
+                        );
+                    }
+                }
+                for active in &self.temporary_rules {
+                    if active.consumed {
+                        continue;
+                    }
+                    let Some(ab) = self.active_temporary_static(active, &evaluated) else {
+                        continue;
+                    };
+                    let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        id: ab_id,
+                        event: crate::characteristics::ReplaceableEvent::Destroy { filter },
+                        condition,
+                        action:
+                            crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                optional: false,
+                                body,
+                            },
+                    } = ab
+                    else {
+                        continue;
+                    };
+                    if let Some(cond) = condition
+                        && !self.eval_static_source_condition_at(
+                            &evaluated,
+                            cond.as_ref(),
+                            active.source_object,
+                            active.controller,
+                            None,
+                        )
+                    {
+                        continue;
+                    }
+                    if !active.resolved_objects.is_empty()
+                        && !active.resolved_objects.contains(&before.id())
+                    {
+                        continue;
+                    }
+                    if !self.matches_object_filter(
+                        *filter,
+                        before_view,
+                        active.controller,
+                        active.source_object,
+                        &excluded,
+                        &evaluated,
+                    ) {
+                        continue;
+                    }
+                    let is_regenerate = matches!(
+                        body.instructions.as_slice(),
+                        [crate::program::Instruction::MutateObject(spec)]
+                            if matches!(spec.op, crate::toolbox::ObjectMutation::Regenerate)
+                    );
+                    let instance = ZoneEffectInstance {
+                        source: before.id(),
+                        ability: ZoneReplacementAbilityId(0),
+                        unearth: false,
+                        madness: false,
+                        created: Some(CreatedZoneEffect::DestroyReplacement {
+                            source: active.source_object,
+                            ability: *ab_id,
+                            controller: active.controller,
+                            temp_rule_id: Some(active.id),
+                            is_regenerate,
+                        }),
+                    };
+                    let definition = ZoneReplacementAbility {
+                        id: instance.ability,
+                        actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                            ZoneActionKind::StateBased,
+                            ZoneActionKind::EffectDestroy,
+                        ])),
+                        destination: PublicZoneDestination::Graveyard,
+                        replace_with: PublicZoneDestination::Battlefield,
+                        objects: ZoneObjectKind::Either,
+                        subject: ZoneReplacementSubject::SourceSelf,
+                        choice: ZoneReplacementChoice::Mandatory,
+                        from_zone: None,
+                        exclude_from_zone: None,
+                        cast_from_exile: false,
+                    };
+                    sources.insert(
+                        instance,
+                        ZoneReplacementSource {
+                            instance,
+                            before: before.clone(),
+                            definition,
+                        },
+                    );
+                }
             }
             if self
                 .counters_of_kind(before.id(), CounterKind::Finality)
@@ -1474,6 +1840,9 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    exclude_from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1518,6 +1887,60 @@ impl EffectWindow {
                             destination: PublicZoneDestination::Graveyard,
                             replace_with: PublicZoneDestination::Exile,
                             choice: ZoneReplacementChoice::Mandatory,
+                            from_zone: None,
+                            exclude_from_zone: None,
+                            cast_from_exile: false,
+                        };
+                        sources.insert(
+                            instance,
+                            ZoneReplacementSource {
+                                instance,
+                                before: before.clone(),
+                                definition,
+                            },
+                        );
+                    }
+                }
+                if let Some(before_view) = evaluated.get(before.id()) {
+                    for ab in before_view
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&before_view.printed_text.additional_battlefield_abilities)
+                    {
+                        let ab_active = before_view.abilities.continuous == Some(ab.id())
+                            || before_view
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&ab.id());
+                        if !ab_active {
+                            continue;
+                        }
+                        let crate::characteristics::StaticContinuousAbility::Modifier {
+                            id: ab_id,
+                            rule: crate::characteristics::StaticModifierRule::ExileSelfIfWouldLeaveBattlefield,
+                        } = ab
+                        else {
+                            continue;
+                        };
+                        let instance = ZoneEffectInstance {
+                            source: before.id(),
+                            ability: ZoneReplacementAbilityId(0),
+                            unearth: false,
+                            madness: false,
+                            created: Some(CreatedZoneEffect::StaticLeaveExile(*ab_id)),
+                        };
+                        let definition = ZoneReplacementAbility {
+                            id: instance.ability,
+                            actions: ZoneActionPredicate::Any,
+                            objects: ZoneObjectKind::Either,
+                            subject: ZoneReplacementSubject::SourceSelf,
+                            destination: PublicZoneDestination::Graveyard,
+                            replace_with: PublicZoneDestination::Exile,
+                            choice: ZoneReplacementChoice::Mandatory,
+                            from_zone: Some(crate::program::SourceZoneKind::Battlefield),
+                            exclude_from_zone: None,
+                            cast_from_exile: false,
                         };
                         sources.insert(
                             instance,
@@ -1555,6 +1978,9 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    exclude_from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1599,7 +2025,7 @@ impl EffectWindow {
             if active.consumed {
                 continue;
             }
-            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement(ability) =
+            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement { ability, .. } =
                 &active.rule
             {
                 let before = active
@@ -1686,7 +2112,7 @@ impl EffectWindow {
     }
     pub(super) fn begin_zone_replacements_with_entry(
         &self,
-        input: AuthorizedZoneBatch,
+        mut input: AuthorizedZoneBatch,
         entering_controllers: Option<&BTreeMap<ObjectId, SeatId>>,
     ) -> Result<ZoneReplacementBatch, EffectError> {
         let ZoneReplacementSources {
@@ -1719,6 +2145,7 @@ impl EffectWindow {
                     definition.subject,
                     ZoneReplacementSubject::SourceSelf
                         | ZoneReplacementSubject::SourceSelfDiscardByOpponent
+                        | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
                 ) {
                     continue;
                 }
@@ -1760,6 +2187,15 @@ impl EffectWindow {
         }
         let mut candidates = BTreeMap::new();
         let action = input.action;
+        if matches!(
+            action,
+            ZoneActionKind::EffectSacrifice | ZoneActionKind::EffectExile
+        ) {
+            let is_exile = action == ZoneActionKind::EffectExile;
+            input.intents.retain(|intent| {
+                !self.triggered_ability_prohibits_zone_action(&evaluated, intent.before, is_exile)
+            });
+        }
         if action == ZoneActionKind::EffectSacrifice
             && let Some(entry) = self.window.resolving()
         {
@@ -1776,10 +2212,9 @@ impl EffectWindow {
         if action == ZoneActionKind::SacrificeCost
             && input.intents.iter().any(|intent| {
                 evaluated.sacrifice_prohibited(intent.before)
-                    || (evaluated.life_and_creature_costs_prohibited()
-                        && evaluated
-                            .get(intent.before)
-                            .is_some_and(|card| card.is_creature()))
+                    || evaluated
+                        .get(intent.before)
+                        .is_some_and(|card| evaluated.sacrifice_cost_prohibited(card))
             })
         {
             return Err(EffectError::InvalidCastResource);
@@ -1852,6 +2287,8 @@ impl EffectWindow {
                 .iter()
                 .any(|actual| actual.id() == *entry) => {}
             (EventCause::ManaAbilityCost { .. }, ZoneActionKind::SacrificeCost)
+                if input.intents.len() == 1 => {}
+            (EventCause::DiscardSpecialAction { .. }, ZoneActionKind::DiscardCost)
                 if input.intents.len() == 1 => {}
             _ => return Err(ZoneReplacementError::InconsistentBatch.into()),
         }
@@ -2035,6 +2472,11 @@ impl EffectWindow {
                             before: object,
                         }
                     }
+                    EventCause::DiscardSpecialAction { .. }
+                        if action == ZoneActionKind::DiscardCost =>
+                    {
+                        ZoneEventKey::DiscardSpecialAction { before: object }
+                    }
                     _ => return Err(ZoneReplacementError::InconsistentBatch.into()),
                 };
                 if matches!(
@@ -2062,6 +2504,9 @@ impl EffectWindow {
                         destination,
                         replace_with: PublicZoneDestination::Command,
                         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+                        from_zone: None,
+                        exclude_from_zone: None,
+                        cast_from_exile: false,
                     };
                     sources.insert(
                         instance,
@@ -2179,12 +2624,25 @@ impl EffectWindow {
                 c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
             })
             .filter_map(|c| {
+                let mut specs = devour::multipliers(self.prospective_entry_face(c.before.id())?);
+                if let Some(obj) = evaluated.get(c.before.id()) {
+                    for kw in &obj.keywords {
+                        if let crate::characteristics::KeywordAbility::Devour(n) = kw
+                            && *n > 0
+                        {
+                            specs.push(devour::DevourSpec {
+                                filter: None,
+                                multiplier: Some(*n),
+                            });
+                        }
+                    }
+                }
+                if specs.is_empty() {
+                    return None;
+                }
                 Some((
                     EntryCopySubject::Card(c.before.id()),
-                    (
-                        c.entering_controller?,
-                        devour::multiplier(self.prospective_entry_face(c.before.id())?)?,
-                    ),
+                    (c.entering_controller?, specs),
                 ))
             })
             .collect::<BTreeMap<_, _>>();
@@ -2298,6 +2756,8 @@ impl EffectWindow {
                                     copiable: Some(two_two.clone().into()),
                                     base: two_two.clone(),
                                     derived: two_two,
+                                    half_power: false,
+                                    half_toughness: false,
                                     applied_effects: Vec::new(),
                                 });
                             } else if !self.characteristics.bestowed_spells.contains(&cid)
@@ -2330,6 +2790,36 @@ impl EffectWindow {
                         }
                     }
                 }
+                ZoneReplacementSubject::MatchingEnchantedPlayer { filter } => {
+                    let Some(source_view) = evaluated.get(instance.source) else {
+                        continue;
+                    };
+                    let Some(TargetRef::Player(enchanted_player)) = source_view.attached_to else {
+                        continue;
+                    };
+                    let Some(source_ctrl) = source_view.controller else {
+                        continue;
+                    };
+                    for candidate in candidates.values() {
+                        let cid = candidate.before.id();
+                        if candidate.before.owner() != enchanted_player {
+                            continue;
+                        }
+                        let Some(view) = evaluated.get(cid) else {
+                            continue;
+                        };
+                        if self.matches_object_filter(
+                            **filter,
+                            view,
+                            source_ctrl,
+                            Some(instance.source),
+                            &empty_excluded,
+                            &evaluated,
+                        ) {
+                            matching_subjects.insert((instance, cid));
+                        }
+                    }
+                }
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
                     if action == ZoneActionKind::EffectDiscard
                         && let Some(actor) = effect_controller
@@ -2348,6 +2838,83 @@ impl EffectWindow {
                         }
                     }
                 }
+                ZoneReplacementSubject::ControllerDiscardByOpponent => {
+                    if action == ZoneActionKind::EffectDiscard
+                        && let Some(actor) = effect_controller
+                    {
+                        let source_ctrl = evaluated
+                            .get(instance.source)
+                            .and_then(|v| v.controller)
+                            .or_else(|| source.before.controller())
+                            .unwrap_or_else(|| source.before.owner());
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), source_ctrl)?;
+                        if opponents.contains(&actor) {
+                            for candidate in candidates.values() {
+                                if candidate.before.owner() == source_ctrl {
+                                    matching_subjects.insert((instance, candidate.before.id()));
+                                }
+                            }
+                        }
+                    }
+                }
+                ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
+                    if action == ZoneActionKind::EffectEnterBattlefield {
+                        for candidate in candidates.values() {
+                            let cid = candidate.before.id();
+                            if cid != instance.source {
+                                continue;
+                            }
+                            let (was_cast, mana_spent) = if candidate.reason
+                                == ZoneReason::PermanentResolution
+                            {
+                                match &input.cause {
+                                    EventCause::ResolutionCompleted { entry, .. } => {
+                                        if let Some(e) =
+                                            self.window.entries().iter().find(|e| e.id() == *entry)
+                                        {
+                                            (
+                                                !matches!(e.kind(), StackKind::SpellCopy { .. }),
+                                                e.cast_summary().total_mana.is_positive(),
+                                            )
+                                        } else {
+                                            (
+                                                true,
+                                                self.characteristics
+                                                    .cast_summaries
+                                                    .get(&cid)
+                                                    .is_some_and(|s| s.total_mana.is_positive()),
+                                            )
+                                        }
+                                    }
+                                    _ => (
+                                        true,
+                                        self.characteristics
+                                            .cast_summaries
+                                            .get(&cid)
+                                            .is_some_and(|s| s.total_mana.is_positive()),
+                                    ),
+                                }
+                            } else {
+                                let cast = self
+                                    .characteristics
+                                    .cast_by_controller_objects
+                                    .contains(&cid)
+                                    || self.characteristics.cast_from_hand_objects.contains(&cid);
+                                let spent = self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&cid)
+                                    .is_some_and(|s| s.total_mana.is_positive());
+                                (cast, spent)
+                            };
+                            if !was_cast || !mana_spent {
+                                matching_subjects.insert((instance, cid));
+                            }
+                        }
+                    }
+                }
                 ZoneReplacementSubject::DamagedBySourceThisTurn => {
                     if let Some(pairs) = &self.characteristics.creature_damage_pairs {
                         for candidate in candidates.values() {
@@ -2358,9 +2925,61 @@ impl EffectWindow {
                         }
                     }
                 }
+                ZoneReplacementSubject::DamagedByMatchingThisTurn(filter) => {
+                    let source_ctrl = evaluated
+                        .get(instance.source)
+                        .and_then(|v| v.controller)
+                        .or_else(|| source.before.controller())
+                        .or_else(|| match instance.created {
+                            Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => self
+                                .temporary_rules
+                                .iter()
+                                .find(|rule| rule.id == rule_id)
+                                .map(|rule| rule.controller),
+                            _ => None,
+                        });
+                    if let Some(ctrl) = source_ctrl {
+                        for candidate in candidates.values() {
+                            let cid = candidate.before.id();
+                            let damaged_by_matching = self
+                                .characteristics
+                                .creature_damage_pairs
+                                .as_ref()
+                                .is_some_and(|pairs| {
+                                    pairs.iter().any(|&(src_id, recip_id)| {
+                                        recip_id == cid
+                                            && evaluated.get(src_id).is_some_and(|src_view| {
+                                                self.matches_object_filter(
+                                                    **filter,
+                                                    src_view,
+                                                    ctrl,
+                                                    Some(instance.source),
+                                                    &empty_excluded,
+                                                    &evaluated,
+                                                )
+                                            })
+                                    })
+                                });
+                            if damaged_by_matching {
+                                matching_subjects.insert((instance, cid));
+                            }
+                        }
+                    }
+                }
                 ZoneReplacementSubject::AnyObject | ZoneReplacementSubject::SourceSelf => {}
             }
         }
+        let cast_from_exile_objects: BTreeSet<ObjectId> = candidates
+            .values()
+            .filter_map(|c| {
+                let cid = c.before.id();
+                self.characteristics
+                    .cast_summaries
+                    .get(&cid)
+                    .is_some_and(|s| s.cast_from_exile)
+                    .then_some(cid)
+            })
+            .collect();
         let mut batch = ZoneReplacementBatch {
             devour: devour::Devour::default(),
             copy_rules,
@@ -2382,6 +3001,7 @@ impl EffectWindow {
             candidates,
             sources,
             matching_subjects,
+            cast_from_exile_objects,
             applied: BTreeMap::new(),
             optional: BTreeMap::new(),
             history: vec![],
@@ -2666,37 +3286,54 @@ impl EffectWindow {
             let Some(source) = batch.sources().get(&step.application.effect) else {
                 continue;
             };
-            if source.instance.unearth
-                || source.instance.madness
-                || source.instance.created.is_some()
-            {
+            if source.instance.unearth || source.instance.madness {
                 continue;
             }
-            let extra = batch
-                .evaluated()
-                .get(source.instance.source)
-                .and_then(|view| {
-                    view.printed_text
-                        .zone_replacement_extras
-                        .get(&source.instance.ability)
-                })
-                .or_else(|| {
-                    self.copiable_program(source.instance.source)
-                        .and_then(|program| {
-                            program
+            let extra =
+                match source.instance.created {
+                    Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => {
+                        self.temporary_rules.iter().find_map(|active| {
+                            (active.id == rule_id).then_some(&active.rule).and_then(|r| {
+                            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement {
+                                extra: Some(extra),
+                                ..
+                            } = r
+                            {
+                                Some((**extra).clone())
+                            } else {
+                                None
+                            }
+                        })
+                        })
+                    }
+                    Some(_) => continue,
+                    None => batch
+                        .evaluated()
+                        .get(source.instance.source)
+                        .and_then(|view| {
+                            view.printed_text
                                 .zone_replacement_extras
                                 .get(&source.instance.ability)
                         })
-                })
-                .cloned();
+                        .or_else(|| {
+                            self.copiable_program(source.instance.source)
+                                .and_then(|program| {
+                                    program
+                                        .zone_replacement_extras
+                                        .get(&source.instance.ability)
+                                })
+                        })
+                        .cloned(),
+                };
             let Some(extra) = extra else {
                 continue;
             };
+            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
+                (before_id == step.application.event.before()).then_some(after_id)
+            });
             if let Some((kind, count)) = extra.exile_counters
                 && count > 0
-                && let Some(after_id) = moved.iter().find_map(|&(before_id, after_id)| {
-                    (before_id == step.application.event.before()).then_some(after_id)
-                })
+                && let Some(after_id) = after_id
                 && let Some(after_zone) = self.window.cards().get(after_id).map(GameObject::zone)
                 && matches!(after_zone, ObjectZone::Exile | ObjectZone::Battlefield)
             {
@@ -2716,10 +3353,15 @@ impl EffectWindow {
                     .and_then(|view| view.controller)
                     .or_else(|| source.before.controller())
                     .unwrap_or_else(|| source.before.owner());
-                let affected_player = batch
-                    .candidates()
-                    .get(&step.application.event)
-                    .map_or(source_controller, |candidate| batch.chooser(candidate));
+                let affected_player = after_id
+                    .and_then(|id| self.window.cards().get(id).map(GameObject::owner))
+                    .or_else(|| {
+                        batch
+                            .candidates()
+                            .get(&step.application.event)
+                            .map(|candidate| batch.chooser(candidate))
+                    })
+                    .unwrap_or(source_controller);
                 let rep = super::event_replacement::EventBodyReplacement {
                     source: Some(source.instance.source),
                     ability: crate::characteristics::StaticAbilityId(
@@ -2730,7 +3372,25 @@ impl EffectWindow {
                     optional: false,
                     body: (**body).clone(),
                 };
-                self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                let subject_snapshot =
+                    batch
+                        .candidates()
+                        .get(&step.application.event)
+                        .map(|candidate| {
+                            let before_id = candidate.before.id();
+                            self.snapshot_from_game_object_and_chars(
+                                &candidate.before,
+                                batch.evaluated().get(before_id),
+                            )
+                        });
+                self.execute_inline_replacement_body_with_snapshot(
+                    &rep,
+                    after_id,
+                    subject_snapshot,
+                    None,
+                    cause.clone(),
+                    append,
+                )?;
             }
         }
         Ok(())

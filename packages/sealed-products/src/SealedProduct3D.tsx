@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import * as THREE from "three";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
   DEFAULT_PRODUCT_SKIN,
   type SealedProductModelKind,
@@ -14,8 +15,12 @@ export interface SealedProduct3DProps {
   readonly openProgress?: number;
   readonly size?: number;
   readonly interactive?: boolean;
+  /** Pause the live WebGL render loop (e.g. while hidden behind a zoomed copy). */
+  readonly paused?: boolean;
   readonly reducedMotion?: boolean;
   readonly className?: string;
+  /** Called once the 3D model finishes loading and its first frame is blitted. */
+  readonly onReady?: () => void;
 }
 
 /**
@@ -27,14 +32,21 @@ export function SealedProduct3D({
   openProgress = 0,
   size = 200,
   interactive = true,
+  paused = false,
   reducedMotion = false,
   className,
+  onReady,
 }: SealedProduct3DProps): ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const modelRef = useRef<ReturnType<typeof buildSealedProductModel> | null>(null);
+  const applyOpenProgressRef = useRef<((progress: number) => void) | null>(null);
   const renderOnceRef = useRef<(() => void) | null>(null);
   const openProgressRef = useRef<number>(openProgress);
   openProgressRef.current = openProgress;
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
+  const onReadyRef = useRef<(() => void) | undefined>(onReady);
+  onReadyRef.current = onReady;
 
   const {
     setCode,
@@ -45,14 +57,18 @@ export function SealedProduct3D({
     finish,
     artUrl = null,
     secondaryArtUrl = null,
+    commanderCardUrl = null,
+    dropCardUrls,
     symbolUrl = null,
     packTier,
     packThickness,
     packCount,
     retailBadgeOverride = null,
     contentsLineOverride = null,
+    hideInnerBoosterPacks = false,
     legalityScope,
   } = skin;
+  const dropCardUrlsKey = dropCardUrls?.filter(Boolean).join("|") ?? "";
 
   useEffect(() => {
     const container = hostRef.current;
@@ -63,31 +79,57 @@ export function SealedProduct3D({
       (typeof window !== "undefined" &&
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      return;
-    }
+    const sharedRenderer = sharedWebGLStudio.getRenderer();
+    if (!sharedRenderer) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(size, size, false);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setClearColor(0x000000, 0);
-    renderer.domElement.style.width = `${size}px`;
-    renderer.domElement.style.height = `${size}px`;
-    renderer.domElement.style.display = "block";
-    container.replaceChildren(renderer.domElement);
+    const displayCanvas = document.createElement("canvas");
+    displayCanvas.style.width = "100%";
+    displayCanvas.style.height = "100%";
+    displayCanvas.style.maxWidth = "100%";
+    displayCanvas.style.maxHeight = "100%";
+    displayCanvas.style.objectFit = "contain";
+    displayCanvas.style.display = "block";
+    container.replaceChildren(displayCanvas);
 
     const scene = new THREE.Scene();
-    const environment = configureProductStudioLights(scene, renderer);
+    const environment = configureProductStudioLights(scene, sharedRenderer);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
-    camera.position.set(0.55, 0.45, 4.3);
-    camera.lookAt(0, 0, 0);
+    const isBoosterPack = kind === "booster_pack";
+    const closedCamPos = new THREE.Vector3(
+      isBoosterPack ? 0.34 : 0.55,
+      isBoosterPack ? 0.24 : 0.45,
+      isBoosterPack ? 3.32 : 4.3,
+    );
+    const closedLookAt = new THREE.Vector3(0, 0, 0);
+    // Tall top-opening boxes (e.g. vintage tuck boxes, commander precons, starter kits)
+    // lift their lid and reveal cards above the closed silhouette; pull back and crane
+    // up gently as openProgress approaches 1 so cards and lids never clip at the top.
+    const openCamOffset =
+      kind === "vintage_deck_box" ||
+      kind === "commander_precon_box" ||
+      kind === "starter_kit_box"
+        ? { pos: new THREE.Vector3(0.08, 0.44, 1.68), lookY: 0.28 }
+        : kind === "multiplayer_board_box" ||
+            kind === "booster_box" ||
+            kind === "bundle_box" ||
+            kind === "prerelease_pack" ||
+            kind === "collector_vault_box" ||
+            kind === "master_carton"
+          ? { pos: new THREE.Vector3(0.05, 0.32, 0.85), lookY: 0.22 }
+          : { pos: new THREE.Vector3(0, 0, 0), lookY: 0 };
+
+    const updateCameraForProgress = (progress: number) => {
+      const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+      camera.position.set(
+        closedCamPos.x + openCamOffset.pos.x * p,
+        closedCamPos.y + openCamOffset.pos.y * p,
+        closedCamPos.z + openCamOffset.pos.z * p,
+      );
+      camera.lookAt(closedLookAt.x, closedLookAt.y + openCamOffset.lookY * p, closedLookAt.z);
+    };
+    updateCameraForProgress(openProgressRef.current);
 
     const model = buildSealedProductModel(kind, {
       setCode,
@@ -98,29 +140,42 @@ export function SealedProduct3D({
       finish,
       artUrl,
       secondaryArtUrl,
+      commanderCardUrl,
+      ...(dropCardUrls && dropCardUrls.length > 0 ? { dropCardUrls } : {}),
       symbolUrl,
       ...(packTier ? { packTier } : {}),
       ...(packThickness ? { packThickness } : {}),
       ...(packCount !== undefined ? { packCount } : {}),
       retailBadgeOverride,
       contentsLineOverride,
+      ...(hideInnerBoosterPacks ? { hideInnerBoosterPacks: true } : {}),
       ...(legalityScope ? { legalityScope } : {}),
     });
     model.setOpenProgress(openProgressRef.current);
     modelRef.current = model;
-    scene.add(model.group);
+    applyOpenProgressRef.current = (progress: number) => {
+      model.setOpenProgress(progress);
+      updateCameraForProgress(progress);
+    };
+    const pivot = new THREE.Group();
+    pivot.add(model.group);
+    scene.add(pivot);
+
+    const recenterModel = () => {
+      model.group.position.set(0, 0, 0);
+      model.group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model.group);
+      if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        model.group.position.set(-center.x, -center.y, -center.z);
+      }
+    };
+    recenterModel();
 
     let targetRotX = 0.08;
     let targetRotY = -0.32;
-    let rafId = 0;
     let disposed = false;
-
-    const renderStatic = () => {
-      if (disposed) return;
-      model.group.rotation.set(0.08, -0.32, 0);
-      renderer.render(scene, camera);
-    };
-    renderOnceRef.current = prefersReduced ? renderStatic : null;
 
     const onPointerMove = (event: PointerEvent) => {
       if (!interactive || prefersReduced) return;
@@ -143,43 +198,62 @@ export function SealedProduct3D({
     }
 
     const startMs = performance.now();
-    const renderFrame = (nowMs: number) => {
+    let ready = false;
+    const blitOnce = () => {
       if (disposed) return;
-      if (prefersReduced) {
-        renderStatic();
-        return;
-      }
-      const elapsedSec = (nowMs - startMs) * 0.001;
-      const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
-      model.group.rotation.x += (targetRotX - model.group.rotation.x) * 0.1;
-      model.group.rotation.y += (targetRotY + idleYaw - model.group.rotation.y) * 0.1;
-      renderer.render(scene, camera);
-      rafId = requestAnimationFrame(renderFrame);
+      sharedWebGLStudio.renderAndBlit(
+        scene,
+        camera,
+        displayCanvas,
+        size,
+        size,
+        dpr,
+        1.08,
+      );
     };
+    renderOnceRef.current = blitOnce;
 
-    if (prefersReduced) {
-      renderStatic();
-      void model.ready.then(() => {
-        if (!disposed) renderStatic();
-      });
-    } else {
-      rafId = requestAnimationFrame(renderFrame);
-    }
+    const unregisterLive = sharedWebGLStudio.registerLive({
+      id: `sealed-product:${kind}:${Math.random().toString(36).slice(2)}`,
+      isActive: () => !disposed && ready && !prefersReduced && !pausedRef.current,
+      render: (_renderer, nowMs) => {
+        if (disposed) return;
+        const elapsedSec = (nowMs - startMs) * 0.001;
+        const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
+        pivot.rotation.x += (targetRotX - pivot.rotation.x) * 0.1;
+        pivot.rotation.y += (targetRotY + idleYaw - pivot.rotation.y) * 0.1;
+        blitOnce();
+      },
+    });
+
+    displayCanvas.style.opacity = "0";
+    displayCanvas.style.transition = prefersReduced
+      ? "none"
+      : "opacity 160ms ease";
+
+    void model.ready.then(() => {
+      if (disposed) return;
+      recenterModel();
+      ready = true;
+      blitOnce();
+      if (!prefersReduced) sharedWebGLStudio.wake();
+      displayCanvas.style.opacity = "1";
+      onReadyRef.current?.();
+    });
 
     return () => {
       disposed = true;
       modelRef.current = null;
+      applyOpenProgressRef.current = null;
       renderOnceRef.current = null;
-      if (rafId) cancelAnimationFrame(rafId);
+      unregisterLive();
       if (interactive) {
         container.removeEventListener("pointermove", onPointerMove);
         container.removeEventListener("pointerleave", onPointerLeave);
       }
-      scene.remove(model.group);
+      scene.remove(pivot);
       model.dispose();
       environment?.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
       container.replaceChildren();
     };
   }, [
@@ -192,21 +266,29 @@ export function SealedProduct3D({
     finish,
     artUrl,
     secondaryArtUrl,
+    commanderCardUrl,
+    dropCardUrlsKey,
     symbolUrl,
     packTier,
     packThickness,
     packCount,
     retailBadgeOverride,
     contentsLineOverride,
+    hideInnerBoosterPacks,
     legalityScope,
     size,
     interactive,
     reducedMotion,
   ]);
 
+  // Wake the shared studio loop when resuming from a paused state.
+  useEffect(() => {
+    if (!paused) sharedWebGLStudio.wake();
+  }, [paused]);
+
   // Articulate lid/slipcase open progress without recreating the WebGL context.
   useEffect(() => {
-    modelRef.current?.setOpenProgress(openProgress);
+    applyOpenProgressRef.current?.(openProgress);
     renderOnceRef.current?.();
   }, [openProgress]);
 
@@ -216,7 +298,17 @@ export function SealedProduct3D({
       role="img"
       aria-label={`${title} (${kind.replace(/_/g, " ")})`}
       className={className}
-      style={{ width: size, height: size, display: "inline-block" }}
+      style={{
+        height: "100%",
+        width: "auto",
+        maxWidth: "100%",
+        maxHeight: "100%",
+        aspectRatio: "1 / 1",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: interactive ? "grab" : undefined,
+      }}
     />
   );
 }

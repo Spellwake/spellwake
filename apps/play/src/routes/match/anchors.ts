@@ -34,11 +34,24 @@ const same = (a: Anchors, b: Anchors): boolean => {
   return true;
 };
 
+const anchorListeners = new Set<() => void>();
+
 /**
- * Follows the elements named by `data-anchor` (`card:<handle>` or
- * `seat:<seatId>`), and the pile's own items (`stack:<handle>`), so a line or
- * a control can be attached to the actual card, portrait or spell wherever
- * the camera puts it. Anything not on screen is absent.
+ * Notify all active `useAnchors` hooks immediately after the 3D scene projects
+ * updated card or seat-plate DOM rectangles so lines and damage pills lock onto
+ * every moving 3D card on the exact same frame with zero lag or drift.
+ */
+export function notifyAnchorsChanged(): void {
+  for (const listener of anchorListeners) {
+    listener();
+  }
+}
+
+/**
+ * Follows the elements named by `data-anchor` (`card:<handle>`,
+ * `seat:<seatId>`, or `seat-board:<seatId>`), and the pile's own items
+ * (`stack:<handle>`), so every line or control stays dynamically attached to
+ * the actual 3D card, portrait, or spell wherever the camera moves.
  */
 export function useAnchors(
   root: RefObject<Element | null>,
@@ -56,7 +69,7 @@ export function useAnchors(
     let frames = 0;
     let until = 0;
     let latest = NONE;
-    const measure = () => {
+    const measureOnce = () => {
       const origin = element.getBoundingClientRect();
       const rects = new Map<string, AnchorRect>();
       for (const name of wanted ? wanted.split("|") : []) {
@@ -84,9 +97,10 @@ export function useAnchors(
       settled = same(latest, next) ? settled + 1 : 0;
       latest = next;
       setAnchors((current) => (same(current, next) ? current : next));
-      // Keep following while the cards travel to a new view. A window left in
-      // the background draws no frames, so the clock alone cannot end this:
-      // the cards must also have stood still for a few frames in a row.
+    };
+    const measure = () => {
+      measureOnce();
+      // Keep following while cards or CSS panels travel to a new view.
       frames += 1;
       if ((performance.now() < until || settled < 8) && frames < 900)
         frame = requestAnimationFrame(measure);
@@ -98,11 +112,17 @@ export function useAnchors(
       until = performance.now() + 900;
       measure();
     };
+    const onSceneProject = () => {
+      if (!wanted) return;
+      measureOnce();
+    };
     restart();
+    anchorListeners.add(onSceneProject);
     window.addEventListener("resize", restart);
     document.addEventListener("visibilitychange", restart);
     return () => {
       cancelAnimationFrame(frame);
+      anchorListeners.delete(onSceneProject);
       window.removeEventListener("resize", restart);
       document.removeEventListener("visibilitychange", restart);
     };

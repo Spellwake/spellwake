@@ -35,6 +35,18 @@ describe("deck face cards", () => {
     expect(
       changeDeckSettingsSchema.safeParse({
         ...change,
+        settings: { ...settings, faceCardId: id(8), facePrintingId: id(10) },
+      }).success,
+    ).toBe(true);
+    expect(
+      changeDeckSettingsSchema.safeParse({
+        ...change,
+        settings: { ...settings, facePrintingId: id(10) },
+      }).success,
+    ).toBe(false);
+    expect(
+      changeDeckSettingsSchema.safeParse({
+        ...change,
         expected: { ...settings, faceCardId: id(8) },
       }).success,
     ).toBe(false);

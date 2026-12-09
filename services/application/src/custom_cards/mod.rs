@@ -15,7 +15,9 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spellwake_card_programs::custom_card::{
-    CustomCardCompileInput, CustomCardCompileReport, CustomCardFaceRules,
+    CustomCardCompileInput, CustomCardCompileReport, CustomCardFaceRules, EngineHookRule,
+    MAX_SET_PLUGIN_CREATURE_TYPES, MAX_SET_PLUGIN_CUSTOM_SUBTYPES, MAX_SET_PLUGIN_CUSTOM_TOKENS,
+    MAX_SET_PLUGIN_ENGINE_HOOKS, MAX_SET_PLUGIN_KEYWORD_MACROS, SetRulesPlugin,
 };
 use spellwake_oracle_compiler::standardize::StandardizeFaceInput;
 use uuid::Uuid;
@@ -25,6 +27,148 @@ pub const MAX_FACE_ART_BYTES: usize = 131_072;
 
 /// Maximum base64 character length for one face's art payload (~176 KiB + overhead).
 pub const MAX_FACE_ART_BASE64_LEN: usize = 180_000;
+
+/// Validate a [`SetRulesPlugin`] payload against the shared wire-contract bounds
+/// (`setRulesPluginSchema`: caps, UTF-16 lengths, non-empty trimmed required fields, no NUL bytes).
+///
+/// # Errors
+/// Returns a safe static error label when any bound or character rule is violated.
+pub fn validate_set_rules_plugin(plugin: &SetRulesPlugin) -> Result<(), &'static str> {
+    if plugin.creature_types.len() > MAX_SET_PLUGIN_CREATURE_TYPES {
+        return Err("set_plugin_too_many_creature_types");
+    }
+    for ct in &plugin.creature_types {
+        if ct.contains('\0') || ct.encode_utf16().count() > 48 {
+            return Err("set_plugin_invalid_creature_type");
+        }
+    }
+    if plugin.custom_subtypes.len() > MAX_SET_PLUGIN_CUSTOM_SUBTYPES {
+        return Err("set_plugin_too_many_custom_subtypes");
+    }
+    for sub in &plugin.custom_subtypes {
+        if sub.contains('\0') || sub.encode_utf16().count() > 48 {
+            return Err("set_plugin_invalid_custom_subtype");
+        }
+    }
+    if plugin.custom_tokens.len() > MAX_SET_PLUGIN_CUSTOM_TOKENS {
+        return Err("set_plugin_too_many_custom_tokens");
+    }
+    for tok in &plugin.custom_tokens {
+        if tok.name.trim().encode_utf16().count() < 2
+            || tok.name.contains('\0')
+            || tok.name.encode_utf16().count() > 48
+            || tok.definition.trim().is_empty()
+            || tok.definition.contains('\0')
+            || tok.definition.encode_utf16().count() > 512
+        {
+            return Err("set_plugin_invalid_custom_token");
+        }
+        if let Some(desc) = tok.description.as_deref()
+            && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+        {
+            return Err("set_plugin_invalid_custom_token");
+        }
+    }
+    if plugin.keyword_macros.len() > MAX_SET_PLUGIN_KEYWORD_MACROS {
+        return Err("set_plugin_too_many_keyword_macros");
+    }
+    for m in &plugin.keyword_macros {
+        if m.keyword.trim().is_empty()
+            || (m.inline && m.keyword.trim().encode_utf16().count() < 3)
+            || m.keyword.contains('\0')
+            || m.keyword.encode_utf16().count() > 48
+            || m.expansion.trim().is_empty()
+            || m.expansion.contains('\0')
+            || m.expansion.encode_utf16().count() > 512
+        {
+            return Err("set_plugin_invalid_keyword_macro");
+        }
+        if let Some(param) = m.parameter.as_deref()
+            && (param.contains('\0') || param.encode_utf16().count() > 32)
+        {
+            return Err("set_plugin_invalid_keyword_macro");
+        }
+        if let Some(desc) = m.description.as_deref()
+            && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+        {
+            return Err("set_plugin_invalid_keyword_macro");
+        }
+    }
+    if plugin.engine_hooks.len() > MAX_SET_PLUGIN_ENGINE_HOOKS {
+        return Err("set_plugin_too_many_engine_hooks");
+    }
+    for hook in &plugin.engine_hooks {
+        match hook {
+            EngineHookRule::SpliceOntoActivatedAbility {
+                keyword,
+                source_subtype,
+                description,
+                ..
+            } => {
+                if keyword.trim().is_empty()
+                    || keyword.contains('\0')
+                    || keyword.encode_utf16().count() > 48
+                    || source_subtype.trim().is_empty()
+                    || source_subtype.contains('\0')
+                    || source_subtype.encode_utf16().count() > 48
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+                if let Some(desc) = description.as_deref()
+                    && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+            }
+            EngineHookRule::WinGameReplacementFromHand {
+                clause_prefix,
+                match_card_type,
+                description,
+            } => {
+                if clause_prefix.trim().is_empty()
+                    || clause_prefix.contains('\0')
+                    || clause_prefix.encode_utf16().count() > 160
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+                if let Some(mct) = match_card_type.as_deref()
+                    && (mct.contains('\0') || mct.encode_utf16().count() > 48)
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+                if let Some(desc) = description.as_deref()
+                    && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+            }
+            EngineHookRule::TableActionTrigger {
+                clause_prefix,
+                effect_oracle,
+                description,
+            } => {
+                let prefix_trimmed = clause_prefix.trim();
+                let effect_trimmed = effect_oracle.trim();
+                if prefix_trimmed.encode_utf16().count() < 8
+                    || prefix_trimmed.split_whitespace().count() < 2
+                    || clause_prefix.contains(['\0', '\r', '\n'])
+                    || clause_prefix.encode_utf16().count() > 160
+                    || effect_trimmed.is_empty()
+                    || effect_oracle.contains(['\0', '\r', '\n'])
+                    || effect_oracle.encode_utf16().count() > 256
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+                if let Some(desc) = description.as_deref()
+                    && (desc.contains('\0') || desc.encode_utf16().count() > 160)
+                {
+                    return Err("set_plugin_invalid_engine_hook");
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Validated visual frame accent override (cosmetic-only, excluded from `rules_sha256`).
 pub fn is_valid_frame_accent(value: &str) -> bool {
@@ -184,7 +328,13 @@ pub struct CustomCardFaceArtInput {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StandardizeRequest {
+    #[serde(default)]
+    pub layout: Option<String>,
+    #[serde(default)]
+    pub rarity: Option<String>,
     pub faces: Vec<StandardizeFaceInput>,
+    #[serde(default)]
+    pub set_plugin: Option<SetRulesPlugin>,
 }
 
 /// Request body for `POST /v1/custom-cards`.
@@ -206,6 +356,8 @@ pub struct CreateCustomCardRequest {
     pub collector_note: Option<String>,
     #[serde(default)]
     pub art: Vec<CustomCardFaceArtInput>,
+    #[serde(default)]
+    pub set_plugin: Option<SetRulesPlugin>,
 }
 
 /// Request body for `POST /v1/custom-cards/{id}/revisions`.
@@ -227,6 +379,8 @@ pub struct SaveCustomCardRevisionRequest {
     pub collector_note: Option<String>,
     #[serde(default)]
     pub art: Vec<CustomCardFaceArtInput>,
+    #[serde(default)]
+    pub set_plugin: Option<SetRulesPlugin>,
 }
 
 /// Request body for `PATCH /v1/custom-cards/{id}`.
@@ -288,8 +442,11 @@ pub fn validate_card_presentation(
         return Err("card must have 1 or 2 faces");
     }
     let expected_faces = match layout.as_str() {
-        "normal" | "planeswalker" | "saga" => 1,
-        "transform" | "modal_dfc" | "adventure" | "split" => 2,
+        "normal" | "planeswalker" | "saga" | "class" | "case" | "mutate" | "prototype"
+        | "leveler" | "station" | "token" | "emblem" | "meld" | "dungeon" | "plane"
+        | "phenomenon" | "scheme" | "conspiracy" => 1,
+        "transform" | "modal_dfc" | "adventure" | "omen" | "split" | "room" | "aftermath"
+        | "flip" => 2,
         _ => return Err("unsupported card layout"),
     };
     if faces.len() != expected_faces {
@@ -357,11 +514,85 @@ pub fn validate_card_presentation(
             layout,
             rarity,
             faces,
+            set_plugin: None,
         },
         visual_frame_accents: accents,
         flavor_texts: flavors,
         collector_note: note,
         arts: validated_arts,
+    })
+}
+
+/// Maximum decoded size of a single baked card face image (512 KiB).
+pub const MAX_BAKED_FACE_BYTES: usize = 512 * 1024;
+
+/// Request payload for `PUT /v1/custom-cards/revisions/{revision}/baked/{face}`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PutBakedFaceRequest {
+    pub mime_type: String,
+    pub image_base64: String,
+    pub visual_signature: String,
+}
+
+/// Validated baked card face ready for persistence.
+#[derive(Debug, Clone)]
+pub struct ValidatedBakedFace {
+    pub mime_type: String,
+    pub image_base64: String,
+    pub image_sha256: String,
+    pub visual_signature: String,
+}
+
+/// Validate one baked card face upload (magic bytes, size, visual signature) and compute SHA-256.
+pub fn validate_and_decode_baked_face_bytes(
+    input: &PutBakedFaceRequest,
+) -> Result<ValidatedBakedFace, &'static str> {
+    let sig = input.visual_signature.trim();
+    if sig.is_empty()
+        || sig.len() > 64
+        || !sig
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("invalid visual signature");
+    }
+    let mime = input.mime_type.as_str();
+    if !matches!(mime, "image/webp" | "image/png") {
+        return Err("baked face must be image/webp or image/png");
+    }
+    let cleaned: String = input
+        .image_base64
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if cleaned.is_empty() || cleaned.len() > ((MAX_BAKED_FACE_BYTES * 4) / 3 + 16) {
+        return Err("baked face payload empty or exceeds 512 KiB limit");
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&cleaned)
+        .map_err(|_| "baked face base64 invalid")?;
+    if bytes.is_empty() || bytes.len() > MAX_BAKED_FACE_BYTES {
+        return Err("baked face decoded size exceeds 512 KiB limit");
+    }
+    let magic_ok = match mime {
+        "image/png" => {
+            bytes.len() >= 8 && bytes[0..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        }
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    };
+    if !magic_ok {
+        return Err("baked face binary header does not match declared mime type");
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let image_sha256 = hex_lower(&hasher.finalize());
+    Ok(ValidatedBakedFace {
+        mime_type: mime.to_owned(),
+        image_base64: cleaned,
+        image_sha256,
+        visual_signature: sig.to_owned(),
     })
 }
 
@@ -396,6 +627,22 @@ mod tests {
         let decoded = validate_and_decode_art_bytes(&valid_png).expect("valid png passes");
         assert_eq!(decoded.art_sha256.as_deref().map(str::len), Some(64));
         assert_eq!(decoded.artist.as_deref(), Some("Elena Vance"));
+
+        let baked_req = PutBakedFaceRequest {
+            mime_type: "image/png".to_owned(),
+            image_base64: base64::engine::general_purpose::STANDARD.encode(&png_bytes),
+            visual_signature: "abc123xyz".to_owned(),
+        };
+        let baked_ok =
+            validate_and_decode_baked_face_bytes(&baked_req).expect("valid baked png passes");
+        assert_eq!(baked_ok.image_sha256.len(), 64);
+        assert_eq!(baked_ok.visual_signature, "abc123xyz");
+
+        let bad_sig = PutBakedFaceRequest {
+            visual_signature: "bad sig!".to_owned(),
+            ..baked_req
+        };
+        assert!(validate_and_decode_baked_face_bytes(&bad_sig).is_err());
 
         let mut webp_bytes = Vec::new();
         webp_bytes.extend_from_slice(b"RIFF\x24\x00\x00\x00WEBP");

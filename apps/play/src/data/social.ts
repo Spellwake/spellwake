@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   socialDirectoryQuerySchema,
   type MessageCursor,
@@ -67,6 +71,7 @@ export function useSocialPeople(
       (kind === "threads" ||
         socialDirectoryQuerySchema.safeParse(query).success),
     initialPageParam: null as string | null,
+    ...(kind === "directory" ? { placeholderData: keepPreviousData } : {}),
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(

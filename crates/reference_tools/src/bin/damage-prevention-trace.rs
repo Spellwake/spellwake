@@ -364,6 +364,9 @@ fn zone_name(zone: ObjectZone) -> &'static str {
         ObjectZone::Stack => "STACK",
         ObjectZone::Exile => "EXILE",
         ObjectZone::Command => "COMMAND",
+        ObjectZone::OutsideTheGame(_) => "OUTSIDE_THE_GAME",
+        ObjectZone::Ante => "ANTE",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "ABSOLUTELY_REMOVED",
     }
 }
 
@@ -962,6 +965,7 @@ fn shield(card: u64, alias: &'static str, checkpoint: &'static str, amount: i64)
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))],
         creation_aliases: vec![(0, alias)],
@@ -1097,7 +1101,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                         condition: None,
                         one_shot: true,
                         as_emblem: None,
-                        emblem_label: None,
+                        emblem_label: None, record_chosen_player: None,
                     })),
                     Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
                         source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
@@ -1393,11 +1397,12 @@ mod tests {
 
     #[test]
     fn same_source_creations_bind_by_index_even_when_both_are_consumed() {
-        let source = Source {
-            card: CardId(2),
-            alias: "probe",
-            checkpoint: "settled",
-            instructions: vec![
+        let source =
+            Source {
+                card: CardId(2),
+                alias: "probe",
+                checkpoint: "settled",
+                instructions: vec![
                 Instruction::ApplyContinuous(Box::new(
                     spellwake_engine::toolbox::ApplyContinuousSpec {
                         selector: None,
@@ -1410,7 +1415,7 @@ mod tests {
                         condition: None,
                         one_shot: true,
                         as_emblem: None,
-                        emblem_label: None,
+                        emblem_label: None, record_chosen_player: None,
                     },
                 )),
                 Instruction::ApplyContinuous(Box::new(
@@ -1425,7 +1430,7 @@ mod tests {
                         condition: None,
                         one_shot: true,
                         as_emblem: None,
-                        emblem_label: None,
+                        emblem_label: None, record_chosen_player: None,
                     },
                 )),
                 Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
@@ -1437,10 +1442,10 @@ mod tests {
                     exile_if_dies: false,
                 })),
             ],
-            creation_aliases: vec![(0, "first"), (1, "second")],
-            prepared: false,
-            choices: &["first"],
-        };
+                creation_aliases: vec![(0, "first"), (1, "second")],
+                prepared: false,
+                choices: &["first"],
+            };
         let result = run_scenario(
             GameId(100),
             "consumed-creations",

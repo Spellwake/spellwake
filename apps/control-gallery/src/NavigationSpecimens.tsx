@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { railAreaFor, SectionRail } from "./full-review/SectionRail";
-import { PanelTabs } from "@spellwake/ui";
 import type { ControlUse } from "./UsageMap";
 import { references, type View } from "./references";
 export const navigationUses: ControlUse[] = [
@@ -54,27 +53,31 @@ function FormatTabs({
         : "Modern";
   return (
     <div className="format-example" data-specimen>
-      <PanelTabs
-        label="Standings format"
-        value={value}
-        treatment="framed"
-        activationMode="manual"
-        onValueChange={(next) => {
-          if (next === "Modern" || next === "Standard") {
-            setOther(null);
-            navigate(next === "Modern" ? "ST-01:tabs" : "ST-02:tabs");
-          } else setOther({ preset: view, value: next });
-        }}
-        tabs={standings.map(([format, rank, rating]) => ({
-          value: format,
-          label: format,
-          content: (
-            <div className="nav-readout">
-              {format} · Your rank · {rank} · {rating}
-            </div>
-          ),
-        }))}
-      />
+      <div role="tablist" aria-label="Standings format">
+        {standings.map(([format]) => (
+          <button
+            key={format}
+            type="button"
+            role="tab"
+            aria-selected={value === format}
+            onClick={() => {
+              if (format === "Modern" || format === "Standard") {
+                setOther(null);
+                navigate(format === "Modern" ? "ST-01:tabs" : "ST-02:tabs");
+              } else setOther({ preset: view, value: format });
+            }}
+          >
+            {format}
+          </button>
+        ))}
+      </div>
+      {standings
+        .filter(([format]) => format === value)
+        .map(([format, rank, rating]) => (
+          <div key={format} className="nav-readout" role="tabpanel">
+            {format} · Your rank · {rank} · {rating}
+          </div>
+        ))}
     </div>
   );
 }
@@ -113,32 +116,29 @@ export function NavigationSpecimen({
   return (
     <div className="preference-stage navigation-stage">
       <div data-specimen className="prediction-tabs-example">
-        <PanelTabs
-          label="Predictions"
-          activationMode="manual"
-          value={view === "PM-01:tabs" ? "personal" : "explore"}
-          onValueChange={(next) =>
-            navigate(next === "personal" ? "PM-01:tabs" : "EX-01:tabs")
-          }
-          tabs={[
-            {
-              value: "explore",
-              label: "Explore",
-              content: (
-                <div className="nav-readout">
-                  Lightning Bolt · Counterspell · Sol Ring
-                </div>
-              ),
-            },
-            {
-              value: "personal",
-              label: "My predictions",
-              content: (
-                <div className="nav-readout">Your bets · Created by you</div>
-              ),
-            },
-          ]}
-        />
+        <div role="tablist" aria-label="Predictions">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view !== "PM-01:tabs"}
+            onClick={() => navigate("EX-01:tabs")}
+          >
+            Explore
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "PM-01:tabs"}
+            onClick={() => navigate("PM-01:tabs")}
+          >
+            My predictions
+          </button>
+        </div>
+        <div className="nav-readout" role="tabpanel">
+          {view === "PM-01:tabs"
+            ? "Your bets · Created by you"
+            : "Lightning Bolt · Counterspell · Sol Ring"}
+        </div>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 export { useAllowsControlMotion } from "./useAllowsControlMotion";
 export { designPixels } from "./design-pixels";
+export { installButtonPointerLight, trackPointerLight } from "./pointer-light";
 export { ActionButton, type ActionButtonProps } from "./button/ActionButton";
 export { TextField, type TextFieldProps } from "./field/TextField";
 export {
@@ -7,6 +8,10 @@ export {
   type SelectMenuProps,
   type SelectOption,
 } from "./select-menu/SelectMenu";
+export {
+  MultiSelect,
+  type MultiSelectProps,
+} from "./select-menu/MultiSelect";
 export { RangeSlider, type RangeSliderProps } from "./preferences/RangeSlider";
 export {
   SettingSwitch,
@@ -23,6 +28,15 @@ export {
   QuantityControl,
   type QuantityControlProps,
 } from "./amounts/QuantityControl";
+export {
+  QuantityStepper,
+  type QuantityStepperProps,
+} from "./amounts/QuantityStepper";
+export {
+  useHoldRepeat,
+  type UseHoldRepeatOptions,
+  type HoldRepeatButtonProps,
+} from "./amounts/useHoldRepeat";
 export { CoinAmount, type CoinAmountProps } from "./amounts/CoinAmount";
 export { EmptyState, type EmptyStateProps } from "./feedback/EmptyState";
 export {
@@ -31,12 +45,22 @@ export {
   type FeedbackItem,
 } from "./feedback/FeedbackMessages";
 export {
+  Toaster,
+  toast,
+  type SpellwakeToasterProps,
+} from "./feedback/Toaster";
+export {
+  NotificationDot,
+  type NotificationDotProps,
+} from "./feedback/NotificationDot";
+export {
   SectionNavigation,
   type SectionLink,
   type SectionNavigationProps,
 } from "./navigation/SectionNavigation";
 export {
   CardsIcon,
+  CubesIcon,
   DecksIcon,
   ListingsIcon,
   PacksIcon,
@@ -47,10 +71,10 @@ export {
   SupplyIcon,
 } from "./navigation/SectionIcons";
 export {
-  PanelTabs,
-  type PanelTab,
-  type PanelTabsProps,
-} from "./navigation/PanelTabs";
+  TabBar,
+  type TabBarItem,
+  type TabBarProps,
+} from "./navigation/TabBar";
 export {
   ActionMenu,
   type ActionMenuProps,
@@ -64,6 +88,12 @@ export {
   type DialogProps,
   type OverlayPresentationKind,
 } from "./overlays/Dialog";
+export {
+  SplitStageBackdrop,
+  SplitStageDialog,
+  type SplitStageBackdropProps,
+  type SplitStageDialogProps,
+} from "./overlays/SplitStageDialog";
 export { PlayerAvatar, type PlayerAvatarProps } from "./identity/PlayerAvatar";
 export {
   PlayerIdentity,
@@ -93,34 +123,54 @@ export {
   type PrintedMode,
 } from "./cards/PrintedModePicker";
 export {
+  CARD_FONT_FAMILIES,
   CARD_HEIGHT,
+  CARD_WATERMARK_IDS,
   CARD_WIDTH,
-  parseManaTokens,
-  renderCardFrameSvg,
-  resolveFramePalette,
-  type CardFaceFrameInput,
-  type CardFaceRenderData,
-  type CardFrameAccent,
-  type CardFrameRenderInput,
-  type CardLayoutKind,
-  type CardRarityKind,
-  type FramePalette,
-  type StackTriggerFrameInput,
-} from "./cards/card-frame-svg";
-export {
-  renderCardFrameToCanvas,
-  renderCardFrameToPngBytes,
-  type CardCanvasRenderOptions,
-} from "./cards/card-frame-canvas";
-export {
-  CustomCardFrame,
-  type CustomCardFrameProps,
-} from "./cards/CustomCardFrame";
-export {
   SCRYFALL_SYMBOL_SVGS,
+  clearCardFrameCompositorCache,
+  composeCardFrameUrl,
+  composeResolvedCardFrameUrl,
+  fitSingleLineFontSize,
+  getCardFontCapRatio,
+  loadEmbeddedFontCss,
   lookupManaSymbolSvg,
   manaSymbolDataUrl,
-} from "./cards/mana-symbols";
+  measureCardTextWidth,
+  normalizeManaSymbolToken,
+  parseManaTokens,
+  renderCardFrameSvg,
+  renderCardFrameToCanvas,
+  renderCardFrameToPngBytes,
+  renderCardFrameToPreviewBlob,
+  resolveCardFrameSpec,
+  resolveFramePalette,
+  type CardCanvasRenderOptions,
+  type CardCollectorMetadata,
+  type CardFaceFrameInput,
+  type CardFaceRenderData,
+  type CardFontRole,
+  type CardFrameAccent,
+  type CardFrameBorder,
+  type CardFrameEffect,
+  type CardFrameRenderInput,
+  type CardFrameStyle,
+  type CardLayoutKind,
+  type CardRarityKind,
+  type CardReverseFaceHint,
+  type CardSecurityStamp,
+  type CardWatermarkId,
+  type CompositedFrameGeometry,
+  type CompositorLayer,
+  type DualBlendMode,
+  type FrameColorKey,
+  type FrameCompositorOptions,
+  type FramePalette,
+  type RectTuple,
+  type ResolvedCardFrameSpec,
+  type ResolvedFrameGeometry,
+  type StackTriggerFrameInput,
+} from "@spellwake/card-renderer";
 export {
   CompactSpellStack,
   type StackEntry,
@@ -190,6 +240,7 @@ export {
   type ConfirmationDialogProps,
   type ConfirmationActionsProps,
 } from "./overlays/ConfirmationDialog";
+export { Divider, type DividerProps } from "./divider/Divider";
 export { ListingRow, type ListingRowProps } from "./market/ListingRow";
 export {
   ListingItemSummary,

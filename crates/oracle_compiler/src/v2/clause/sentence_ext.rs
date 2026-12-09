@@ -43,6 +43,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             &[
                 "when", "you", "pay", "this", "cost", "one", "or", "more", "times",
             ],
+            &["when", "they", "rate", "the", "art"],
         ]);
         if matched
             && ts.eat_comma()
@@ -51,9 +52,39 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             return Ok(vec![Effect::ReflexiveTrigger(body)]);
         }
         ts.restore(cp);
-        // `(When|Whenever) you reveal a/an <flt> this way, <body>` (`Priority Boarding`)
+        // `When it stops touching it, <body>` (`Get Your Head in the Game`, after parenthetical stripping)
+        if ts.eat_phrase(&["when", "it", "stops", "touching", "it"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    events: vec![TriggerEvent::PhysicalTouch {
+                        actor: PlayerRef::You,
+                        body_part: crate::v2::ir::PhysicalBodyPart::SelfOnHead,
+                        target: Box::new(SubjectRef::SelfObject),
+                        negated: true,
+                    }],
+                    intervening_if: None,
+                }),
+                body,
+            }]);
+        }
+        ts.restore(cp);
+        // `At the end of those <N> seconds, <body>` (`Hot Fix`)
+        if ts.eat_phrase(&["at", "the", "end", "of", "those"])
+            && let Some(n) = ts.next_number(false)
+            && let Ok(seconds) = u32::try_from(n)
+            && ts.eat_any_word(&["seconds", "second"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::AfterTimedAction { seconds, body }]);
+        }
+        ts.restore(cp);
+        // `(When|Whenever) you reveal (a|an|one or more) <flt> this way, <body>`
         if ts.eat_any_phrase(&[&["when", "you", "reveal"], &["whenever", "you", "reveal"]])
-            && ts.eat_any_word(&["a", "an"])
+            && (ts.eat_phrase(&["one", "or", "more"]) || ts.eat_any_word(&["a", "an"]))
             && let Ok(flt) = try_parse(ts, parse_object_filter)
             && ts.eat_phrase(&["this", "way"])
             && ts.eat_comma()
@@ -66,6 +97,21 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 },
                 then_body: vec![Effect::ReflexiveTrigger(body)],
                 else_body: Vec::new(),
+            }]);
+        }
+        ts.restore(cp);
+        // Leading delayed step trigger inside an effect sentence:
+        // `At the beginning of combat this turn, <body>`
+        if ts.eat_phrase(&["at", "the", "beginning", "of", "combat", "this", "turn"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Step {
+                    step: TurnStepAst::BeginningOfCombat,
+                    owner: StepOwner::Next,
+                },
+                body,
             }]);
         }
         ts.restore(cp);
@@ -232,10 +278,11 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         TriggerEvent::AbilityActivated {
                             player: PlayerRef::You,
                             non_mana_only,
+                            has_x_mana_in_cost: false,
                         }
                     };
                     let delayed = Effect::DelayedTrigger {
-                        trigger: DelayedTriggerKind::Event(TriggerSpec {
+                        trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                             events: vec![event],
                             intervening_if: spend_cond,
                         }),
@@ -308,6 +355,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             events.push(TriggerEvent::AbilityActivated {
                                 player: PlayerRef::You,
                                 non_mana_only: false,
+                                has_x_mana_in_cost: false,
                             });
                         }
                         continue;
@@ -326,7 +374,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 && !body.is_empty()
             {
                 let delayed = Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                         events,
                         intervening_if: None,
                     }),
@@ -420,12 +468,82 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     }
     {
         let cp = ts.checkpoint();
+        // `The token has <kw> if it has <art_feature> in its art` (`D00-DL, Caricaturist`)
+        if ts.eat_phrase(&["the", "token", "has"])
+            && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+            && ts.eat_phrase(&["if", "it", "has"])
+            && let Some(feat) = parse_sketch_art_feature(ts)
+            && ts.eat_phrase(&["in", "its", "art"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::GrantKeywordIfArtFeature {
+                target: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatToken)),
+                grants: vec![(kw, feat)],
+            }]);
+        }
+        ts.restore(cp);
+    }
+    {
+        let cp = ts.checkpoint();
+        // `The same is true for <kw1> and <art_feature1>, ..., and <kwN> and <art_featureN>` (`D00-DL, Caricaturist`)
+        if ts.eat_phrase(&["the", "same", "is", "true", "for"]) {
+            let mut grants = Vec::new();
+            loop {
+                let pair_cp = ts.checkpoint();
+                if let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+                    && ts.eat_word("and")
+                    && let Some(feat) = parse_sketch_art_feature(ts)
+                {
+                    grants.push((kw, feat));
+                } else {
+                    ts.restore(pair_cp);
+                    break;
+                }
+                let sep_cp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_and = ts.eat_word("and");
+                if !had_comma && !had_and {
+                    ts.restore(sep_cp);
+                    break;
+                }
+            }
+            if !grants.is_empty() && ts.is_eof() {
+                return Ok(vec![Effect::GrantKeywordIfArtFeature {
+                    target: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatToken)),
+                    grants,
+                }]);
+            }
+        }
+        ts.restore(cp);
+    }
+    {
+        let cp = ts.checkpoint();
         if ts.eat_phrase(&["the", "same", "is", "true", "for"])
             && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
             && !keywords.is_empty()
-            && ts.is_eof()
         {
-            return Ok(vec![Effect::SameIsTrueFor { keywords }]);
+            if ts.is_eof() {
+                return Ok(vec![Effect::SameIsTrueFor { keywords }]);
+            }
+            // `, and the activated ability "<quoted>"` (`Oddric, Lunar Marquis`)
+            let acp = ts.checkpoint();
+            let _ = ts.eat_comma();
+            if ts.eat_phrase(&["and", "the", "activated", "ability"])
+                && let Some(quoted) = ts.next_quoted()
+                && ts.is_eof()
+                && let Ok(mut face) =
+                    super::compile_quoted_face(ts, "~", "Creature", quoted.trim_end_matches('.'))
+                && face.abilities.len() == 1
+            {
+                let ab = face.abilities.remove(0);
+                return Ok(vec![
+                    Effect::SameIsTrueFor { keywords },
+                    Effect::SameIsTrueForAbility {
+                        ability: Box::new(ab),
+                    },
+                ]);
+            }
+            ts.restore(acp);
         }
         ts.restore(cp);
     }
@@ -434,41 +552,54 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "two", "or", "more"]) {
-            let subj_ok = ts.eat_any_word(&["cards", "creatures", "permanents", "players"])
+            let is_players = ts.eat_word("players");
+            let subj_ok = is_players
+                || ts.eat_any_word(&["cards", "creatures", "permanents"])
                 || (ts.eat_word("players'") && ts.eat_word("cards"));
             if subj_ok {
                 let _ = ts.eat_phrase(&["a", "player", "controls"]);
                 if ts.eat_phrase(&["are", "tied", "for"]) {
                     let _ = ts.eat_word("the");
-                    let greatest_opt = if ts.eat_any_word(&["greatest", "highest", "most"]) {
+                    let is_fewest = ts.eat_word("fewest");
+                    let greatest_opt = if is_fewest {
+                        Some(false)
+                    } else if ts.eat_any_word(&["greatest", "highest", "most"]) {
                         Some(true)
-                    } else if ts.eat_any_word(&["least", "lowest", "fewest"]) {
+                    } else if ts.eat_any_word(&["least", "lowest"]) {
                         Some(false)
                     } else {
                         None
                     };
                     if let Some(greatest) = greatest_opt {
-                        let stat = if ts.eat_word("power") {
-                            crate::ast::StatKind::Power
+                        let explicit_stat = if ts.eat_word("power") {
+                            Some(crate::ast::StatKind::Power)
                         } else if ts.eat_word("toughness") {
-                            crate::ast::StatKind::Toughness
+                            Some(crate::ast::StatKind::Toughness)
                         } else if ts.eat_phrase(&["mana", "value"]) {
-                            crate::ast::StatKind::ManaValue
+                            Some(crate::ast::StatKind::ManaValue)
                         } else if ts.eat_phrase(&["life", "total"]) {
-                            crate::ast::StatKind::Power
+                            Some(crate::ast::StatKind::Power)
                         } else {
-                            crate::ast::StatKind::ManaValue
+                            None
                         };
                         if ts.eat_comma()
                             && let Ok(body) = try_parse(ts, parse_sentence_top)
                         {
-                            return Ok(vec![Effect::BranchCondition {
-                                condition: ConditionExpr::EventCheck(
+                            let condition = if is_players && is_fewest && explicit_stat.is_none() {
+                                ConditionExpr::Flag(
+                                    crate::v2::ir::ConditionFlag::PlayersTiedForFewest,
+                                )
+                            } else {
+                                ConditionExpr::EventCheck(
                                     crate::v2::ir::EventCheckKind::TiedForExtremeStat {
-                                        stat,
+                                        stat: explicit_stat
+                                            .unwrap_or(crate::ast::StatKind::ManaValue),
                                         greatest,
                                     },
-                                ),
+                                )
+                            };
+                            return Ok(vec![Effect::BranchCondition {
+                                condition,
                                 then_body: body,
                                 else_body: Vec::new(),
                             }]);
@@ -564,36 +695,70 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way, ...` /
+    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way/turn, ...` /
     //     `If <subj> (is|was) dealt excess damage (this way | this turn), ...`)
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "excess", "damage", "was", "dealt", "to"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
         if ts.eat_word("if")
-            && try_parse(ts, parse_subject_ref).is_ok()
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
             && ts.eat_any_word(&["was", "is"])
             && ts.eat_phrase(&["dealt", "excess", "damage"])
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
     }
@@ -623,11 +788,15 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     };
                     let combat_only = ts.eat_word("combat");
                     if ts.eat_phrase(&["damage", "to"])
-                        && try_parse(ts, parse_subject_ref).is_ok()
+                        && let Ok(recipient) = try_parse(ts, parse_subject_ref)
                         && ts.eat_phrase(&["this", "turn"])
                         && ts.eat_comma()
                         && let Ok(body) = try_parse(ts, parse_sentence_top)
                     {
+                        let to_opponent_only = matches!(
+                            recipient,
+                            SubjectRef::Player(PlayerRef::AnyOpponent | PlayerRef::EachOpponent)
+                        );
                         let kind = match min_dmg {
                             Some(min_damage) => {
                                 crate::v2::ir::SubjectConditionKind::DamageDealtThisTurn {
@@ -636,6 +805,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             }
                             None => crate::v2::ir::SubjectConditionKind::DealtDamageThisTurn {
                                 combat_only,
+                                to_opponent_only,
                             },
                         };
                         return Ok(vec![Effect::BranchCondition {
@@ -793,7 +963,9 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         let cp = ts.checkpoint();
         let subj = if ts.eat_phrase(&["when", "it", "dies"]) {
             Some(SubjectRef::Anaphora(AnaphoraRef::It))
-        } else if ts.eat_phrase(&["when", "that", "creature", "dies"]) {
+        } else if ts.eat_phrase(&["when", "that", "creature", "dies"])
+            || ts.eat_phrase(&["when", "the", "creature", "dies"])
+        {
             Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature))
         } else {
             None
@@ -837,9 +1009,24 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     StepOwner::ThatPlayer,
                 ),
                 (
+                    &["your", "next", "main", "phase", "this", "turn"],
+                    TurnStepAst::MainPhase,
+                    StepOwner::YourNext,
+                ),
+                (
+                    &["the", "next", "combat", "phase", "this", "turn"],
+                    TurnStepAst::BeginningOfCombat,
+                    StepOwner::NextThisTurn,
+                ),
+                (
+                    &["the", "next", "combat", "this", "turn"],
+                    TurnStepAst::BeginningOfCombat,
+                    StepOwner::NextThisTurn,
+                ),
+                (
                     &["the", "next", "main", "phase", "this", "turn"],
                     TurnStepAst::MainPhase,
-                    StepOwner::Next,
+                    StepOwner::NextThisTurn,
                 ),
                 (
                     &["the", "next", "main", "phase"],
@@ -1259,12 +1446,48 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     return Ok(out);
                 }
                 ts.restore(cp);
+            } else if ts.eat_phrase(&["no", "longer", "goaded"]) {
+                let mut out = vec![mutate_obj(
+                    subj,
+                    ObjectMutation::StateAction(crate::v2::ir::ObjectStateAction::NoLongerGoaded),
+                    Duration::Permanent,
+                )];
+                if ts.is_eof() {
+                    return Ok(out);
+                }
+                if ts.eat_word("and")
+                    && let Ok(rest) = try_parse(ts, parse_sentence_top)
+                    && ts.is_eof()
+                {
+                    out.extend(rest);
+                    return Ok(out);
+                }
+                ts.restore(cp);
             } else if ts.eat_word("goaded") {
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilYourNextTurn);
                 let mut out = vec![mutate_obj(
                     subj,
                     ObjectMutation::StateAction(crate::v2::ir::ObjectStateAction::Goad),
                     duration,
+                )];
+                if ts.is_eof() {
+                    return Ok(out);
+                }
+                if ts.eat_word("and")
+                    && let Ok(rest) = try_parse(ts, parse_sentence_top)
+                    && ts.is_eof()
+                {
+                    out.extend(rest);
+                    return Ok(out);
+                }
+                ts.restore(cp);
+            } else if ts.eat_word("attacking")
+                && let Ok(tgt) = try_parse(ts, parse_subject_ref)
+            {
+                let mut out = vec![mutate_obj(
+                    subj,
+                    ObjectMutation::AttackingTarget(Box::new(tgt)),
+                    Duration::UntilEndOfCombat,
                 )];
                 if ts.is_eof() {
                     return Ok(out);
@@ -1302,20 +1525,39 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             if let Some(q) = ts.next_quoted() {
                                 if let Ok(compiled) = super::compile_quoted_permanent(ts, q) {
                                     inline_abilities.push(compiled);
+                                    loop {
+                                        let qcp = ts.checkpoint();
+                                        let had_comma = ts.eat_comma();
+                                        let had_and = ts.eat_word("and");
+                                        if (had_comma || had_and)
+                                            && let Some(q2) = ts.next_quoted()
+                                            && let Ok(compiled2) =
+                                                super::compile_quoted_permanent(ts, q2)
+                                        {
+                                            inline_abilities.push(compiled2);
+                                            continue;
+                                        }
+                                        ts.restore(qcp);
+                                        break;
+                                    }
                                 } else {
                                     ts.restore(wcp);
                                 }
                             } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
                                 inline_kws = kws;
-                                let qcp = ts.checkpoint();
-                                let _ = ts.eat_comma();
-                                if ts.eat_word("and")
-                                    && let Some(q) = ts.next_quoted()
-                                    && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
-                                {
-                                    inline_abilities.push(compiled);
-                                } else {
+                                loop {
+                                    let qcp = ts.checkpoint();
+                                    let had_comma = ts.eat_comma();
+                                    let had_and = ts.eat_word("and");
+                                    if (had_comma || had_and)
+                                        && let Some(q) = ts.next_quoted()
+                                        && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
+                                    {
+                                        inline_abilities.push(compiled);
+                                        continue;
+                                    }
                                     ts.restore(qcp);
+                                    break;
                                 }
                             } else {
                                 ts.restore(wcp);
@@ -1536,6 +1778,108 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             )]);
         }
         ts.restore(cp);
+        if ts.eat_phrase(&["if", "the", "amount", "of", "mana", "spent", "to", "cast"])
+            && (ts.eat_word("it") || ts.eat_phrase(&["that", "spell"]))
+            && ts.eat_any_phrase(&[
+                &["was", "greater", "than", "its", "mana", "value"],
+                &["is", "greater", "than", "its", "mana", "value"],
+            ])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["add", "an", "amount", "of"])
+            && let Some(mana) = ts.next_mana()
+            && ts.eat_phrase(&["equal", "to", "the", "difference"])
+        {
+            let mv = ValueExpr::ObjectStat {
+                subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+                stat: crate::ast::StatKind::ManaValue,
+            };
+            return Ok(vec![Effect::BranchCondition {
+                condition: ConditionExpr::Compare {
+                    lhs: Box::new(ValueExpr::ManaPaidThisWay),
+                    op: crate::ast::CompareOp::Gt,
+                    rhs: Box::new(mv.clone()),
+                },
+                then_body: vec![mutate_player(
+                    PlayerRef::You,
+                    PlayerMutation::AddMana(crate::v2::ir::ManaSpec::Scaled {
+                        base: Box::new(crate::v2::ir::ManaSpec::Exact(crate::v2::ir::ManaCost {
+                            symbols: vec![mana],
+                        })),
+                        scale: ValueExpr::DifferenceBetween(
+                            Box::new(ValueExpr::ManaPaidThisWay),
+                            Box::new(mv),
+                        ),
+                    }),
+                    Duration::Instant,
+                )],
+                else_body: Vec::new(),
+            }]);
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&[
+            "for", "each", "color", "among", "mana", "your", "lands", "could", "produce",
+        ]) && ts.eat_comma()
+            && ts.eat_phrase(&["you", "may", "choose", "that", "color"])
+        {
+            return Ok(vec![Effect::PromptChoice {
+                chooser: PlayerRef::You,
+                kind: crate::v2::ir::ChoiceKind::ChooseColorsFromLands(PlayerRef::You),
+            }]);
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["for", "each", "of"]) {
+            // `For each of <that creature's / its / ~'s> colors, <body>` (`Ego Fracture`)
+            let subj_opt = if ts.eat_phrase(&["that", "creature's", "colors"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatCreature,
+                ))
+            } else if ts.eat_phrase(&["that", "permanent's", "colors"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatPermanent,
+                ))
+            } else if ts.eat_phrase(&["its", "colors"]) {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+            } else if ts.eat_tilde() && ts.eat_phrase(&["'s", "colors"]) {
+                Some(SubjectRef::SelfObject)
+            } else {
+                None
+            };
+            if let Some(subj) = subj_opt
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+                && !body.is_empty()
+            {
+                return Ok(vec![Effect::ForEach {
+                    over: ForEachDomain::ColorsOfSubject(Box::new(subj)),
+                    body,
+                }]);
+            }
+            ts.restore(cp);
+        }
+        if ts.eat_phrase(&["for", "each"]) {
+            // `for each opponent/player who has no speed, that player's/their speed becomes 1`
+            let speed_players = if ts.eat_word("opponent") {
+                Some(PlayerRef::EachOpponent)
+            } else if ts.eat_word("player") {
+                Some(PlayerRef::EachPlayer)
+            } else {
+                None
+            };
+            if let Some(target_players) = speed_players
+                && ts.eat_phrase(&["who", "has", "no", "speed"])
+                && ts.eat_comma()
+                && (ts.eat_phrase(&["that", "player's", "speed", "becomes"])
+                    || ts.eat_phrase(&["their", "speed", "becomes"]))
+                && ts.next_number(false) == Some(1)
+            {
+                return Ok(vec![mutate_player(
+                    target_players,
+                    PlayerMutation::StartSpeedIfNone,
+                    Duration::Instant,
+                )]);
+            }
+            ts.restore(cp);
+        }
         if ts.eat_phrase(&["for", "each"]) {
             // `For each mana from <flt> spent to cast (~ | this spell), <body>` (`Cataclysmic Prospecting`)
             if ts.eat_phrase(&["mana", "from"])
@@ -1894,10 +2238,20 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     && ts.eat_comma()
                     && let Ok(body) = try_parse(ts, parse_sentence_top)
                 {
-                    return Ok(vec![Effect::ForEach {
-                        over: ForEachDomain::Count(ValueExpr::PriorActionCount(kind)),
-                        body,
-                    }]);
+                    let over = if kind == PriorActionKind::ExiledThisWay
+                        && effects_reference_exiler_of_it(&body)
+                    {
+                        ForEachDomain::Object(Box::new(ObjectFilter {
+                            any_card: true,
+                            predicates: vec![
+                                crate::v2::ir::FilterPredicate::AffectedByPriorAction(kind),
+                            ],
+                            ..Default::default()
+                        }))
+                    } else {
+                        ForEachDomain::Count(ValueExpr::PriorActionCount(kind))
+                    };
+                    return Ok(vec![Effect::ForEach { over, body }]);
                 }
             }
             ts.restore(cp);
@@ -1944,13 +2298,49 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     }
                     let prior_slice = &ts.tokens[ts.pos..prior_end];
                     let mut prior_ts = ts.sub_stream(prior_slice, ParseStage::Effect);
-                    if parse_player_verb_frame(&mut prior_ts, p).is_ok() && prior_ts.is_eof() {
+                    if let Ok((prior_effects, _)) = parse_player_verb_frame(&mut prior_ts, p)
+                        && prior_ts.is_eof()
+                    {
                         ts.commit_substream_eof(comma_idx + 1, &prior_ts);
                         if let Ok(body) = try_parse(ts, parse_sentence_top) {
-                            return Ok(vec![Effect::ForEach {
-                                over: ForEachDomain::EachPlayerWhoCant(p),
-                                body,
-                            }]);
+                            let over = match prior_effects.as_slice() {
+                                [
+                                    Effect::ZoneOp {
+                                        op:
+                                            crate::v2::ir::ZoneOpKind::Discard { .. }
+                                            | crate::v2::ir::ZoneOpKind::Sacrifice
+                                            | crate::v2::ir::ZoneOpKind::Exile { .. }
+                                            | crate::v2::ir::ZoneOpKind::Move,
+                                        subject: SubjectRef::Group(filter),
+                                        ..
+                                    },
+                                ] if !filter.all_types.is_empty()
+                                    || !filter.any_types.is_empty()
+                                    || !filter.forbidden_types.is_empty()
+                                    || !filter.required_supertypes.is_empty()
+                                    || !filter.forbidden_supertypes.is_empty()
+                                    || !filter.subtypes.is_empty()
+                                    || !filter.forbidden_subtypes.is_empty()
+                                    || !filter.any_colors.is_empty()
+                                    || !filter.forbidden_colors.is_empty()
+                                    || filter.color_arity.is_some()
+                                    || !filter.required_keywords.is_empty()
+                                    || !filter.forbidden_keywords.is_empty()
+                                    || !filter.stat_bounds.is_empty()
+                                    || !filter.flags.is_empty()
+                                    || !filter.predicates.is_empty()
+                                    || filter.tapped.is_some()
+                                    || filter.token.is_some()
+                                    || filter.combat.is_some() =>
+                                {
+                                    ForEachDomain::EachPlayerWhoDidntMoveMatching {
+                                        player: p,
+                                        filter: filter.clone(),
+                                    }
+                                }
+                                _ => ForEachDomain::EachPlayerWhoCant(p),
+                            };
+                            return Ok(vec![Effect::ForEach { over, body }]);
                         }
                     }
                 }
@@ -2122,6 +2512,16 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     step: TurnStepAst::EndOfCombat,
                     owner: StepOwner::Next,
                 },
+                body,
+            }]);
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["until", "a", "player", "planeswalks"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::ScopedDuration {
+                duration: Duration::UntilAPlayerPlaneswalks,
                 body,
             }]);
         }
@@ -2347,13 +2747,11 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 25. `If it wasn't (sacrificed | put onto the battlefield with this ability), <body>`
+    // 25. `If it wasn't sacrificed, <body>`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "it", "wasn't"])
-            && (ts.eat_word("sacrificed")
-                || (ts.eat_phrase(&["put", "onto", "the", "battlefield"])
-                    && ts.eat_phrase(&["with", "this", "ability"])))
+            && ts.eat_word("sacrificed")
             && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
@@ -2376,6 +2774,29 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             return Ok(vec![apply_continuous(
                 StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck),
                 Duration::Permanent,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // 26b. CR 407.1 ante deck-construction rule on spells (`Remove ~ from your deck before playing if you're not playing for ante`)
+    {
+        let cp = ts.checkpoint();
+        if crate::v2::static_ability::is_remove_unless_ante_clause(ts) {
+            return Ok(vec![apply_continuous(
+                StaticAbility::GlobalFlag(StaticFlagKind::RemoveFromDeckUnlessPlayingForAnte),
+                Duration::Permanent,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // 26c. CR 407 ownership permanence note (`This change in ownership is permanent`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "change", "in", "ownership", "is", "permanent"]) {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::OwnershipChangePermanent,
             )]);
         }
         ts.restore(cp);
@@ -2853,6 +3274,7 @@ fn try_parse_inline_if_would(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
                         exclude_from: None,
                         to: Some(crate::v2::ir::ZoneKind::Battlefield),
                         subject: SubjectRef::Group(Box::new(flt)),
+                        by_controller_spell_or_ability: false,
                     },
                     instead: vec![mutate_obj(
                         SubjectRef::Anaphora(AnaphoraRef::It),
@@ -3071,17 +3493,170 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 1. `<player> who does/do <verb>`
-    if (ts.eat_phrase(&["who", "does"]) || ts.eat_phrase(&["who", "do"]))
-        && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+    // 0b. `<player> who (has|have) (more than|fewer than|at least|exactly) <N> cards in [their] hand <verb>`
+    // (`Your Nightmares Are Delicious`: `each opponent who has more than five cards in hand discards cards equal to the difference`)
     {
-        return Ok((
-            vec![Effect::ForEach {
-                over: ForEachDomain::EachPlayerWhoDoes(player),
-                body,
-            }],
-            Some(player),
-        ));
+        if ts.eat_any_phrase(&[&["who", "has"], &["who", "have"]]) {
+            let op = if ts.eat_phrase(&["more", "than"]) {
+                Some(crate::ast::CompareOp::Gt)
+            } else if ts.eat_phrase(&["fewer", "than"]) {
+                Some(crate::ast::CompareOp::Lt)
+            } else if ts.eat_phrase(&["at", "least"]) {
+                Some(crate::ast::CompareOp::Ge)
+            } else if ts.eat_word("exactly") {
+                Some(crate::ast::CompareOp::Eq)
+            } else {
+                None
+            };
+            if let Some(op) = op
+                && let Some(n) = ts.next_number(false)
+                && ts.eat_any_phrase(&[
+                    &["cards", "in", "their", "hand"],
+                    &["card", "in", "their", "hand"],
+                    &["cards", "in", "hand"],
+                    &["card", "in", "hand"],
+                ])
+                && let Ok((body, ())) =
+                    try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+            {
+                let cond = crate::v2::ir::ConditionExpr::Compare {
+                    lhs: Box::new(ValueExpr::PlayerStat {
+                        player: PlayerRef::ThatPlayer,
+                        stat: crate::ast::PlayerStatKind::CardsInHand,
+                    }),
+                    op,
+                    rhs: Box::new(ValueExpr::Const(n)),
+                };
+                let branch = Effect::BranchCondition {
+                    condition: cond,
+                    then_body: body,
+                    else_body: Vec::new(),
+                };
+                return Ok((
+                    vec![Effect::ForEach {
+                        over: ForEachDomain::Player(player),
+                        body: vec![branch],
+                    }],
+                    Some(player),
+                ));
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 0b2. `<player> except <excluded_player> <verb>` (`Glimmervoid Basin`: `Each player except that creature's controller creates a token...`)
+    {
+        if matches!(
+            player,
+            PlayerRef::EachPlayer | PlayerRef::EachOpponent | PlayerRef::EachOtherPlayer
+        ) && ts.eat_word("except")
+            && let Ok(excluded) = try_parse(ts, parse_player_ref)
+            && let Ok((body, ())) =
+                try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerExcept {
+                        base: player,
+                        excluded,
+                    },
+                    body,
+                }],
+                Some(player),
+            ));
+        }
+        ts.restore(cp);
+    }
+
+    // 0b3. `<player> who chose (a|the) (first|second|third) <flt> <verb>` (`Human—Time Lord Meta-Crisis`)
+    {
+        if ts.eat_phrase(&["who", "chose"]) {
+            let ordinal = if ts.eat_any_phrase(&[&["a", "second"], &["the", "second"]]) {
+                Some(2u8)
+            } else if ts.eat_any_phrase(&[&["a", "first"], &["the", "first"]]) {
+                Some(1u8)
+            } else if ts.eat_any_phrase(&[&["a", "third"], &["the", "third"]]) {
+                Some(3u8)
+            } else {
+                None
+            };
+            if let Some(ordinal) = ordinal
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+                && !flt.is_empty()
+                && let Ok((body, ())) =
+                    try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+            {
+                let cond = crate::v2::ir::ConditionExpr::PlayerChoseOrdinalObject {
+                    player: PlayerRef::ThatPlayer,
+                    ordinal,
+                    filter: Box::new(flt),
+                };
+                let branch = Effect::BranchCondition {
+                    condition: cond,
+                    then_body: body,
+                    else_body: Vec::new(),
+                };
+                return Ok((
+                    vec![Effect::ForEach {
+                        over: ForEachDomain::Player(player),
+                        body: vec![branch],
+                    }],
+                    Some(player),
+                ));
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 0b4. `<player> who last chose <opt1> choose(s) <opt2>, and vice versa` (`Two Streams Facility`)
+    {
+        if ts.eat_phrase(&["who", "last", "chose"])
+            && let Some(first) = crate::v2::filter::parse_named_choice_option_words(ts)
+            && ts.eat_any_word(&["chooses", "choose"])
+            && let Some(second) = crate::v2::filter::parse_named_choice_option_words(ts)
+            && ts.eat_comma()
+            && ts.eat_phrase(&["and", "vice", "versa"])
+        {
+            return Ok((
+                vec![mutate_player(
+                    player,
+                    PlayerMutation::SwapNamedChoice { first, second },
+                    Duration::Instant,
+                )],
+                Some(player),
+            ));
+        }
+        ts.restore(cp);
+    }
+
+    // 1. `<player> who does/do (<verb> | can't ...)` (`The Second Doctor`, etc.)
+    if ts.eat_phrase(&["who", "does"]) || ts.eat_phrase(&["who", "do"]) {
+        if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerWhoDoes(player),
+                    body,
+                }],
+                Some(player),
+            ));
+        }
+        if ts.eat_word("can't")
+            && let Ok(body) = try_parse(ts, |s| {
+                super::subject_combat::parse_subject_cant(
+                    s,
+                    SubjectRef::Player(PlayerRef::ThatPlayer),
+                )
+            })
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerWhoDoes(player),
+                    body,
+                }],
+                Some(player),
+            ));
+        }
     }
     ts.restore(cp);
 
@@ -3437,7 +4012,7 @@ fn substitute_first_target_anaphora_in_subject(
             *subj = replacement.clone();
             true
         }
-        SubjectRef::Compound(parts) => parts
+        SubjectRef::Compound(parts) | SubjectRef::CompoundChoice { items: parts, .. } => parts
             .iter_mut()
             .any(|p| substitute_first_target_anaphora_in_subject(p, replacement)),
         _ => false,
@@ -4009,7 +4584,9 @@ fn subject_has_target(subj: &SubjectRef) -> bool {
         | SubjectRef::TargetPlayer { .. }
         | SubjectRef::TargetObject { .. } => true,
         SubjectRef::Player(PlayerRef::TargetPlayer | PlayerRef::TargetOpponent) => true,
-        SubjectRef::Compound(parts) => parts.iter().any(subject_has_target),
+        SubjectRef::Compound(parts) | SubjectRef::CompoundChoice { items: parts, .. } => {
+            parts.iter().any(subject_has_target)
+        }
         _ => false,
     }
 }
@@ -4788,12 +5365,15 @@ fn substitute_you_in_value(val: &mut ValueExpr, target_player: PlayerRef) -> boo
         | ValueExpr::PlayersWhoDidThisTurn { .. }
         | ValueExpr::CountPlayersWithCondition { .. }
         | ValueExpr::CoinsHeadsCount
+        | ValueExpr::CoinsTailsCount
         | ValueExpr::VotesCount { .. }
         | ValueExpr::ManaSymbolSpentOnX(_)
         | ValueExpr::MaxPlayerCount { .. }
         | ValueExpr::MinPlayerCount { .. }
         | ValueExpr::MaxOpponentEventThisTurn { .. }
         | ValueExpr::HighestOpponentLife
+        | ValueExpr::LowestOpponentLife
+        | ValueExpr::PlayerPriorActionCount { .. }
         | ValueExpr::CountersPutThisTurn { .. }
         | ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
         | ValueExpr::DieRollDistinctResults
@@ -4827,6 +5407,7 @@ fn substitute_you_in_value(val: &mut ValueExpr, target_player: PlayerRef) -> boo
         }
         | ValueExpr::TimesDescendedThisTurn(player)
         | ValueExpr::SpellsCastOutsideHandThisTurn(player)
+        | ValueExpr::CrimesCommittedThisTurn(player)
         | ValueExpr::DungeonsCompleted { player, .. }
         | ValueExpr::UnspentManaCount { player, .. }
         | ValueExpr::CreaturesLeftBattlefieldThisTurn(player)
@@ -4883,6 +5464,114 @@ fn substitute_you_in_value(val: &mut ValueExpr, target_player: PlayerRef) -> boo
                     .as_mut()
                     .is_none_or(|f| substitute_you_in_filter(f, target_player))
         }
+        // --- Stage 4C Final 422 ---
+        ValueExpr::Pow { exp, .. } => substitute_you_in_value(exp, target_player),
+        ValueExpr::Min(a, b) => {
+            substitute_you_in_value(a, target_player) && substitute_you_in_value(b, target_player)
+        }
+        ValueExpr::CappedBy { expr, caps } => {
+            substitute_you_in_value(expr, target_player)
+                && caps
+                    .iter_mut()
+                    .all(|c| substitute_you_in_value(c, target_player))
+        }
+        ValueExpr::StickerStatTotal { filter, .. }
+        | ValueExpr::DamageDealtBySourceThisTurn { source: filter, .. } => {
+            substitute_you_in_filter(filter, target_player)
+        }
+        ValueExpr::CountersChangedThisWay { filter, .. } => filter
+            .as_mut()
+            .is_none_or(|f| substitute_you_in_filter(f, target_player)),
+        ValueExpr::LetterCountInNameStickers { subject, .. }
+        | ValueExpr::GreatestStoredResultsOfSameValue(subject)
+        | ValueExpr::LifeLostWhenEntered(subject)
+        | ValueExpr::ManaProducedBySubject(subject)
+        | ValueExpr::LifeTotalBeforeDamage(subject)
+        | ValueExpr::LoyaltyBeforeDamage(subject)
+        | ValueExpr::TimesRegeneratedThisTurn(subject)
+        | ValueExpr::DamageMarkedOn(subject)
+        | ValueExpr::StickerCountOn { subject, .. } => {
+            substitute_you_in_subject(subject, target_player)
+        }
+        ValueExpr::LifeTotalAtTurnStart(player)
+        | ValueExpr::ItemsRevealed(player)
+        | ValueExpr::NumberGuessed(player)
+        | ValueExpr::PlayerStatDifferenceFromMax { player, .. } => {
+            sub_player(player);
+            true
+        }
+        ValueExpr::UniqueVowelsOnSticker
+        | ValueExpr::DieRollResultIndex(_)
+        | ValueExpr::DieRollMatchingCount { .. }
+        | ValueExpr::FreshDieRoll { .. }
+        | ValueExpr::CreaturesChosenBeforeIt
+        | ValueExpr::AdditionalCostPaidCount(_)
+        | ValueExpr::ThoseCardTypesCount => true,
+        ValueExpr::HighestNotedNumberForCardsNamed(_)
+        | ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
+        | ValueExpr::LastNotedLifeTotal
+        | ValueExpr::NotedTypesCount { .. }
+        | ValueExpr::DilemmasFacedThisTurn
+        | ValueExpr::HalfUnits(_)
+        | ValueExpr::WordsInName(_)
+        | ValueExpr::ManaPaidForTax
+        | ValueExpr::ChosenNumber => false,
+        ValueExpr::LinesOfRulesText(subject)
+        | ValueExpr::UniqueVowelsInName(subject)
+        | ValueExpr::LinesOfFlavorText(subject)
+        | ValueExpr::CapitalLettersInRulesText(subject)
+        | ValueExpr::PunctuationMarksInTextBox(subject)
+        | ValueExpr::LetterCountInName(subject)
+        | ValueExpr::NumberInTextBox(subject) => substitute_you_in_subject(subject, target_player),
+        ValueExpr::CountWatermarks { filter, .. }
+        | ValueExpr::MaxWordsInNameAmong(filter)
+        | ValueExpr::DistinctExpansionSymbols(filter)
+        | ValueExpr::MaxSimultaneousDistinctStackSourcesThisTurn(filter) => {
+            substitute_you_in_filter(filter, target_player)
+        }
+        ValueExpr::TurnsTakenThisGame(player)
+        | ValueExpr::CardsRevealedThisTurn { player }
+        | ValueExpr::PlayerAge { player }
+        | ValueExpr::PlayerAgeInDecades { player }
+        | ValueExpr::PlayerHeightInFeet { player, .. }
+        | ValueExpr::PlayerAmericanShoeSize { player, .. }
+        | ValueExpr::MagicBrandedItemsWorn { player }
+        | ValueExpr::DiceStackedAbove { player, .. } => {
+            sub_player(player);
+            true
+        }
+        ValueExpr::CountInThatBand
+        | ValueExpr::Pi
+        | ValueExpr::BingoRowsWithCounter(_)
+        | ValueExpr::ChosenLetterOccurrencesInSpellName
+        | ValueExpr::StoredDieResultsOnSource
+        | ValueExpr::CurrentHourTwelveHour
+        | ValueExpr::LettersInSpelledWord
+        | ValueExpr::GamesLostToOpponentSinceLastWin
+        | ValueExpr::FoldsOnNamedPermanent { .. }
+        | ValueExpr::VisibleFromSeatCount { .. }
+        | ValueExpr::OutsidePeopleWhoApplauded
+        | ValueExpr::ChosenDieResult { .. }
+        | ValueExpr::DeckChoiceSlotCount(_) => true,
+        ValueExpr::DistinctArtists(flt) => substitute_you_in_filter(flt, target_player),
+        ValueExpr::DiceInStack { target }
+        | ValueExpr::CountPeopleWhoSigned { subject: target }
+        | ValueExpr::UntouchedItemsInArt { subject: target } => {
+            substitute_you_in_subject(target, target_player)
+        }
+        ValueExpr::Squared(inner) => substitute_you_in_value(inner, target_player),
+        ValueExpr::PeopleWhoHighFived { player, .. } => {
+            if *player == PlayerRef::You {
+                *player = target_player;
+            }
+            true
+        }
+        ValueExpr::DistinctNonCreatureSubtypesInZone(zone) => {
+            if zone.owner == crate::v2::ir::ZoneOwner::You {
+                zone.owner = target_owner;
+            }
+            true
+        }
     }
 }
 
@@ -4915,6 +5604,11 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
                     .iter_mut()
                     .all(|f| substitute_you_in_filter(f, target_player))
                 {
+                    return false;
+                }
+            }
+            Fp::HasAttached(inner) => {
+                if !substitute_you_in_filter(inner, target_player) {
                     return false;
                 }
             }
@@ -4982,6 +5676,7 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
             | Fp::NthSpellCastThisTurn(_)
             | Fp::ControlledByDifferentPlayers
             | Fp::FromOutsideHand
+            | Fp::NotCastFromHand
             | Fp::NotOwnedByController
             | Fp::NotManaAbility
             | Fp::HasCounterKind(_)
@@ -5048,10 +5743,250 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
             | Fp::BandedWithSelf
             | Fp::SplicedOntoThatSpell
             | Fp::ExactlyThoseColors
-            | Fp::IsTheCopy => {}
+            | Fp::IsTheCopy
+            // --- Stage 4C Final 422 ---
+            | Fp::OriginallyPrintedInExpansion(_)
+            | Fp::OfNotedCharacteristic { .. }
+            | Fp::ExiledWithCardsNamed(_)
+            | Fp::DraftedNotInDeck
+            | Fp::InSectorOfChoice
+            | Fp::InSameSector
+            | Fp::InPileWithChosenLabel
+            | Fp::CounterPutNotRemovedWithSelf(_)
+            | Fp::CausedGuessOrPileThisTurn
+            | Fp::NotPhasedOutWithSelf
+            | Fp::NotAttackedBySelfLastCombat
+            | Fp::DealtDamageBySelfThisGame
+            | Fp::CanBlockAdditionalCreatures
+            | Fp::ManaCostPayableBySpentX
+            | Fp::ExactColorsPlusOne
+            | Fp::PowerOfChosenQuality
+            | Fp::WithVotesAtLeast(_)
+            | Fp::DidntAttackExceptSummoningSick
+            | Fp::ChosenForOpponent
+            | Fp::PlayerCoinOutcome { .. }
+            | Fp::PlayerChoseNumber { .. }
+            | Fp::PlayerChoseOption(_)
+            | Fp::PlayerRevealedExtremeItems { .. }
+            | Fp::PlayerExiledGreatestManaValue { .. }
+            | Fp::PlayerDiscardedSharedCardType
+            | Fp::PlayerWhoDid
+            | Fp::PlayerNotedForCardsNamed(_)
+            | Fp::PlayerDraftedCardsNamed(_)
+            | Fp::AttackingSameTargetAsOpponent
+            | Fp::ManaValueEqualToChosenNumber
+            | Fp::CardOfEachColor { .. }
+            | Fp::WithNotedCounters
+            | Fp::WithFirstChosenType
+            | Fp::DraftColorsForCardsNamed(_)
+            | Fp::HasNonbasicLandType
+            | Fp::InEachSector
+            | Fp::OfChosenPlaneswalkerType
+            | Fp::OfChosenKind
+            | Fp::LoyaltyAbility
+            | Fp::OrCouldProduceMana(_)
+            | Fp::IsRingBearer
+            | Fp::IsOpponentOfThatPlayer
+            | Fp::RevealedBy(_) => {}
+            Fp::WithSticker {
+                max_ticket_cost, ..
+            } => {
+                if let Some(cost) = max_ticket_cost
+                    && !substitute_you_in_value(cost, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::BlockedOrWasBlockedThisTurn { by, only_by, .. } => {
+                if let Some(f) = by
+                    && !substitute_you_in_filter(f, target_player)
+                {
+                    return false;
+                }
+                if let Some(s) = only_by
+                    && !substitute_you_in_subject(s, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::CouldProduceAnyManaOf(s)
+            | Fp::TappedToPayForAbilitiesThisTurn(s)
+            | Fp::BlockedBySubjectThisTurn(s)
+            | Fp::DealtDamageToSubjectThisTurn(s) => {
+                if !substitute_you_in_subject(s, target_player) {
+                    return false;
+                }
+            }
+            Fp::HistoricalBlockerZoneOwner {
+                controlled,
+                blocker,
+            } => {
+                if !substitute_you_in_subject(controlled, target_player)
+                    || !substitute_you_in_subject(blocker, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::CycledOrDiscardedThisTurn(p)
+            | Fp::CastBeforeThisTurn(p)
+            | Fp::PlayerStatComparison { reference: p, .. } => {
+                if *p == PlayerRef::You {
+                    *p = target_player;
+                }
+            }
+            Fp::PlayerFilterCountComparison {
+                filter, reference, ..
+            } => {
+                if *reference == PlayerRef::You {
+                    *reference = target_player;
+                }
+                if !substitute_you_in_filter(filter, target_player) {
+                    return false;
+                }
+            }
+            Fp::ActivatedAbilityOnly
+            | Fp::CouldNotAttack
+            | Fp::IsSaddled
+            | Fp::AssimilatedWithSelf
+            | Fp::NotOnBattlefieldOrStack
+            | Fp::ControlledByPlayerWhoLastChose(_)
+            | Fp::NotInZone(_)
+            | Fp::NameContains(_)
+            | Fp::ExactCopyCount(_)
+            | Fp::HasOneOfChosenNames
+            | Fp::HasOtherChosenName => {}
+            Fp::DealtDamageToPlayerThisCombat { player, .. } => {
+                if *player == PlayerRef::You {
+                    *player = target_player;
+                }
+            }
+            Fp::AnyOfFilters(alts) => {
+                for alt in alts {
+                    if !substitute_you_in_filter(alt, target_player) {
+                        return false;
+                    }
+                }
+            }
+            Fp::NotTargetedBy(inner) => {
+                if !substitute_you_in_filter(inner, target_player) {
+                    return false;
+                }
+            }
+            Fp::OrAttractionVisit
+            | Fp::IsCombined
+            | Fp::NotPutOntoBattlefieldWithThisAbilityThisTurn
+            | Fp::HasFlavorText(_)
+            | Fp::OnTopOfLibrary
+            | Fp::HasChosenWordInText { .. }
+            | Fp::HasHalfFraction
+            | Fp::HasArtBy(_)
+            | Fp::ShareAnArtist
+            | Fp::HasWatermark(_)
+            | Fp::HasBorder(_)
+            | Fp::HasChosenBorder
+            | Fp::HasChosenRarity
+            | Fp::IsWordy
+            | Fp::HasInArt(_)
+            | Fp::CollectorNumberEqualsChosenValue
+            | Fp::IsHosted
+            | Fp::IsHaunted
+            | Fp::TargetsSinglePlayer
+            | Fp::IsTargeted
+            | Fp::HasReminderText
+            | Fp::WithoutReminderText
+            | Fp::HasRarity(_)
+            | Fp::NameStartsWithChosenLetter
+            | Fp::NameContainsChosenLetter
+            | Fp::MostLinesInTextBox
+            | Fp::OrEmblemOrGameplayTracker
+            | Fp::BannedOrRestrictedInConstructed
+            | Fp::HasChosenWordInTextBox
+            | Fp::LongestNameAmong
+            | Fp::ChosenLetterInFirstWordOfName
+            | Fp::CreatureSize(_)
+            | Fp::FacingInArt(_)
+            | Fp::OnOtherSideOfSource
+            | Fp::NameWordCountParity { .. }
+            | Fp::NameBeginsWithLetterInChosenRange
+            | Fp::Alliterative
+            | Fp::Premium
+            | Fp::NameBeginsWithSameLetterAsExiled
+            | Fp::HasChosenSetExpansionSymbol
+            | Fp::ChosenObjectInArt
+            | Fp::DoesNotShareArtWithControlledPermanent
+            | Fp::HotArt
+            | Fp::ChosenCharacterInNameFlavorOrArt
+            | Fp::HasHat { .. }
+            | Fp::HasLegsAtLeast(_)
+            | Fp::NameBeginsWithEitherChosenLetter
+            | Fp::IdenticalManaCostToAttached
+            | Fp::CurrentlyLegalInFormat(_)
+            | Fp::InWinningDeckOfEvent(_)
+            | Fp::IndicatedNumeralInCharacteristics
+            | Fp::OfTypeShowingOnSource
+            | Fp::StuckTogetherFormingSelf
+            | Fp::InAnyGameVisibleFromSeat
+            | Fp::WithChosenKeywordOrAbilityWord
+            | Fp::WithChosenItemInArt
+            | Fp::HasArtFeature(_)
+            | Fp::DoesNotShareColorWithControllerClothing
+            | Fp::CastByPlayerWearing { .. }
+            | Fp::TouchedByPhysicalDie
+            | Fp::TouchedByThrownCard
+            | Fp::CompletelyCoveredByDroppedCards => {}
+            Fp::SharesCompleteWordInNameWith(subj)
+            | Fp::AdjacentTo(subj)
+            | Fp::TouchedBy { source: subj, .. } => {
+                if !substitute_you_in_subject(subj, target_player) {
+                    return false;
+                }
+            }
+            Fp::FirstAlphabeticallyAmong(f)
+            | Fp::LowestCollectorNumberAmong(f)
+            | Fp::RefersToInRulesText(f) => {
+                if !substitute_you_in_filter(f, target_player) {
+                    return false;
+                }
+            }
+            Fp::FlavorTextLinesCount(v) => {
+                if !substitute_you_in_value(v, target_player) {
+                    return false;
+                }
+            }
+            Fp::WordsInNameCount { count, .. } => {
+                if !substitute_you_in_value(count, target_player) {
+                    return false;
+                }
+            }
+            Fp::CausedDieRoll { roller } => {
+                if *roller == PlayerRef::You {
+                    *roller = target_player;
+                }
+            }
+            Fp::NameLetterCountCompare { reference, .. } => {
+                if !substitute_you_in_subject(reference, target_player) {
+                    return false;
+                }
+            }
+            Fp::MatchesDeckChoiceSlot(_) => {}
         }
     }
     true
+}
+
+fn effects_reference_exiler_of_it(effects: &[Effect]) -> bool {
+    effects.iter().any(|eff| match eff {
+        Effect::Optional { actor, body } => {
+            *actor == PlayerRef::ExilerOfIt || effects_reference_exiler_of_it(body)
+        }
+        Effect::MutatePlayer { player, .. } => *player == PlayerRef::ExilerOfIt,
+        Effect::ScopedDuration { body, .. }
+        | Effect::IfPrevious { body, .. }
+        | Effect::Unless { body, .. }
+        | Effect::ForEach { body, .. } => effects_reference_exiler_of_it(body),
+        Effect::ZoneOp { actor, .. } => *actor == PlayerRef::ExilerOfIt,
+        _ => false,
+    })
 }
 
 fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) -> bool {
@@ -5073,7 +6008,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
             substitute_you_in_filter(filter, target_player)
                 && substitute_you_in_value(&mut count.count, target_player)
         }
-        SubjectRef::Compound(items) => items
+        SubjectRef::Compound(items) | SubjectRef::CompoundChoice { items, .. } => items
             .iter_mut()
             .all(|s| substitute_you_in_subject(s, target_player)),
         SubjectRef::PlayersDealtCombatDamageBy { player, source, .. } => {
@@ -5085,7 +6020,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
             substitute_you_in_filter(filter, target_player)
         }
         SubjectRef::OneOfThem(v) => substitute_you_in_value(v, target_player),
-        SubjectRef::TopCardOf(zr) => {
+        SubjectRef::TopCardOf(zr) | SubjectRef::BottomCardOf(zr) => {
             if zr.owner == crate::v2::ir::ZoneOwner::You {
                 zr.owner = player_to_zone_owner(target_player);
             }
@@ -5098,13 +6033,22 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
         | SubjectRef::TargetPlayer { .. }
         | SubjectRef::BothPairedCreatures
         | SubjectRef::LastChosenCard
-        | SubjectRef::ExiledCardsUsedToCraft => true,
+        | SubjectRef::ExiledCardsUsedToCraft
+        | SubjectRef::DroppedCards
+        | SubjectRef::ClosestPermanentPointedTo
+        | SubjectRef::CardFromOutsideGame => true,
         SubjectRef::PlayerWithCondition { .. } | SubjectRef::TargetPlayersWithCondition { .. } => {
             false
         }
         SubjectRef::PlayerOtherThanController { player, of } => {
             sub_player(player);
             substitute_you_in_subject(of, target_player)
+        }
+        SubjectRef::LastDamageSourceController {
+            source, recipient, ..
+        } => {
+            sub_player(recipient);
+            substitute_you_in_filter(source, target_player)
         }
     }
 }
@@ -5424,10 +6368,12 @@ pub(super) fn try_parse_inline_do_same_or_repeat(
         {
             let prev_f_opt = match subj {
                 SubjectRef::Group(f) => Some(f.as_ref()),
-                SubjectRef::Compound(items) => match items.last() {
-                    Some(SubjectRef::Group(f)) => Some(f.as_ref()),
-                    _ => None,
-                },
+                SubjectRef::Compound(items) | SubjectRef::CompoundChoice { items, .. } => {
+                    match items.last() {
+                        Some(SubjectRef::Group(f)) => Some(f.as_ref()),
+                        _ => None,
+                    }
+                }
                 _ => None,
             };
             if let Some(prev_f) = prev_f_opt
@@ -5677,4 +6623,27 @@ pub(super) fn try_parse_play_top_card_clause(
     }
     ts.restore(cp);
     None
+}
+
+fn parse_sketch_art_feature(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::ArtFeature> {
+    use crate::v2::ir::ArtFeature;
+    if ts.eat_word("wings") {
+        Some(ArtFeature::Wings)
+    } else if ts.eat_phrase(&["a", "sword"]) {
+        Some(ArtFeature::Sword)
+    } else if ts.eat_phrase(&["a", "shield"]) {
+        Some(ArtFeature::Shield)
+    } else if ts.eat_phrase(&["mean", "eyes"]) {
+        Some(ArtFeature::MeanEyes)
+    } else if ts.eat_word("horns") {
+        Some(ArtFeature::Horns)
+    } else if ts.eat_word("claws") {
+        Some(ArtFeature::Claws)
+    } else if ts.eat_word("fangs") {
+        Some(ArtFeature::Fangs)
+    } else if ts.eat_word("footwear") {
+        Some(ArtFeature::Footwear)
+    } else {
+        None
+    }
 }

@@ -17,7 +17,8 @@ use super::subject_rules_ext::{
     eat_all_nonlegendary_creature_names, eat_doesnt_untap_during_untap_step,
     eat_optional_named_static, finish_subject_static, parse_cant_rule, parse_cant_rule_list,
     parse_dynamic_protection_predicate, parse_extended_subject_predicate,
-    parse_must_be_blocked_rule, parse_static_subject_tail, try_compile_quoted_grant,
+    parse_has_abilities_of_stickers, parse_must_be_blocked_rule, parse_static_subject_tail,
+    try_compile_quoted_grant,
 };
 use super::{and_cond, wrap_compound};
 
@@ -140,8 +141,16 @@ fn eat_colors_subtypes_types_and(
 }
 
 fn eat_plus_x_slash_plus_y(ts: &mut TokenStream<'_>) -> bool {
+    use crate::v2::ir::PtDelta;
     use crate::v2::lexer::TokenKind;
     let cp = ts.checkpoint();
+    if matches!(
+        ts.peek().map(|t| &t.kind),
+        Some(TokenKind::PtMod(PtDelta::PlusX, PtDelta::PlusY))
+    ) {
+        let _ = ts.next_tok();
+        return true;
+    }
     if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Plus))
         && ts.next_tok().is_some()
         && ts.eat_word("x")
@@ -160,6 +169,7 @@ fn eat_plus_x_slash_plus_y(ts: &mut TokenStream<'_>) -> bool {
 fn parse_xy_component_val(
     ts: &mut TokenStream<'_>,
     allow_exiled_its_toughness: bool,
+    allow_second_chosen_result: bool,
 ) -> Option<ValueExpr> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["half", "the", "number", "of"])
@@ -193,6 +203,22 @@ fn parse_xy_component_val(
             )),
             stat: crate::ast::StatKind::Toughness,
         });
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["the", "first", "chosen", "result"]) {
+        return Some(ValueExpr::ChosenDieResult { index: 1 });
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["the", "second", "chosen", "result"])
+        || (allow_second_chosen_result
+            && ts.eat_phrase(&["the", "second"])
+            && (ts.is_eof()
+                || matches!(
+                    ts.peek().map(|t| &t.kind),
+                    Some(crate::v2::lexer::TokenKind::Period)
+                )))
+    {
+        return Some(ValueExpr::ChosenDieResult { index: 2 });
     }
     ts.restore(cp);
     try_parse(ts, super::cond_ext::parse_static_value_expr).ok()
@@ -302,6 +328,46 @@ pub(super) fn parse_subject_static_ability(
         }
     }
 
+    // Optional `of a type you noted for cards named <Name>` qualifier on a filter subject (`Paliano Vanguard`)
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["of", "a", "type", "you", "noted"])
+            && let Some(name) = super::cond_ext::parse_cards_named_ref(ts)
+            && ts
+                .peek_word()
+                .is_some_and(|w| is_subject_predicate_verb(w, false))
+        {
+            if let crate::v2::ir::SubjectRef::Group(ref mut flt)
+            | crate::v2::ir::SubjectRef::All(ref mut flt)
+            | crate::v2::ir::SubjectRef::Each(ref mut flt) = subject
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::OfNotedCharacteristic {
+                        kind: crate::v2::ir::CharacteristicKind::CreatureType,
+                        for_cards_named: Some(name),
+                    });
+            }
+        } else {
+            ts.restore(ncp);
+        }
+    }
+
+    // `Lands of the first chosen type are the second chosen type.` (`Illusionary Terrain`)
+    {
+        let has_first_chosen = match &subject {
+            crate::v2::ir::SubjectRef::Group(flt)
+            | crate::v2::ir::SubjectRef::All(flt)
+            | crate::v2::ir::SubjectRef::Each(flt) => flt
+                .predicates
+                .iter()
+                .any(|p| matches!(p, crate::v2::ir::FilterPredicate::WithFirstChosenType)),
+            _ => false,
+        };
+        if has_first_chosen && ts.eat_phrase(&["are", "the", "second", "chosen", "type"]) {
+            return Ok(StaticAbility::LandsOfFirstChosenTypeAreSecond);
+        }
+    }
+
     // Try extended subject-headed predicates early
     if let Ok(ext) = try_parse(ts, |s| {
         parse_extended_subject_predicate(s, &subject, &condition)
@@ -320,7 +386,7 @@ pub(super) fn parse_subject_static_ability(
             if eat_plus_x_slash_plus_y(ts)
                 && ts.eat_comma()
                 && ts.eat_phrase(&["where", "x", "is"])
-                && let Some(expr_x) = parse_xy_component_val(ts, false)
+                && let Some(expr_x) = parse_xy_component_val(ts, false, false)
             {
                 let x_refs_exiled = matches!(
                     &expr_x,
@@ -332,9 +398,10 @@ pub(super) fn parse_subject_static_ability(
                             )
                         )
                 );
+                let x_is_first_die = matches!(&expr_x, ValueExpr::ChosenDieResult { index: 1 });
                 let _ = ts.eat_comma();
                 if ts.eat_phrase(&["and", "y", "is"])
-                    && let Some(expr_y) = parse_xy_component_val(ts, x_refs_exiled)
+                    && let Some(expr_y) = parse_xy_component_val(ts, x_refs_exiled, x_is_first_die)
                 {
                     return Ok(StaticAbility::Compound(vec![
                         StaticAbility::BindVariable {
@@ -366,9 +433,58 @@ pub(super) fn parse_subject_static_ability(
             }
             ts.restore(xy_cp);
         }
-        let (power, toughness) = ts
-            .next_pt_mod()
-            .ok_or_else(|| ts.err("expected P/T modifier after `get(s)`"))?;
+        let (power, toughness) = if let Some(pt) = ts.next_pt_mod() {
+            pt
+        } else if let Some(p) = parse_signed_power_only_delta(ts) {
+            (p, crate::v2::ir::PtDelta::Fixed(0))
+        } else {
+            return Err(ts.err("expected P/T modifier after `get(s)`"));
+        };
+        // `-X/-Y. If <cond>, X is <x_if>. Otherwise, X is <x_else>. Y is equal to <y1> or [to] <y2>, whichever is smaller.` (`Snowblind`)
+        if matches!(
+            (power, toughness),
+            (
+                crate::v2::ir::PtDelta::MinusX | crate::v2::ir::PtDelta::PlusX,
+                crate::v2::ir::PtDelta::MinusY | crate::v2::ir::PtDelta::PlusY
+            )
+        ) {
+            let sb_cp = ts.checkpoint();
+            if let Some((x_cond, x_if, x_else)) = parse_conditional_x_binding(ts)
+                && let Some(y_expr) = parse_y_min_binding(ts)
+            {
+                let base_pt = StaticAbility::ContinuousModifyPT {
+                    subject: subject.clone(),
+                    power,
+                    toughness,
+                    grant_keywords: Vec::new(),
+                    scale: None,
+                    condition: condition.clone(),
+                };
+                let with_y = StaticAbility::BindVariable {
+                    var: crate::v2::ir::VarName::Y,
+                    expr: y_expr,
+                    inner: Box::new(base_pt),
+                };
+                let if_branch = StaticAbility::Conditional {
+                    condition: x_cond.clone(),
+                    inner: Box::new(StaticAbility::BindVariable {
+                        var: crate::v2::ir::VarName::X,
+                        expr: x_if,
+                        inner: Box::new(with_y.clone()),
+                    }),
+                };
+                let else_branch = StaticAbility::Conditional {
+                    condition: ConditionExpr::Not(Box::new(x_cond)),
+                    inner: Box::new(StaticAbility::BindVariable {
+                        var: crate::v2::ir::VarName::X,
+                        expr: x_else,
+                        inner: Box::new(with_y),
+                    }),
+                };
+                return Ok(StaticAbility::Compound(vec![if_branch, else_branch]));
+            }
+            ts.restore(sb_cp);
+        }
         let _ = ts.eat_word("instead");
         let mut scale = opt(ts, parse_static_scale_expr).map(Box::new);
         let mut grant_keywords = Vec::new();
@@ -1038,6 +1154,57 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(pcp);
     }
 
+    // `<subj> can attack and block as though <subj> were on <battlefield>` (`Over My Dead Bodies`)
+    {
+        let ab_cp = ts.checkpoint();
+        if ts.eat_phrase(&["can", "attack", "and", "block", "as", "though"])
+            && ts.eat_any_word(&["they", "it"])
+            && ts.eat_phrase(&["were", "on"])
+            && let Ok(zref) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+            && zref.zone == crate::v2::ir::ZoneKind::Battlefield
+        {
+            return finish_subject_static(
+                ts,
+                &subject,
+                &condition,
+                vec![StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::CanAttackAndBlockAsThoughOnBattlefield,
+                    condition: condition.clone(),
+                }],
+            );
+        }
+        ts.restore(ab_cp);
+    }
+
+    // `<subj> is/are on <battlefield> under their/its owner's control in addition to being in <library>` (`Yet Another Aether Vortex`)
+    {
+        let av_cp = ts.checkpoint();
+        if ts.eat_any_word(&["is", "are"])
+            && ts.eat_word("on")
+            && let Ok(bf) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+            && bf.zone == crate::v2::ir::ZoneKind::Battlefield
+            && ts.eat_word("under")
+            && ts.eat_any_word(&["their", "its"])
+            && ts.eat_phrase(&["owner's", "control"])
+            && ts.eat_phrase(&["in", "addition", "to", "being", "in"])
+            && let Ok(lib) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+            && lib.zone == crate::v2::ir::ZoneKind::Library
+        {
+            return finish_subject_static(
+                ts,
+                &subject,
+                &condition,
+                vec![StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::AlsoOnBattlefieldUnderOwnersControl,
+                    condition: condition.clone(),
+                }],
+            );
+        }
+        ts.restore(av_cp);
+    }
+
     // `<subj> can attack as though it/they didn't have defender` / `can attack as though it/they had haste`
     if ts.eat_any_phrase(&[
         &[
@@ -1347,6 +1514,7 @@ pub(super) fn parse_subject_static_ability(
                 {
                     has_rich_tail = true;
                     parts.push(StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(val.clone()),
                         toughness: Some(val),
                     });
@@ -1640,6 +1808,7 @@ pub(super) fn parse_subject_static_ability(
                     ]) && let Ok(val) = try_parse(ts, parse_value_expr)
                     {
                         parts.push(StaticAbility::DynamicBasePT {
+                            subject: Some(subject.clone()),
                             power: Some(val.clone()),
                             toughness: Some(val),
                         });
@@ -1763,6 +1932,83 @@ pub(super) fn parse_subject_static_ability(
             }
             ts.restore(ca_cp);
         }
+        // `<subj> has the full text of <source> [and has the text "<ability>"]` (`Volrath's Shapeshifter`)
+        {
+            let ft_cp = ts.checkpoint();
+            if ts.eat_phrase(&["the", "full", "text", "of"])
+                && let Ok(source) = try_parse(ts, parse_subject_ref)
+            {
+                let extra_ability = {
+                    let ecp = ts.checkpoint();
+                    if ts.eat_phrase(&["and", "has", "the", "text"])
+                        && let Some(quoted) = ts.next_quoted()
+                        && let Ok(face) =
+                            ts.compile_quoted_permanent_ability(quoted.trim_end_matches(','))
+                    {
+                        Some(Box::new(face))
+                    } else {
+                        ts.restore(ecp);
+                        None
+                    }
+                };
+                return Ok(StaticAbility::HasFullTextOf {
+                    subject,
+                    source,
+                    extra_ability,
+                });
+            }
+            ts.restore(ft_cp);
+        }
+        // `<subj> has the power, toughness, and creature types of the last <flt>. [It's still a/an <Subtype>.]` (`Duplicant`)
+        {
+            let st_cp = ts.checkpoint();
+            if ts.eat_phrase(&["the", "power"]) && ts.eat_comma() && ts.eat_word("toughness") {
+                let _ = ts.eat_comma();
+                if ts.eat_phrase(&["and", "creature", "types", "of"]) {
+                    let last_only = ts.eat_phrase(&["the", "last"]);
+                    if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                        && !flt.is_empty()
+                    {
+                        let ex_cp = ts.checkpoint();
+                        if ts.eat_phrase(&["exiled", "with"])
+                            && (ts.eat_word("it") || ts.eat_tilde())
+                        {
+                            flt.flags = flt
+                                .flags
+                                .union(crate::v2::ir::FilterFlags::EXILED_WITH_SELF);
+                        } else {
+                            ts.restore(ex_cp);
+                        }
+                        let mut keep_subtypes = Vec::new();
+                        let ks_cp = ts.checkpoint();
+                        if ts.eat_period()
+                            && ts.eat_any_phrase(&[
+                                &["it's", "still", "a"],
+                                &["it's", "still", "an"],
+                            ])
+                            && let Some(w) = ts.peek_word()
+                            && let Some(sub) = ts.vocab.lookup_subtype(&w.to_ascii_lowercase())
+                        {
+                            keep_subtypes.push(sub.to_string());
+                            ts.next_word();
+                        } else {
+                            ts.restore(ks_cp);
+                        }
+                        return Ok(StaticAbility::HasStatsAndTypesOf {
+                            subject,
+                            source: crate::v2::ir::SubjectRef::Group(Box::new(flt)),
+                            keep_subtypes,
+                            last_only,
+                        });
+                    }
+                }
+            }
+            ts.restore(st_cp);
+        }
+        // `<subj> has [all] abilities of ability stickers on (~|it|<flt1> [and <flt2>])` (`Clandestine Chameleon`, `Pin Collection`)
+        if let Some(st) = parse_has_abilities_of_stickers(ts, &subject) {
+            return finish_subject_static(ts, &subject, &condition, vec![st]);
+        }
         // `<subj> has [all|each|the] [loyalty | activated and triggered | activated] abilities of <source>`
         {
             let ha_cp = ts.checkpoint();
@@ -1826,6 +2072,7 @@ pub(super) fn parse_subject_static_ability(
                     &subject,
                     &condition,
                     vec![StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(val.clone()),
                         toughness: Some(val),
                     }],
@@ -1882,6 +2129,7 @@ pub(super) fn parse_subject_static_ability(
                     &subject,
                     &condition,
                     vec![StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(ValueExpr::Var(crate::v2::ir::VarName::X)),
                         toughness: Some(ValueExpr::Var(crate::v2::ir::VarName::X)),
                     }],
@@ -2059,6 +2307,8 @@ pub(super) fn parse_subject_static_ability(
             if ts.eat_any_phrase(&[
                 &["and", "attack", "each", "combat", "if", "able"],
                 &["and", "attacks", "each", "combat", "if", "able"],
+                &["and", "attack", "each", "turn", "if", "able"],
+                &["and", "attacks", "each", "turn", "if", "able"],
             ]) {
                 parts.push(StaticAbility::SubjectRule {
                     subject: subject.clone(),
@@ -2072,6 +2322,28 @@ pub(super) fn parse_subject_static_ability(
         return finish_subject_static(ts, &subject, &condition, parts);
     }
 
+    // `<subj> untap(s) during each [other] player's untap step` (`Horizon Boughs`)
+    {
+        let ucp = ts.checkpoint();
+        if ts.eat_any_word(&["untap", "untaps"]) {
+            if ts.eat_phrase(&["during", "each", "other", "player's", "untap", "step"]) {
+                return Ok(StaticAbility::SubjectRule {
+                    subject,
+                    rule: SubjectStaticRule::UntapDuringEachOtherUntap,
+                    condition,
+                });
+            }
+            if ts.eat_phrase(&["during", "each", "player's", "untap", "step"]) {
+                return Ok(StaticAbility::SubjectRule {
+                    subject,
+                    rule: SubjectStaticRule::UntapDuringEachPlayerUntap,
+                    condition,
+                });
+            }
+        }
+        ts.restore(ucp);
+    }
+
     // `<subj> doesn't untap during its controller's untap step [and its activated abilities can't be activated]`
     if eat_doesnt_untap_during_untap_step(ts, false) {
         let mut parts = vec![StaticAbility::SubjectRule {
@@ -2079,6 +2351,17 @@ pub(super) fn parse_subject_static_ability(
             rule: SubjectStaticRule::DoesntUntap,
             condition: condition.clone(),
         }];
+        let acp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_phrase(&["and", "can't", "be", "beamed", "up"]) {
+            parts.push(StaticAbility::RuleRestriction {
+                subject: Some(subject.clone()),
+                rule: RuleRestrictionKind::CantBeBeamedUp,
+                condition: condition.clone(),
+            });
+            return finish_subject_static(ts, &subject, &condition, parts);
+        }
+        ts.restore(acp);
         let acp = ts.checkpoint();
         let _ = ts.eat_comma();
         if ts.eat_any_phrase(&[
@@ -2162,23 +2445,33 @@ pub(super) fn parse_subject_static_ability(
             }],
         );
     }
-    // `<subj> attack(s) <player> each combat if able`
+    // `<subj> attack(s) <player> [you noted for cards named <Name>] each combat if able`
     {
         let acp = ts.checkpoint();
         if ts.eat_any_word(&["attack", "attacks"])
-            && let Ok(target_player) = try_parse(ts, crate::v2::filter::parse_player_ref)
-            && ts.eat_phrase(&["each", "combat", "if", "able"])
+            && let Ok(mut target_player) = try_parse(ts, crate::v2::filter::parse_player_ref)
         {
-            return finish_subject_static(
-                ts,
-                &subject,
-                &condition,
-                vec![StaticAbility::SubjectRule {
-                    subject: subject.clone(),
-                    rule: SubjectStaticRule::MustAttackPlayer(target_player),
-                    condition: condition.clone(),
-                }],
-            );
+            let ncp = ts.checkpoint();
+            if ts.eat_phrase(&["you", "noted"])
+                && let Some(name) = super::cond_ext::parse_cards_named_ref(ts)
+                && !name.is_empty()
+            {
+                target_player = PlayerRef::NotedPlayer;
+            } else {
+                ts.restore(ncp);
+            }
+            if ts.eat_phrase(&["each", "combat", "if", "able"]) {
+                return finish_subject_static(
+                    ts,
+                    &subject,
+                    &condition,
+                    vec![StaticAbility::SubjectRule {
+                        subject: subject.clone(),
+                        rule: SubjectStaticRule::MustAttackPlayer(target_player),
+                        condition: condition.clone(),
+                    }],
+                );
+            }
         }
         ts.restore(acp);
     }
@@ -2412,7 +2705,12 @@ pub(super) fn parse_subject_static_ability(
         }
         ts.restore(ccp);
     }
-    if ts.eat_any_phrase(&[&["enters", "tapped"], &["enter", "tapped"]]) {
+    if ts.eat_any_phrase(&[
+        &["enters", "the", "battlefield", "tapped"],
+        &["enter", "the", "battlefield", "tapped"],
+        &["enters", "tapped"],
+        &["enter", "tapped"],
+    ]) {
         let mut parts = vec![StaticAbility::SubjectRule {
             subject: subject.clone(),
             rule: SubjectStaticRule::EntersTapped,
@@ -2427,7 +2725,12 @@ pub(super) fn parse_subject_static_ability(
         }
         return Ok(wrap_compound(parts));
     }
-    if ts.eat_any_phrase(&[&["enters", "with"], &["enter", "with"]]) {
+    if ts.eat_any_phrase(&[
+        &["enters", "the", "battlefield", "with"],
+        &["enter", "the", "battlefield", "with"],
+        &["enters", "with"],
+        &["enter", "with"],
+    ]) {
         let mut additional = ts.eat_phrase(&["an", "additional"]) || ts.eat_word("additional");
         let count_opt = if ts.eat_phrase(&["a", "number", "of"]) {
             None
@@ -2661,9 +2964,81 @@ pub(super) fn parse_subject_static_ability(
             });
         }
         ts.restore(vcp);
+        // `<subj> [stations Spacecraft/permanents] [and] [saddles Mounts] [and] [crews Vehicles] as though its/his/her/their/~'s power were doubled|tripled`
+        {
+            let mut station = false;
+            let mut station_spacecraft_only = false;
+            let mut saddle = false;
+            let mut crew = false;
+            loop {
+                let act_cp = ts.checkpoint();
+                if !station && ts.eat_any_word(&["station", "stations"]) {
+                    if ts.eat_word("spacecraft") {
+                        station = true;
+                        station_spacecraft_only = true;
+                    } else if ts.eat_word("permanents") {
+                        station = true;
+                        station_spacecraft_only = false;
+                    } else {
+                        ts.restore(act_cp);
+                        break;
+                    }
+                } else if !saddle
+                    && ts.eat_any_word(&["saddle", "saddles"])
+                    && ts.eat_word("mounts")
+                {
+                    saddle = true;
+                } else if !crew && ts.eat_any_word(&["crew", "crews"]) && ts.eat_word("vehicles") {
+                    crew = true;
+                } else {
+                    ts.restore(act_cp);
+                    break;
+                }
+                let sep_cp = ts.checkpoint();
+                if !(ts.eat_word("and")
+                    || (ts.eat_comma() && {
+                        ts.eat_word("and");
+                        true
+                    }))
+                {
+                    ts.restore(sep_cp);
+                    break;
+                }
+            }
+            if (station || saddle || crew)
+                && ts.eat_phrase(&["as", "though"])
+                && ((ts.eat_any_word(&["its", "his", "her", "their"])
+                    && ts.eat_phrase(&["power", "were"]))
+                    || (ts.eat_tilde() && ts.eat_phrase(&["'s", "power", "were"])))
+            {
+                let factor = if ts.eat_word("doubled") {
+                    Some(2u8)
+                } else if ts.eat_word("tripled") {
+                    Some(3u8)
+                } else {
+                    None
+                };
+                if let Some(factor) = factor {
+                    return Ok(StaticAbility::SubjectRule {
+                        subject,
+                        rule: SubjectStaticRule::PowerMultiplierForAction {
+                            crew,
+                            saddle,
+                            station,
+                            station_spacecraft_only,
+                            factor,
+                        },
+                        condition,
+                    });
+                }
+            }
+            ts.restore(vcp);
+        }
         let saddle = eat_saddles_mounts_and(ts);
         if ts.eat_phrase(&["crews", "vehicles"]) {
-            if ts.eat_phrase(&["as", "though", "its", "power", "were"])
+            if ts.eat_phrase(&["as", "though"])
+                && (ts.eat_phrase(&["its", "power", "were"])
+                    || (ts.eat_tilde() && ts.eat_phrase(&["'s", "power", "were"])))
                 && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
                 && ts.eat_word("greater")
             {
@@ -2722,7 +3097,8 @@ pub(super) fn parse_subject_static_ability(
     // `<subj> can't ... [as long as / if <cond>]`
     if ts.eat_word("can't") {
         let first_rules = parse_cant_rule_list(ts)?;
-        let trailing_cond = if ts.eat_phrase(&["as", "long", "as"]) || ts.eat_word("if") {
+        let first_had_own_cond = ts.eat_phrase(&["as", "long", "as"]) || ts.eat_word("if");
+        let trailing_cond = if first_had_own_cond {
             Some(and_cond(condition.clone(), parse_static_condition(ts)?))
         } else {
             condition.clone()
@@ -2753,11 +3129,18 @@ pub(super) fn parse_subject_static_ability(
         loop {
             if ts.eat_phrase(&["and", "can't"]) {
                 let next_rules = parse_cant_rule_list(ts)?;
+                let next_cond = if first_had_own_cond
+                    && (ts.eat_phrase(&["as", "long", "as"]) || ts.eat_word("if"))
+                {
+                    Some(and_cond(condition.clone(), parse_static_condition(ts)?))
+                } else {
+                    condition.clone()
+                };
                 for next_rule in next_rules {
                     parts.push(StaticAbility::RuleRestriction {
                         subject: Some(subject.clone()),
                         rule: next_rule,
-                        condition: condition.clone(),
+                        condition: next_cond.clone(),
                     });
                 }
                 continue;
@@ -2950,5 +3333,64 @@ fn parse_wave2_subject_predicate(
     }
     ts.restore(cp);
 
+    None
+}
+
+fn parse_conditional_x_binding(
+    ts: &mut TokenStream<'_>,
+) -> Option<(ConditionExpr, ValueExpr, ValueExpr)> {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && ts.eat_word("if")
+        && let Ok(x_cond) = try_parse(ts, parse_static_condition)
+        && ts.eat_comma()
+        && ts.eat_phrase(&["x", "is"])
+        && let Ok(x_if) = try_parse(ts, super::cond_ext::parse_static_value_expr)
+        && ts.eat_period()
+        && ts.eat_word("otherwise")
+        && ts.eat_comma()
+        && ts.eat_phrase(&["x", "is"])
+        && let Ok(x_else) = try_parse(ts, super::cond_ext::parse_static_value_expr)
+    {
+        return Some((x_cond, x_if, x_else));
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_signed_power_only_delta(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::PtDelta> {
+    let cp = ts.checkpoint();
+    if matches!(
+        ts.peek().map(|t| &t.kind),
+        Some(crate::v2::lexer::TokenKind::Plus)
+    ) {
+        ts.next_tok();
+        if let Some(n) = ts.next_number(false)
+            && let Ok(n16) = i16::try_from(n)
+            && ts.eat_word("power")
+        {
+            return Some(crate::v2::ir::PtDelta::Fixed(n16));
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_y_min_binding(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && ts.eat_phrase(&["y", "is", "equal", "to"])
+        && let Ok(y1) = try_parse(ts, super::cond_ext::parse_static_value_expr)
+        && ts.eat_word("or")
+    {
+        let _ = ts.eat_word("to");
+        if let Ok(y2) = try_parse(ts, super::cond_ext::parse_static_value_expr)
+            && ts.eat_comma()
+            && ts.eat_phrase(&["whichever", "is", "smaller"])
+        {
+            return Some(ValueExpr::Min(Box::new(y1), Box::new(y2)));
+        }
+    }
+    ts.restore(cp);
     None
 }

@@ -1405,6 +1405,34 @@ impl ActorClient {
         Ok(result)
     }
 
+    /// Execute one original-bearer authenticated PostgREST table query in the `app` schema
+    /// while preserving strict claim/issuer validation and RLS enforcement.
+    pub(crate) fn authenticated_table_get(
+        &self,
+        bearer: &str,
+        relative_path_and_query: &str,
+    ) -> Result<Value, ActorError> {
+        parse_claims(bearer, &self.issuer)?;
+        let mut header = HeaderValue::from_str(&format!("Bearer {bearer}"))
+            .map_err(|_| ActorError::Unauthorized)?;
+        header.set_sensitive(true);
+        let response = self
+            .http
+            .table_get(relative_path_and_query)
+            .map_err(ActorError::caused)?
+            .header("Authorization", header)
+            .header("Accept-Profile", "app")
+            .send()
+            .map_err(|source| ActorError::caused(source.without_url()))?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err(ActorError::Unauthorized);
+        }
+        if !response.status().is_success() {
+            return Err(ActorError::Unavailable);
+        }
+        read_json_body::<Value>(response).map_err(ActorError::caused)
+    }
+
     fn caller_rpc(
         &self,
         bearer: &str,
@@ -1489,7 +1517,7 @@ fn parse_claims(bearer: &str, issuer: &str) -> Result<Claims, ActorError> {
     if parts.next().is_some()
         || signature.is_empty()
         || header.alg.is_empty()
-        || header.alg == "none"
+        || header.alg.eq_ignore_ascii_case("none")
     {
         return Err(invalid());
     }

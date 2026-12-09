@@ -138,6 +138,9 @@ pub enum PlayerZoneKind {
     Stack,
     Exile,
     Command,
+    OutsideTheGame,
+    Ante,
+    AbsolutelyRemoved,
 }
 impl TryFrom<String> for PlayerZoneKind {
     type Error = InvalidPlayerWire;
@@ -150,6 +153,9 @@ impl TryFrom<String> for PlayerZoneKind {
             "stack" => Ok(Self::Stack),
             "exile" => Ok(Self::Exile),
             "command" => Ok(Self::Command),
+            "outside-the-game" => Ok(Self::OutsideTheGame),
+            "ante" => Ok(Self::Ante),
+            "absolutely-removed" => Ok(Self::AbsolutelyRemoved),
             _ => Err(InvalidPlayerWire),
         }
     }
@@ -227,6 +233,14 @@ pub enum PlayerCardType {
     Kindred,
     Instant,
     Sorcery,
+    Stickers,
+    Emblem,
+    Plane,
+    Phenomenon,
+    Scheme,
+    Conspiracy,
+    Dungeon,
+    HelperCard,
 }
 impl TryFrom<String> for PlayerCardType {
     type Error = InvalidPlayerWire;
@@ -241,6 +255,14 @@ impl TryFrom<String> for PlayerCardType {
             "kindred" => Ok(Self::Kindred),
             "instant" => Ok(Self::Instant),
             "sorcery" => Ok(Self::Sorcery),
+            "stickers" => Ok(Self::Stickers),
+            "emblem" => Ok(Self::Emblem),
+            "plane" => Ok(Self::Plane),
+            "phenomenon" => Ok(Self::Phenomenon),
+            "scheme" => Ok(Self::Scheme),
+            "conspiracy" => Ok(Self::Conspiracy),
+            "dungeon" => Ok(Self::Dungeon),
+            "helper-card" => Ok(Self::HelperCard),
             _ => Err(InvalidPlayerWire),
         }
     }
@@ -352,6 +374,11 @@ pub enum PlayerKeyword {
     Flanking,
     Frenzy,
     Rampage,
+    Undaunted,
+    Sunburst,
+    Bloodthirst,
+    AnyProtection,
+    AnyLandwalk,
 }
 impl TryFrom<String> for PlayerKeyword {
     type Error = InvalidPlayerWire;
@@ -462,6 +489,11 @@ impl TryFrom<String> for PlayerKeyword {
             "flanking" => Ok(Self::Flanking),
             "frenzy" => Ok(Self::Frenzy),
             "rampage" => Ok(Self::Rampage),
+            "undaunted" => Ok(Self::Undaunted),
+            "sunburst" => Ok(Self::Sunburst),
+            "bloodthirst" => Ok(Self::Bloodthirst),
+            "any-protection" => Ok(Self::AnyProtection),
+            "any-landwalk" => Ok(Self::AnyLandwalk),
             _ => Err(InvalidPlayerWire),
         }
     }

@@ -1,184 +1,151 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 
 const phone = ':root[data-device="phone"] &';
-
 const compact = ':root[data-shell="compact"] &';
 const wide = ':root:not([data-shell="compact"]) &';
 
-/** Today's quests in one slim row under the decks. */
+/** Option A: Celestial Brass Astrolabe Medallions along the Collection shelf. */
 export const strip = style({
   flexShrink: 0,
   display: "flex",
-  alignItems: "stretch",
-  gap: "16px",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "12px",
+  position: "relative",
+  userSelect: "none",
+  WebkitUserSelect: "none",
   selectors: {
-    // Along the bottom edge of a wide screen, with a rule between it and the decks.
     '&[data-place="edge"]': {
-      padding: "14px 0 18px",
-      borderTop: `1px solid ${t.color.fieldEdge}`,
+      position: "absolute",
+      left: "50%",
+      bottom: 0,
+      transform: "translateX(-50%)",
+      zIndex: 3,
+      width: "max-content",
+      maxWidth: "calc(100% - 32px)",
+      padding: "24px 40px 26px",
+      pointerEvents: "none",
+    },
+    '&[data-place="edge"]::before': {
+      content: '""',
+      position: "absolute",
+      inset: "-18px -36px 0 -36px",
+      zIndex: -1,
+      pointerEvents: "none",
+      backdropFilter: "blur(16px) saturate(1.06)",
+      WebkitBackdropFilter: "blur(16px) saturate(1.06)",
+      WebkitMaskImage:
+        "radial-gradient(64% 88% at 50% 62%, #000 46%, rgba(0, 0, 0, 0.6) 68%, transparent 100%)",
+      maskImage:
+        "radial-gradient(64% 88% at 50% 62%, #000 46%, rgba(0, 0, 0, 0.6) 68%, transparent 100%)",
     },
     [`${compact}[data-place="edge"]`]: { display: "none" },
-    // At the end of the deck list, clear of the dock that floats over it.
-    '&[data-place="list"]': { margin: "0 0 150px" },
+    '&[data-place="list"]': { margin: "8px 0 150px" },
     [`${wide}[data-place="list"]`]: { display: "none" },
-    [phone]: { flexDirection: "column", gap: "8px" },
+    [phone]: { alignItems: "stretch" },
   },
 });
-export const heading = style({
-  flexShrink: 0,
-  alignSelf: "center",
-  margin: 0,
-  maxWidth: "110px",
-  fontSize: t.font.hint,
-  fontWeight: 400,
-  lineHeight: 1.15,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
-  selectors: { [phone]: { alignSelf: "flex-start", maxWidth: "none" } },
+
+export const header = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "14px",
+  width: "100%",
+  maxWidth: "560px",
+  marginBottom: "6px",
 });
+
+export const headerRule = style({
+  flex: "1 1 48px",
+  height: "1px",
+  background:
+    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.34) 50%, transparent 100%)",
+});
+
+export const heading = style({
+  fontFamily: t.font.display,
+  fontSize: "12.5px",
+  fontWeight: 500,
+  letterSpacing: "0.24em",
+  textTransform: "uppercase",
+  color: "rgba(238, 219, 178, 0.86)",
+  whiteSpace: "nowrap",
+});
+
+export const railWrap = style({
+  position: "relative",
+  width: "100%",
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "center",
+});
+
 export const list = style({
-  flex: 1,
-  minWidth: 0,
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "12px",
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "20px",
   margin: 0,
-  padding: 0,
+  padding: "6px 8px 20px",
   listStyle: "none",
+  pointerEvents: "auto",
   selectors: {
-    // A phone shows one quest and a sliver of the next; the row scrolls sideways.
     [phone]: {
-      display: "flex",
+      flexWrap: "nowrap",
+      justifyContent: "flex-start",
       overflowX: "auto",
       scrollSnapType: "x mandatory",
       scrollbarWidth: "none",
       marginInline: "-16px",
       paddingInline: "16px",
+      gap: "16px",
     },
   },
 });
-export const quest = style({
-  boxSizing: "border-box",
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  padding: "10px 14px 10px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: `color-mix(in srgb, ${t.color.field} 82%, transparent)`,
-  color: t.color.ink,
-  selectors: {
-    '&[data-done="true"]': { borderColor: t.color.goldEdge },
-    '&[aria-busy="true"]': { opacity: 0.6 },
-    [phone]: { flex: "0 0 78%", scrollSnapAlign: "start" },
-  },
-});
-export const top = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  minHeight: "30px",
-});
-export const text = style({
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  fontSize: t.font.small,
-  lineHeight: 1.2,
-});
-export const swap = style({
-  appearance: "none",
+
+export const medallion = style({
+  position: "relative",
   flexShrink: 0,
-  display: "grid",
-  placeItems: "center",
-  // Never smaller than a pointer can press, however the page is scaled.
-  width: "max(30px, 24PX)",
-  height: "max(30px, 24PX)",
-  padding: 0,
-  borderRadius: "50%",
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: "none",
-  color: t.color.muted,
-  cursor: "pointer",
   selectors: {
-    "&:hover:not(:disabled)": {
-      color: t.color.gold,
-      borderColor: t.color.goldEdge,
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-    "&:disabled": { cursor: "default" },
-  },
-  "@media": {
-    [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET },
+    '&[aria-busy="true"]:not([data-phoenix])': { opacity: 0.55 },
+    [phone]: { scrollSnapAlign: "start" },
   },
 });
-export const track = style({
-  height: "4px",
-  borderRadius: "2px",
-  background: t.color.fieldEdge,
-  overflow: "hidden",
-});
-export const fill = style({
-  display: "block",
-  blockSize: "100%",
-  borderRadius: "inherit",
-  background: t.color.gold,
-});
-export const bottom = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  fontSize: t.font.hint,
-  lineHeight: 1.2,
-});
-export const count = style({
+
+export const crest = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  color: t.color.muted,
-  fontVariantNumeric: "tabular-nums",
-  selectors: { [`${quest}[data-done="true"] &`]: { color: t.color.gold } },
+  justifyContent: "center",
+  gap: "5px",
+  height: "22px",
+  flexShrink: 0,
 });
-export const check = style({ width: "1em", height: "1em" });
-export const reward = style({ display: "inline-flex", color: t.color.gold });
 
-/** Games won today and what they have paid. */
-export const wins = style({
-  flexShrink: 0,
-  alignSelf: "center",
-  display: "flex",
-  alignItems: "baseline",
-  gap: "8px",
-  margin: 0,
-  fontSize: t.font.hint,
-  color: t.color.muted,
-  selectors: { [phone]: { alignSelf: "flex-start" } },
+export const manaPip = style({
+  width: "20px",
+  height: "20px",
+  borderRadius: "50%",
+  boxShadow: "0 1px 4px rgba(0, 0, 0, 0.65)",
 });
-export const winsCount = style({
-  fontSize: "34px",
-  lineHeight: 1,
-  color: t.color.ink,
-  fontVariantNumeric: "tabular-nums",
+
+export const crestGlyph = style({
+  width: "19px",
+  height: "19px",
+  color: "currentColor",
+  strokeWidth: 1.7,
 });
-export const winsLabel = style({ whiteSpace: "nowrap" });
-/** Why a swap did not happen. */
+
 export const notice = style({
-  flexShrink: 0,
-  alignSelf: "center",
   margin: 0,
-  maxWidth: "200px",
-  fontSize: t.font.hint,
-  lineHeight: 1.2,
+  fontFamily: t.font.face,
+  fontSize: "13.5px",
+  lineHeight: 1.25,
   color: t.color.gold,
-  selectors: { [phone]: { alignSelf: "flex-start", maxWidth: "none" } },
+  textAlign: "center",
 });

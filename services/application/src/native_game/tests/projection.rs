@@ -777,6 +777,11 @@ fn normalize_view(snapshot: &PlayerSnapshot, scope: &NativeScope<'_>) -> serde_j
                 ObjectZone::Stack => "stack".into(),
                 ObjectZone::Exile => "exile".into(),
                 ObjectZone::Command => "command".into(),
+                ObjectZone::OutsideTheGame(seat) => format!("outside-the-game-{}", seat.0),
+                ObjectZone::Ante => "ante".into(),
+                ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                    "absolutely-removed-from-the-freaking-game-forever".into()
+                }
             },
             NativeReference::ManaAbility { source, ability } => format!(
                 "visible-mana-{}-{ability:?}",
@@ -1885,6 +1890,8 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
         mana: ManaCost::free(),
         exile: 2,
         entry_counters: 0,
+        extra_costs: Vec::new(),
+        min_card_types: 0,
     });
     let resource = Program::artifact(None, vec![]);
     let state = main_state(vec![
@@ -1913,6 +1920,7 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
             fixed_targets: vec![],
             chosen_x: None,
             permanent_targets: vec![],
+            slot_targets: vec![],
             target_division: vec![],
             modes: vec![],
             source,
@@ -2152,7 +2160,11 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
     use spellwake_engine::program::{CardType, ConditionalCastCost};
     let mut bestow = Program::creature(Some(ManaCost::free()), 2.into(), 3.into(), BTreeSet::new());
     bestow.card_types.insert(CardType::Enchantment);
-    bestow.conditional_cost = Some(ConditionalCastCost::Bestow(ManaCost::free()));
+    bestow.conditional_cost = Some(ConditionalCastCost::Bestow {
+        mana: ManaCost::free(),
+        x_symbols: 0,
+        extra_costs: Vec::new(),
+    });
     let host = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
     let state = main_state(vec![
         card(1, A, ObjectDestination::Hand, bestow),
@@ -2165,6 +2177,7 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
         fixed_targets: vec![],
         chosen_x: None,
         permanent_targets: vec![],
+        slot_targets: vec![],
         target_division: vec![],
         modes: vec![],
         source: view

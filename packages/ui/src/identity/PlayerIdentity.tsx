@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Eye } from "lucide-react";
+import { Eye } from "../icons";
 import { AnimatePresence, motion } from "motion/react";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
@@ -83,7 +83,7 @@ export function PlayerIdentity({
               exit={{ opacity: 0 }}
               transition={transition}
             >
-              Viewing {name}
+              Viewing
             </motion.span>
           )}
         </AnimatePresence>

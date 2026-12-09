@@ -1,22 +1,31 @@
-import { useEffect, type ReactElement } from "react";
-import { MessageSquare } from "lucide-react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
-  ActionButton,
+  Check,
+  MessageSquare,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from "@spellwake/ui/icons";
+import {
+  ConfirmationDialog,
   Dialog,
-  FeedbackMessages,
+  EmptyState,
   LoadingShape,
   LoadingState,
   RankIdentity,
+  SplitStageDialog,
+  toast,
 } from "@spellwake/ui";
 import type {
   PublicProfileSource,
   RankRow,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
-import { useCommand, useNotice } from "../account/operation";
+import { seal2dUrl } from "../../account/seal-assets";
+import { useCommand } from "../account/operation";
 import * as s from "./profile.css";
 
-const UNRANKED = `${import.meta.env.BASE_URL}ranks/unranked.svg`;
+const UNRANKED = seal2dUrl("default-unbadged");
 const count = new Intl.NumberFormat("en-US");
 const plural = (amount: number, one: string, many: string): string =>
   `${count.format(amount)} ${amount === 1 ? one : many}`;
@@ -41,6 +50,26 @@ export function recordText(record: RankRow["record"]): {
   };
 }
 
+function peakRankOf(rows: readonly RankRow[]): RankRow | null {
+  if (rows.length === 0) return null;
+  return rows.reduce((best, row) => (row.rating > best.rating ? row : best));
+}
+
+function heroSubtitleOf(
+  sealId: string,
+  ranks: readonly RankRow[] | null,
+): string | null {
+  if (sealId.startsWith("patreon-")) {
+    const tier = sealId.slice("patreon-".length);
+    return `Patron · ${tier.charAt(0).toUpperCase()}${tier.slice(1)}`;
+  }
+  const peak = ranks ? peakRankOf(ranks) : null;
+  if (peak?.tier?.name) {
+    return `${peak.tier.name} · ${count.format(peak.rating)}`;
+  }
+  return null;
+}
+
 function Ranks({
   ranks,
 }: {
@@ -48,67 +77,81 @@ function Ranks({
   ranks: readonly RankRow[] | null | "blank";
 }): ReactElement {
   const rows = ranks === "blank" || ranks === null ? [] : ranks;
+  const peak = peakRankOf(rows);
+  const seasonRecord = peak?.record ?? rows[0]?.record ?? null;
+  const totalGames = seasonRecord
+    ? seasonRecord.wins + seasonRecord.losses + seasonRecord.draws
+    : 0;
+  const winRate =
+    seasonRecord && totalGames > 0
+      ? `${Math.round((seasonRecord.wins / totalGames) * 100)}%`
+      : "No matches";
+
   return (
     <div className={s.ranks} role="region" aria-label="Ranks" tabIndex={0}>
-      <table className={s.table} role="table">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">
-              Format
-            </th>
-            <th scope="col" role="columnheader">
-              Rank
-            </th>
-            <th scope="col" role="columnheader">
-              Rating
-            </th>
-            <th scope="col" role="columnheader">
-              Record
-            </th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {rows.map((row) => {
-            const text = recordText(row.record);
-            return (
-              <tr role="row" key={row.format}>
-                <td role="cell">{row.format}</td>
-                <td role="cell">
-                  <RankIdentity
-                    presentation="profile"
-                    tier={row.tier?.name ?? "Unranked"}
-                    emblemSrc={row.tier?.emblemUrl ?? UNRANKED}
-                  />
-                </td>
-                <td role="cell">{count.format(row.rating)}</td>
-                <td role="cell" aria-label={text.long}>
-                  <span className={s.long} aria-hidden="true">
-                    {text.long}
-                  </span>
-                  <span className={s.short} aria-hidden="true">
-                    {text.short}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {rows.length > 0 && (
+        <>
+          <div className={s.summaryStrip}>
+            <div className={s.summaryCell}>
+              <span className={s.summaryLabel}>Peak rank</span>
+              <span className={s.summaryValueAccent}>
+                {peak?.tier?.name ?? "Unplaced"}
+              </span>
+            </div>
+            <div className={s.summaryCell}>
+              <span className={s.summaryLabel}>Record</span>
+              <span className={s.summaryValue}>
+                {seasonRecord ? recordText(seasonRecord).short : "No matches"}
+              </span>
+            </div>
+            <div className={s.summaryCell}>
+              <span className={s.summaryLabel}>Win rate</span>
+              <span className={s.summaryValue}>{winRate}</span>
+            </div>
+          </div>
+          <ul className={s.rankList}>
+            {rows.map((row) => {
+              const text = recordText(row.record);
+              return (
+                <li className={s.rankRow} key={row.format}>
+                  <div className={s.rankFormat}>
+                    <span className={s.formatName}>{row.format}</span>
+                    <span className={s.record} aria-label={text.long}>
+                      {text.short}
+                    </span>
+                  </div>
+                  <div className={s.rankMeta}>
+                    <RankIdentity
+                      presentation="profile"
+                      tier={row.tier?.name ?? "Unranked"}
+                      emblemSrc={row.tier?.emblemUrl ?? UNRANKED}
+                    />
+                    <span className={s.rating}>{count.format(row.rating)}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       {ranks === null ? (
-        // Ranks that could not be read are not the same as no ranked matches.
         <p className={s.note}>Ranks unavailable</p>
       ) : (
         ranks !== "blank" &&
-        ranks.length === 0 && <p className={s.note}>No ranked matches yet</p>
+        ranks.length === 0 && (
+          <div className={s.emptyState}>
+            <EmptyState title="No ranked matches" illustration="ranked" />
+          </div>
+        )
       )}
     </div>
   );
 }
 
 /**
- * A player's public profile: picture, fixed name, and this season's rank in
- * each format. Message appears only where contact is currently permitted, and
- * is otherwise absent, never disabled.
+ * A player's public profile on the shared SplitStageDialog shell: interactive
+ * 3D portrait seal and Message action in the atmospheric left chamber, and
+ * hairline-divided season ranks on the right, matching Account Settings.
  */
 export function PublicProfileDialog({
   source,
@@ -117,15 +160,16 @@ export function PublicProfileDialog({
   source: PublicProfileSource;
   onClose: () => void;
 }): ReactElement {
-  const notice = useNotice();
   const command = useCommand();
-  const { say } = notice;
+  const [confirmAction, setConfirmAction] = useState<
+    "remove" | "block" | null
+  >(null);
   const hasFailed = source.status === "failed";
   const isStale = source.status === "ready" && source.isStale;
   useEffect(() => {
-    if (hasFailed) say("Couldn’t load profile.");
-    else if (isStale) say("Couldn’t refresh profile.");
-  }, [hasFailed, isStale, say]);
+    if (hasFailed) toast.error("Couldn’t load profile.");
+    else if (isStale) toast.error("Couldn’t refresh profile.");
+  }, [hasFailed, isStale]);
 
   if (source.status === "unavailable")
     return (
@@ -141,70 +185,243 @@ export function PublicProfileDialog({
         </p>
       </Dialog>
     );
+
   const ready = source.status === "ready" ? source : null;
   const message = ready?.message ?? null;
+  const social = ready?.social ?? null;
+  const rankSubtitle = ready
+    ? heroSubtitleOf(ready.sealId, ready.ranks)
+    : null;
+  const statusSubtitle = social?.isBlocked
+    ? "Blocked"
+    : social?.relationship === "incoming"
+      ? "Wants to be friends"
+      : social?.relationship === "outgoing"
+        ? "Request sent"
+        : null;
+  const formatCount =
+    ready && ready.ranks && ready.ranks.length > 0 ? ready.ranks.length : 0;
+
+  const runSocial = (
+    action:
+      | "add"
+      | "accept"
+      | "decline"
+      | "cancel"
+      | "remove"
+      | "block"
+      | "unblock",
+  ) => {
+    if (!social) return;
+    void command.run(() => social.act(action)).then((outcome) => {
+      if (outcome?.status === "fail") toast.error(outcome.message);
+    });
+  };
+
+  const showcase =
+    source.status === "loading" ? (
+      <div className={s.heroStack}>
+        <LoadingShape shape="portrait" width="208px" height="208px" />
+        <LoadingShape width="160px" height="28px" />
+      </div>
+    ) : ready ? (
+      <div className={s.heroStack} data-public-profile={source.status}>
+        <Portrait
+          portrait={ready.portrait}
+          sealId={ready.sealId}
+          diameter={216}
+          interactive3D
+          label={`${ready.username}’s portrait seal`}
+        />
+        <h3 className={s.username}>{ready.username}</h3>
+        {statusSubtitle ? (
+          <p className={s.heroSubtitleMuted}>{statusSubtitle}</p>
+        ) : rankSubtitle ? (
+          <p className={s.heroSubtitle}>{rankSubtitle}</p>
+        ) : null}
+        {(message || social) && (
+          <div className={s.heroActions}>
+            {social?.isBlocked ? (
+              <button
+                type="button"
+                className={s.heroGhostBtn}
+                disabled={command.isBusy}
+                onClick={() => runSocial("unblock")}
+              >
+                <ShieldCheck size={15} aria-hidden="true" />
+                Unblock
+              </button>
+            ) : social?.relationship === "incoming" ? (
+              <div className={s.heroActionRow}>
+                <button
+                  type="button"
+                  className={s.heroPrimaryBtn}
+                  disabled={command.isBusy}
+                  onClick={() => runSocial("accept")}
+                >
+                  <Check size={15} aria-hidden="true" />
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  className={s.heroGhostBtn}
+                  disabled={command.isBusy}
+                  onClick={() => runSocial("decline")}
+                >
+                  <X size={15} aria-hidden="true" />
+                  Decline
+                </button>
+              </div>
+            ) : message ? (
+              <button
+                type="button"
+                className={s.heroPrimaryBtn}
+                disabled={command.isBusy}
+                onClick={() =>
+                  void command.run(message).then((outcome) => {
+                    if (outcome?.status === "fail")
+                      toast.error(outcome.message);
+                  })
+                }
+              >
+                <MessageSquare size={15} aria-hidden="true" />
+                Message
+              </button>
+            ) : social?.relationship === "outgoing" ? (
+              <button
+                type="button"
+                className={s.heroGhostBtn}
+                disabled={command.isBusy}
+                onClick={() => runSocial("cancel")}
+              >
+                <X size={15} aria-hidden="true" />
+                Cancel request
+              </button>
+            ) : social?.relationship === "none" ? (
+              <button
+                type="button"
+                className={s.heroPrimaryBtn}
+                disabled={command.isBusy}
+                onClick={() => runSocial("add")}
+              >
+                <UserPlus size={15} aria-hidden="true" />
+                Add friend
+              </button>
+            ) : null}
+
+            {social && !social.isBlocked && (
+              <div className={s.heroQuietRow}>
+                {social.relationship === "none" && message && (
+                  <button
+                    type="button"
+                    className={s.heroTextLink}
+                    disabled={command.isBusy}
+                    onClick={() => runSocial("add")}
+                  >
+                    Add friend
+                  </button>
+                )}
+                {social.relationship === "outgoing" && message && (
+                  <button
+                    type="button"
+                    className={s.heroTextLink}
+                    disabled={command.isBusy}
+                    onClick={() => runSocial("cancel")}
+                  >
+                    Cancel request
+                  </button>
+                )}
+                {social.relationship === "friend" && (
+                  <button
+                    type="button"
+                    className={s.heroTextLink}
+                    disabled={command.isBusy}
+                    onClick={() => setConfirmAction("remove")}
+                  >
+                    Remove friend
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={s.heroDangerLink}
+                  disabled={command.isBusy}
+                  onClick={() => setConfirmAction("block")}
+                >
+                  Block
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <Dialog
-      open
-      title={ready ? `${ready.username}’s profile` : "Player profile"}
-      chrome="bare"
-      className={s.shell}
-      busy={command.isBusy}
-      onClose={onClose}
-    >
-      <div className={s.profile} data-public-profile={source.status}>
+    <>
+      <SplitStageDialog
+        open
+        title={ready ? `${ready.username}’s profile` : "Player profile"}
+        showCloseButton
+        className={s.shell}
+        busy={command.isBusy}
+        backdropArtUrl={ready?.portrait?.artUrl ?? null}
+        showcase={showcase}
+        onClose={onClose}
+      >
+      <div className={s.rightPane} data-public-profile={source.status}>
         {source.status === "loading" ? (
           <LoadingState label="Loading profile">
-            <div className={s.identity}>
-              <LoadingShape shape="portrait" width="230px" height="230px" />
-              <LoadingShape width="420px" height="52px" />
-            </div>
-            <div className={s.flourish} />
+            <LoadingShape width="140px" height="28px" />
             <div className={s.skeleton}>
-              {[0, 1, 2].map((row) => (
-                <LoadingShape key={row} width="100%" height="1.2em" />
+              {[0, 1, 2, 3].map((row) => (
+                <LoadingShape key={row} width="100%" height="44px" />
               ))}
             </div>
           </LoadingState>
         ) : (
           <>
-            {ready && (
-              <div className={s.identity}>
-                <Portrait
-                  portrait={ready.portrait}
-                  badge={ready.badge}
-                  diameter={230}
-                />
-                <h3 className={s.username}>{ready.username}</h3>
-                {message && (
-                  <ActionButton
-                    className={s.message}
-                    icon={<MessageSquare aria-hidden="true" />}
-                    pending={command.isBusy}
-                    onClick={() =>
-                      void command.run(message).then((outcome) => {
-                        if (outcome?.status === "fail") say(outcome.message);
-                      })
-                    }
-                  >
-                    Message
-                  </ActionButton>
-                )}
-              </div>
-            )}
-            <div className={s.flourish} />
-            {ready?.season && <p className={s.season}>Season {ready.season}</p>}
+            <header className={s.rightHeader}>
+              <h2 className={s.sectionTitle}>
+                {ready?.season ? `Season ${ready.season}` : "Season ranks"}
+              </h2>
+              {formatCount > 0 && (
+                <span className={s.sectionCount}>
+                  {plural(formatCount, "format", "formats")}
+                </span>
+              )}
+            </header>
             <Ranks ranks={ready ? ready.ranks : "blank"} />
           </>
         )}
-        <div className={s.notice}>
-          <FeedbackMessages
-            label="Profile messages"
-            presentation="toast"
-            items={notice.items}
-          />
-        </div>
       </div>
-    </Dialog>
+    </SplitStageDialog>
+    {ready && confirmAction && (
+      <ConfirmationDialog
+        open
+        title={
+          confirmAction === "block"
+            ? `Block ${ready.username}?`
+            : `Remove ${ready.username}?`
+        }
+        description={
+          confirmAction === "block"
+            ? "They won’t be able to message you or send friend requests."
+            : "You can add them as a friend again later."
+        }
+        confirmLabel={
+          confirmAction === "block" ? "Block" : "Remove friend"
+        }
+        cancelLabel="Cancel"
+        tone="danger"
+        pending={command.isBusy}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          runSocial(action);
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
+    )}
+    </>
   );
 }

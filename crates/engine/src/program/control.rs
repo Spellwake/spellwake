@@ -4,7 +4,7 @@ use spellwake_contracts::RulesInteger;
 use std::collections::BTreeSet;
 
 /// An exact integer comparison. Boolean compositions use forward instructions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Comparison {
     /// Left equals right.
     Equal,
@@ -18,6 +18,8 @@ pub enum Comparison {
     Greater,
     /// Left is greater than or equal to right.
     GreaterOrEqual,
+    /// Left is a prime integer when `right == 0` (or non-prime when `right != 0`).
+    IsPrime,
 }
 impl Comparison {
     pub(crate) fn evaluate(self, left: &RulesInteger, right: &RulesInteger) -> bool {
@@ -28,8 +30,32 @@ impl Comparison {
             Self::LessOrEqual => left <= right,
             Self::Greater => left > right,
             Self::GreaterOrEqual => left >= right,
+            Self::IsPrime => is_prime_rules_int(left) == (*right == RulesInteger::from(0)),
         }
     }
+}
+
+pub(crate) fn is_prime_rules_int(value: &RulesInteger) -> bool {
+    let Some(n) = value.to_usize() else {
+        return false;
+    };
+    if n < 2 {
+        return false;
+    }
+    if n == 2 || n == 3 {
+        return true;
+    }
+    if n % 2 == 0 || n % 3 == 0 {
+        return false;
+    }
+    let mut d = 5usize;
+    while d.saturating_mul(d) <= n {
+        if n % d == 0 || n % (d + 2) == 0 {
+            return false;
+        }
+        d += 6;
+    }
+    true
 }
 /// A resolution-time condition. This does not implement an intervening-if clause
 /// or record a cost payment; those have their own discovery/resolution contexts.
@@ -56,6 +82,31 @@ impl ResolutionCondition {
     #[must_use]
     pub fn is_world_evaluable(&self) -> bool {
         self.left.is_world_evaluable() && self.right.is_world_evaluable()
+    }
+
+    /// True if both sides can be evaluated during battlefield entry using world state plus the spell's chosen X.
+    #[must_use]
+    pub fn is_entry_world_evaluable(&self) -> bool {
+        self.left.is_entry_world_evaluable() && self.right.is_entry_world_evaluable()
+    }
+
+    /// Validate that both sides are entry-world-evaluable and reference only known creature types.
+    pub fn validate_entry_world(
+        &self,
+        vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.left.validate_entry_world_condition(vocabulary)?;
+        self.right.validate_entry_world_condition(vocabulary)
+    }
+
+    /// Return a copy of this condition with any `ChosenX` value expression replaced by `chosen_x`.
+    #[must_use]
+    pub fn substitute_chosen_x(&self, chosen_x: &spellwake_contracts::RulesInteger) -> Self {
+        Self {
+            left: self.left.substitute_chosen_x(chosen_x),
+            comparison: self.comparison,
+            right: self.right.substitute_chosen_x(chosen_x),
+        }
     }
 
     /// True if both sides can be evaluated at trigger time using a world snapshot plus trigger event context.

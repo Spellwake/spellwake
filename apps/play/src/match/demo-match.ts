@@ -1,6 +1,21 @@
+/**
+ * ============================================================================
+ * DEMO_DATA_MUST_DELETE — TEMPORARY 3D TABLETOP ENGINE DEV HARNESS ONLY
+ * ============================================================================
+ * This file contains temporary DEV-only demo match state and Scryfall card
+ * images solely for iterating on the 3D tabletop game engine (`MatchTable`).
+ * It is NEVER bundled into production builds (`import.meta.env.DEV` gated in
+ * `MatchRoutes.tsx` and `Application.tsx`).
+ *
+ * DELETE this file, `DevDemoMatch_MUST_DELETE.tsx`, `preview-table.ts`, and
+ * `dev-scenarios.ts` once live match wiring replaces local 3D engine testing.
+ * ============================================================================
+ */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import { CENTRED } from "../account/portrait-crop";
 import { useBuilderCatalogue } from "../data/builder-catalogue";
 import {
   catalogueName,
@@ -20,13 +35,65 @@ import {
   previewSnapshot,
   type PreviewDivision,
 } from "./preview-table";
+import {
+  buildDevScenario,
+  sliceSnapshotToPod,
+  type DevMatchControls,
+  type DevPodSize,
+  type DevScenarioId,
+} from "./dev-scenarios";
 import { printedModes, type PrintedModes } from "./printed-modes";
-import { matchPreferences, readPreferences } from "./table-panels";
+import {
+  isDeveloperToolsEnabled,
+  matchPreferences,
+  readPreferences,
+} from "./table-panels";
 import type {
+  GameResult,
   MatchActionCommand,
   MatchChatEntry,
   MatchSource,
 } from "./match-sources";
+
+/** Official Scryfall normal-res art fallback for local preview builds without private fixtures. */
+const PREVIEW_SCRYFALL_FACES: Record<string, string> = {
+  Mountain:
+    "https://cards.scryfall.io/normal/front/8/5/85177bd7-6c50-48da-b692-ae5fe7bd357c.jpg",
+  "Goblin Guide":
+    "https://cards.scryfall.io/normal/front/3/c/3c0f5411-1940-410f-96ce-6f92513f753a.jpg",
+  "Krenko, Mob Boss":
+    "https://cards.scryfall.io/normal/front/8/2/824b2d73-2151-4e5e-9f05-8f63e2bdcaa9.jpg",
+  "Goblin Chieftain":
+    "https://cards.scryfall.io/normal/front/8/9/89fcc35b-76fa-4408-8620-a1e11b2caf1f.jpg",
+  "Goblin Matron":
+    "https://cards.scryfall.io/normal/front/8/e/8ee0fdd4-1fb5-4160-b408-2c51ef4f85d0.jpg",
+  "Mogg War Marshal":
+    "https://cards.scryfall.io/normal/front/4/e/4ebce261-3a53-48f2-a173-0d98c68aff2c.jpg",
+  "Goblin Piledriver":
+    "https://cards.scryfall.io/normal/front/4/b/4b332e3d-dcf4-4f62-8130-124ec5d23b90.jpg",
+  "Legion Loyalist":
+    "https://cards.scryfall.io/normal/front/b/4/b47f639e-4635-4c26-bb2a-4925f0582c21.jpg",
+  "Skirk Prospector":
+    "https://cards.scryfall.io/normal/front/7/b/7bc508b3-8b38-4cf0-89a7-a2cb247ed083.jpg",
+  "Aether Vial":
+    "https://cards.scryfall.io/normal/front/1/1/11e8d2fd-b132-4807-9410-8edeffa519ed.jpg",
+  "Lightning Bolt":
+    "https://cards.scryfall.io/normal/front/7/6/7673784e-db4b-43a1-8d55-1bb9fc1e284f.jpg",
+  Abrade:
+    "https://cards.scryfall.io/normal/front/8/4/847b4081-25c9-4a9a-a2f3-d5fdadbfe81b.jpg",
+  Shock:
+    "https://cards.scryfall.io/normal/front/b/2/b23900fb-efe9-43ab-9f67-4545dd01fb9c.jpg",
+  "Cryptic Command":
+    "https://cards.scryfall.io/normal/front/9/2/92879924-7e74-4811-9c1b-e9e176ecf9bc.jpg",
+  "Common Bond":
+    "https://cards.scryfall.io/normal/front/5/9/59965953-1522-4103-9a6c-5534205d34d9.jpg",
+  "Arc Lightning":
+    "https://cards.scryfall.io/normal/front/3/5/35c7c392-6782-40c8-bb24-6aad24f14660.jpg",
+  "Krenko’s Command":
+    "https://cards.scryfall.io/normal/front/6/9/699295ea-edf4-46f4-972e-82359c80bb2e.jpg",
+  "Krenko's Command":
+    "https://cards.scryfall.io/normal/front/6/9/699295ea-edf4-46f4-972e-82359c80bb2e.jpg",
+};
 
 const VIEWER_SEAT = PREVIEW_VIEWER;
 const OPPONENT_SEAT = PREVIEW_SEATS[1].seatId;
@@ -88,6 +155,10 @@ export function useDemoMatch(
   initial: () => PlayerSnapshot = previewSnapshot,
 ): MatchSource {
   const [snapshot, setSnapshot] = useState<PlayerSnapshot>(initial);
+  const [devResult, setDevResult] = useState<GameResult | null>(null);
+  const [activeScenario, setActiveScenario] =
+    useState<DevScenarioId>("opening-main");
+  const [podSize, setPodSizeState] = useState<DevPodSize>(6);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [messages, setMessages] = useState<MatchChatEntry[]>(() =>
     (
@@ -108,6 +179,15 @@ export function useDemoMatch(
     })),
   );
 
+  if (!import.meta.env.DEV) {
+    throw new Error(
+      "DEMO_DATA_MUST_DELETE: useDemoMatch cannot run in production.",
+    );
+  }
+  const identity = {
+    portrait: null as { artUrl: string; crop: typeof CENTRED } | null,
+    sealId: "default-unbadged" as PortraitSealId,
+  };
   const seatNames = useMemo(
     () =>
       new Map<string, string>(
@@ -117,14 +197,55 @@ export function useDemoMatch(
   );
   // The preview's cards have no printing, so their pictures are found by name.
   const { catalogue } = useBuilderCatalogue();
+  const seatBadges = useMemo(() => {
+    const demoSeals: readonly PortraitSealId[] = [
+      identity.sealId,
+      "ranked-diamond-1",
+      "ranked-gold-2",
+      "patreon-mage",
+      "ranked-silver-3",
+      "default-unbadged",
+    ];
+    const demoCards = [
+      null,
+      "Krenko, Mob Boss",
+      "Goblin Guide",
+      "Aether Vial",
+      "Goblin Matron",
+      "Goblin Piledriver",
+    ];
+    const map = new Map<
+      string,
+      { portrait: { artUrl: string; crop: typeof CENTRED } | null; sealId: PortraitSealId }
+    >();
+    PREVIEW_SEATS.forEach((seat, idx) => {
+      const cardName = demoCards[idx] ?? null;
+      const card = cardName ? catalogue?.find(cardName) : undefined;
+      map.set(seat.seatId, {
+        portrait:
+          idx === 0
+            ? identity.portrait
+            : card
+              ? { artUrl: card.artUrl, crop: CENTRED }
+              : null,
+        sealId: demoSeals[idx] ?? "default-unbadged",
+      });
+    });
+    return map;
+  }, [catalogue, identity.portrait, identity.sealId]);
   const faceByName = useMemo(() => {
     const faces = new Map<string, string>();
+    for (const [name, url] of Object.entries(PREVIEW_SCRYFALL_FACES)) {
+      faces.set(name, url);
+    }
     for (const object of previewSnapshot().visibleObjects) {
       if (object.identity.kind !== "known") continue;
       const name = object.identity.characteristics.name;
       const found = catalogue?.find(catalogueName(name));
+      const scryfall = PREVIEW_SCRYFALL_FACES[name];
       const own = PREVIEW_FACES[name];
       if (found) faces.set(name, found.faceUrl);
+      else if (scryfall) faces.set(name, scryfall);
       else if (own)
         faces.set(name, `${import.meta.env.BASE_URL}match-preview/${own.file}`);
     }
@@ -326,17 +447,88 @@ export function useDemoMatch(
     [snapshot, autoTap],
   );
 
+  const devEnabled = isDeveloperToolsEnabled();
+  const devControls = useMemo<DevMatchControls | undefined>(() => {
+    if (!devEnabled) return undefined;
+    return {
+      activeScenario,
+      podSize,
+      loadScenario: (id, nextPod) => {
+        const seats = nextPod ?? podSize;
+        const built = buildDevScenario(id, seats);
+        setActiveScenario(id);
+        setPodSizeState(seats);
+        setDevResult(built.result);
+        setSnapshot(built.snapshot);
+      },
+      setPodSize: (seats) => {
+        setPodSizeState(seats);
+        const built = buildDevScenario(activeScenario, seats);
+        setDevResult(built.result);
+        setSnapshot(built.snapshot);
+      },
+      triggerOpponentCast: () => {
+        setDevResult(null);
+        setSnapshot((prev) =>
+          sliceSnapshotToPod(previewResponses(prev), podSize),
+        );
+      },
+      resolveTopStack: () => {
+        setSnapshot((prev) => {
+          const top = prev.stack.at(-1);
+          if (!top) return prev;
+          return previewResolveTop(prev, divisions.current.get(top.handle));
+        });
+      },
+      fastForwardTurn: () => {
+        setDevResult(null);
+        setSnapshot((prev) => {
+          const turn = prev.turn;
+          if (!turn) return prev;
+          const nextNum = String(Number(turn.number) + 1);
+          const wasMine = turn.activeSeatIds.includes(VIEWER_SEAT);
+          const nextSeat = wasMine ? OPPONENT_SEAT : VIEWER_SEAT;
+          return {
+            ...prev,
+            throughEventSequence: String(Number(prev.throughEventSequence) + 1),
+            decisions: [],
+            stack: [],
+            visibleObjects: prev.visibleObjects.map((o) =>
+              o.controllerSeatId === nextSeat ? { ...o, tapped: false } : o,
+            ),
+            turn: {
+              ...turn,
+              number: nextNum,
+              activeSeatIds: [nextSeat],
+              prioritySeatIds: [VIEWER_SEAT],
+              phase: "precombat-main",
+              step: "precombat-main",
+            },
+          };
+        });
+      },
+      resetTable: () => {
+        const built = buildDevScenario("opening-main", podSize);
+        setActiveScenario("opening-main");
+        setDevResult(null);
+        setSnapshot(built.snapshot);
+      },
+    };
+  }, [devEnabled, activeScenario, podSize]);
+
   return {
     status: "ready",
     matchId: "demo-match",
     gameId: DEMO_GAME_ID,
     snapshot,
     seatNames,
+    seatBadges,
     artByPrintingId: new Map(),
     faceByName,
     printedModesByName,
     castOffers,
     connectionState: "live",
+    result: devResult,
     commandPending: false,
     commandError,
     dismissCommandError: () => setCommandError(null),
@@ -361,6 +553,7 @@ export function useDemoMatch(
         return true;
       },
     },
+    devControls,
     onLeave,
   };
 }

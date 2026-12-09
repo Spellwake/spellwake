@@ -1,10 +1,24 @@
-import { useState, type CSSProperties, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { CircleUserRound } from "lucide-react";
+import { CircleUserRound } from "@spellwake/ui/icons";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import { designPixels } from "@spellwake/ui";
-import type { BadgeChoice, Portrait as PortraitData } from "./account-sources";
+import type { Portrait as PortraitData } from "./account-sources";
+import { useDefaultPortraitArt } from "./default-portrait";
 import { coveringCrop, type PortraitCrop } from "./portrait-crop";
+import { seal2dUrl } from "./seal-assets";
 import * as s from "./portrait.css";
+
+const LazyPortraitSeal3D = lazy(() => import("./PortraitSeal3D"));
 
 /** Card artwork is wider than tall. Used until the image reports its own shape. */
 const USUAL_ASPECT = 626 / 457;
@@ -38,6 +52,7 @@ export function CroppedArt({
     <img
       className={s.art}
       src={artUrl}
+      crossOrigin="anonymous"
       alt=""
       draggable={false}
       data-art-ready={aspect !== null}
@@ -53,53 +68,86 @@ export function CroppedArt({
   );
 }
 
-/** The eight-point mark of a current supporter. */
-export function SupporterMark(): ReactElement {
-  return (
-    <svg className={s.badgeMark} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M12 1.5l2 6.2 5.4-3.1-3.1 5.4 6.2 2-6.2 2 3.1 5.4-5.4-3.1-2 6.2-2-6.2-5.4 3.1 3.1-5.4-6.2-2 6.2-2-3.1-5.4L10 7.7z"
-      />
-    </svg>
-  );
-}
-
 /**
- * A person's round picture with their badge attached. `label` names it for
- * assistive technology. Leave it out where the name is written beside it.
+ * A person's circular portrait framed inside their resolved Spellwake portrait seal
+ * (default slim pewter ring, competitive rank seal, or unlocked Patreon seal).
+ *
+ * Uses crisp 512px baked 2D WebPs everywhere by default (0ms load, zero WebGL overhead),
+ * and optionally upgrades to interactive 3D WebGL (`interactive3D`) on Hero Profile and
+ * Badge Picker surfaces.
  */
 export function Portrait({
   portrait,
-  badge = "none",
+  sealId = DEFAULT_UNBADGED_SEAL_ID,
   diameter,
+  interactive3D = false,
+  hoverTilt = null,
   label,
 }: {
   portrait: PortraitData | null;
-  badge?: BadgeChoice;
+  /** Resolved 27-seal identifier (defaults to the slim weathered pewter ring). */
+  sealId?: PortraitSealId | undefined;
   /** In design pixels. */
   diameter: number;
-  label?: string;
+  /**
+   * Upgrade to 3D WebGL GLB + sparkling gems. `true` enables drag-to-spin + sway;
+   * `"preview"` renders the live 3D swaying model without capturing pointer clicks.
+   */
+  interactive3D?: boolean | "preview" | undefined;
+  /** Optional normalized cursor hover vector `(-1..1)` from a parent card for crisp 3D tilt. */
+  hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
+  label?: string | undefined;
 }): ReactElement {
+  const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl);
+  const resolvedPortrait = portrait?.artUrl ? portrait : defaultPortrait;
+  const isCompact = diameter < 52;
+  const is3D = interactive3D === true || interactive3D === "preview";
+  const allowDrag = interactive3D === true;
+  const fallback2D = (
+    <>
+      <span className={s.clip} data-compact={isCompact || undefined}>
+        {resolvedPortrait && resolvedPortrait.artUrl ? (
+          <CroppedArt {...resolvedPortrait} />
+        ) : (
+          <CircleUserRound className={s.blank} strokeWidth={1.1} />
+        )}
+      </span>
+      <img
+        className={s.sealFrame}
+        data-compact={isCompact || undefined}
+        src={seal2dUrl(sealId)}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    </>
+  );
+
   return (
     <span
       className={s.portrait}
+      data-seal={sealId}
+      data-mode={is3D ? "3d" : "2d"}
       style={assignInlineVars({ [s.size]: designPixels(diameter) })}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <span className={s.clip}>
-        {portrait ? (
-          <CroppedArt {...portrait} />
-        ) : (
-          <CircleUserRound className={s.blank} strokeWidth={1.1} />
-        )}
-      </span>
-      {badge === "supporter" && (
-        <span className={s.badge} data-badge="supporter">
-          <SupporterMark />
-        </span>
+      {is3D ? (
+        <Suspense fallback={null}>
+          <span className={s.stage3D}>
+            <LazyPortraitSeal3D
+              sealId={sealId}
+              portrait={resolvedPortrait}
+              size={Math.round(diameter)}
+              interactive={allowDrag}
+              hoverTilt={hoverTilt}
+              label={label}
+            />
+          </span>
+        </Suspense>
+      ) : (
+        fallback2D
       )}
     </span>
   );

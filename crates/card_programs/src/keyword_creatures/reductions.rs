@@ -245,6 +245,7 @@ pub(super) fn immortal_sun(card: &InventoryCard, profile: Profile) -> Option<Pro
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching: spellwake_engine::program::SpellFilter::any(),
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
@@ -311,6 +312,7 @@ pub(super) fn starfield_mystic(
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching: spellwake_engine::program::SpellFilter::of_type(CardType::Enchantment),
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
@@ -482,14 +484,19 @@ pub(super) fn conditional(
             let cost = fixed_cost(&symbols.to_ascii_uppercase())?;
             Some(match name {
                 "prowl" => ConditionalCastCost::Prowl(cost),
-                "freerunning" => ConditionalCastCost::Freerunning(cost),
+                "freerunning" => ConditionalCastCost::Freerunning {
+                    mana: cost,
+                    x_symbols: 0,
+                    extra_costs: Vec::new(),
+                },
                 "mayhem" => ConditionalCastCost::Mayhem(cost),
                 _ => ConditionalCastCost::WebSlinging(cost),
             })
         }
-        "surge" => Some(ConditionalCastCost::Surge(fixed_cost(
-            &symbols.to_ascii_uppercase(),
-        )?)),
+        "surge" => Some(ConditionalCastCost::Surge {
+            mana: fixed_cost(&symbols.to_ascii_uppercase())?,
+            x_symbols: 0,
+        }),
         "spectacle" => Some(ConditionalCastCost::Spectacle(fixed_cost(
             &symbols.to_ascii_uppercase(),
         )?)),
@@ -567,6 +574,7 @@ pub(super) fn battlefield(
             id: StaticAbilityId(1),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching,
                 amount,
             },

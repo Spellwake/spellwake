@@ -21,6 +21,10 @@ use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 pub enum LifeOp {
     Gain(ValueExpr),
     Lose(ValueExpr),
+    /// Gain life in exact half-units (e.g. `5` = `2½` life, `1 * WordsInName` = `½` per word).
+    GainHalfUnits(ValueExpr),
+    /// Lose life in exact half-units (e.g. `5` = `2½` life).
+    LoseHalfUnits(ValueExpr),
     Set(ValueExpr),
     Pay(ValueExpr),
     Drain {
@@ -40,17 +44,27 @@ pub enum LifeOp {
         object: Box<ObjectQuery>,
         stat: crate::program::ObjectStatKind,
     },
+    /// Redistribute life totals among `spec.players` according to the ordered player permutation
+    /// bound at `assignment`: `players[i]` receives the current life total of `assigned[i]` (CR 701.10, 119.5).
+    RedistributeTotals {
+        assignment: BindingId,
+    },
 }
 
 impl LifeOp {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v.uses_target(),
+            Self::Gain(v)
+            | Self::Lose(v)
+            | Self::GainHalfUnits(v)
+            | Self::LoseHalfUnits(v)
+            | Self::Set(v)
+            | Self::Pay(v) => v.uses_target(),
             Self::Drain {
                 amount, gain_to, ..
             } => amount.uses_target() || gain_to.uses_target(),
-            Self::LoseHalf { .. } => false,
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => false,
             Self::ExchangeTotals { other } => other.uses_target(),
             Self::ExchangeWithStat { object, .. } => object.uses_target(),
         }
@@ -61,7 +75,12 @@ impl LifeOp {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         match self {
-            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v
+            Self::Gain(v)
+            | Self::Lose(v)
+            | Self::GainHalfUnits(v)
+            | Self::LoseHalfUnits(v)
+            | Self::Set(v)
+            | Self::Pay(v) => v
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::Drain {
@@ -72,7 +91,7 @@ impl LifeOp {
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 gain_to.validate_vocabulary(vocabulary)
             }
-            Self::LoseHalf { .. } => Ok(()),
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => Ok(()),
             Self::ExchangeTotals { other } => other.validate_vocabulary(vocabulary),
             Self::ExchangeWithStat { object, .. } => object.validate_vocabulary(vocabulary),
         }
@@ -251,6 +270,31 @@ pub enum DamageTargetQuery {
         first: Box<ObjectQuery>,
         second: Box<ObjectQuery>,
     },
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    FightPairwise {
+        first: Box<ObjectQuery>,
+        second: Box<ObjectQuery>,
+    },
+    /// CR 120.4: Divide `total` damage evenly, rounded down, among all resolved recipients in `objects`.
+    DividedEvenly {
+        objects: Box<ObjectQuery>,
+        total: Box<ValueExpr>,
+    },
+    /// CR 120.4: Divide `total` damage as `chooser` chooses among any number of resolved objects in `objects`.
+    DividedAmong {
+        objects: Box<ObjectQuery>,
+        chooser: PlayerSelector,
+        total: Box<ValueExpr>,
+    },
+    /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
+    BoundTargets(BindingId),
+    /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a),
+    /// optionally executing `excess_rider` when positive excess damage is dealt.
+    ExcessToController {
+        inner: Box<DamageTargetQuery>,
+        require_trample: bool,
+        excess_rider: Option<Box<crate::program::ExecutableBody>>,
+    },
 }
 
 impl DamageTargetQuery {
@@ -265,8 +309,17 @@ impl DamageTargetQuery {
             | Self::DivideThree
             | Self::Divided { .. } => true,
             Self::FromPower(_) => true,
-            Self::FromGrantingPermanent => false,
-            Self::Fight { first, second } => first.uses_target() || second.uses_target(),
+            Self::FromGrantingPermanent | Self::BoundTargets(_) => false,
+            Self::ExcessToController { inner, .. } => inner.uses_target(),
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
+                first.uses_target() || second.uses_target()
+            }
+            Self::DividedEvenly { objects, total } => objects.uses_target() || total.uses_target(),
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => objects.uses_target() || chooser.uses_target() || total.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
             Self::Both { objects, players } => objects.uses_target() || players.uses_target(),
@@ -303,10 +356,29 @@ impl DamageTargetQuery {
             | Self::TargetControllersCreatures { .. }
             | Self::OrderedTargets { .. }
             | Self::DivideThree
-            | Self::FromGrantingPermanent => Ok(()),
-            Self::Fight { first, second } => {
+            | Self::FromGrantingPermanent
+            | Self::BoundTargets(_) => Ok(()),
+            Self::ExcessToController { inner, .. } => inner.validate_vocabulary(vocabulary),
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
                 first.validate_vocabulary(vocabulary)?;
                 second.validate_vocabulary(vocabulary)
+            }
+            Self::DividedEvenly { objects, total } => {
+                objects.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
+            }
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                objects.validate_vocabulary(vocabulary)?;
+                chooser.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::Divided { total, .. } => total
                 .validate_vocabulary(vocabulary)
@@ -362,6 +434,26 @@ impl DealDamageSpec {
             amount,
             exile_if_dies: false,
         }
+    }
+
+    /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a).
+    pub fn wrap_excess_to_controller(&mut self, require_trample: bool) {
+        self.wrap_excess_to_controller_with_rider(require_trample, None);
+    }
+
+    /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a),
+    /// optionally running `excess_rider` when positive excess damage is dealt.
+    pub fn wrap_excess_to_controller_with_rider(
+        &mut self,
+        require_trample: bool,
+        excess_rider: Option<crate::program::ExecutableBody>,
+    ) {
+        let inner = std::mem::replace(&mut self.recipients, DamageTargetQuery::Targets);
+        self.recipients = DamageTargetQuery::ExcessToController {
+            inner: Box::new(inner),
+            require_trample,
+            excess_rider: excess_rider.map(Box::new),
+        };
     }
 
     #[must_use]
@@ -465,11 +557,66 @@ impl DealDamageSpec {
         )
     }
 
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    #[must_use]
+    pub fn fight_pairwise(first: ObjectQuery, second: ObjectQuery) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::FightPairwise {
+                first: Box::new(first),
+                second: Box::new(second),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided evenly, rounded down, among all resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_evenly(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedEvenly {
+                objects: Box::new(objects),
+                total: Box::new(total),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided as `chooser` chooses among any number of resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_among(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        chooser: PlayerSelector,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedAmong {
+                objects: Box::new(objects),
+                chooser,
+                total: Box::new(total),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
     #[must_use]
     pub fn uses_target(&self) -> bool {
         self.source.uses_target()
             || self.recipients.uses_target()
-            || matches!(&self.amount, DamageAmountSpec::Expr(e) if e.uses_target())
+            || matches!(
+                &self.amount,
+                DamageAmountSpec::Expr(e)
+                    | DamageAmountSpec::HalfUnits(e)
+                    | DamageAmountSpec::PiUnits(e)
+                    if e.uses_target()
+            )
     }
 
     pub(crate) fn validate_vocabulary(
@@ -478,7 +625,10 @@ impl DealDamageSpec {
     ) -> Result<(), DefinitionError> {
         self.source.validate_vocabulary(vocabulary)?;
         self.recipients.validate_vocabulary(vocabulary)?;
-        if let DamageAmountSpec::Expr(e) = &self.amount {
+        if let DamageAmountSpec::Expr(e)
+        | DamageAmountSpec::HalfUnits(e)
+        | DamageAmountSpec::PiUnits(e) = &self.amount
+        {
             e.validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction)?;
         }
@@ -494,19 +644,66 @@ pub enum PlayerGameOutcome {
     Draw,
 }
 
-/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+/// Scope of a CR 718 player-control override ("you control target player during their next ...").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnControlScope {
+    /// Control the target player during their next turn (Mindslaver, Sorin Markov, Worst Fears).
+    NextTurn,
+    /// Control the target player during their next combat phase (Secret of Bloodbending).
+    NextCombatPhase,
+    /// Control the target player until the currently resolving stack entry finishes resolving
+    /// (CR 718, e.g. Word of Command).
+    UntilSourceFinishesResolving,
+    /// Control the target player while the spell most recently cast during this resolution
+    /// is resolving (CR 718, e.g. Word of Command).
+    WhileLastCastSpellResolves,
+}
+
+/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnFlowOp {
     TakeExtraTurn,
+    /// CR 500.7 / 904.8: Take an extra turn after this one during which schemes can't be set in
+    /// motion (e.g. All in Good Time).
+    TakeExtraTurnNoSchemes,
     EndTurn,
+    /// Playtest (`Do-Over`): restart the current turn from the untap step, clearing the stack and
+    /// resetting turn-scoped counters while keeping already-exiled objects in exile.
+    RestartTurn,
+    /// CR 721.2: End the combat phase (remove all attackers/blockers, exile stack, advance to postcombat main).
+    EndCombatPhase,
     /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
     /// `followed_by_main` distinguishes combat+main from combat-only).
     AdditionalCombat {
         untap: CombatUntapGroup,
         followed_by_main: bool,
     },
-    /// Grant an additional loyalty ability activation this turn.
+    /// Grant an additional loyalty ability activation this turn for all planeswalkers controlled by the player.
     AdditionalLoyaltyActivation,
+    /// Grant an additional loyalty ability activation this turn specifically for the resolving ability's source planeswalker.
+    AdditionalLoyaltyActivationForSource,
+    /// CR 718: `controller` controls the target player(s) during their next turn or combat phase.
+    ControlPlayerTurn {
+        controller: PlayerSelector,
+        scope: TurnControlScope,
+    },
+    /// CR 500.8: Schedule `count` additional steps (or additional beginning phases when `is_beginning_phase` is true).
+    AdditionalStep {
+        step: crate::turn::Step,
+        is_beginning_phase: bool,
+        after_phase: bool,
+        count: ValueExpr,
+    },
+    /// Reverse the game's turn order (CR 800.4 / Aeon Engine).
+    ReverseTurnOrder,
+    /// CR 725: Restart the game, optionally keeping exiled cards matching `keep_exiled` in exile
+    /// and binding their object IDs to `bind_preserved` (e.g. Karn Liberated).
+    RestartGame {
+        keep_exiled: Option<Box<crate::program::ObjectFilter>>,
+        bind_preserved: Option<crate::toolbox::BindingId>,
+    },
+    /// CR 705.1: The selected player chooses how each player votes this turn (e.g. Illusion of Choice).
+    ChooseHowPlayersVote,
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].
@@ -515,11 +712,64 @@ pub enum PlayerDesignationOp {
     BecomeMonarch,
     Ascend,
     IncreaseSpeed,
+    /// Set each selected player's speed to 1 if they currently have no speed (CR 702.179).
+    StartSpeedIfNone,
+    /// Reduce each selected player's speed by `amount`, without reducing it below `floor` (CR 702.179).
+    ReduceSpeed {
+        amount: u8,
+        floor: u8,
+    },
     SetDayNight(DayNight),
     /// Take the initiative and venture into Undercity (CR 725).
     TakeInitiative,
+    /// Claim the active Commander Bounty (`Wanted!`), resetting reward level to 1 and marking
+    /// the bounty as claimed this turn.
+    ClaimBounty,
     /// The Ring tempts you (CR 701.52).
     RingTemptsYou,
+    /// Planeswalk to a new plane (CR 701.25).
+    Planeswalk,
+    /// Orthogonal Planechase planar-deck scan/reveal/reorder operation (CR 901).
+    PlanarDeckOp(PlanarDeckOp),
+    /// Trigger chaos ensues on the current plane (CR 701.25 / Planechase).
+    ChaosEnsues,
+    /// Roll the planar die (CR 901.9; no effect outside a Planechase game).
+    RollPlanarDie,
+    /// Set the triggering scheme in motion again (CR 701.25b; e.g. My Laughter Echoes).
+    /// Re-emits [`RulesOccurrence::SchemeSetInMotion`] for the scheme captured in
+    /// `TriggerRelated::SchemeSetInMotion` without moving it from its current zone.
+    SetTriggeringSchemeInMotionAgain,
+    /// CR 614.1a / 904.8: The next time this player would set a scheme in motion, set `count`
+    /// schemes in motion instead (e.g. Plots That Span Centuries).
+    ReplaceNextSetSchemeInMotion {
+        count: u8,
+    },
+}
+
+/// Orthogonal Planechase planar-deck scan/reveal/reorder operations (CR 901).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanarDeckOp {
+    /// Reveal the top card of the planar deck; the actor may put it on the bottom (Stairs to Infinity).
+    RevealTopOptionalBottom,
+    /// Reveal the top `count` cards of the planar deck, trigger each revealed plane card's chaos
+    /// ability, then put the revealed cards on the bottom of the planar deck (in any order chosen
+    /// by the actor when `any_order_bottom` is true) (Pools of Becoming).
+    RevealTopTriggerChaos { count: u8, any_order_bottom: bool },
+    /// Reveal cards from the top of the planar deck until `plane_count` plane cards are revealed,
+    /// trigger chaos on each revealed plane card, then put all revealed cards on the bottom (in
+    /// any order chosen by the actor when `any_order_bottom` is true)
+    /// (The Fertile Lands of Saulvinia).
+    RevealUntilPlanesTriggerChaos {
+        plane_count: u8,
+        any_order_bottom: bool,
+    },
+    /// Reveal cards from the top of the planar deck until `plane_count` plane cards are revealed;
+    /// the actor chooses one of those plane cards to put on top, and puts the rest of the revealed
+    /// cards on the bottom (in a random order when `random_rest_bottom` is true) (Interplanar Tunnel).
+    RevealUntilPlanesChooseTop {
+        plane_count: u8,
+        random_rest_bottom: bool,
+    },
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
@@ -537,6 +787,9 @@ pub enum LibraryTopAction {
     ManifestTop(ValueExpr),
     /// Manifest dread (CR 701.62).
     ManifestDread,
+    /// Reveal the next unrevealed card from the top of the player's library, appending it to `bind_to`.
+    /// Sets `last_action_succeeded = true` iff a card was revealed (Unfinity: Push Your Luck).
+    RevealNextToBinding { bind_to: BindingId },
 }
 
 /// Dice-rolling and coin-flipping actions executed by [`PlayerMutation::RandomEvent`].
@@ -547,6 +800,7 @@ pub enum RandomEventOp {
         sides: std::num::NonZeroU16,
         count: ValueExpr,
         mode: DieRollMode,
+        bonus: Option<ValueExpr>,
         bands: Vec<DieRollBand>,
     },
     /// Flip coins using `mode` with optional win/lose bodies or lose jump destination (CR 705).
@@ -556,6 +810,57 @@ pub enum RandomEventOp {
         lose_body: Option<Box<ExecutableBody>>,
         lose_destination: Option<usize>,
     },
+    /// Roll `count` dice with `sides` faces and store those `(sides, value)` results on each object
+    /// matched by `target` (e.g. Centaur of Attention).
+    RollDieAndStore {
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        target: Box<super::ObjectQuery>,
+    },
+    /// Prompt the player to choose any subset of stored die results on `target` and reroll them in place.
+    RerollStoredResults { target: Box<super::ObjectQuery> },
+    /// Reroll `sides`-sided dice among players in `contenders` tied for the lowest (`highest = false`)
+    /// or highest (`highest = true`) `last_roll_result` until a unique extremum exists (CR 706).
+    /// Non-tied players keep their prior `last_roll_result`; tied contenders reroll in seat order,
+    /// respecting die-roll replacement effects and emitting `DieRolled` occurrences. When `bind_winner`
+    /// is set, binds `ExecValue::Players(vec![winner])` (or empty if no contenders had a roll).
+    BreakDieRollTies {
+        contenders: Box<super::PlayerSelector>,
+        sides: std::num::NonZeroU16,
+        highest: bool,
+        bind_winner: Option<super::BindingId>,
+    },
+    /// Choose a counter kind at random from `kinds` that `subject` does not already have on it
+    /// and put one counter of that kind on `subject` (e.g. Crystalline Giant).
+    PutRandomMissingCounter {
+        subject: Box<super::ObjectQuery>,
+        kinds: Vec<crate::effects::CounterKind>,
+    },
+}
+
+/// Domain for [`PlayerKeywordAction::SecretChoice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretChoiceDomain {
+    /// Each chooser secretly picks one of the named `options`.
+    NamedOptions(Vec<String>),
+    /// Each chooser secretly picks a number `>= min`.
+    Number { min: u16 },
+    /// Each chooser secretly picks one object from `query`; the union is bound to `bind_to`.
+    Object {
+        query: Box<super::ObjectQuery>,
+        bind_to: super::BindingId,
+    },
+}
+
+/// Characteristic-noting action executed by [`PlayerKeywordAction::NoteCharacteristic`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteCharacteristicAction {
+    /// Copy the activation mana spent on the source permanent into its noted mana slots.
+    ActivationMana,
+    /// Note one creature type of the triggering spell that has not yet been noted on the source.
+    UnnotedCreatureTypeFromTrigger,
+    /// Note the number and kind of counters on the ability's target creature (e.g. Tawnos's Coffin).
+    CountersOnTarget,
 }
 
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
@@ -587,6 +892,63 @@ pub enum PlayerKeywordAction {
     Ripple(u8),
     /// Extort (CR 702.101): optionally pay {W/B}, each opponent loses 1 life and you gain that much.
     ExtortDrain,
+    /// Learn (CR 701.45a): reveal a Lesson from outside the game into hand, or discard a card to draw a card, or do nothing.
+    Learn,
+    /// Emit a [`RulesOccurrence::KeywordCostResolved`] event for the resolving ability's source object.
+    EmitKeywordCostOutcome {
+        keyword: crate::program::KeywordCostKind,
+        paid: bool,
+    },
+    /// Run a CR turn-order life-bidding auction among `spec.players` (optionally including target's controller).
+    BidLife {
+        initial_bid: u16,
+        any_initial: bool,
+        include_target_controller: bool,
+    },
+    /// Note a characteristic on the resolving ability's source object.
+    NoteCharacteristic(NoteCharacteristicAction),
+    /// Conduct a simultaneous secret choice among `spec.players` (optionally including target player).
+    SecretChoice {
+        domain: SecretChoiceDomain,
+        include_target_player: bool,
+    },
+    /// Force each selected player to activate a mana ability of each untapped land they control (Drain Power, Pygmy Hippo).
+    ForceActivateAllLandManaAbilities,
+    /// Add to each selected player's mana pool the mana most recently emptied by `EmptyManaPool` (Drain Power).
+    AddManaLostThisWay,
+    /// CR 107.3c: Double the chosen value of X on the triggering spell currently on the stack (Unbound Flourishing).
+    DoubleTriggerSpellX,
+    /// CR 107.3c: Set the chosen value of X on the triggering spell or activated ability currently on the stack (Glava, Five-Advents Mage).
+    SetTriggerStackX(u32),
+    /// Pay a waterbend cost during effect resolution (optionally tapping untapped artifacts and
+    /// creatures controlled by the player to pay {1} generic each, then paying remaining mana and
+    /// emitting `PlayerTriggerAction::Waterbended`).
+    PayWaterbend {
+        mana: crate::mana::ManaCost,
+        x_symbols: u8,
+        optional: bool,
+        helpers: Option<super::BindingId>,
+        bind_paid: Option<super::BindingId>,
+    },
+    /// Playtest (`Boulder Jockey`): pay `{D}` by giving up remaining land drop(s) this turn.
+    PayLandDrop {
+        count: u8,
+        bind_paid: Option<super::BindingId>,
+    },
+    /// Un-set (`Flaccify`): atomically pay a mana cost that includes half-mana symbols (`{½}`, `{HR}`, etc.).
+    PayManaWithHalf {
+        fixed: crate::mana::ManaCost,
+        half_generic: u8,
+        half_colored: Vec<(crate::mana::ManaType, u8)>,
+        bind_paid: Option<super::BindingId>,
+    },
+    /// Roll a six-sided die to visit your Attractions (CR 701.49a).
+    RollToVisitAttractions,
+    /// Claim the prize of the resolving Attraction (Unfinity CR 701.51).
+    ClaimAttractionPrize,
+    /// Playtest (`All-Star Kicker`): one player on the team gives a permanent they control
+    /// or a card in their hand to another player on the same team.
+    PassTheBall,
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -612,6 +974,27 @@ pub enum PlayerMutation {
     RandomEvent(RandomEventOp),
     /// Add mana to the selected player's mana pool.
     AddMana(EffectManaYield),
+    /// Empty all unspent mana from the selected player's mana pool (Worldpurge, Power Sink, Mana Short).
+    EmptyManaPool,
+    /// Write one of the triggering creature's creature types onto each selected player's buddy list (`Champion of the Hareish`).
+    WriteTriggerSubjectTypeOnBuddyList,
+    /// Record the letter bound in `slot` onto the resolving source's noted-letters set (`Abstract Iguanart`).
+    RecordNotedLetterFromSlot(crate::toolbox::BindingId),
+    /// Record each selected player's last chosen named option for the resolving source object
+    /// (case-insensitive, e.g. Two Streams Facility's `"green anchor"` / `"red waterfall"`).
+    SetNamedChoice { label: String },
+    /// Swap each selected player's recorded named option for the resolving source object between
+    /// `first` and `second` (e.g. Two Streams Facility chaos ability).
+    SwapNamedChoice { first: String, second: String },
+    /// Reveal cards from the top of the planar deck until `plane_count` non-phenomenon plane cards
+    /// are revealed, planeswalk to them (keeping current planes if `keep_current_planes`), and put
+    /// all other revealed cards on the bottom of the planar deck (Norn's Seedcore, Spatial Merging).
+    PlaneswalkRevealUntil {
+        plane_count: std::num::NonZeroU8,
+        keep_current_planes: bool,
+    },
+    /// Planeswalk directly to a specific named plane in the planar deck (e.g. `Seek Bolas's Counsel`).
+    PlaneswalkToNamed { plane_name: String },
     /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
     KeywordAction(PlayerKeywordAction),
     /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
@@ -629,7 +1012,12 @@ pub enum PlayerMutation {
         optional: bool,
     },
     /// Vote on `options` (`secret` hides votes until reveal).
-    Vote { options: Vec<String>, secret: bool },
+    /// Conduct a council/secret vote among selected players over named options or a typed [`VoteDomain`].
+    Vote {
+        options: Vec<String>,
+        domain: Option<Box<VoteDomain>>,
+        secret: bool,
+    },
     /// Offer controller to place `amount` counters on source, branching to `placed_destination` or `declined_destination`.
     OfferSourceCounters {
         amount: spellwake_contracts::RulesInteger,
@@ -666,6 +1054,149 @@ pub enum PlayerMutation {
     BindResolutionX(ValueExpr),
     /// Check an intervening-if condition during resolution; abort if false.
     RequireCondition(InterveningCondition),
+    /// Remove all counters of `kind` from each selected player (e.g. poison counters).
+    LoseAllCounters(CounterKind),
+    /// Unfinity (`Sole Performer`): add `{T}` tap symbols that can be spent to pay `{T}` costs.
+    AddTapSymbols(u8),
+    /// Unstable (`Clocknapper`): steal the chosen phase from `target_player` during their next turn.
+    StealPhaseNextTurn {
+        target_player: Box<PlayerSelector>,
+        phase_binding: Option<super::BindingId>,
+    },
+    /// Choose a random Magic card name (Discord, Lord of Disharmony) and bind it to `bind_to`.
+    ChooseRandomCardName {
+        nonland_only: bool,
+        bind_to: super::BindingId,
+    },
+    /// Remove the resolving source emblem from the command zone.
+    RemoveSourceEmblem,
+    /// Conjure one or more real non-token card objects from the named-card catalog into a zone.
+    ConjureCards(Box<ConjureSpec>),
+    /// CR 725: Commit the subgame outcome from `winners_binding` and shuffle all players' libraries (Shahrazad).
+    CommitSubgameOutcome {
+        winners_binding: crate::toolbox::BindingId,
+        shuffle_libraries: bool,
+    },
+    /// Honor-system physical dexterity flip commit (`Chaos Orb`, `Falling Star`):
+    /// records whether the flip turned over completely (`turned_over_binding` option index 0)
+    /// and which permanents were touched (`touched_binding`).
+    CommitPhysicalFlip {
+        turned_over_binding: crate::toolbox::BindingId,
+        touched_binding: Option<crate::toolbox::BindingId>,
+    },
+    /// Atomically exchange control of all permanents and/or cards in hands, libraries, and
+    /// graveyards between each selected player and the first player in `other` (`Mirror Mirror`).
+    ExchangeControlAndZones {
+        other: Box<PlayerSelector>,
+        include_permanents: bool,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
+    },
+    /// Mark that the player who wins this game also wins the match (`Snap Judgment`).
+    SetGameWinnerWinsMatch,
+    /// Clear commander designation on all commanders owned by each selected player except `keep` (`You're in Command`).
+    RemoveOtherCommanders {
+        keep: Box<crate::toolbox::ObjectQuery>,
+    },
+    /// Randomly redistribute cards in `exiled_binding` to players matching their prior controlled counts
+    /// and return them to the battlefield under each recipient's control (`Gerrymandering`).
+    RedistributeExiledByPriorController {
+        exiled_binding: crate::toolbox::BindingId,
+    },
+    /// Scan `zone`, reveal cards at random via `EntropyTape` until one matches `until_filter`,
+    /// and bind the matching card to `bind_found` (`Wormhole Warp`).
+    RevealRandomFromZoneUntil {
+        zone: Box<crate::toolbox::QueryZone>,
+        until_filter: Box<ObjectFilter>,
+        bind_found: crate::toolbox::BindingId,
+    },
+    /// Turn selected permanents face down and shuffle their order via `EntropyTape` (`Jalum Grifter`).
+    ShuffleObjectsFaceDown {
+        objects: Box<crate::toolbox::ObjectQuery>,
+        bind_shuffled: crate::toolbox::BindingId,
+    },
+    /// Move or reset a named counter on a printed track and emit `RulesOccurrence::CounterTrackMoved` (`Water Gun Balloon Game`).
+    UpdateCounterTrack {
+        counter_type: String,
+        steps: i32,
+        set_position: Option<String>,
+        reset_all: bool,
+    },
+    /// Copy chapter `chapter` of the Saga card in `source_object` onto the stack under the selected player's control (`The Many Deeds of Belzenlok`).
+    CopySagaChapter {
+        source_object: Box<crate::toolbox::ObjectQuery>,
+        chapter: u8,
+    },
+    /// Switch `step` between the resolving ability's controller and each selected opponent (`Chronobot`).
+    SwitchStepWithOpponent {
+        step: crate::turn::Step,
+        while_source_on_battlefield: bool,
+    },
+    /// Convert each selected player's hand into an ordered revealed program (`The Grand Calcutron`).
+    HandBecomesProgram,
+    /// Reveal and place the object(s) in `object` into each selected player's program (`The Grand Calcutron`).
+    PlaceInProgram {
+        object: Box<crate::toolbox::ObjectQuery>,
+    },
+    /// Transform cards owned by each selected player that aren't on the battlefield into `replacement` (`Bombardment`).
+    TransformOwnedOffBattlefieldCards {
+        replacement: std::sync::Arc<crate::program::Program>,
+        until_end_of_turn: bool,
+    },
+    /// Initialize (if needed) and deterministically shuffle each selected player's 5-card basic-land whammy deck (`Whammy Burn`).
+    ShuffleWhammyDeck,
+    /// Reveal the next card from each selected player's whammy deck, appending it to `last_moved_objects`;
+    /// sets `last_action_succeeded = !matched_stop && has_more_cards` (`Whammy Burn`).
+    RevealNextWhammyCard { stop_filter: Box<ObjectFilter> },
+    /// Exile cards from the bottom of each selected player's library until `count` cards matching `filter`
+    /// have been exiled or the library is empty (`Memory Test`).
+    ExileFromLibraryBottomUntil {
+        filter: Box<ObjectFilter>,
+        count: u32,
+    },
+    /// Delete the first letter of each selected player's name until end of turn (`Stet, Draconic Proofreader`).
+    DeleteFirstLetterOfName,
+    /// Shuffle each selected player's library and deal it round-robin into `count` sub-libraries (`Split Screen`).
+    SplitLibrary { count: u8 },
+    /// Clear split sub-libraries for each selected player and shuffle their library (`Split Screen`).
+    MergeLibraries,
+    /// Add `delta` (+1 or -1) to the most recent die roll result in resolution state (`Scooch`).
+    AdjustLastDieRoll { delta: i8 },
+    /// Conjure a copy of the card named in `card_name_binding` into exile and grant each selected
+    /// player permission to cast it for `duration` (spending mana of any type when `any_type_mana`) (`Discord, Lord of Disharmony`).
+    GrantCastCopyOfNamedCard {
+        card_name_binding: crate::toolbox::BindingId,
+        duration: crate::characteristics::ResolvedDuration,
+        any_type_mana: bool,
+    },
+}
+
+/// Destination zone for conjured cards (`PlayerMutation::ConjureCards`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConjureDestination {
+    Hand,
+    LibraryTop,
+    LibraryBottom,
+    Battlefield,
+    Graveyard,
+    Exile,
+}
+
+/// Specification for [`PlayerMutation::ConjureCards`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConjureSpec {
+    /// Number of copies per listed card (or number of random draws when `random` is true).
+    pub count: ValueExpr,
+    /// Canonical card names to conjure.
+    pub card_names: Vec<String>,
+    /// When true, uniformly sample `count` names from `card_names` via `EntropyTape`.
+    pub random: bool,
+    pub destination: ConjureDestination,
+    /// Optional target permanent to attach each conjured Aura to on battlefield entry.
+    pub attached_to: Option<Box<crate::toolbox::ObjectQuery>>,
+    /// When true, publicly reveal the conjured card(s).
+    pub reveal: bool,
 }
 
 impl PlayerMutation {
@@ -690,7 +1221,11 @@ impl PlayerMutation {
             | Self::TurnFlow(_)
             | Self::Designation(_)
             | Self::VentureIntoDungeon { .. }
-            | Self::LibraryTop(LibraryTopAction::MayRevealTop | LibraryTopAction::ManifestDread)
+            | Self::LibraryTop(
+                LibraryTopAction::MayRevealTop
+                | LibraryTopAction::ManifestDread
+                | LibraryTopAction::RevealNextToBinding { .. },
+            )
             | Self::KeywordAction(
                 PlayerKeywordAction::Proliferate
                 | PlayerKeywordAction::Clash
@@ -698,7 +1233,20 @@ impl PlayerMutation {
                 | PlayerKeywordAction::Populate
                 | PlayerKeywordAction::Demonstrate
                 | PlayerKeywordAction::Ripple(_)
-                | PlayerKeywordAction::ExtortDrain,
+                | PlayerKeywordAction::ExtortDrain
+                | PlayerKeywordAction::Learn
+                | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                | PlayerKeywordAction::BidLife { .. }
+                | PlayerKeywordAction::NoteCharacteristic(_)
+                | PlayerKeywordAction::SecretChoice { .. }
+                | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                | PlayerKeywordAction::AddManaLostThisWay
+                | PlayerKeywordAction::PayWaterbend { .. }
+                | PlayerKeywordAction::PayLandDrop { .. }
+                | PlayerKeywordAction::PayManaWithHalf { .. }
+                | PlayerKeywordAction::RollToVisitAttractions
+                | PlayerKeywordAction::ClaimAttractionPrize
+                | PlayerKeywordAction::PassTheBall,
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -706,7 +1254,19 @@ impl PlayerMutation {
             | Self::ChooseOneLastMoved
             | Self::Vote { .. }
             | Self::OfferSourceCounters { .. }
-            | Self::RequireCondition(_) => false,
+            | Self::RequireCondition(_)
+            | Self::LoseAllCounters(_)
+            | Self::AddTapSymbols(_)
+            | Self::ChooseRandomCardName { .. }
+            | Self::RemoveSourceEmblem
+            | Self::CommitSubgameOutcome { .. }
+            | Self::CommitPhysicalFlip { .. }
+            | Self::DeleteFirstLetterOfName
+            | Self::SplitLibrary { .. }
+            | Self::MergeLibraries
+            | Self::AdjustLastDieRoll { .. }
+            | Self::GrantCastCopyOfNamedCard { .. } => false,
+            Self::StealPhaseNextTurn { target_player, .. } => target_player.uses_target(),
             Self::SacrificeRandomUntilLand
             | Self::ExileOnePerPlayerUntilSourceLeaves
             | Self::ChooseRevealedHandCard { .. } => true,
@@ -718,6 +1278,15 @@ impl PlayerMutation {
                             .iter()
                             .any(crate::program::Instruction::uses_mode_target)
                     })
+            }
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count.uses_target() || target.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
+                subject.uses_target()
             }
             Self::RandomEvent(RandomEventOp::FlipCoins {
                 mode,
@@ -762,6 +1331,41 @@ impl PlayerMutation {
                     })
             }
             Self::BindResolutionX(expr) => expr.uses_target(),
+            Self::ConjureCards(spec) => {
+                spec.count.uses_target()
+                    || spec
+                        .attached_to
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ObjectQuery::uses_target)
+            }
+            Self::RandomEvent(RandomEventOp::BreakDieRollTies { contenders, .. }) => {
+                contenders.uses_target()
+            }
+            Self::ExchangeControlAndZones { other, .. } => other.uses_target(),
+            Self::RemoveOtherCommanders { keep } => keep.uses_target(),
+            Self::RevealRandomFromZoneUntil { zone, .. } => zone.uses_target(),
+            Self::ShuffleObjectsFaceDown { objects, .. } => objects.uses_target(),
+            Self::CopySagaChapter { source_object, .. } => source_object.uses_target(),
+            Self::PlaceInProgram { object } => object.uses_target(),
+            Self::SetGameWinnerWinsMatch
+            | Self::SwitchStepWithOpponent { .. }
+            | Self::HandBecomesProgram
+            | Self::TransformOwnedOffBattlefieldCards { .. }
+            | Self::ShuffleWhammyDeck
+            | Self::RevealNextWhammyCard { .. }
+            | Self::ExileFromLibraryBottomUntil { .. }
+            | Self::RedistributeExiledByPriorController { .. }
+            | Self::UpdateCounterTrack { .. }
+            | Self::EmptyManaPool
+            | Self::WriteTriggerSubjectTypeOnBuddyList
+            | Self::RecordNotedLetterFromSlot(_)
+            | Self::SetNamedChoice { .. }
+            | Self::SwapNamedChoice { .. }
+            | Self::PlaneswalkRevealUntil { .. }
+            | Self::PlaneswalkToNamed { .. }
+            | Self::KeywordAction(
+                PlayerKeywordAction::DoubleTriggerSpellX | PlayerKeywordAction::SetTriggerStackX(_),
+            ) => false,
         }
     }
 
@@ -798,6 +1402,18 @@ impl PlayerMutation {
                     .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::AddMana(yield_kind) => yield_kind.validate_vocabulary(vocabulary),
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                target.validate_vocabulary(vocabulary)
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.validate_vocabulary(vocabulary)
+            }
+            Self::RandomEvent(RandomEventOp::BreakDieRollTies { contenders, .. }) => {
+                contenders.validate_vocabulary(vocabulary)
+            }
             Self::RandomEvent(RandomEventOp::RollDie { count, .. })
             | Self::RevealTopTwoPiles { count, .. }
             | Self::BindResolutionX(count) => count
@@ -809,9 +1425,60 @@ impl PlayerMutation {
                 }
                 Ok(())
             }
+            Self::Vote {
+                domain: Some(domain),
+                ..
+            } => {
+                if let VoteDomain::Objects { query, .. } = domain.as_ref() {
+                    query.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::ConjureCards(spec) => {
+                if spec.card_names.is_empty()
+                    || spec.card_names.iter().any(|name| name.trim().is_empty())
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                if spec.attached_to.is_some() && spec.destination != ConjureDestination::Battlefield
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                spec.count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(attached) = spec.attached_to.as_deref() {
+                    attached.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::PlaceInProgram { object } => object.validate_vocabulary(vocabulary),
+            Self::RevealNextWhammyCard { stop_filter }
+            | Self::ExileFromLibraryBottomUntil {
+                filter: stop_filter,
+                ..
+            } => stop_filter.validate_vocabulary(vocabulary),
             _ => Ok(()),
         }
     }
+}
+
+/// Candidate domain for `PlayerMutation::Vote` (CR 701.32).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoteDomain {
+    /// Fixed named choices (e.g. "time" or "money").
+    Named(Vec<String>),
+    /// Objects returned by `query` (e.g. Council's Judgment, Custodi Squire, Vault 11, Trap the Trespassers).
+    Objects {
+        query: Box<crate::toolbox::ObjectQuery>,
+        allow_abstain: bool,
+        bind_most: Option<crate::toolbox::BindingId>,
+        bind_any: Option<crate::toolbox::BindingId>,
+    },
+    /// Players in the game (optionally excluding each voter themselves: Círdan, Mob Verdict).
+    Players { exclude_self: bool },
+    /// Colors in `ColorMask` (Council Guardian).
+    Colors(crate::program::ColorMask),
 }
 
 /// Specification for `Instruction::MutatePlayer`.
@@ -974,6 +1641,19 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::Amass { .. }
                         | PlayerKeywordAction::Blight { .. }
                         | PlayerKeywordAction::CollectEvidence { .. }
+                        | PlayerKeywordAction::Learn
+                        | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                        | PlayerKeywordAction::BidLife { .. }
+                        | PlayerKeywordAction::NoteCharacteristic(_)
+                        | PlayerKeywordAction::SecretChoice { .. }
+                        | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                        | PlayerKeywordAction::AddManaLostThisWay
+                        | PlayerKeywordAction::PayWaterbend { .. }
+                        | PlayerKeywordAction::PayLandDrop { .. }
+                        | PlayerKeywordAction::PayManaWithHalf { .. }
+                        | PlayerKeywordAction::RollToVisitAttractions
+                        | PlayerKeywordAction::ClaimAttractionPrize
+                        | PlayerKeywordAction::PassTheBall
                 )
         )
     }
@@ -1114,7 +1794,23 @@ impl MutatePlayerSpec {
     pub fn vote(options: Vec<String>, secret: bool) -> Self {
         Self::new(
             PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
-            PlayerMutation::Vote { options, secret },
+            PlayerMutation::Vote {
+                options,
+                domain: None,
+                secret,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn vote_domain(players: PlayerSelector, domain: VoteDomain, secret: bool) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Vote {
+                options: Vec::new(),
+                domain: Some(Box::new(domain)),
+                secret,
+            },
         )
     }
 
@@ -1131,6 +1827,14 @@ impl MutatePlayerSpec {
         Self::new(
             PlayerSelector::Resolving(chooser),
             PlayerMutation::KeywordAction(PlayerKeywordAction::Clash),
+        )
+    }
+
+    #[must_use]
+    pub fn learn(players: PlayerSelector) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Learn),
         )
     }
 
@@ -1253,6 +1957,7 @@ impl MutatePlayerSpec {
                 sides,
                 count,
                 mode,
+                bonus: None,
                 bands,
             }),
         )

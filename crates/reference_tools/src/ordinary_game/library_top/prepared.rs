@@ -137,7 +137,7 @@ struct Case {
 }
 fn parse(bytes: &[u8]) -> Result<Input, PreparedError> {
     require(
-        digest(bytes) == INPUT_SHA256,
+        crate::ordinary_game::embedded_json_digest(bytes) == INPUT_SHA256,
         "prepared input exact byte identity mismatch",
     )?;
     let value = packet::unique_json(bytes)?;

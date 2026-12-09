@@ -6,6 +6,14 @@ impl EffectWindow {
     pub fn monarch(&self) -> Option<SeatId> {
         self.characteristics.monarch
     }
+    /// Designated PvE Challenge Deck seat, if configured for this match.
+    pub fn challenge_deck_seat(&self) -> Option<SeatId> {
+        self.characteristics.challenge_deck_seat
+    }
+    /// Configure the designated PvE Challenge Deck seat for this match.
+    pub fn set_challenge_deck_seat(&mut self, seat: Option<SeatId>) {
+        self.characteristics.challenge_deck_seat = seat;
+    }
     /// Controller and optional new monarch for an inherent waiting monarch trigger.
     pub fn waiting_monarch_trigger(
         &self,
@@ -22,6 +30,19 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         if !self.window.participants().contains(&player) {
             return Err(EffectError::InconsistentProgram);
+        }
+        if self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::CantBecomeMonarch,
+                        ..
+                    }
+                )
+                && active.resolved_players.contains(&player)
+        }) {
+            return Ok(());
         }
         let previous = self.characteristics.monarch;
         if previous == Some(player) {

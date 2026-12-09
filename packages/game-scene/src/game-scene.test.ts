@@ -10,7 +10,12 @@ import {
   createSoftSleeveGeometries,
 } from "spellwake-renderer-benchmark/card-geometry";
 import {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  buildDice3DAssembly,
   cardTargetQuaternion,
+  createBeveledD20Geometry,
+  createBeveledD6Geometry,
+  createDoubleSidedCoinGeometry,
   dirnameUrl,
   foldedFan,
   joinAssetUrl,
@@ -18,6 +23,7 @@ import {
   parseGraphicsQuality,
   parseHarnessScreenshotRequest,
   PROCEDURAL_FELT_ROOM_ID,
+  resolveDice3DSpec,
   resolveGraphicsProfile,
   RoomCatalogSchema,
   RoomManifestSchema,
@@ -244,5 +250,85 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     for (let i = 1; i < large.length; i += 1) {
       expect(large[i]!.x).toBeGreaterThanOrEqual(large[i - 1]!.x - 1e-6);
     }
+  });
+
+  test("all 18 canonical 3D cosmetic dice sets resolve, build finite geometry, animate, and dispose cleanly", () => {
+    expect(ALL_COSMETIC_DICE_3D_SPECS).toHaveLength(18);
+
+    const expectedCanonicalIds = [
+      "default-dice-classic-cream",
+      "default-dice-classic-charcoal",
+      "patreon-01-initiate-dice",
+      "patreon-02-adept-dice",
+      "patreon-03-mage-dice",
+      "patreon-04-archmage-dice",
+      "patreon-05-benefactor-dice",
+      "store-dice-molten-ember-obsidian",
+      "store-dice-white-marble",
+      "store-dice-dark-onyx",
+      "store-dice-astral-brass-enamel",
+      "store-dice-labradorite-relic",
+      "store-dice-opalite-moonstone-store",
+      "store-dice-dichroic-prism-crystal",
+      "store-dice-aurora-nebula-resin",
+      "store-dice-living-flame-glass",
+      "store-dice-hollow-filigree-cage-ruby",
+      "store-dice-chrono-astrolabe-cage",
+    ];
+    for (const id of expectedCanonicalIds) {
+      const spec = resolveDice3DSpec(id);
+      expect(spec).not.toBeNull();
+      expect(spec?.id).toBe(id);
+    }
+
+    // Legacy & starter aliases resolve properly
+    expect(resolveDice3DSpec("cream")?.id).toBe("default-dice-classic-cream");
+    expect(resolveDice3DSpec("charcoal")?.id).toBe("default-dice-classic-charcoal");
+    expect(resolveDice3DSpec("obsidian-ember")?.id).toBe("store-dice-molten-ember-obsidian");
+    expect(resolveDice3DSpec("gold-relic")?.id).toBe("patreon-05-benefactor-dice");
+    expect(resolveDice3DSpec("00000000-0000-4000-8000-000000000003")?.id).toBe(
+      "default-dice-classic-charcoal",
+    );
+    expect(resolveDice3DSpec("00000000-0000-4000-8000-000000000015")?.id).toBe(
+      "default-dice-classic-cream",
+    );
+
+    // Core procedural geometries construct finite vertices
+    for (const geo of [
+      createBeveledD20Geometry(0.86, 0.115),
+      createBeveledD6Geometry(0.39, 0.15),
+      createDoubleSidedCoinGeometry(0.42, 0.092, 32),
+    ]) {
+      const pos = geo.getAttribute("position");
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i))).toBe(true);
+        expect(Number.isFinite(pos.getY(i))).toBe(true);
+        expect(Number.isFinite(pos.getZ(i))).toBe(true);
+      }
+      geo.dispose();
+    }
+
+    // Every one of the 18 dice sets builds D20 + D6 + Coin, animates, and disposes cleanly
+    const q = new THREE.Quaternion();
+    for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
+      const built = buildDice3DAssembly(spec, { includeD6: true, includeCoin: true });
+      expect(built.d20.children.length).toBeGreaterThan(0);
+      expect(built.d6?.children.length).toBeGreaterThan(0);
+      expect(built.coin?.children.length).toBeGreaterThan(0);
+      built.animate(1.25, q, q);
+      built.dispose();
+    }
+
+    // TabletopPropsRig hot-swaps across all archetypes without throwing
+    const rig = new TabletopPropsRig({ diceStyle: "store-dice-living-flame-glass" });
+    expect(rig.getActiveDiceSpecId()).toBe("store-dice-living-flame-glass");
+    rig.setDiceStyle("store-dice-chrono-astrolabe-cage");
+    expect(rig.getActiveDiceSpecId()).toBe("store-dice-chrono-astrolabe-cage");
+    rig.setDiceStyle("store-dice-hollow-filigree-cage-ruby");
+    expect(rig.getActiveDiceSpecId()).toBe("store-dice-hollow-filigree-cage-ruby");
+    rig.rollD20(20);
+    rig.step(0.05);
+    rig.dispose();
   });
 });

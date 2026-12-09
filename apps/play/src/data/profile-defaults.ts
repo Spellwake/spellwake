@@ -119,9 +119,22 @@ export function useProfileDefaultsCommand() {
       });
     },
   });
+  const clearStale = async (): Promise<void> => {
+    try {
+      window.localStorage.removeItem(store.key);
+    } catch {
+      // Ignore storage access errors.
+    }
+    if (owner && services) {
+      await withAccountStorageLock(services.api.origin, owner.accountId, () =>
+        act({ type: "refresh" }),
+      );
+    }
+  };
   return {
     journal,
     run,
+    clearStale,
     isCurrent: () => owner !== null && isCurrentSession(owner),
   };
 }

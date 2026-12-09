@@ -1,3 +1,9 @@
+import type {
+  PatreonTier,
+  PortraitBadgeSelection,
+  PortraitSealId,
+  RankBadgeInput,
+} from "@spellwake/rank-emblem/spec";
 import type { Outcome, SourceGap } from "../decks/deck-sources";
 import type { PortraitCrop } from "./portrait-crop";
 
@@ -12,7 +18,8 @@ import type { PortraitCrop } from "./portrait-crop";
 /** One piece of catalogue artwork, cropped to a circle. */
 export type Portrait = { artUrl: string; crop: PortraitCrop };
 
-export type BadgeChoice = "none" | "supporter";
+/** Equipped badge selection: none (default pewter ring), rank (highest across formats), or an unlocked Patreon seal. */
+export type BadgeChoice = PortraitBadgeSelection;
 
 /** Artwork a person can choose for their picture. Any card, owned or not. */
 export type ArtChoice = {
@@ -28,6 +35,10 @@ export type ArtSearch = {
   setQuery: (query: string) => void;
   state: "loading" | "ready" | "failed";
   results: readonly ArtChoice[];
+  /** Requests the next page of artworks. Null once every page is loaded. */
+  loadMore?: (() => void) | null;
+  /** True while fetching an additional page beyond the first. */
+  isLoadingMore?: boolean;
 };
 
 export type PurchaseStatus =
@@ -67,8 +78,12 @@ export type AccountSettingsSource =
       status: "ready";
       /** Fixed when the account was created. */
       username: string;
+      /** True while the account is still within new-account trade restrictions. */
+      tradeRestricted?: boolean;
       portrait: Portrait | null;
       badge: BadgeChoice;
+      /** Resolved portrait seal currently displayed on the player's profile. */
+      sealId: PortraitSealId;
       /** Choosing a picture. Null where artwork cannot be searched or saved. */
       picture: {
         search: ArtSearch;
@@ -76,11 +91,16 @@ export type AccountSettingsSource =
       } | null;
       /** Choosing a badge. Null where the choice cannot be saved. */
       badges: {
-        canUseSupporter: boolean;
+        /** Active supporter tier granting downward Patreon seal access, or null if not an active patron. */
+        activePatreonTier: PatreonTier | null;
+        /** Highest competitive rank across any format (used when `badge === "rank"`). */
+        highestRank: RankBadgeInput | null;
         save: (badge: BadgeChoice) => Promise<Outcome>;
       } | null;
       patreon: {
         link: PatreonLink;
+        /** Active supporter tier slug, when linked and active. */
+        tier: PatreonTier | null;
         /** Opens Patreon's own authorisation. Null where linking is not offered. */
         connect: (() => Promise<Outcome>) | null;
         /** Opens Patreon's own membership page. Null where it cannot be opened. */
@@ -104,7 +124,13 @@ export type AccountSettingsSource =
     };
 
 /** What the header and other small surfaces show of the person using the app. */
-export type OwnIdentity = { portrait: Portrait | null; badge: BadgeChoice };
+export type OwnIdentity = {
+  portrait: Portrait | null;
+  badge: BadgeChoice;
+  sealId: PortraitSealId;
+  /** Per-format competitive rank seals keyed by lowercase format name and format id (for ranked matchmaking previews). */
+  formatRankSeals?: Readonly<Record<string, PortraitSealId>> | undefined;
+};
 
 export type RankRow = {
   format: string;
@@ -126,7 +152,8 @@ export type PublicProfileSource =
       username: string;
       portrait: Portrait | null;
       badge: BadgeChoice;
-      /** The season these ranks belong to, such as "Oct–Dec 2026". */
+      sealId: PortraitSealId;
+      /** The season these ranks belong to, such as "26-Q4". */
       season: string | null;
       /**
        * This season's public ranks. An empty list is a player with no ranked
@@ -140,4 +167,19 @@ export type PublicProfileSource =
        * permitted, which includes while permission is still being checked.
        */
       message: (() => Promise<Outcome>) | null;
+      /** Social relationship & actions for another player's profile. */
+      social?: {
+        relationship: "friend" | "incoming" | "outgoing" | "none";
+        isBlocked: boolean;
+        act: (
+          action:
+            | "add"
+            | "accept"
+            | "decline"
+            | "cancel"
+            | "remove"
+            | "block"
+            | "unblock",
+        ) => Promise<Outcome>;
+      } | null;
     };

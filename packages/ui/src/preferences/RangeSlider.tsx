@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "../icons";
 import * as s from "./preferences.css";
 
 export interface RangeSliderProps {

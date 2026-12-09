@@ -548,6 +548,10 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         BTreeSet::new(),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: Some(EntryTap::ChooseColor),
             attachment: None,
             printed_pt: Some(pt(7, 7).into()),
@@ -561,6 +565,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
             filter: Box::new(SpellFilter::from_object(
                 ObjectFilter::any().with_flags(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR),
             )),
+            player_condition: None,
         },
     });
     let iona = validated(iona, &vocab);
@@ -576,6 +581,10 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         BTreeSet::new(),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: Some(EntryTap::ChooseNonlandCardName),
             attachment: None,
             printed_pt: Some(pt(2, 2).into()),
@@ -699,12 +708,13 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         id: StaticAbilityId(1),
         selector: self_selector(),
         parts: StaticParts(vec![StaticPart::BlockingRestriction(
-            BlockingRestriction::CannotBlockMatching(ObjectFilter::creature().with_power(
-                PowerFilter::CompareAnchor {
+            BlockingRestriction::CannotBlockMatching(
+                ObjectFilter::creature().with_power(PowerFilter::CompareAnchor {
                     op: Comparison::Greater,
                     anchor: DynamicStatAnchor::SourcePower,
-                },
-            )),
+                }),
+                None,
+            ),
         )]),
     });
     let handler = validated(handler, &vocab);
@@ -872,6 +882,12 @@ fn create_token_copy_ext_enters_attacking_and_defender_scope_and_pair_pt() {
                         extra_mana: Vec::new(),
                         extra_counters: Vec::new(),
                         keep_name: false,
+                        replace_subtypes: false,
+                        replace_types: false,
+                        extra_supertypes: BTreeSet::new(),
+                        override_name: None,
+                        attach_to: None,
+                        mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                     }),
                 ),
             ))],
@@ -884,6 +900,10 @@ fn create_token_copy_ext_enters_attacking_and_defender_scope_and_pair_pt() {
         BTreeSet::new(),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

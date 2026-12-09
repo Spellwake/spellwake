@@ -1772,5 +1772,10 @@ const fn zone_name(zone: ObjectZone) -> &'static str {
         ObjectZone::Stack => "stack",
         ObjectZone::Exile => "exile",
         ObjectZone::Command => "command",
+        ObjectZone::OutsideTheGame(_) => "outside-the-game",
+        ObjectZone::Ante => "ante",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+            "absolutely-removed-from-the-freaking-game-forever"
+        }
     }
 }

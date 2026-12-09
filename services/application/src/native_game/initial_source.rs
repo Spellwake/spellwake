@@ -143,12 +143,16 @@ pub enum NativeProgramPool {
     ResolutionSelectionNaturalMana,
     /// Complete-face keyword compiler and the mana sources used in its games.
     KeywordGameplay,
+    /// Rolling dynamic Scryfall catalog compiler accepting any validated snapshot
+    /// (including newly spoiled/preview cards) and silently omitting unsupported cards.
+    DynamicCatalog,
 }
 impl NativeProgramPool {
     /// Canonical source materialization profile, not a table/release approval.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::KeywordGameplay => spellwake_card_programs::CURRENT_KEYWORD_PROFILE,
+            Self::DynamicCatalog => spellwake_card_programs::DYNAMIC_CATALOG_PROFILE,
             Self::ResolutionSelection => spellwake_card_programs::RESOLUTION_SELECTION_PROFILE,
             Self::ResolutionSelectionNaturalMana => {
                 spellwake_card_programs::RESOLUTION_SELECTION_NATURAL_MANA_PROFILE
@@ -284,6 +288,9 @@ pub struct NativeProgramSource {
     catalogue: std::collections::BTreeMap<OracleId, spellwake_content::InventoryCard>,
     meld_results: std::collections::BTreeMap<OracleId, (OracleId, spellwake_content::CatalogFace)>,
     printed_index: printed::PrintedCardIndex,
+    conjure_catalog: std::sync::OnceLock<
+        Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>>,
+    >,
     vocabulary: Arc<CreatureTypeVocabulary>,
     vocabulary_input: Box<[u8]>,
     program_identity_bytes: Box<[u8]>,
@@ -317,7 +324,9 @@ impl NativeProgramSource {
         let metadata_identity = blob(metadata)?;
         let snapshot_identity = blob(&snapshot)?;
         let vocabulary_identity = blob(vocabulary)?;
-        if snapshot_identity.sha256.hex() != spellwake_card_programs::TEACHING_SOURCE_SHA256 {
+        if pool != NativeProgramPool::DynamicCatalog
+            && snapshot_identity.sha256.hex() != spellwake_card_programs::TEACHING_SOURCE_SHA256
+        {
             return Err(NativeInitialError::ForeignSource);
         }
         let native = decode_vocabulary_input(vocabulary)?;
@@ -326,6 +335,9 @@ impl NativeProgramSource {
         let registry = match pool {
             NativeProgramPool::KeywordGameplay => {
                 Registry::from_current_keyword_inventory(&inventory, &native)?
+            }
+            NativeProgramPool::DynamicCatalog => {
+                Registry::from_dynamic_inventory(&inventory, &native)?
             }
             NativeProgramPool::ResolutionSelection => {
                 Registry::from_resolution_selection_inventory(&inventory, &native)?
@@ -336,7 +348,11 @@ impl NativeProgramSource {
         };
         let meld_results = std::collections::BTreeMap::new();
         let catalogue = catalogue::retain(&inventory.cards, &registry)?;
-        let commander_inventory = (pool == NativeProgramPool::KeywordGameplay).then_some(inventory);
+        let commander_inventory = matches!(
+            pool,
+            NativeProgramPool::KeywordGameplay | NativeProgramPool::DynamicCatalog
+        )
+        .then_some(inventory);
         let names = Arc::new(NameRules::literal_names());
         let identity = SourceIdentity {
             version: "native-program-source-v1".into(),
@@ -362,6 +378,7 @@ impl NativeProgramSource {
             catalogue,
             meld_results,
             printed_index,
+            conjure_catalog: std::sync::OnceLock::new(),
             vocabulary: Arc::new(native),
             vocabulary_input: vocabulary.into(),
             names,
@@ -457,6 +474,26 @@ impl NativeProgramSource {
     /// Whether this guarded pool materialized the requested rules identity.
     pub fn supports(&self, oracle: &OracleId) -> bool {
         self.registry.resolve(oracle).is_some()
+    }
+    /// Shared pre-validated named-card conjure catalog keyed by lowercase printed card name.
+    pub(super) fn conjure_catalog(
+        &self,
+    ) -> Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>> {
+        Arc::clone(self.conjure_catalog.get_or_init(|| {
+            let mut catalog = std::collections::BTreeMap::new();
+            for oracle in self.catalogue.keys() {
+                if let Some(bound) = self.registry.resolve(oracle) {
+                    let program = bound.program();
+                    for name in program.names.iter() {
+                        let key = name.as_str().trim().to_ascii_lowercase();
+                        if !key.is_empty() {
+                            catalog.insert(key, program.clone());
+                        }
+                    }
+                }
+            }
+            Arc::new(catalog)
+        }))
     }
     fn context(
         &self,

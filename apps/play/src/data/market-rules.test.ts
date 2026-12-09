@@ -74,10 +74,9 @@ const query = (patch: Partial<ListingQuery>): ListingQuery => ({
 const ids = (listings: readonly Listing[]) => listings.map((l) => l.id);
 
 describe("matching listings", () => {
-  test("card-only filters never hide packs while All items or Packs is chosen", () => {
-    const red = query({ colors: ["R"], finish: "foil", manaMin: 3 });
-    expect(ids(matchListings(market, { ...red, kind: "all" }))).toContain("c");
-    expect(ids(matchListings(market, { ...red, kind: "packs" }))).toEqual([
+  test("card-only filters apply when Cards is chosen and never hide sealed when Sealed is chosen", () => {
+    const red = query({ colors: ["R"], finish: "traditional", manaMin: 3 });
+    expect(ids(matchListings(market, { ...red, kind: "sealed" }))).toEqual([
       "c",
     ]);
     expect(ids(matchListings(market, { ...red, kind: "cards" }))).toEqual([]);
@@ -88,14 +87,14 @@ describe("matching listings", () => {
       ids(matchListings(market, query({ kind: "cards", colors: ["U"] }))),
     ).toEqual(["b"]);
     expect(
-      ids(matchListings(market, query({ kind: "cards", finish: "foil" }))),
+      ids(matchListings(market, query({ kind: "cards", finish: "traditional" }))),
     ).toEqual(["b"]);
     expect(
       ids(matchListings(market, query({ kind: "cards", colorless: true }))),
     ).toEqual(["d"]);
   });
 
-  test("search matches names, set names and set codes; Only my listings shows your own", () => {
+  test("search matches names, set names and set codes", () => {
     expect(ids(matchListings(market, query({ search: "fdn" })))).toEqual(["c"]);
     expect(
       ids(
@@ -105,7 +104,6 @@ describe("matching listings", () => {
         ),
       ),
     ).toEqual(["b", "a", "d"]);
-    expect(ids(matchListings(market, query({ mine: true })))).toEqual(["d"]);
   });
 
   test("the price range is inclusive and applies to every kind", () => {
@@ -144,10 +142,11 @@ describe("ordering and selection", () => {
     expect(nextSelection([market[0]!], "a")).toBeNull();
   });
 
-  test("the Filters count includes card facets only while Cards is chosen", () => {
+  test("the Filters count includes card facets for All products and Cards, not sealed", () => {
     const filters = query({ sets: ["M11"], colors: ["R"], priceMax: 600 });
-    expect(listingFilterCount(filters)).toBe(2);
+    expect(listingFilterCount(filters)).toBe(3);
     expect(listingFilterCount({ ...filters, kind: "cards" })).toBe(3);
+    expect(listingFilterCount({ ...filters, kind: "play_booster" })).toBe(2);
   });
 });
 

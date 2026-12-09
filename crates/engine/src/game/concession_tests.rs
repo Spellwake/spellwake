@@ -488,6 +488,7 @@ fn departure_ends_temporary_control_before_exiling_remaining_objects() {
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             }],
@@ -566,6 +567,7 @@ fn a_permanent_is_exiled_when_its_default_controller_left_before_the_effect_expi
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             }],
@@ -655,6 +657,7 @@ fn skipped_departed_turn_expires_its_effects_and_returns_phased_permanents() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     });
@@ -688,6 +691,7 @@ fn skipped_departed_turn_expires_its_effects_and_returns_phased_permanents() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     });
@@ -818,6 +822,9 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+        from_zone: None,
+        exclude_from_zone: None,
+        cast_from_exile: false,
     });
     let mut cards = library;
     cards.push(card(

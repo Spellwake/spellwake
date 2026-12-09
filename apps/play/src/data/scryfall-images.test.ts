@@ -13,6 +13,9 @@ describe("scryfallImage", () => {
   });
   test("refuses anything that is not a card ID", () => {
     expect(scryfallImage("../etc", "normal")).toBeNull();
-    expect(scryfallImage(id.toUpperCase(), "normal")).toBeNull();
+    expect(scryfallImage("not-a-uuid", "normal")).toBeNull();
+    expect(scryfallImage(id.toUpperCase(), "normal")).toBe(
+      `https://cards.scryfall.io/normal/front/0/0/${id}.jpg`,
+    );
   });
 });

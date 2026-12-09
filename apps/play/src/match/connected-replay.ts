@@ -199,6 +199,39 @@ export function useConnectedReplay(
     [match.data, ownSeat],
   );
 
+  const isMatchTerminal =
+    match.data?.detail.match.state === "completed" ||
+    match.data?.detail.match.state === "no_contest";
+  const entropyReveal = useQuery({
+    queryKey: [
+      "replay-entropy-reveal",
+      owner?.accountId,
+      game?.id,
+      isMatchTerminal,
+    ],
+    enabled: read && !!game?.id && isMatchTerminal,
+    staleTime: Infinity,
+    retry: 0,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !game?.id) return null;
+      const result = await services.api.gameEntropyReveal(
+        await ownerBearer(services, owner),
+        game.id,
+        signal,
+      );
+      if (result.status !== "success") return null;
+      return {
+        gameId: result.data.gameId,
+        algorithm: result.data.algorithm,
+        seedCommitment: result.data.seedCommitment,
+        masterSeed: result.data.masterSeed,
+        finalEntropyPosition: 0,
+        draws: [] as const,
+        openingRoll: result.data.openingRoll ?? null,
+      };
+    },
+  });
+
   if (gap) return { status: gap };
   if (match.isPending) return { status: "loading" };
   if (!match.data) return { status: "unavailable" };
@@ -236,6 +269,7 @@ export function useConnectedReplay(
     previousTurn: () => setStep((at) => previousTurn(line, at)),
     everyHand: everyHandOffered ? everyHand : null,
     setEveryHand,
+    shuffleProof: entropyReveal.data ?? null,
     notice:
       history.isError || frame.isError
         ? "Part of this game couldn’t be read."

@@ -8,88 +8,190 @@ import {
 import {
   standardMotion,
   feedbackTransition,
-  settleTransition,
 } from "./control-motion";
+
+/**
+ * Unified Obsidian Glass & Sculpted Gold control tokens for @spellwake/ui.
+ *
+ * Calibrated for Spellwake's design-pixel scale (apps/play maps px -> rem at
+ * ~0.77x on 1440px desktop), keeping every button, input, and label generous
+ * and crisp rather than cramped. Consolidated to exactly 3 font families:
+ * Lora (display), Plus Jakarta Sans (UI), and IBM Plex Mono (numeric/keycaps).
+ */
 export const controlTokens = createGlobalTheme(":root", {
   color: {
-    ink: "#f4eee4",
-    muted: "#c3c0bc",
-    hint: "#b2b1ae",
-    gold: "#f3e2b7",
-    edge: "#746e64",
-    fieldEdge: "#595752",
-    formEdge: "#948377",
-    goldEdge: "#e4d0a0",
-    field: "#0d1117",
-    surface: "#15181e",
-    emphasis: "#2b2926",
-    menu: "#12151b",
-    highlight: "#302d29",
-    hover: "#24272b",
-    focus: "#f5e9b9",
-    headerEdge: "#9f9279",
-    headerFill: "#22272d",
-    headerField: "#101821",
-    primaryFill: "linear-gradient(100deg,#181a1d,#20201d)",
+    ink: "#f6f2e8",
+    muted: "#aca69a",
+    hint: "#858077",
+    gold: "#e2c489",
+    edge: "rgba(255, 255, 255, 0.11)",
+    fieldEdge: "rgba(255, 255, 255, 0.12)",
+    formEdge: "rgba(255, 255, 255, 0.14)",
+    goldEdge: "rgba(239, 233, 216, 0.42)",
+    field: "rgba(10, 12, 18, 0.76)",
+    surface: "rgba(255, 255, 255, 0.05)",
+    emphasis: "rgba(239, 233, 216, 0.12)",
+    menu: "rgba(12, 13, 18, 0.84)",
+    highlight: "rgba(255, 255, 255, 0.07)",
+    hover: "rgba(255, 255, 255, 0.10)",
+    focus: "rgba(239, 233, 216, 0.72)",
+    headerEdge: "rgba(255, 255, 255, 0.12)",
+    headerFill: "rgba(14, 15, 20, 0.84)",
+    headerField: "rgba(12, 13, 18, 0.76)",
+    primaryFill: "#efe9d8",
   },
   font: {
-    face: 'Baskerville, "Times New Roman", serif',
-    size: "25px",
-    small: "23px",
-    hint: "20px",
+    face: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+    display: '"Lora", Georgia, serif',
+    mono: '"IBM Plex Mono", ui-monospace, monospace',
+    size: "19px",
+    small: "17px",
+    hint: "15px",
   },
   size: {
-    control: "52px",
-    compact: "50px",
-    compactAction: "44px",
+    control: "50px",
+    compact: "44px",
+    compactAction: "40px",
     radius: "10px",
-    icon: "24px",
-    row: "45px",
+    icon: "20px",
+    row: "44px",
+    toolbarSelectSm: "180px",
+    toolbarSelectMd: "216px",
+    toolbarSelectLg: "256px",
   },
-  space: { xs: "4px", sm: "8px", md: "16px", lg: "20px", xl: "24px" },
+  space: { xs: "6px", sm: "10px", md: "16px", lg: "22px", xl: "28px" },
   preference: {
-    fill: "#fff0ce",
-    rail: "#625f54",
-    cropRail: "#363533",
-    thumb: "linear-gradient(#fff2d9, #ffd294)",
-    thumbEdge: "#f6e4c6",
-    on: "#cba977",
-    off: "#494740",
-    offThumb: "#bcb2a5",
-    offEdge: "#666158",
-    cropEdge: "#806e54",
-    cropSurface: "#0a1013",
-    optionInk: "#f6e5c6",
-    thumbHalo: "0 0 6px #f4d19833",
-    railHeight: "8px",
+    fill: "#efe9d8",
+    rail: "rgba(255, 255, 255, 0.14)",
+    cropRail: "rgba(255, 255, 255, 0.14)",
+    thumb: "#f6f2e8",
+    thumbEdge: "rgba(255, 255, 255, 0.85)",
+    on: "#efe9d8",
+    off: "rgba(255, 255, 255, 0.14)",
+    offThumb: "#c9c4b8",
+    offEdge: "rgba(255, 255, 255, 0.22)",
+    cropEdge: "rgba(255, 255, 255, 0.16)",
+    cropSurface: "rgba(16, 19, 26, 0.82)",
+    optionInk: "#f6f2e8",
+    thumbHalo: "0 0 12px rgba(239, 233, 216, 0.30)",
+    railHeight: "6px",
     railThumb: "20px",
     cropHeight: "6px",
-    cropThumb: "17px",
-    switchWidth: "64px",
-    switchHeight: "33px",
-    switchThumb: "24px",
-    switchInset: "3px",
-    radioSize: "26px",
-    radioDot: "13px",
-    optionGap: "25px",
-    radioGap: "17px",
-    adjustButton: "35px",
+    cropThumb: "20px",
+    switchWidth: "50px",
+    switchHeight: "28px",
+    switchThumb: "20px",
+    switchInset: "4px",
+    radioSize: "22px",
+    radioDot: "10px",
+    optionGap: "16px",
+    radioGap: "14px",
+    adjustButton: "38px",
     adjustRadius: "8px",
-    adjustGap: "16px",
-    sliderHit: "36px",
+    adjustGap: "14px",
+    sliderHit: "38px",
     pill: "999px",
     thin: "1px",
-    focusGap: "3px",
+    focusGap: "2px",
   },
-  ring: { line: "2px", offset: "2px", glow: "0 0 7px #e4d4a360" },
-  /** Applied behind control surfaces. A host that makes surfaces translucent sets a blur here. */
-  effect: { backdrop: "none" },
+  ring: {
+    line: "2px",
+    offset: "2px",
+    glow: "0 0 0 1px rgba(239, 233, 216, 0.28)",
+  },
+  effect: { backdrop: "blur(18px)" },
+  glass: {
+    panel: "rgba(12, 13, 18, 0.78)",
+    control: "rgba(14, 15, 20, 0.74)",
+    elevated: "rgba(16, 17, 23, 0.92)",
+    recessed: "rgba(8, 9, 13, 0.42)",
+    border: "rgba(255, 255, 255, 0.11)",
+    divider: "rgba(255, 255, 255, 0.07)",
+    blurPanel: "blur(20px)",
+    blurControl: "blur(14px)",
+  },
+  type: {
+    xs: "12.5px",
+    sm: "14.5px",
+    md: "16.5px",
+    lg: "18px",
+    xl: "22px",
+    display: "26px",
+    hero: "32px",
+  },
+  ink: {
+    primary: "#f6f2e8",
+    secondary: "#d6cfc2",
+    muted: "#a8a296",
+    quiet: "#7d786e",
+    inverse: "#111113",
+    gold: "#e2c489",
+    goldBright: "#f2deb0",
+    ivory: "#efe9d8",
+    ivoryHover: "#f7f2e6",
+  },
+  status: {
+    successInk: "#9bcba7",
+    successFill: "rgba(116, 179, 130, 0.16)",
+    successBorder: "rgba(116, 179, 130, 0.32)",
+    liveInk: "#6ee7b7",
+    liveFill: "rgba(110, 231, 183, 0.12)",
+    liveBorder: "rgba(110, 231, 183, 0.34)",
+    dangerInk: "#e2a29e",
+    dangerFill: "rgba(196, 102, 98, 0.16)",
+    dangerBorder: "rgba(196, 102, 98, 0.32)",
+    warningInk: "#f2c97d",
+    warningFill: "rgba(242, 201, 125, 0.14)",
+    warningBorder: "rgba(242, 201, 125, 0.34)",
+    infoInk: "#a8d4ff",
+    infoFill: "rgba(110, 178, 245, 0.12)",
+    infoBorder: "rgba(144, 200, 255, 0.36)",
+  },
+  chrome: {
+    hover: "rgba(255, 255, 255, 0.045)",
+    selected: "rgba(255, 255, 255, 0.09)",
+    selectedBorder: "rgba(239, 233, 216, 0.45)",
+    scrollbar: "#6f695c",
+  },
+  radius: {
+    sm: "6px",
+    md: "10px",
+    lg: "14px",
+    xl: "18px",
+    pill: "999px",
+  },
+  shadow: {
+    card: "0 14px 36px rgba(0, 0, 0, 0.42)",
+    panel: "0 20px 48px rgba(0, 0, 0, 0.46)",
+    modal: "0 28px 72px rgba(0, 0, 0, 0.70)",
+  },
 });
+
+/**
+ * Canonical visual tokens for every Two-Tone Split Stage preview dialog
+ * (Account settings, Market listings, New listing, Place bid, SplitStageDialog).
+ * Left pane: deep charcoal-obsidian chamber (#10131a) with ambient artwork backdrop.
+ * Right pane: lighter smoked-obsidian controls surface (#191d27) for crisp legibility.
+ */
+export const splitStageTokens = {
+  shellBg: "#191d27",
+  shellBorder: "rgba(255, 255, 255, 0.11)",
+  shellRadius: "16px",
+  shellShadow: "0 28px 72px rgba(0, 0, 0, 0.72)",
+  paneDivider: "rgba(255, 255, 255, 0.08)",
+  showcaseBg: "#10131a",
+  showcaseFallbackBg:
+    "radial-gradient(ellipse 85% 68% at 50% 34%, rgba(28, 35, 48, 0.90), #10131a 76%)",
+  controlsBg: "#191d27",
+} as const;
+
 const t = controlTokens;
+const topBevel = "inset 0 1px 0 rgba(255, 255, 255, 0.06)";
 const focus = {
   outline: `${t.ring.line} solid ${t.color.focus}`,
   outlineOffset: t.ring.offset,
 };
+
 const base = style({
   boxSizing: "border-box",
   minWidth: 0,
@@ -97,90 +199,199 @@ const base = style({
   WebkitFontSmoothing: "antialiased",
   fontFamily: t.font.face,
   fontSize: t.font.size,
-  fontWeight: 400,
-  lineHeight: 1.1,
+  fontWeight: 500,
+  lineHeight: 1.15,
   background: t.color.surface,
   backdropFilter: t.effect.backdrop,
   WebkitBackdropFilter: t.effect.backdrop,
   color: t.color.ink,
   border: `1px solid ${t.color.edge}`,
   borderRadius: t.size.radius,
+  boxShadow: `${topBevel}, 0 6px 18px rgba(0, 0, 0, 0.28)`,
 });
+
+/**
+ * Standardized pointer-tracking blue radial sheen for primary and secondary
+ * pill buttons across Spellwake. Zero vertical lift on hover.
+ */
+export const buttonSpotlight = style({
+  position: "relative",
+  isolation: "isolate",
+  overflow: "hidden",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      pointerEvents: "none",
+      opacity: 0,
+      background:
+        /* token-allow: pointer-tracked ice-blue radial button hover spotlight */
+        "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(125, 211, 252, 0.24), transparent 72%)",
+      transition: `opacity ${feedbackTransition}`,
+    },
+    "&:enabled:hover::before": { opacity: 1 },
+  },
+});
+
 export const button = style([
   base,
+  buttonSpotlight,
   {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: t.space.md,
+    gap: t.space.sm,
     paddingInline: t.space.lg,
+    borderRadius: "999px",
     cursor: "pointer",
+    userSelect: "none",
+    WebkitUserSelect: "none",
+    letterSpacing: "0.005em",
     "@media": {
       [standardMotion]: {
-        transition: `transform ${feedbackTransition}, background-color ${feedbackTransition}, opacity ${feedbackTransition}`,
-        selectors: { "&:enabled:active": { transform: "scale(.98)" } },
+        transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
+        selectors: {
+          "&:enabled:active:not([aria-haspopup='menu'])": {
+            transform: "scale(.98)",
+          },
+        },
       },
     },
     selectors: {
-      "&:enabled:hover": { background: t.color.hover },
-      "&:enabled:active": { background: t.color.menu },
+      "&:enabled:hover": {
+        background: t.color.hover,
+        borderColor: "rgba(186, 230, 253, 0.34)",
+        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.10)`,
+      },
+      "&:enabled:active": { background: "rgba(255, 255, 255, 0.14)" },
       "&:focus-visible": focus,
-      "&:disabled": { opacity: 0.58, cursor: "default" },
+      "&:disabled": { opacity: 0.42, cursor: "default" },
+      '&:disabled[aria-busy="true"]': { opacity: 0.86, cursor: "progress" },
     },
   },
 ]);
+
 export const emphasis = style({
-  color: t.color.gold,
-  background: t.color.emphasis,
-  borderColor: t.color.goldEdge,
-  boxShadow: "inset 0 0 0 .5px currentColor",
+  color: "#14120e",
+  fontWeight: 600,
+  background: t.color.primaryFill,
+  borderColor: "#efe9d8",
+  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
+  selectors: {
+    "&:enabled:hover": {
+      background: "#f7f3e8",
+      borderColor: "#f7f3e8",
+      boxShadow: "0 10px 26px rgba(0, 0, 0, 0.40)",
+    },
+  },
 });
+
 export const headerButton = style({
   paddingInline: t.space.md,
   gap: t.space.sm,
   height: t.size.compact,
   fontSize: t.font.small,
   background: t.color.headerFill,
-  borderColor: t.color.goldEdge,
+  borderColor: t.color.edge,
+  color: t.color.ink,
 });
+
 export const formButton = style({ borderColor: t.color.formEdge });
+
 export const formPrimary = style({
   background: t.color.primaryFill,
-  borderColor: "#fff3d6",
-  color: "#fff3d6",
+  borderColor: "#efe9d8",
+  color: "#14120e",
+  fontWeight: 600,
+  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
+  selectors: {
+    "&:enabled:hover": {
+      background: "#f7f3e8",
+      borderColor: "#f7f3e8",
+    },
+  },
 });
+
 export const compactFormButton = style({
   height: t.size.compactAction,
   fontSize: t.font.small,
+  paddingInline: t.space.md,
 });
+
 export const compactField = style({ height: t.size.compact });
+
 export const icon = style({
   display: "inline-flex",
   flexShrink: 0,
   alignItems: "center",
   justifyContent: "center",
+  lineHeight: 0,
 });
+
 globalStyle(`${icon} svg`, {
   width: t.size.icon,
   height: t.size.icon,
-  strokeWidth: 1.7,
+  strokeWidth: 1.8,
+  display: "block",
 });
+
+globalStyle(`${icon}[data-size="compact"] svg`, {
+  width: "16px",
+  height: "16px",
+});
+
+globalStyle(`${icon} img`, {
+  display: "block",
+});
+
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 export const spinner = style({
   "@media": {
     "(prefers-reduced-motion: no-preference)": {
-      animation: `${spin} 1s linear infinite`,
+      animation: `${spin} 0.85s linear infinite`,
     },
   },
 });
+
+export const buttonContentHidden = style({
+  visibility: "hidden",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "inherit",
+});
+
+export const buttonCenterSpinner = style({
+  position: "absolute",
+  inset: 0,
+  display: "grid",
+  placeItems: "center",
+  pointerEvents: "none",
+});
+
+globalStyle(`${buttonCenterSpinner} svg`, {
+  width: t.size.icon,
+  height: t.size.icon,
+  strokeWidth: 1.8,
+});
+
 export const field = style({
   minWidth: 0,
   display: "grid",
-  gap: t.space.sm,
+  gap: "8px",
   fontFamily: t.font.face,
   color: t.color.ink,
 });
-export const label = style({ fontSize: t.font.size, lineHeight: 1.25 });
+
+export const label = style({
+  fontSize: "16.5px",
+  fontWeight: 500,
+  lineHeight: 1.25,
+  color: t.color.muted,
+});
+
 export const hidden = style({
   position: "absolute",
   width: 1,
@@ -189,17 +400,19 @@ export const hidden = style({
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 });
+
 export const frame = style([
   base,
   {
     display: "flex",
     alignItems: "center",
-    gap: t.space.md,
-    paddingInline: t.space.md,
+    gap: "12px",
+    paddingInline: "16px",
     background: t.color.field,
-    borderColor: t.color.formEdge,
+    borderColor: t.color.fieldEdge,
     color: t.color.muted,
-    boxShadow: "inset 0 0 0 .35px currentColor",
+    boxShadow:
+      "inset 0 2px 8px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 248, 228, 0.18)",
     "@media": {
       [standardMotion]: {
         transition: `box-shadow ${feedbackTransition}, border-color ${feedbackTransition}`,
@@ -207,27 +420,28 @@ export const frame = style([
     },
     selectors: {
       "&:focus-within": {
-        borderColor: t.color.focus,
-        boxShadow: t.ring.glow,
-        outline: `1px solid ${t.color.focus}`,
+        borderColor: t.color.goldEdge,
+        boxShadow: `inset 0 2px 8px rgba(0, 0, 0, 0.42), ${t.ring.glow}`,
       },
-      '&[data-disabled="true"]': { opacity: 0.58 },
+      '&[data-disabled="true"]': { opacity: 0.48 },
     },
   },
 ]);
+
 export const searchFrame = style({
-  paddingInline: t.space.lg,
+  paddingInline: "16px",
   gap: "12px",
   borderColor: t.color.fieldEdge,
-  boxShadow: "none",
 });
+
 export const headerFrame = style({
   height: t.size.compact,
   background: t.color.headerField,
   fontSize: t.font.small,
-  gap: t.space.md,
+  gap: "12px",
   color: t.color.gold,
 });
+
 export const input = style({
   minWidth: 0,
   flex: 1,
@@ -240,10 +454,11 @@ export const input = style({
   color: t.color.ink,
   font: "inherit",
   selectors: {
-    "&::placeholder": { color: "inherit", opacity: 0.78 },
+    "&::placeholder": { color: t.color.hint, opacity: 1 },
     "&::-webkit-search-cancel-button": { WebkitAppearance: "none" },
   },
 });
+
 export const clear = style({
   display: "grid",
   placeItems: "center",
@@ -254,9 +469,15 @@ export const clear = style({
   background: "transparent",
   color: t.color.muted,
   border: 0,
+  borderRadius: "7px",
   cursor: "pointer",
-  selectors: { "&:focus-visible": focus, "&:hover": { color: t.color.ink } },
-  // A fingertip's target on touch screens, overlapping the field's padding so the field keeps its height.
+  selectors: {
+    "&:focus-visible": focus,
+    "&:hover": {
+      color: t.color.ink,
+      background: "rgba(255, 248, 232, 0.09)",
+    },
+  },
   "@media": {
     "(pointer: coarse)": {
       width: "44PX",
@@ -266,12 +487,15 @@ export const clear = style({
     },
   },
 });
+
 export const hint = style({
   fontSize: t.font.hint,
-  lineHeight: 1.25,
+  lineHeight: 1.38,
   color: t.color.hint,
 });
-export const errorText = style({ color: "#f3d599" });
+
+export const errorText = style({ color: "#f6b6ae" });
+
 export const trigger = style([
   base,
   {
@@ -280,72 +504,276 @@ export const trigger = style([
     alignItems: "center",
     justifyContent: "space-between",
     gap: t.space.sm,
-    paddingInline: t.space.xl,
+    paddingInline: "18px",
     cursor: "pointer",
+    userSelect: "none",
+    WebkitUserSelect: "none",
     textAlign: "left",
     borderColor: t.color.fieldEdge,
     selectors: {
+      "&:hover": {
+        background: t.color.hover,
+        borderColor: "rgba(255, 255, 255, 0.22)",
+      },
       "&:focus-visible": focus,
-      '&[data-state="open"]': { borderColor: t.color.goldEdge },
-      "&:disabled": { opacity: 0.58, cursor: "default" },
+      '&[data-state="open"]': {
+        borderColor: t.color.goldEdge,
+        background: t.color.hover,
+      },
+      '&[data-variant="toolbar"]': {
+        height: "48px",
+        minHeight: "48px",
+        paddingBlock: 0,
+        paddingInline: "18px",
+        borderRadius: t.radius.pill,
+        backgroundColor: t.glass.control,
+        backdropFilter: t.glass.blurControl,
+        WebkitBackdropFilter: t.glass.blurControl,
+        borderColor: t.glass.border,
+        fontFamily: t.font.face,
+        fontSize: t.type.md,
+        lineHeight: 1,
+        boxShadow: "none",
+      },
+      '&[data-variant="toolbar"]:hover': {
+        backgroundColor: t.glass.elevated,
+        borderColor: "rgba(255, 255, 255, 0.22)",
+      },
+      '&[data-variant="toolbar"][data-state="open"]': {
+        backgroundColor: t.glass.elevated,
+        borderColor: t.color.goldEdge,
+      },
+      '&[data-size="compact"]': {
+        height: t.size.compactAction,
+        paddingInline: "14px",
+        borderRadius: t.size.radius,
+        fontSize: t.font.small,
+      },
+      "&:disabled": { opacity: 0.46, cursor: "default" },
     },
   },
 ]);
+
 export const triggerLabel = style({
   minWidth: 0,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 });
-export const caret = style({ color: t.color.gold, display: "inline-flex" });
-const revealMenu = keyframes({
-  from: { opacity: 0, transform: "scale(.985)" },
-  to: { opacity: 1, transform: "scale(1)" },
+
+export const caret = style({
+  color: t.color.muted,
+  display: "inline-flex",
 });
+
 export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
-  "@media": {
-    [standardMotion]: {
-      selectors: {
-        '&[data-state="open"]': {
-          animation: `${revealMenu} ${settleTransition}`,
-        },
-      },
-    },
-  },
-  // Above the phone drawer (1000), so a list opened inside one shows over it.
   zIndex: 1100,
   boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
   width: "var(--radix-select-trigger-width)",
-  maxHeight: "var(--radix-select-content-available-height)",
+  maxHeight: "min(320px, var(--radix-select-content-available-height, 320px))",
   overflow: "hidden",
-  borderRadius: t.size.radius,
+  padding: "6px",
+  borderRadius: "12px",
   border: `1px solid ${t.color.headerEdge}`,
   WebkitFontSmoothing: "antialiased",
   background: t.color.menu,
-  backdropFilter: t.effect.backdrop,
-  WebkitBackdropFilter: t.effect.backdrop,
+  backdropFilter: "blur(28px) saturate(200%) brightness(1.04)",
+  WebkitBackdropFilter: "blur(28px) saturate(200%) brightness(1.04)",
   color: t.color.ink,
   fontFamily: t.font.face,
   fontSize: t.font.size,
-  boxShadow: "0 5px 16px #0007",
+  boxShadow: `${topBevel}, 0 24px 60px rgba(0, 0, 0, 0.66)`,
 });
-export const viewport = style({ paddingBlock: t.space.xs });
+
+export const viewport = style({
+  paddingBlock: "2px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+});
+
 export const option = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   minHeight: t.size.row,
-  paddingInline: t.space.xl,
+  paddingInline: "14px",
   gap: t.space.sm,
+  borderRadius: "8px",
   outline: "none",
   cursor: "pointer",
+  whiteSpace: "nowrap",
+  userSelect: "none",
+  WebkitUserSelect: "none",
+  color: t.color.ink,
   selectors: {
+    '&[data-size="compact"]': {
+      minHeight: "38px",
+      padding: "0 12px",
+      fontSize: t.font.small,
+      whiteSpace: "nowrap",
+    },
     '&[data-state="checked"]': {
       background: t.color.emphasis,
-      color: t.color.gold,
+      color: "#f6f2e8",
+      fontWeight: 600,
     },
     "&[data-highlighted]": { background: t.color.highlight },
-    "&[data-disabled]": { opacity: 0.5, cursor: "default" },
+    "&[data-disabled]": { opacity: 0.45, cursor: "default" },
   },
+});
+
+/**
+ * Canonical tapered hairline cut tokens for internal dividers across Spellwake.
+ * Prefer these over raw `1px solid` borders inside cards, inspectors, modals,
+ * drawers, and ledgers so every internal separation fades cleanly at its ends.
+ */
+export const dividerTokens = {
+  cutX: "linear-gradient(90deg, transparent 0%, rgba(255, 244, 214, 0.16) 14%, rgba(255, 244, 214, 0.16) 86%, transparent 100%)",
+  cutY: "linear-gradient(180deg, transparent 0%, rgba(255, 244, 214, 0.16) 24%, rgba(255, 244, 214, 0.16) 76%, transparent 100%)",
+  cutAccentX:
+    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.36) 20%, rgba(215, 183, 124, 0.36) 80%, transparent 100%)",
+} as const;
+
+export const dividerTop = style({
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerBottom = style({
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerBottomUnlessLast = style([
+  dividerBottom,
+  {
+    selectors: {
+      "&:last-child::after": { display: "none" },
+    },
+  },
+]);
+
+export const dividerLeft = style({
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      left: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerRight = style({
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerLineHorizontal = style({
+  display: "block",
+  width: "100%",
+  height: "1px",
+  flexShrink: 0,
+  border: 0,
+  margin: 0,
+  background: dividerTokens.cutX,
+  selectors: {
+    '&[data-tone="accent"]': {
+      background: dividerTokens.cutAccentX,
+    },
+  },
+});
+
+export const dividerLineVertical = style({
+  display: "block",
+  width: "1px",
+  alignSelf: "stretch",
+  flexShrink: 0,
+  background: dividerTokens.cutY,
+});
+
+export const selectSearchRow = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "6px 10px 8px",
+  marginBottom: "4px",
+  color: t.ink.muted,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const selectSearchInput = style({
+  width: "100%",
+  minWidth: 0,
+  border: 0,
+  outline: "none",
+  background: "transparent",
+  color: t.ink.primary,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  selectors: {
+    "&::placeholder": {
+      color: t.ink.quiet,
+    },
+  },
+});
+
+export const selectEmpty = style({
+  padding: "12px 14px",
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  textAlign: "center",
 });

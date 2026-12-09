@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { publishPredictionSchema } from "@spellwake/application-contracts";
 import { betFromPositions } from "../market/connected-predictions";
-import { previewSideQuote } from "../market/demo-predictions";
 import {
   amountProblem,
   betStatus,
@@ -133,16 +132,6 @@ describe("betting amounts", () => {
     expect(amountProblem("9000", 8000)).toBe("Not enough coins.");
     expect(amountProblem("200", 8000)).toBeNull();
   });
-
-  test("the preview takes the whole amount or names why not", () => {
-    const liquidity = { yes: 40, no: null, limit: 3000 };
-    expect(previewSideQuote(liquidity, "yes", 200)).toMatchObject({
-      kind: "ready",
-      win: 500,
-    });
-    expect(previewSideQuote(liquidity, "no", 200).kind).toBe("unavailable");
-    expect(previewSideQuote(liquidity, "yes", 3001).kind).toBe("too-much");
-  });
 });
 
 describe("creating a prediction", () => {
@@ -154,28 +143,42 @@ describe("creating a prediction", () => {
     expect(canonicalTarget("$03.50")).toBe("3.50");
   });
 
-  test("betting closes in seven days; the end date follows the next full day", () => {
-    const schedule = scheduleFrom(new Date("2026-11-06T15:30:12.345Z"));
-    expect(schedule.closesAt).toBe("2026-11-13T15:30:12Z");
-    expect(schedule.earliest).toBe("2026-11-14");
-    expect(dateProblem("2026-11-13", schedule)).toBe("Choose Nov 14 or later.");
-    expect(dateProblem("2026-11-14", schedule)).toBeNull();
-    expect(dateProblem(schedule.latest, schedule)).toBeNull();
-    expect(dateProblem("2027-12-31", schedule)).toBe(
-      "Choose Nov 13, 2027 or earlier.",
+  test("betting closes in seven days; the end date ensures a complete 12:00 UTC slot after the 24h cutoff", () => {
+    const afternoon = scheduleFrom(new Date("2026-11-06T15:30:12.345Z"));
+    expect(afternoon.closesAt).toBe("2026-11-13T15:30:12Z");
+    expect(afternoon.earliest).toBe("2026-11-15");
+    expect(dateProblem("2026-11-14", afternoon)).toBe(
+      "Choose Nov 15 or later.",
     );
+    expect(dateProblem("2026-11-15", afternoon)).toBeNull();
+    expect(dateProblem(afternoon.latest, afternoon)).toBeNull();
+    expect(dateProblem("2027-12-31", afternoon)).toBe(
+      "Choose Nov 14, 2027 or earlier.",
+    );
+
+    const morning = scheduleFrom(new Date("2026-11-06T09:00:00Z"));
+    expect(morning.closesAt).toBe("2026-11-13T09:00:00Z");
+    expect(morning.earliest).toBe("2026-11-14");
   });
 
-  test("the publication terms are ones the contract accepts, at the latest date too", () => {
+  test("the publication terms are ones the contract accepts, at the latest date too, with 24h cutoff and 12:00 UTC slot", () => {
     const schedule = scheduleFrom(new Date("2026-11-06T15:30:12Z"));
     for (const day of [schedule.earliest, schedule.latest]) {
+      const times = publicationTimes(day, schedule);
+      expect(
+        Date.parse(times.observationStartsAt) -
+          Date.parse(times.tradingClosesAt),
+      ).toBeGreaterThanOrEqual(86_400_000);
+      expect(Date.parse(`${day}T12:00:00Z`)).toBeGreaterThanOrEqual(
+        Date.parse(times.observationStartsAt),
+      );
       const parsed = publishPredictionSchema.safeParse({
         requestId: "00000000-0000-4000-8000-000000000001",
         printingId: "00000000-0000-4000-8000-000000000002",
         probeId: "00000000-0000-4000-8000-000000000003",
         targetUsd: "3.50",
         condition: "reached_by",
-        ...publicationTimes(day, schedule),
+        ...times,
       });
       expect(parsed.success).toBe(true);
     }

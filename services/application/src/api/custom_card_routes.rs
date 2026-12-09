@@ -3,32 +3,38 @@
 
 use super::*;
 use crate::{
-    ai_runtime::VisionImportError,
+    ai_runtime::{VisionImportError, merge_set_rules_plugin},
     custom_cards::{
-        CreateCustomCardRequest, PatchCustomCardRequest, QuickTestRequest,
+        CreateCustomCardRequest, PatchCustomCardRequest, PutBakedFaceRequest, QuickTestRequest,
         SaveCustomCardRevisionRequest, SavedCustomCardResponse, StandardizeRequest,
-        VisionImportRequest, validate_card_presentation,
+        VisionImportRequest, validate_and_decode_baked_face_bytes, validate_card_presentation,
+        validate_set_rules_plugin,
     },
 };
 use base64::Engine as _;
-use spellwake_card_programs::custom_card::{CustomCardCompileInput, CustomCardFaceRules};
+use spellwake_card_programs::custom_card::{
+    CustomCardCompileInput, CustomCardFaceRules, SetRulesPlugin, detect_missing_plugin_subtypes,
+};
 use spellwake_oracle_compiler::standardize::StandardizeFaceInput;
 
-/// 16 KiB body limit for compile and standardize requests.
-const MAX_COMPILE_BODY_BYTES: usize = 16 * 1024;
+/// 64 KiB body limit for compile and standardize requests (accommodates SetRulesPlugin payloads).
+const MAX_COMPILE_BODY_BYTES: usize = 64 * 1024;
 
 /// 512 KiB body limit for create/save custom card requests (supports up to 2x 128 KiB base64 art).
 const MAX_SAVE_CARD_BODY_BYTES: usize = 512 * 1024;
 
-/// 768 KiB body limit for Vision OCR fallback image uploads (512 KiB decoded + base64 overhead).
+/// 768 KiB body limit for Vision OCR fallback image uploads and baked card face uploads
+/// (512 KiB decoded + base64 overhead).
 const MAX_VISION_BODY_BYTES: usize = 768 * 1024;
+const MAX_BAKED_FACE_BODY_BYTES: usize = 768 * 1024;
 
 /// Immutable private browser cache header applied strictly to `200 OK` binary art responses.
 pub(super) const IMMUTABLE_PRIVATE_ART_CACHE: &str = "private, max-age=31536000, immutable";
 
 /// Identify revision-addressed binary art paths that may keep their immutable cache headers on 200.
 pub(super) fn is_immutable_art_path(path: &str) -> bool {
-    (path.starts_with("/v1/custom-cards/revisions/") && path.contains("/art/"))
+    (path.starts_with("/v1/custom-cards/revisions/")
+        && (path.contains("/art/") || path.contains("/baked/")))
         || (path.starts_with("/v1/rooms/")
             && path.contains("/lent-decks/")
             && path.contains("/face-art/"))
@@ -101,6 +107,11 @@ pub(super) async fn compile(State(state): State<ApiState>, request: Request) -> 
         Ok(v) => v,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
     };
+    if let Some(ref plugin) = input.set_plugin
+        && let Err(reason) = validate_set_rules_plugin(plugin)
+    {
+        return fail(StatusCode::BAD_REQUEST, "setPlugin", reason);
+    }
     state
         .blocking(move |config| {
             let actor = match config.actor().and_then(|c| c.resolve(&token)) {
@@ -118,7 +129,9 @@ pub(super) async fn compile(State(state): State<ApiState>, request: Request) -> 
         .await
 }
 
-/// `POST /v1/custom-cards/standardize`: deterministic Foundations/M25+ Oracle phrasing rewriter.
+/// `POST /v1/custom-cards/standardize`: deterministic Foundations/M25+ pass followed by
+/// iterative Terra (`gpt-6.1-terra`) Oracle phrasing standardization with compiler-in-the-loop
+/// Stage 1 + Stage 2 validation.
 pub(super) async fn standardize(State(state): State<ApiState>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
@@ -138,21 +151,335 @@ pub(super) async fn standardize(State(state): State<ApiState>, request: Request)
         Ok(v) => v,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
     };
+    if let Some(ref plugin) = input.set_plugin
+        && let Err(reason) = validate_set_rules_plugin(plugin)
+    {
+        return fail(StatusCode::BAD_REQUEST, "setPlugin", reason);
+    }
     if input.faces.is_empty() || input.faces.len() > 2 {
         return fail(StatusCode::BAD_REQUEST, "faces", "invalid");
     }
+    let layout = input.layout.unwrap_or_else(|| {
+        if input.faces.len() == 2 {
+            "transform".to_owned()
+        } else {
+            "normal".to_owned()
+        }
+    });
+    let rarity = input.rarity.unwrap_or_else(|| "rare".to_owned());
+    let set_plugin = input.set_plugin.clone();
+
     state
         .blocking(move |config| {
             let actor = match config.actor().and_then(|c| c.resolve(&token)) {
                 Ok(a) => a,
                 Err(e) => return actor_error(e),
             };
-            if actor.account().is_none() {
+            let Some(account_id) = actor.account() else {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+
+            let to_compile_input =
+                |faces: &[StandardizeFaceInput], plugin: Option<SetRulesPlugin>| CustomCardCompileInput {
+                    layout: layout.clone(),
+                    rarity: rarity.clone(),
+                    faces: faces
+                        .iter()
+                        .map(|f| CustomCardFaceRules {
+                            name: f.name.clone(),
+                            mana_cost: f.mana_cost.clone(),
+                            type_line: f.type_line.clone(),
+                            oracle_text: f.oracle_text.clone(),
+                            power: f.power.clone(),
+                            toughness: f.toughness.clone(),
+                            loyalty: f.loyalty.clone(),
+                            defense: f.defense.clone(),
+                            color_indicator: f.color_indicator.clone(),
+                        })
+                        .collect(),
+                    set_plugin: plugin,
+                };
+
+            // Fast pass 1: deterministic Foundations/M25+ normalizer + compiler check.
+            let det = match config.custom_compiler.standardize(input.faces.clone()) {
+                Ok(output) => output,
+                Err(_) => return unavailable(),
+            };
+            let det_compile_input = to_compile_input(&det.faces, set_plugin.clone());
+            let det_compiled = match config.custom_compiler.compile(det_compile_input.clone()) {
+                Ok(compiled) => compiled,
+                Err(_) => return unavailable(),
+            };
+
+            if det.changed && det_compiled.report.stage2_playable {
+                return success(json!({
+                    "faces": det.faces,
+                    "changes": det.changes,
+                    "changed": true,
+                    "status": "standardized",
+                    "playable": true,
+                    "attempts": 0,
+                    "failureReason": null,
+                    "usedAi": false,
+                    "compileReport": det_compiled.report,
+                }));
             }
-            match config.custom_compiler.standardize(input.faces) {
-                Ok(output) => success(output),
-                Err(_) => unavailable(),
+
+            // Pass 1.5: Deterministic Layer 1 custom subtype detection (creature & non-creature
+            // subtypes printed verbatim on the card's type line). Zero LLM cost, and prevents
+            // Pass 2 from stalling on unsupported custom subtypes.
+            let mut effective_plugin: Option<SetRulesPlugin> = set_plugin.clone();
+            let mut effective_report = det_compiled.report.clone();
+            let mut detected_subtype_summary: Option<String> = None;
+
+            if !det_compiled.report.stage2_playable {
+                let detected = detect_missing_plugin_subtypes(
+                    &det_compile_input.faces,
+                    config.custom_compiler.vocabulary(),
+                    set_plugin.as_ref(),
+                );
+                if !detected.is_empty() {
+                    let merged = merge_set_rules_plugin(set_plugin.as_ref(), &detected);
+                    let base_ct = set_plugin.as_ref().map_or(0, |p| p.creature_types.len());
+                    let base_cs = set_plugin.as_ref().map_or(0, |p| p.custom_subtypes.len());
+                    let mut added_labels = Vec::new();
+                    added_labels.extend(merged.creature_types.iter().skip(base_ct).cloned());
+                    added_labels.extend(merged.custom_subtypes.iter().skip(base_cs).cloned());
+                    if !added_labels.is_empty() {
+                        let raw_summary = format!(
+                            "Added custom subtype(s) to set Rules Engine Plugin: {}",
+                            added_labels.join(", ")
+                        );
+                        let summary: String = raw_summary.chars().take(280).collect();
+                        if let Ok(sub_compiled) = config
+                            .custom_compiler
+                            .compile(to_compile_input(&det.faces, Some(merged.clone())))
+                        {
+                            if sub_compiled.report.stage2_playable {
+                                return success(json!({
+                                    "faces": det.faces,
+                                    "changes": det.changes,
+                                    "changed": det.changed,
+                                    "status": "standardized",
+                                    "playable": true,
+                                    "attempts": 0,
+                                    "failureReason": null,
+                                    "usedAi": false,
+                                    "compileReport": sub_compiled.report,
+                                    "suggestedSetPlugin": merged,
+                                    "pluginSummary": summary,
+                                }));
+                            }
+                            effective_plugin = Some(merged);
+                            effective_report = sub_compiled.report;
+                            detected_subtype_summary = Some(summary);
+                        }
+                    }
+                }
+            }
+
+            // Pass 2: iterative Terra (`gpt-6.1-terra`) standardization validated against the
+            // live rules compiler (with any detected Layer 1 subtypes active) until Stage 2
+            // playable, Terra declines, or max attempts hit.
+            let Some(terra) = config.codex_vision.as_ref() else {
+                if det_compiled.report.stage2_playable {
+                    return success(json!({
+                        "faces": det.faces,
+                        "changes": det.changes,
+                        "changed": det.changed,
+                        "status": if det.changed { "standardized" } else { "unchanged" },
+                        "playable": true,
+                        "attempts": 0,
+                        "failureReason": null,
+                        "usedAi": false,
+                        "compileReport": det_compiled.report,
+                    }));
+                }
+                return success(json!({
+                    "faces": input.faces,
+                    "changes": [],
+                    "changed": false,
+                    "status": "failed",
+                    "playable": false,
+                    "attempts": 0,
+                    "failureReason": "Card phrasing assistant isn’t available right now.",
+                    "usedAi": false,
+                    "compileReport": det_compiled.report,
+                }));
+            };
+
+            let pass2_plugin = effective_plugin.clone();
+            let terra_res = terra.standardize_phrasing(
+                account_id,
+                &layout,
+                &rarity,
+                &det.faces,
+                &effective_report,
+                |candidate_faces| {
+                    config
+                        .custom_compiler
+                        .compile(to_compile_input(candidate_faces, pass2_plugin.clone()))
+                        .map(|compiled| compiled.report)
+                        .map_err(|err| err.to_string())
+                },
+            );
+
+            match terra_res {
+                Ok(res) => {
+                    if res.compile_report.stage2_playable {
+                        let mut payload = json!({
+                            "faces": res.faces,
+                            "changes": res.changes,
+                            "changed": res.changed,
+                            "status": res.status,
+                            "playable": true,
+                            "attempts": res.attempts,
+                            "failureReason": res.failure_reason,
+                            "usedAi": true,
+                            "compileReport": res.compile_report,
+                        });
+                        if let (Some(plugin), Some(summary)) =
+                            (effective_plugin.as_ref(), detected_subtype_summary.as_ref())
+                            && let Some(obj) = payload.as_object_mut()
+                        {
+                            obj.insert("suggestedSetPlugin".to_owned(), json!(plugin));
+                            obj.insert("pluginSummary".to_owned(), json!(summary));
+                        }
+                        return success(payload);
+                    }
+
+                    let pass2_timed_out = res
+                        .failure_reason
+                        .as_deref()
+                        .is_some_and(|r| r.to_ascii_lowercase().contains("timed out"));
+                    if !pass2_timed_out {
+                        // Pass 3: silently attempt to synthesize + independently audit a minimal
+                        // Set Rules Engine Plugin patch (Layer 1 subtypes / Layer 2 keyword macros /
+                        // Layer 3 engine hooks) on top of Pass 2's best faces + any detected subtypes.
+                        let pass3_faces: &[StandardizeFaceInput] =
+                            if res.changed { &res.faces } else { &det.faces };
+                        let pass3_report = if res.changed {
+                            &res.compile_report
+                        } else {
+                            &effective_report
+                        };
+                        let plugin_attempt = terra.synthesize_and_audit_set_plugin(
+                            &layout,
+                            &rarity,
+                            pass3_faces,
+                            pass3_report,
+                            effective_plugin.as_ref(),
+                            |candidate_plugin| {
+                                config
+                                    .custom_compiler
+                                    .compile(to_compile_input(
+                                        pass3_faces,
+                                        Some(candidate_plugin.clone()),
+                                    ))
+                                    .map(|compiled| compiled.report)
+                                    .map_err(|err| err.to_string())
+                            },
+                        );
+                        match plugin_attempt {
+                            Ok(Some(synth)) => {
+                                return success(json!({
+                                    "faces": pass3_faces,
+                                    "changes": res.changes,
+                                    "changed": res.changed,
+                                    "status": "standardized",
+                                    "playable": synth.compile_report.stage2_playable,
+                                    "attempts": res.attempts,
+                                    "failureReason": null,
+                                    "usedAi": true,
+                                    "compileReport": synth.compile_report,
+                                    "suggestedSetPlugin": synth.plugin,
+                                    "pluginSummary": synth.summary,
+                                }));
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
+                                tracing::warn!(
+                                    %err,
+                                    "Pass 3 set-plugin synthesis failed softly; returning Pass 2 result"
+                                );
+                            }
+                        }
+                    }
+                    success(json!({
+                        "faces": res.faces,
+                        "changes": res.changes,
+                        "changed": res.changed,
+                        "status": res.status,
+                        "playable": res.compile_report.stage2_playable,
+                        "attempts": res.attempts,
+                        "failureReason": res.failure_reason,
+                        "usedAi": true,
+                        "compileReport": res.compile_report,
+                    }))
+                }
+                Err(VisionImportError::RateLimited) => {
+                    tracing::warn!("custom card standardize rate-limited for account");
+                    fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited")
+                }
+                Err(err @ (VisionImportError::Timeout | VisionImportError::MalformedOutput(_))) => {
+                    tracing::warn!(%err, "custom card standardize failed softly");
+                    if det_compiled.report.stage2_playable {
+                        success(json!({
+                            "faces": det.faces,
+                            "changes": det.changes,
+                            "changed": det.changed,
+                            "status": if det.changed { "standardized" } else { "unchanged" },
+                            "playable": true,
+                            "attempts": 0,
+                            "failureReason": null,
+                            "usedAi": false,
+                            "compileReport": det_compiled.report,
+                        }))
+                    } else {
+                        let reason = match err {
+                            VisionImportError::Timeout => {
+                                "Took too long to rewrite this card. Try simplifying one ability at a time."
+                            }
+                            _ => {
+                                "Couldn’t rewrite this card right now. Please try again."
+                            }
+                        };
+                        success(json!({
+                            "faces": input.faces,
+                            "changes": Vec::<serde_json::Value>::new(),
+                            "changed": false,
+                            "status": "failed",
+                            "playable": false,
+                            "attempts": 0,
+                            "failureReason": reason,
+                            "usedAi": true,
+                            "compileReport": det_compiled.report,
+                        }))
+                    }
+                }
+                Err(
+                    err @ (VisionImportError::InvalidImage(_)
+                    | VisionImportError::Busy
+                    | VisionImportError::Unavailable(_)
+                    | VisionImportError::Transport(_)),
+                ) => {
+                    tracing::warn!(%err, "custom card standardize unavailable");
+                    if det_compiled.report.stage2_playable {
+                        success(json!({
+                            "faces": det.faces,
+                            "changes": det.changes,
+                            "changed": det.changed,
+                            "status": if det.changed { "standardized" } else { "unchanged" },
+                            "playable": true,
+                            "attempts": 0,
+                            "failureReason": null,
+                            "usedAi": false,
+                            "compileReport": det_compiled.report,
+                        }))
+                    } else {
+                        unavailable()
+                    }
+                }
             }
         })
         .await
@@ -202,13 +529,16 @@ pub(super) async fn import_vision(State(state): State<ApiState>, request: Reques
             };
             let extracted = match vision.extract_card(account_id, mime_type, image_base64) {
                 Ok(card) => card,
-                Err(VisionImportError::InvalidImage(_)) => {
+                Err(err @ VisionImportError::InvalidImage(_)) => {
+                    tracing::warn!(%err, "custom card vision OCR rejected image");
                     return fail(StatusCode::BAD_REQUEST, "image", "invalid");
                 }
                 Err(VisionImportError::RateLimited) => {
+                    tracing::warn!("custom card vision OCR rate-limited");
                     return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
                 }
-                Err(VisionImportError::MalformedOutput(_)) => {
+                Err(err @ VisionImportError::MalformedOutput(_)) => {
+                    tracing::warn!(%err, "custom card vision OCR returned malformed output");
                     return fail(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         "vision",
@@ -216,11 +546,12 @@ pub(super) async fn import_vision(State(state): State<ApiState>, request: Reques
                     );
                 }
                 Err(
-                    VisionImportError::Busy
+                    err @ (VisionImportError::Busy
                     | VisionImportError::Unavailable(_)
                     | VisionImportError::Timeout
-                    | VisionImportError::Transport(_),
+                    | VisionImportError::Transport(_)),
                 ) => {
+                    tracing::warn!(%err, "custom card vision OCR unavailable");
                     return unavailable();
                 }
             };
@@ -266,6 +597,7 @@ pub(super) async fn import_vision(State(state): State<ApiState>, request: Reques
                 layout: extracted.layout.clone(),
                 rarity: extracted.rarity.clone(),
                 faces: compile_faces.clone(),
+                set_plugin: None,
             }) {
                 Ok(compiled) => compiled.report,
                 Err(_) => return unavailable(),
@@ -360,7 +692,7 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     if input.request_id.is_nil() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
-    let validated = match validate_card_presentation(
+    let mut validated = match validate_card_presentation(
         input.layout,
         input.rarity,
         input.faces,
@@ -372,6 +704,12 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
         Ok(v) => v,
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "card", reason),
     };
+    if let Some(ref plugin) = input.set_plugin
+        && let Err(reason) = validate_set_rules_plugin(plugin)
+    {
+        return fail(StatusCode::BAD_REQUEST, "setPlugin", reason);
+    }
+    validated.compile_input.set_plugin = input.set_plugin;
     if validated
         .arts
         .iter()
@@ -479,7 +817,7 @@ pub(super) async fn save_revision(
     if input.request_id.is_nil() || input.expected_revision_id.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
-    let validated = match validate_card_presentation(
+    let mut validated = match validate_card_presentation(
         input.layout,
         input.rarity,
         input.faces,
@@ -491,6 +829,12 @@ pub(super) async fn save_revision(
         Ok(v) => v,
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "card", reason),
     };
+    if let Some(ref plugin) = input.set_plugin
+        && let Err(reason) = validate_set_rules_plugin(plugin)
+    {
+        return fail(StatusCode::BAD_REQUEST, "setPlugin", reason);
+    }
+    validated.compile_input.set_plugin = input.set_plugin;
 
     state
         .blocking(move |config| {
@@ -713,6 +1057,127 @@ pub(super) async fn owner_art(
                 }),
             );
             binary_art_response(result)
+        })
+        .await
+}
+
+/// `GET /v1/custom-cards/revisions/{revision}/baked/{face}`: owner-only pre-baked card face image.
+pub(super) async fn owner_baked_face(
+    State(state): State<ApiState>,
+    path: Result<Path<(String, u8)>, axum::extract::rejection::PathRejection>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let (rev_raw, face_index) = match path {
+        Ok(Path(pair)) => pair,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "art", "invalid"),
+    };
+    let Ok(revision_id) = crate::identifiers::parse(&rev_raw) else {
+        return fail(StatusCode::BAD_REQUEST, "revision", "invalid");
+    };
+    if face_index > 1 {
+        return fail(StatusCode::BAD_REQUEST, "face", "invalid");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let actor = match config.actor().and_then(|c| c.resolve(&token)) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
+            let Some(account_id) = actor.account() else {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+            let backend = match config.backend("spellwake-custom-card-baked-read") {
+                Ok(b) => b,
+                Err(_) => return unavailable(),
+            };
+            let result: Result<ApiResponse<BinaryArtRow>, _> = backend.rpc(
+                "read_custom_card_baked_face_for_owner",
+                &json!({
+                    "p_actor": account_id,
+                    "p_revision_id": revision_id,
+                    "p_face_index": face_index,
+                }),
+            );
+            binary_art_response(result)
+        })
+        .await
+}
+
+/// `PUT /v1/custom-cards/revisions/{revision}/baked/{face}`: persist owner-rendered baked card face.
+pub(super) async fn put_owner_baked_face(
+    State(state): State<ApiState>,
+    path: Result<Path<(String, u8)>, axum::extract::rejection::PathRejection>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let (rev_raw, face_index) = match path {
+        Ok(Path(pair)) => pair,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "art", "invalid"),
+    };
+    let Ok(revision_id) = crate::identifiers::parse(&rev_raw) else {
+        return fail(StatusCode::BAD_REQUEST, "revision", "invalid");
+    };
+    if face_index > 1 {
+        return fail(StatusCode::BAD_REQUEST, "face", "invalid");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let bytes = match to_bytes(request.into_body(), MAX_BAKED_FACE_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
+    };
+    let input: PutBakedFaceRequest = match parse_object(&bytes) {
+        Ok(v) => v,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    let validated = match validate_and_decode_baked_face_bytes(&input) {
+        Ok(v) => v,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "art", "invalid"),
+    };
+    state
+        .blocking(move |config| {
+            let actor = match config.actor().and_then(|c| c.resolve(&token)) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
+            let Some(account_id) = actor.account() else {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+            let backend = match config.backend("spellwake-custom-card-baked-write") {
+                Ok(b) => b,
+                Err(_) => return unavailable(),
+            };
+            let result: Result<ApiResponse<Value>, _> = backend.rpc(
+                "upsert_custom_card_baked_face_for_owner",
+                &json!({
+                    "p_actor": account_id,
+                    "p_revision_id": revision_id,
+                    "p_face_index": face_index,
+                    "p_mime_type": validated.mime_type,
+                    "p_image_base64": validated.image_base64,
+                    "p_image_sha256": validated.image_sha256,
+                    "p_visual_signature": validated.visual_signature,
+                }),
+            );
+            match result {
+                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Fail { data }) => map_custom_card_fail(data),
+                _ => unavailable(),
+            }
         })
         .await
 }

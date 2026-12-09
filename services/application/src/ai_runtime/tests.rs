@@ -182,6 +182,7 @@ fn open_test_game() -> (NativeProgramSource, GameState, GameContext) {
                 },
             ],
             entropy: make_entropy(2026112299),
+            playing_for_ante: false,
         },
     )
     .expect("prepare initial game");

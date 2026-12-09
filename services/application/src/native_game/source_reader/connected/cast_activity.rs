@@ -340,6 +340,7 @@ fn owned_native_cast_activity_to_quest_consumption() {
                     })
                     .collect(),
                 entropy: vec![0.into(); 2048],
+                playing_for_ante: false,
             },
             selection,
         )

@@ -177,3 +177,60 @@ fn wrong_merchant_redirect_and_private_shape_values_cannot_become_provider_proof
     ));
     mock.finish();
 }
+
+#[test]
+fn terms_for_dynamic_price_creates_idempotent_usd_price_without_static_map() {
+    let cosmetic = Uuid::from_u128(0xE000_0005_0001_4000_8000_0000_0000_0002);
+    let create_price = post(
+        "/v1/prices",
+        json!({
+            "id": "price_dynamic_blood_red",
+            "object": "price",
+            "active": true,
+            "livemode": false,
+            "currency": "usd",
+            "unit_amount": 49,
+            "billing_scheme": "per_unit",
+            "type": "one_time",
+            "recurring": null,
+            "custom_unit_amount": null,
+            "transform_quantity": null,
+        }),
+    );
+    let mock = Mock::new(vec![merchant(), create_price]);
+    let cfg = StripeConfig::new(
+        SECRET.into(),
+        "whsec_spellwake_synthetic_only".into(),
+        "acct_synthetic".into(),
+        BTreeMap::new(),
+        "https://app.example/return".into(),
+        "https://app.example/cancel".into(),
+        &mock.base,
+    )
+    .unwrap();
+    let client = StripeClient::new(cfg).unwrap();
+    let terms = client
+        .terms_for_dynamic_price(cosmetic, "Blood Red Matte", 49)
+        .unwrap();
+    assert_eq!(terms.price_id, "price_dynamic_blood_red");
+    assert_eq!(terms.currency, "usd");
+    assert_eq!(terms.minor_units, "49");
+    let seen = mock.finish();
+    let (_, headers, body) = &seen[1];
+    assert_eq!(
+        headers.get("idempotency-key").map(String::as_str),
+        Some(format!("spellwake-price-{cosmetic}-usd-49").as_str())
+    );
+    let parsed = reqwest::Url::parse(&format!(
+        "https://fixture.invalid/?{}",
+        String::from_utf8(body.clone()).unwrap()
+    ))
+    .unwrap();
+    let form: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
+    assert_eq!(form.get("currency").map(String::as_str), Some("usd"));
+    assert_eq!(form.get("unit_amount").map(String::as_str), Some("49"));
+    assert_eq!(
+        form.get("product_data[name]").map(String::as_str),
+        Some("Blood Red Matte")
+    );
+}

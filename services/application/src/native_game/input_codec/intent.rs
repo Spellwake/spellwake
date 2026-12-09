@@ -47,9 +47,18 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
                 }
             }
         }
-        PlayerChoice::TargetList { targets } => {
+        PlayerChoice::TargetList {
+            targets,
+            slot_targets,
+            ..
+        } => {
             for value in targets {
                 target(value, out);
+            }
+            for slot in slot_targets {
+                for value in slot {
+                    target(value, out);
+                }
             }
         }
         PlayerChoice::Option { option } => {
@@ -67,9 +76,13 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
                     out.extend(pile);
                 }
             }
+            crate::player_wire::PlayerPromptReply::Distribution { allocations } => {
+                out.extend(allocations.iter().map(|(handle, _)| handle));
+            }
             crate::player_wire::PlayerPromptReply::Players { .. }
             | crate::player_wire::PlayerPromptReply::Number { .. }
-            | crate::player_wire::PlayerPromptReply::CardName { .. } => {}
+            | crate::player_wire::PlayerPromptReply::CardName { .. }
+            | crate::player_wire::PlayerPromptReply::Text { .. } => {}
         },
         PlayerChoice::Objects { objects } | PlayerChoice::Ordering { ordered: objects } => {
             out.extend(objects);
@@ -106,6 +119,7 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
             modes,
             permanent_targets,
             fixed_targets,
+            slot_targets,
             payment,
             ..
         } => {
@@ -126,6 +140,11 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
             }
             for value in fixed_targets {
                 target(value, out);
+            }
+            for slot in slot_targets {
+                for value in slot {
+                    target(value, out);
+                }
             }
             cast_resources(resources, out);
             for activation in mana_abilities {
@@ -227,12 +246,21 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
 pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
     let mut out = BTreeSet::new();
     match value {
-        PlayerAction::CastFaceDown { source, .. } | PlayerAction::TurnFaceUp { source, .. } => {
+        PlayerAction::CastFaceDown { source, .. } => {
             out.insert(source);
+        }
+        PlayerAction::TurnFaceUp {
+            source,
+            selected_objects,
+            ..
+        } => {
+            out.insert(source);
+            out.extend(selected_objects.iter());
         }
         PlayerAction::CastWithResources {
             fixed_targets,
             permanent_targets,
+            slot_targets,
             modes,
             source,
             target: choice,
@@ -246,6 +274,11 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
             }
             for selected in fixed_targets {
                 target(selected, &mut out);
+            }
+            for slot in slot_targets {
+                for selected in slot {
+                    target(selected, &mut out);
+                }
             }
             for mode in modes {
                 for choice in &mode.targets {
@@ -265,7 +298,8 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
         | PlayerAction::Suspend { source, .. }
         | PlayerAction::Plot { source, .. }
         | PlayerAction::PlayLandWithEntryColor { source, .. }
-        | PlayerAction::PlayLand { source } => {
+        | PlayerAction::PlayLand { source }
+        | PlayerAction::DiscardSpecialAction { source } => {
             out.insert(source);
         }
         PlayerAction::PlayLandWithEntryReveal { source, reveal } => {

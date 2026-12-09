@@ -116,6 +116,107 @@ impl EffectWindow {
             .collect())
     }
 
+    fn compute_battlefield_mana_domains(
+        &self,
+        world: &EvaluatedCharacteristics,
+    ) -> Result<BTreeMap<ObjectId, BTreeSet<ManaType>>, EffectError> {
+        let permanents = world
+            .objects
+            .values()
+            .filter(|object| object.zone == ObjectZone::Battlefield)
+            .collect::<Vec<_>>();
+        let mut domains: BTreeMap<ObjectId, BTreeSet<ManaType>> = permanents
+            .iter()
+            .map(|perm| (perm.object, BTreeSet::new()))
+            .collect();
+        loop {
+            let previous = domains.clone();
+            for perm in &permanents {
+                let Some(perm_ctrl) = perm.controller else {
+                    continue;
+                };
+                let mut colors: BTreeSet<_> = perm
+                    .intrinsic_mana
+                    .iter()
+                    .map(|kind| kind.mana_type())
+                    .collect();
+                if !perm.granted_any_color_mana.is_empty() {
+                    colors.extend(colored_mana());
+                }
+                colors.extend(perm.granted_fixed_mana.values().copied());
+                for ability in &perm.printed_text.mana {
+                    if perm.abilities.mana.contains(&ability.id) {
+                        colors.extend(self.possible_output(
+                            &ability.output,
+                            perm.object,
+                            perm_ctrl,
+                            world,
+                            &previous,
+                        )?);
+                    }
+                }
+                for output in perm.inherited_mana.values() {
+                    colors.extend(self.possible_output(
+                        output,
+                        perm.object,
+                        perm_ctrl,
+                        world,
+                        &previous,
+                    )?);
+                }
+                domains.entry(perm.object).or_default().extend(colors);
+            }
+            if domains == previous {
+                break;
+            }
+        }
+        Ok(domains)
+    }
+
+    pub(super) fn producible_mana_for_object(
+        &self,
+        object: ObjectId,
+        include_colorless: bool,
+    ) -> Result<BTreeSet<ManaType>, EffectError> {
+        let world = self.evaluated_characteristics()?;
+        let domains = self.compute_battlefield_mana_domains(&world)?;
+        Ok(domains
+            .get(&object)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|color| include_colorless || *color != ManaType::Colourless)
+            .collect())
+    }
+
+    pub(super) fn producible_mana_for_filter(
+        &self,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        filter: &crate::program::ObjectFilter,
+        include_colorless: bool,
+    ) -> Result<BTreeSet<ManaType>, EffectError> {
+        let world = self.evaluated_characteristics()?;
+        let domains = self.compute_battlefield_mana_domains(&world)?;
+        Ok(world
+            .objects
+            .values()
+            .filter(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && self.matches_object_filter(
+                        *filter,
+                        perm,
+                        controller,
+                        source_id,
+                        &BTreeSet::new(),
+                        &world,
+                    )
+            })
+            .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+            .filter(|color| include_colorless || *color != ManaType::Colourless)
+            .collect())
+    }
+
     fn possible_output(
         &self,
         output: &ManaOutput,
@@ -129,7 +230,9 @@ impl EffectWindow {
         };
         let colors = match output {
             ManaOutput::Fixed(produced) => produced.keys().copied().collect(),
-            ManaOutput::ChooseColor { colors, .. } => colors.clone(),
+            ManaOutput::ChooseColor { colors, .. } | ManaOutput::ChooseColorHalf { colors, .. } => {
+                colors.clone()
+            }
             // Activation restrictions, costs, restrictions, and side effects do not limit what an ability could produce.
             ManaOutput::Modified { output, .. } => {
                 self.possible_output(output, source, controller, world, domains)?
@@ -139,8 +242,11 @@ impl EffectWindow {
                     BTreeSet::from([ManaType::Colourless])
                 }
                 TriggeredManaRule::ImprintedLandTappedSameType
-                | TriggeredManaRule::LandTappedSameType
+                | TriggeredManaRule::LandTappedBonus { bonus: None, .. }
                 | TriggeredManaRule::LandTappedWhileMonarch => colored_mana(),
+                TriggeredManaRule::LandTappedBonus {
+                    bonus: Some(mt), ..
+                } => BTreeSet::from([*mt]),
                 TriggeredManaRule::LandTappedChosenColor { .. } => self
                     .entry_color_choices
                     .get(&source)
@@ -166,6 +272,18 @@ impl EffectWindow {
             ManaOutput::TwoColors { .. } => colored_mana(),
             ManaOutput::CounterBased(kind) => match kind {
                 CounterManaYield::RemoveChargeForColor => colored_mana(),
+                CounterManaYield::SourceCountersChosenColor(ck) => {
+                    if self
+                        .characteristics
+                        .permanent_counter_count(source, *ck)
+                        .is_positive()
+                    {
+                        colored_mana()
+                    } else {
+                        BTreeSet::new()
+                    }
+                }
+                CounterManaYield::RemoveCounter { mana_type, .. } => BTreeSet::from([*mana_type]),
                 CounterManaYield::RemoveStorageCounters => BTreeSet::from([ManaType::Colourless]),
                 CounterManaYield::SourceChargeCounters => self
                     .characteristics
@@ -215,11 +333,60 @@ impl EffectWindow {
                 SpecialColorYield::ExiledWithSource => {
                     self.exiled_with_source_colors(source, world)
                 }
+                SpecialColorYield::DraftColorsForCardsNamed(card_name) => {
+                    let mask = self
+                        .characteristics
+                        .draft_notes
+                        .noted_colors(controller, card_name);
+                    let mut colors = BTreeSet::new();
+                    for (c, mt) in [
+                        (crate::characteristics::Color::White, ManaType::White),
+                        (crate::characteristics::Color::Blue, ManaType::Blue),
+                        (crate::characteristics::Color::Black, ManaType::Black),
+                        (crate::characteristics::Color::Red, ManaType::Red),
+                        (crate::characteristics::Color::Green, ManaType::Green),
+                    ] {
+                        if mask.contains(c) {
+                            colors.insert(mt);
+                        }
+                    }
+                    colors
+                }
+                SpecialColorYield::SourceCircledColors => {
+                    let mask = self
+                        .window
+                        .cards()
+                        .get(source)
+                        .and_then(|card| card.card_id())
+                        .map(|cid| self.characteristics.draft_notes.circled_colors(cid))
+                        .unwrap_or(crate::program::ColorMask::EMPTY);
+                    let mut colors = BTreeSet::new();
+                    for (c, mt) in [
+                        (crate::characteristics::Color::White, ManaType::White),
+                        (crate::characteristics::Color::Blue, ManaType::Blue),
+                        (crate::characteristics::Color::Black, ManaType::Black),
+                        (crate::characteristics::Color::Red, ManaType::Red),
+                        (crate::characteristics::Color::Green, ManaType::Green),
+                    ] {
+                        if mask.contains(c) {
+                            colors.insert(mt);
+                        }
+                    }
+                    colors
+                }
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }
-                SpecialColorYield::EntryChosenColor { fixed } => std::iter::once(*fixed)
+                SpecialColorYield::EntryChosenColor { fixed } => fixed
+                    .iter()
+                    .copied()
                     .chain(self.entry_color_choices.get(&source).copied())
+                    .collect(),
+                SpecialColorYield::EntryChosenColorOnly { .. } => self
+                    .entry_color_choices
+                    .get(&source)
+                    .copied()
+                    .into_iter()
                     .collect(),
                 SpecialColorYield::OpponentsLandColors => {
                     let opponents = self
@@ -239,6 +406,85 @@ impl EffectWindow {
                         .filter(|color| *color != ManaType::Colourless)
                         .collect()
                 }
+                SpecialColorYield::SacrificedPermanentProducible => world
+                    .objects
+                    .values()
+                    .filter(|perm| {
+                        perm.zone == ObjectZone::Battlefield
+                            && perm.controller == Some(controller)
+                            && perm.object != source
+                    })
+                    .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+                    .collect(),
+                SpecialColorYield::ProducibleByFilter {
+                    filter,
+                    include_colorless,
+                } => {
+                    let excluded = BTreeSet::new();
+                    world
+                        .objects
+                        .values()
+                        .filter(|perm| {
+                            perm.zone == ObjectZone::Battlefield
+                                && perm.object != source
+                                && self.matches_object_filter(
+                                    **filter,
+                                    perm,
+                                    controller,
+                                    Some(source),
+                                    &excluded,
+                                    world,
+                                )
+                        })
+                        .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+                        .filter(|color| *include_colorless || *color != ManaType::Colourless)
+                        .collect()
+                }
+                SpecialColorYield::ColorsAmongZone { zone, filter } => {
+                    let excluded = BTreeSet::new();
+                    world
+                        .objects
+                        .values()
+                        .filter(|obj| {
+                            let zone_ok = match zone {
+                                crate::program::SourceZoneFilter::Graveyard => {
+                                    obj.zone == ObjectZone::Graveyard(controller)
+                                }
+                                crate::program::SourceZoneFilter::OpponentGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(s) if s != controller)
+                                }
+                                crate::program::SourceZoneFilter::AnyGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(_))
+                                }
+                                crate::program::SourceZoneFilter::Exile => {
+                                    obj.zone == ObjectZone::Exile
+                                }
+                                crate::program::SourceZoneFilter::Hand => {
+                                    obj.zone == ObjectZone::Hand(controller)
+                                }
+                                _ => false,
+                            };
+                            zone_ok
+                                && self.matches_object_filter(
+                                    **filter,
+                                    obj,
+                                    controller,
+                                    Some(source),
+                                    &excluded,
+                                    world,
+                                )
+                        })
+                        .flat_map(|obj| {
+                            obj.defined.colors.iter().map(|c| match c {
+                                crate::characteristics::Color::White => ManaType::White,
+                                crate::characteristics::Color::Blue => ManaType::Blue,
+                                crate::characteristics::Color::Black => ManaType::Black,
+                                crate::characteristics::Color::Red => ManaType::Red,
+                                crate::characteristics::Color::Green => ManaType::Green,
+                            })
+                        })
+                        .collect()
+                }
             },
             ManaOutput::Dynamic(kind) => match kind {
                 DynamicManaYield::GreatestCreaturePower => {
@@ -256,6 +502,22 @@ impl EffectWindow {
                     }
                 }
                 DynamicManaYield::ControlledCreaturePowerColor { .. } => colored_mana(),
+                DynamicManaYield::ScaledExpr { mana_type, .. } => BTreeSet::from([*mana_type]),
+                DynamicManaYield::ChosenColorScaledExpr(_) => colored_mana(),
+                DynamicManaYield::ConditionalBundle {
+                    normal, fulfilled, ..
+                } => normal.keys().chain(fulfilled.keys()).copied().collect(),
+                DynamicManaYield::ConditionalAnyColor { normal, .. } => {
+                    let mut types: BTreeSet<ManaType> = normal.keys().copied().collect();
+                    types.extend(colored_mana());
+                    types
+                }
+                DynamicManaYield::DoubleUnspentMana => self
+                    .mana
+                    .iter()
+                    .filter(|&(&(player, _), amount)| player == controller && amount.is_positive())
+                    .map(|(&(_, kind), _)| kind)
+                    .collect(),
                 DynamicManaYield::ConditionalControlledLandTypes {
                     requirements,
                     normal,

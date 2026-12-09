@@ -1,23 +1,57 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
-  PackSheet,
-  foilMaterial,
-  printPack,
+  PACK,
+  PACK_PUFF_SCALE,
+  createBakedPackInstance,
+  type BakedPackInstance,
   type PackThickness,
   type PackTier,
-  type SidePrint,
 } from "@spellwake/booster-pack/three";
+import {
+  createBakedBoxInstance,
+  type BakedBoxInstance,
+} from "./baked-box";
+import {
+  createBakedBundleInstance,
+  type BakedBundleInstance,
+} from "./baked-bundle";
+import {
+  createBakedPreconInstance,
+  type BakedPreconInstance,
+} from "./baked-precon";
+import {
+  createBakedPrereleaseInstance,
+  type BakedPrereleaseInstance,
+} from "./baked-prerelease";
+import {
+  createBakedVaultInstance,
+  type BakedVaultInstance,
+} from "./baked-vault";
+import {
+  createBakedStarterKitInstance,
+  type BakedStarterKitInstance,
+} from "./baked-starter-kit";
+import {
+  createBakedSecretLairInstance,
+  type BakedSecretLairInstance,
+} from "./baked-secret-lair";
+import {
+  createBakedVintageDeckInstance,
+  type BakedVintageDeckInstance,
+} from "./baked-vintage-deck";
+import {
+  createBakedMultiplayerBoxInstance,
+  type BakedMultiplayerBoxInstance,
+} from "./baked-multiplayer-box";
+import {
+  createBakedMasterCartonInstance,
+  type BakedMasterCartonInstance,
+} from "./baked-master-carton";
 import {
   DEFAULT_PRODUCT_SKIN,
   type SealedProductModelKind,
   type SealedProductSkin,
 } from "./product-spec";
-import {
-  createPackagingMaps,
-  createPrintedCardTexture,
-  type PackagingPbrMaps,
-} from "./product-textures";
 
 export interface DisposableSealedProductModel {
   readonly group: THREE.Group;
@@ -33,201 +67,64 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function createBaseMaterials(skin: SealedProductSkin) {
-  const isFoil = skin.finish === "collector_foil";
-  const isSatin = skin.finish === "satin";
-
+function createHeadlessPlaceholderMaterials(skin: SealedProductSkin) {
   const heroPrintMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    metalness: isFoil ? 0.78 : isSatin ? 0.26 : 0.1,
-    roughness: isFoil ? 0.22 : isSatin ? 0.42 : 0.62,
-    clearcoat: isFoil ? 0.85 : isSatin ? 0.35 : 0.12,
-    clearcoatRoughness: isFoil ? 0.14 : 0.3,
-    iridescence: isFoil ? 0.85 : 0.18,
-    iridescenceIOR: 1.4,
-    envMapIntensity: 1.25,
+    metalness: 0.2,
+    roughness: 0.45,
   });
 
   const sideWrapMat = new THREE.MeshPhysicalMaterial({
     color: skin.primaryColor,
-    metalness: isFoil ? 0.65 : 0.18,
-    roughness: isFoil ? 0.28 : 0.52,
-    clearcoat: isFoil ? 0.65 : 0.2,
-    clearcoatRoughness: 0.32,
-    envMapIntensity: 1.15,
+    metalness: 0.18,
+    roughness: 0.52,
   });
 
   const accentMetal = new THREE.MeshPhysicalMaterial({
     color: skin.accentColor,
     metalness: 0.9,
     roughness: 0.2,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.5,
   });
 
   const darkTrim = new THREE.MeshPhysicalMaterial({
     color: skin.trimColor,
     metalness: 0.22,
     roughness: 0.58,
-    envMapIntensity: 1.0,
   });
-
-  const velvetLiner = new THREE.MeshPhysicalMaterial({
-    color: 0x16121b,
-    metalness: 0.04,
-    roughness: 0.92,
-    sheen: 0.75,
-    sheenColor: new THREE.Color(skin.accentColor),
-    sheenRoughness: 0.55,
-  });
-
-  // Real glossy retail clear-acetate display window material
-  const acetateWindow = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.24,
-    metalness: 0.05,
-    roughness: 0.04,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
-    reflectivity: 1.0,
-    envMapIntensity: 1.9,
-    depthWrite: false,
-  });
-
-  const cardFaceMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 0.14,
-    roughness: 0.24,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 1.2,
-  });
-
-  const cardFaceMat2 = cardFaceMat.clone();
-
-  const foilPromoMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 0.52,
-    roughness: 0.18,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.08,
-    iridescence: 0.92,
-    iridescenceIOR: 1.42,
-    iridescenceThicknessRange: [180, 640],
-    envMapIntensity: 1.6,
-  });
-
-  const spindownMat = new THREE.MeshPhysicalMaterial({
-    color: skin.accentColor,
-    metalness: 0.35,
-    roughness: 0.16,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    iridescence: 0.45,
-    envMapIntensity: 1.65,
-  });
-
-  const innerMarqueeMat = heroPrintMat.clone();
-  const secretFolioMat = foilPromoMat.clone();
 
   return {
     heroPrintMat,
     sideWrapMat,
-    innerMarqueeMat,
-    secretFolioMat,
     accentMetal,
     darkTrim,
-    velvetLiner,
-    acetateWindow,
-    cardFaceMat,
-    cardFaceMat2,
-    foilPromoMat,
-    spindownMat,
     dispose() {
       heroPrintMat.dispose();
       sideWrapMat.dispose();
-      innerMarqueeMat.dispose();
-      secretFolioMat.dispose();
       accentMetal.dispose();
       darkTrim.dispose();
-      velvetLiner.dispose();
-      acetateWindow.dispose();
-      cardFaceMat.dispose();
-      cardFaceMat2.dispose();
-      foilPromoMat.dispose();
-      spindownMat.dispose();
     },
   };
-}
-
-function applyPbrMapsToMaterial(
-  mat: THREE.MeshPhysicalMaterial,
-  maps: PackagingPbrMaps,
-): void {
-  mat.color.setHex(0xffffff);
-  mat.map = maps.color;
-  mat.normalMap = maps.normal;
-  mat.normalScale.set(0.65, 0.65);
-  mat.roughnessMap = maps.finish;
-  mat.metalnessMap = maps.finish;
-  mat.iridescenceMap = maps.finish;
-  mat.roughness = 1;
-  mat.metalness = 1;
-  mat.needsUpdate = true;
 }
 
 function hexCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, "0")}`;
 }
 
-/** Build a real Pack Architecture v3 curved foil booster pouch using `@spellwake/booster-pack`. */
+/** Build a baked 3D foil booster pouch (`booster_openable.glb`) using `@spellwake/booster-pack`. */
 function createPackV3MeshGroup(
   skin: SealedProductSkin,
   scale = 1.0,
 ): {
   group: THREE.Group;
-  stripGroup: THREE.Group;
+  setOpenProgress: (progress: number) => void;
   ready: Promise<void>;
   clonePack: () => THREE.Group;
   dispose: () => void;
 } {
   const group = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  const stripGroup = new THREE.Group();
-  group.add(bodyGroup, stripGroup);
   group.scale.setScalar(scale);
 
   const thicknessProfile: PackThickness = skin.packThickness ?? "standard";
-  const sheets = (["body", "strip"] as const).flatMap((region) =>
-    ([1, -1] as const).map((side) => new PackSheet(side, region, thicknessProfile)),
-  );
-  const fallbackMat = new THREE.MeshPhysicalMaterial({
-    color: skin.primaryColor,
-    metalness: 0.72,
-    roughness: 0.26,
-    clearcoat: 0.5,
-    side: THREE.DoubleSide,
-  });
-
-  const frontMeshes: THREE.Mesh[] = [];
-  const backMeshes: THREE.Mesh[] = [];
-  for (const sheet of sheets) {
-    const mesh = new THREE.Mesh(sheet.geometry, fallbackMat);
-    mesh.userData["packSide"] = sheet.side;
-    if (sheet.region === "body") bodyGroup.add(mesh);
-    else stripGroup.add(mesh);
-    if (sheet.side === 1) frontMeshes.push(mesh);
-    else backMeshes.push(mesh);
-  }
-
-  let disposed = false;
-  let printedRef: { front: SidePrint; back: SidePrint; dispose: () => void } | null = null;
-  let resolvedFrontMat: THREE.Material | null = null;
-  let resolvedBackMat: THREE.Material | null = null;
-  const extraMats: THREE.Material[] = [];
-
   const tier: PackTier =
     skin.packTier ?? (skin.finish === "collector_foil" ? "collector" : "play");
   const kindLabel =
@@ -244,13 +141,52 @@ function createPackV3MeshGroup(
               ? "Vintage Booster"
               : "Play Booster");
 
+  const cardCountText =
+    tier === "play"
+      ? "14 CARDS"
+      : tier === "set"
+        ? "12 CARDS"
+        : tier === "jumpstart"
+          ? "20 CARDS"
+          : "15 CARDS";
+
+  let disposed = false;
+  let bakedRef: BakedPackInstance | null = null;
+  let pendingProgress = 0;
+  const cloneHosts: THREE.Group[] = [];
+  const headlessGeos: THREE.BufferGeometry[] = [];
+  const headlessMats: THREE.Material[] = [];
+
+  // Headless non-DOM test environment placeholder matching exact PACK bounds.
+  if (typeof document === "undefined") {
+    const zDepth = (PACK.seal + PACK.puff * PACK_PUFF_SCALE[thicknessProfile]) * 2;
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: skin.primaryColor,
+      metalness: 0.72,
+      roughness: 0.26,
+    });
+    headlessMats.push(mat);
+    const bodyGeo = new THREE.BoxGeometry(PACK.width, PACK.height * 0.88, zDepth);
+    const capGeo = new THREE.BoxGeometry(PACK.width, PACK.height * 0.12, zDepth * 0.5);
+    const crimpGeo = new THREE.BoxGeometry(PACK.width, PACK.crimp, zDepth * 0.35);
+    headlessGeos.push(bodyGeo, capGeo, crimpGeo);
+    const bodyMesh = new THREE.Mesh(bodyGeo, mat);
+    bodyMesh.position.y = -PACK.height * 0.06;
+    const capMesh = new THREE.Mesh(capGeo, mat);
+    capMesh.position.y = PACK.height * 0.44;
+    const crimpMesh = new THREE.Mesh(crimpGeo, mat);
+    crimpMesh.position.y = -PACK.height * 0.48;
+    group.add(bodyMesh, capMesh, crimpMesh);
+  }
+
   const ready = (async () => {
     if (typeof document === "undefined") return;
     try {
-      const printed = await printPack(
+      const baked = await createBakedPackInstance(
         {
           setName: skin.title,
           kind: kindLabel,
+          cardCountText,
           tier,
           palette: {
             hue: hexCss(skin.primaryColor),
@@ -261,67 +197,63 @@ function createPackV3MeshGroup(
           artUrl: skin.artUrl ?? null,
           serif: 'Georgia, "Times New Roman", serif',
         },
-        { anisotropy: 4, detail: "full", back: true },
+        { thickness: thicknessProfile, anisotropy: 4, resolution: 1024 },
       );
       if (disposed) {
-        printed.dispose();
+        baked.dispose();
         return;
       }
-      printedRef = printed;
-      const frontMat = foilMaterial(printed.front, tier, true);
-      const backMat = foilMaterial(printed.back, tier, false);
-      resolvedFrontMat = frontMat;
-      resolvedBackMat = backMat;
-      extraMats.push(frontMat, backMat);
-      for (const mesh of frontMeshes) mesh.material = frontMat;
-      for (const mesh of backMeshes) mesh.material = backMat;
+      bakedRef = baked;
+      baked.setOpenProgress(pendingProgress);
+      group.add(baked.group);
+      for (const host of cloneHosts) {
+        host.add(baked.group.clone(true));
+      }
     } catch {
-      // Keep graceful metallic fallback in headless test environments.
+      // Graceful no-op when GLB fetch is unavailable in offline/headless probes.
     }
   })();
 
   const clonePack = (): THREE.Group => {
-    const cloned = group.clone(true);
-    cloned.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        const side = node.userData["packSide"];
-        if (side === 1) {
-          if (resolvedFrontMat) node.material = resolvedFrontMat;
-          frontMeshes.push(node);
-        } else if (side === -1) {
-          if (resolvedBackMat) node.material = resolvedBackMat;
-          backMeshes.push(node);
-        }
-      }
-    });
-    return cloned;
+    const host = new THREE.Group();
+    host.scale.setScalar(scale);
+    if (bakedRef) {
+      host.add(bakedRef.group.clone(true));
+    } else if (typeof document === "undefined") {
+      host.add(group.clone(true));
+    } else {
+      cloneHosts.push(host);
+    }
+    return host;
   };
 
   return {
     group,
-    stripGroup,
+    setOpenProgress(progress: number) {
+      pendingProgress = clamp01(progress);
+      bakedRef?.setOpenProgress(pendingProgress);
+    },
     ready,
     clonePack,
     dispose() {
       disposed = true;
-      for (const s of sheets) s.dispose();
-      fallbackMat.dispose();
-      for (const m of extraMats) m.dispose();
-      printedRef?.dispose();
+      bakedRef?.dispose();
+      for (const g of headlessGeos) g.dispose();
+      for (const m of headlessMats) m.dispose();
     },
   };
 }
 
 /**
- * Build one of the 8 canonical sculpted, Scryfall-printed 3D sealed Magic product-line models.
- * Every box uses beveled `RoundedBoxGeometry` (zero sharp programmer boxes), full-bleed
- * Scryfall PBR packaging prints, and real Pack Architecture v3 boosters inside!
+ * Build one of the 11 canonical baked 3D sealed Magic product-line models.
+ * Every model loads its dedicated articulated `.glb` with live Scryfall PBR skinning
+ * and calm, zero-clip opening choreography.
  */
 export function buildSealedProductModel(
   kind: SealedProductModelKind,
   skin: SealedProductSkin = DEFAULT_PRODUCT_SKIN,
 ): DisposableSealedProductModel {
-  const mats = createBaseMaterials(skin);
+  const mats = createHeadlessPlaceholderMaterials(skin);
   const geometries: THREE.BufferGeometry[] = [];
   const subDisposables: Array<() => void> = [];
   const readyPromises: Promise<void>[] = [];
@@ -343,639 +275,412 @@ export function buildSealedProductModel(
     return mesh;
   };
 
-  // Multi-face material array: [+X, -X, +Y, -Y, +Z (hero front), -Z (back)]
-  const printedBoxMats = [
-    mats.sideWrapMat,
-    mats.sideWrapMat,
-    mats.sideWrapMat,
-    mats.darkTrim,
-    mats.heroPrintMat,
-    mats.sideWrapMat,
-  ];
-
-  // Top-printed lid mats: printed top (+Y), printed retail marquee underside (-Y), printed front (+Z)
-  const hingedLidMats = [
-    mats.sideWrapMat,
-    mats.sideWrapMat,
-    mats.heroPrintMat,
-    mats.innerMarqueeMat,
-    mats.accentMetal,
-    mats.sideWrapMat,
-  ];
-
-  const topPrintedBoxMats = [
-    mats.sideWrapMat,
-    mats.sideWrapMat,
-    mats.heroPrintMat,
-    mats.darkTrim,
-    mats.heroPrintMat,
-    mats.sideWrapMat,
-  ];
-
   let setOpenProgress = (_p: number) => {};
   let disposed = false;
 
-  // Hydrate aspect-ratio-accurate Scryfall packaging PBR maps asynchronously
-  if (kind !== "booster_pack" && typeof document !== "undefined") {
-    const faceSpec: {
-      mode:
-        | "hero_face"
-        | "window_footer"
-        | "secret_lair_outer"
-        | "master_carton_face";
-      width: number;
-      height: number;
-      needsMarquee?: boolean;
-    } =
-      kind === "booster_box"
-        ? { mode: "hero_face", width: 1024, height: 384, needsMarquee: true }
-        : kind === "prerelease_pack"
-          ? { mode: "hero_face", width: 1024, height: 544, needsMarquee: true }
-          : kind === "collector_vault_box"
-            ? { mode: "hero_face", width: 1024, height: 512, needsMarquee: true }
-            : kind === "bundle_box"
-              ? { mode: "hero_face", width: 960, height: 576 }
-              : kind === "commander_precon_box"
-                ? { mode: "window_footer", width: 768, height: 1024 }
-                : kind === "starter_kit_box"
-                  ? { mode: "window_footer", width: 1024, height: 684 }
-                  : kind === "vintage_deck_box"
-                    ? { mode: "hero_face", width: 640, height: 960 }
-                    : kind === "multiplayer_board_box"
-                      ? {
-                          mode: "hero_face",
-                          width: 1080,
-                          height: 680,
-                          needsMarquee: true,
-                        }
-                      : kind === "master_carton"
-                        ? {
-                            mode: "master_carton_face",
-                            width: 1024,
-                            height: 640,
-                          }
-                        : { mode: "secret_lair_outer", width: 1024, height: 676 };
-
-    readyPromises.push(
-      (async () => {
-        const [heroMaps, sideMaps, marqueeMaps, folioMaps] = await Promise.all([
-          createPackagingMaps(kind, skin, faceSpec.mode, {
-            width: faceSpec.width,
-            height: faceSpec.height,
-          }),
-          createPackagingMaps(kind, skin, "wrap_side", { width: 448, height: 448 }),
-          faceSpec.needsMarquee
-            ? createPackagingMaps(kind, skin, "inner_marquee", { width: 1024, height: 680 })
-            : Promise.resolve(null),
-          kind === "secret_lair_sleeve"
-            ? createPackagingMaps(kind, skin, "secret_lair_folio", { width: 1024, height: 640 })
-            : Promise.resolve(null),
-        ]);
-        if (disposed) {
-          heroMaps?.dispose();
-          sideMaps?.dispose();
-          marqueeMaps?.dispose();
-          folioMaps?.dispose();
-          return;
-        }
-        if (heroMaps) {
-          applyPbrMapsToMaterial(mats.heroPrintMat, heroMaps);
-          subDisposables.push(() => heroMaps.dispose());
-        }
-        if (sideMaps) {
-          applyPbrMapsToMaterial(mats.sideWrapMat, sideMaps);
-          subDisposables.push(() => sideMaps.dispose());
-        }
-        if (marqueeMaps) {
-          applyPbrMapsToMaterial(mats.innerMarqueeMat, marqueeMaps);
-          subDisposables.push(() => marqueeMaps.dispose());
-        }
-        if (folioMaps) {
-          applyPbrMapsToMaterial(mats.secretFolioMat, folioMaps);
-          subDisposables.push(() => folioMaps.dispose());
-        }
-
-        if (kind === "prerelease_pack" || kind === "collector_vault_box") {
-          const promoTex = await createPrintedCardTexture(skin, {
-            dateStamped: kind === "prerelease_pack",
-            label:
-              kind === "prerelease_pack"
-                ? `${skin.title} Foil Promo`
-                : `${skin.title} Collector Foil`,
-          });
-          if (disposed) {
-            promoTex?.dispose();
-            return;
-          }
-          if (promoTex) {
-            mats.foilPromoMat.map = promoTex;
-            mats.foilPromoMat.needsUpdate = true;
-            subDisposables.push(() => promoTex.dispose());
-          }
-        } else if (
-          kind === "commander_precon_box" ||
-          kind === "starter_kit_box" ||
-          kind === "vintage_deck_box" ||
-          kind === "multiplayer_board_box"
-        ) {
-          const [card1, card2] = await Promise.all([
-            createPrintedCardTexture(skin, {
-              label:
-                kind === "commander_precon_box"
-                  ? `${skin.title} Commander`
-                  : kind === "vintage_deck_box"
-                    ? `${skin.title} Deck`
-                    : kind === "multiplayer_board_box"
-                      ? `${skin.title} Oversized`
-                      : `${skin.title} Deck I`,
-            }),
-            kind === "starter_kit_box"
-              ? createPrintedCardTexture(skin, {
-                  useSecondaryArt: true,
-                  label: `${skin.title} Deck II`,
-                })
-              : Promise.resolve(null),
-          ]);
-          if (disposed) {
-            card1?.dispose();
-            card2?.dispose();
-            return;
-          }
-          if (card1) {
-            mats.cardFaceMat.map = card1;
-            mats.cardFaceMat.needsUpdate = true;
-            subDisposables.push(() => card1.dispose());
-          }
-          if (card2) {
-            mats.cardFaceMat2.map = card2;
-            mats.cardFaceMat2.needsUpdate = true;
-            subDisposables.push(() => card2.dispose());
-          }
-        }
-      })(),
-    );
-  }
-
   switch (kind) {
     case "booster_pack": {
-      // 1. REAL Pack Architecture v3 curved 84x104 foil pouch (identical to approved Packs page!)
+      // 1. Baked openable 3D foil booster pouch (`booster_openable.glb` + 2K Scryfall atlas)
       const pack = createPackV3MeshGroup(skin, 0.96);
       group.add(pack.group);
       readyPromises.push(pack.ready);
       subDisposables.push(() => pack.dispose());
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        pack.stripGroup.position.set(t * 0.48, t * 0.24, t * 0.14);
-        pack.stripGroup.rotation.z = -t * 0.38;
+        pack.setOpenProgress(p);
       };
       break;
     }
 
     case "prerelease_pack": {
-      // 2. Authentic beveled Prerelease tuck-box with 6 real Pack v3 boosters,
-      //    foil date-stamped promo card & sculpted icosahedron Spindown d20!
-      const base = new THREE.Group();
-      add(base, new RoundedBoxGeometry(1.62, 0.08, 1.08, 4, 0.025), mats.sideWrapMat, [0, -0.45, 0]);
-      add(base, new RoundedBoxGeometry(1.62, 0.84, 0.06, 4, 0.02), printedBoxMats, [0, -0.04, 0.51]);
-      add(base, new RoundedBoxGeometry(1.62, 0.84, 0.06, 4, 0.02), mats.sideWrapMat, [0, -0.04, -0.51]);
-      add(base, new RoundedBoxGeometry(0.06, 0.84, 1.0, 4, 0.02), mats.sideWrapMat, [-0.78, -0.04, 0]);
-      add(base, new RoundedBoxGeometry(0.06, 0.84, 1.0, 4, 0.02), mats.sideWrapMat, [0.78, -0.04, 0]);
-      // Inner matte cardboard divider
-      add(base, new RoundedBoxGeometry(0.025, 0.72, 0.88, 2, 0.008), mats.darkTrim, [0.43, -0.05, 0]);
+      // 2. Baked articulated Prerelease Pack (`prerelease_pack.glb`) with flush
+      //    hinged lid + upper marquee, 6 sculpted foil packs, Foil Promo card,
+      //    and shared standard glossy black Spindown D20.
+      let bakedPrerelease: BakedPrereleaseInstance | null = null;
+      let pendingOpen = 0;
 
-      // Showcase tray rises gently into studio light as the lid swings open
-      const interiorTray = new THREE.Group();
-      const innerPack = createPackV3MeshGroup(skin, 0.38);
-      readyPromises.push(innerPack.ready);
-      subDisposables.push(() => innerPack.dispose());
-      innerPack.group.position.set(-0.54, -0.06, 0);
-      innerPack.group.rotation.y = Math.PI / 2;
-      interiorTray.add(innerPack.group);
-
-      for (let i = 1; i < 6; i++) {
-        const clone = innerPack.clonePack();
-        clone.position.set(-0.54 + i * 0.135, -0.06, 0);
-        interiorTray.add(clone);
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching real Prerelease Pack silhouette.
+        add(group, new THREE.BoxGeometry(1.64, 0.86, 1.04), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.64, 0.05, 1.04), mats.heroPrintMat, [0, 0.44, 0]);
+        add(group, new THREE.BoxGeometry(1.2, 0.7, 0.8), mats.darkTrim, [0, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedPrereleaseInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedPrerelease = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
       }
 
-      // Glossy date-stamped foil promo card standing upright facing camera when revealed
-      const promoCard = add(
-        interiorTray,
-        new RoundedBoxGeometry(0.46, 0.65, 0.022, 2, 0.007),
-        [
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.foilPromoMat,
-          mats.foilPromoMat,
-        ],
-        [0.24, -0.04, 0.06],
-        [0, -0.18, 0],
-      );
-
-      // Sculpted Spindown d20 life counter resting in the right compartment
-      const spindown = add(
-        interiorTray,
-        new THREE.IcosahedronGeometry(0.155, 0),
-        mats.spindownMat,
-        [0.6, -0.16, 0.08],
-      );
-      base.add(interiorTray);
-      group.add(base);
-
-      // Hinged beveled tuck-flap lid with full-bleed printed top + printed inner marquee
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.37, -0.51);
-      add(lidPivot, new RoundedBoxGeometry(1.64, 0.065, 1.08, 4, 0.022), hingedLidMats, [0, 0.02, 0.51]);
-      add(lidPivot, new RoundedBoxGeometry(1.56, 0.14, 0.045, 3, 0.015), mats.accentMetal, [0, -0.06, 1.02]);
-      group.add(lidPivot);
-
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        lidPivot.rotation.x = -t * 1.78;
-        interiorTray.position.y = t * 0.28;
-        promoCard.position.y = -0.04 + t * 0.16;
-        promoCard.rotation.x = -t * 0.12;
-        spindown.position.y = -0.16 + t * 0.22;
-        spindown.rotation.y = t * 0.8;
+        pendingOpen = clamp01(p);
+        bakedPrerelease?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "booster_box": {
-      // 3. Retail Booster Display Box parameterized by packCount (4, 12, 18, 24, 30, 36, 45, 60)
-      //    with beveled walls, recessed Pack v3 columns, and perforated fold-back marquee lid.
-      const count = skin.packCount ?? 36;
-      const layout =
-        count <= 4
-          ? { w: 1.54, h: 0.56, d: 0.86, cols: [-0.48, -0.16, 0.16, 0.48], rows: 1, packScale: 0.27 }
-          : count <= 12
-            ? { w: 1.48, h: 0.62, d: 1.0, cols: [-0.36, 0.36], rows: 4, packScale: 0.28 }
-            : count >= 45
-              ? { w: 2.08, h: 0.72, d: 1.32, cols: [-0.62, 0, 0.62], rows: 7, packScale: 0.28 }
-              : { w: 1.8, h: 0.66, d: 1.22, cols: [-0.42, 0.42], rows: count <= 24 ? 5 : 6, packScale: 0.29 };
+      // 3. Baked articulated Retail Booster Display Box (`booster_box.glb`) with
+      //    4-panel Scryfall PBR skinning, flush lid + upper marquee, and 2 columns of sculpted packs.
+      let bakedBox: BakedBoxInstance | null = null;
+      let pendingOpen = 0;
 
-      add(group, new RoundedBoxGeometry(layout.w, layout.h, layout.d, 4, 0.03), printedBoxMats, [0, -0.17, 0]);
-      // Metallic bottom plinth trim
-      add(
-        group,
-        new RoundedBoxGeometry(layout.w + 0.02, 0.04, layout.d + 0.02, 2, 0.01),
-        mats.accentMetal,
-        [0, -0.17 - layout.h / 2 + 0.02, 0],
-      );
-
-      // Pack Architecture v3 columns seated strictly below the sealed lid
-      const packsTray = new THREE.Group();
-      const samplePack = createPackV3MeshGroup(skin, layout.packScale);
-      readyPromises.push(samplePack.ready);
-      subDisposables.push(() => samplePack.dispose());
-      let firstUsed = false;
-      const zSpan = layout.d * 0.66;
-      for (const colX of layout.cols) {
-        for (let r = 0; r < layout.rows; r++) {
-          const pMesh = !firstUsed ? samplePack.group : samplePack.clonePack();
-          firstUsed = true;
-          const z =
-            layout.rows === 1
-              ? 0
-              : -zSpan / 2 + (zSpan * r) / Math.max(1, layout.rows - 1);
-          pMesh.position.set(colX, -0.16, z);
-          pMesh.rotation.set(0.06, 0, 0);
-          packsTray.add(pMesh);
-        }
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder scaled cleanly by packCount.
+        const count = skin.packCount ?? 36;
+        const w =
+          count <= 4 ? 1.54 : count <= 12 ? 1.48 : count >= 45 ? 2.08 : 1.82;
+        const h = w * (0.088 / 0.21);
+        const d = w * (0.132 / 0.21);
+        add(group, new THREE.BoxGeometry(w, h, d), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(w, 0.04, d), mats.heroPrintMat, [0, h / 2, 0]);
+        add(group, new THREE.BoxGeometry(w * 0.8, h * 0.7, d * 0.8), mats.darkTrim, [0, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedBoxInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedBox = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
       }
-      group.add(packsTray);
-
-      // Hinged display marquee lid (flips upright to show vibrant printed inner retail header!)
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, -0.17 + layout.h / 2, -layout.d / 2 + 0.02);
-      add(
-        lidPivot,
-        new RoundedBoxGeometry(layout.w, 0.055, layout.d, 4, 0.022),
-        hingedLidMats,
-        [0, 0.028, layout.d / 2 - 0.02],
-      );
-      group.add(lidPivot);
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        lidPivot.rotation.x = -t * 1.56;
-        packsTray.position.y = t * 0.24;
+        pendingOpen = clamp01(p);
+        bakedBox?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "bundle_box": {
-      // 4. Bundle / Fat Pack: rigid foil-stamped inner storage box + sliding printed outer slipcase!
-      add(group, new RoundedBoxGeometry(1.5, 0.86, 0.96, 4, 0.03), mats.sideWrapMat, [0, -0.02, 0]);
-      // Fitted beveled lift-off collector lid
-      add(group, new RoundedBoxGeometry(1.54, 0.24, 1.0, 4, 0.03), topPrintedBoxMats, [0, 0.33, 0]);
-      add(group, new RoundedBoxGeometry(1.55, 0.028, 1.01, 2, 0.008), mats.accentMetal, [0, 0.21, 0]);
+      // 4. Baked articulated Bundle / Fat Pack (`bundle_box.glb`): sliding Scryfall
+      //    slipcase, telescoping Collector Storage Box lid, 9 sculpted foil packs,
+      //    land brick, and standard glossy black Spindown D20.
+      let bakedBundle: BakedBundleInstance | null = null;
+      let pendingOpen = 0;
 
-      // Sliding outer retail slipcase sleeve with full-bleed Scryfall print
-      const slipcase = new THREE.Group();
-      add(slipcase, new RoundedBoxGeometry(1.58, 0.94, 0.04, 3, 0.015), printedBoxMats, [0, 0, 0.51]);
-      add(slipcase, new RoundedBoxGeometry(1.58, 0.94, 0.04, 3, 0.015), mats.sideWrapMat, [0, 0, -0.51]);
-      add(slipcase, new RoundedBoxGeometry(1.58, 0.04, 1.04, 3, 0.015), topPrintedBoxMats, [0, 0.47, 0]);
-      add(slipcase, new RoundedBoxGeometry(1.58, 0.04, 1.04, 3, 0.015), mats.darkTrim, [0, -0.47, 0]);
-      group.add(slipcase);
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.62, 0.9, 0.96), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.64, 0.22, 0.98), mats.heroPrintMat, [0, 0.34, 0]);
+        add(group, new THREE.BoxGeometry(1.66, 0.92, 1.0), mats.darkTrim, [0, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedBundleInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedBundle = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
 
       setOpenProgress = (p) => {
-        slipcase.position.x = clamp01(p) * 0.94;
+        pendingOpen = clamp01(p);
+        bakedBundle?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "commander_precon_box": {
-      // 5. Tall retail Commander Precon carton with recessed clear glossy acetate window
-      //    displaying a real printed Scryfall Commander card + slim retail hang-tab!
-      add(group, new RoundedBoxGeometry(1.22, 1.62, 0.54, 5, 0.035), printedBoxMats, [0, -0.04, 0]);
-      add(group, new RoundedBoxGeometry(0.84, 1.12, 0.035, 3, 0.014), mats.accentMetal, [0, 0.14, 0.268]);
-      add(group, new THREE.BoxGeometry(0.76, 1.04, 0.02), mats.darkTrim, [0, 0.14, 0.278]);
-      add(group, new THREE.PlaneGeometry(0.68, 0.95), mats.cardFaceMat, [0, 0.14, 0.292]);
-      add(group, new THREE.PlaneGeometry(0.78, 1.06), mats.acetateWindow, [0, 0.14, 0.304]);
+      // 5. Baked articulated Commander Precon Deck Box (`commander_precon_box.glb`)
+      //    with true recessed die-cut glossy acetate display window, metallic bezel,
+      //    real Foil Commander Face Card, 100-card deck brick, and 165-deg top flap.
+      let bakedPrecon: BakedPreconInstance | null = null;
+      let pendingOpen = 0;
 
-      const topFlap = new THREE.Group();
-      topFlap.position.set(0, 0.77, -0.26);
-      add(topFlap, new RoundedBoxGeometry(1.22, 0.055, 0.54, 4, 0.02), mats.sideWrapMat, [0, 0.025, 0.26]);
-      add(topFlap, new RoundedBoxGeometry(0.36, 0.14, 0.024, 3, 0.01), mats.accentMetal, [0, 0.095, 0.06]);
-      group.add(topFlap);
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching real Commander Precon silhouette.
+        add(group, new THREE.BoxGeometry(1.1, 1.62, 0.52), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(0.64, 0.86, 0.04), mats.accentMetal, [0, 0.14, 0.25]);
+        add(group, new THREE.BoxGeometry(1.1, 0.05, 0.52), mats.darkTrim, [0, 0.82, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedPreconInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedPrecon = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
 
       setOpenProgress = (p) => {
-        topFlap.rotation.x = -clamp01(p) * 1.7;
+        pendingOpen = clamp01(p);
+        bakedPrecon?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "starter_kit_box": {
-      // 6. Wide beveled dual-deck Starter Kit box with twin clear acetate windows
-      //    displaying two full Scryfall face cards above a dedicated footer title banner!
-      add(group, new RoundedBoxGeometry(1.86, 1.24, 0.4, 5, 0.035), printedBoxMats, [0, 0, 0]);
-      for (const [idx, x] of ([-0.44, 0.44] as const).entries()) {
-        add(group, new RoundedBoxGeometry(0.72, 0.92, 0.03, 3, 0.012), mats.accentMetal, [x, 0.1, 0.198]);
-        add(group, new THREE.BoxGeometry(0.64, 0.84, 0.015), mats.darkTrim, [x, 0.1, 0.208]);
-        add(
-          group,
-          new THREE.PlaneGeometry(0.58, 0.78),
-          idx === 0 ? mats.cardFaceMat : mats.cardFaceMat2,
-          [x, 0.1, 0.22],
+      // 6. Baked articulated Dual-Deck Starter Kit Box (`starter_kit_box.glb`)
+      //    with twin recessed die-cut glossy acetate windows, metallic bezels,
+      //    2x 60-card deck bricks, 2x Foil Face Cards, and 165-deg hinged top flap.
+      let bakedStarterKit: BakedStarterKitInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching real Starter Kit silhouette.
+        add(group, new THREE.BoxGeometry(1.86, 1.36, 0.42), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(0.56, 0.76, 0.04), mats.accentMetal, [-0.42, 0.14, 0.2]);
+        add(group, new THREE.BoxGeometry(0.56, 0.76, 0.04), mats.accentMetal, [0.42, 0.14, 0.2]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedStarterKitInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedStarterKit = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
         );
-        add(group, new THREE.PlaneGeometry(0.66, 0.86), mats.acetateWindow, [x, 0.1, 0.232]);
       }
 
-      // Inner pull-out dual-deck tray
-      const tray = new THREE.Group();
-      add(tray, new RoundedBoxGeometry(1.72, 0.12, 0.32, 3, 0.02), mats.darkTrim, [0, 0.56, 0]);
-      add(tray, new RoundedBoxGeometry(0.32, 0.04, 0.08, 2, 0.01), mats.accentMetal, [0, 0.63, 0]);
-      group.add(tray);
-
       setOpenProgress = (p) => {
-        tray.position.y = clamp01(p) * 0.44;
+        pendingOpen = clamp01(p);
+        bakedStarterKit?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "secret_lair_sleeve": {
-      // 7. Ultra-sleek matte-obsidian & gilded-cameo Secret Lair collector envelope
-      //    with full-bleed holographic Scryfall inner drop folio!
-      add(group, new RoundedBoxGeometry(1.64, 1.08, 0.15, 5, 0.028), printedBoxMats, [0, 0, 0]);
-      add(group, new RoundedBoxGeometry(1.66, 1.1, 0.04, 3, 0.012), mats.accentMetal, [0, 0, -0.04]);
+      // 7. Baked Secret Lair Drop Sleeve (`secret_lair_sleeve.glb`) with velvet-matte
+      //    obsidian outer envelope, sliding satin-holographic inner folio, and 5
+      //    individual beveled foil drop cards fanning into a calm collector arc.
+      let bakedSecretLair: BakedSecretLairInstance | null = null;
+      let pendingOpen = 0;
 
-      const innerFolio = new THREE.Group();
-      add(
-        innerFolio,
-        new RoundedBoxGeometry(1.52, 0.96, 0.075, 4, 0.018),
-        [
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.secretFolioMat,
-          mats.secretFolioMat,
-        ],
-        [0, 0, 0],
-      );
-      group.add(innerFolio);
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching real Secret Lair silhouette.
+        add(group, new THREE.BoxGeometry(1.64, 1.08, 0.14), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.56, 1.0, 0.08), mats.accentMetal, [0.02, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.48, 0.94, 0.04), mats.darkTrim, [0.02, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedSecretLairInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedSecretLair = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
 
       setOpenProgress = (p) => {
-        innerFolio.position.x = clamp01(p) * 0.82;
+        pendingOpen = clamp01(p);
+        bakedSecretLair?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "collector_vault_box": {
-      // 8. Luxury beveled Gift Bundle / Collector Vault clamshell case with brushed brass
-      //    corner guards, velvet interior, collector Pack v3 boosters & hinged marquee lid!
-      add(group, new RoundedBoxGeometry(1.68, 0.74, 1.16, 5, 0.04), printedBoxMats, [0, -0.14, 0]);
-      // Recessed dark velvet interior lining
-      add(group, new RoundedBoxGeometry(1.52, 0.14, 1.0, 2, 0.015), mats.velvetLiner, [0, 0.15, 0]);
-      // Brushed brass reinforced corner brackets
-      for (const sx of [-0.82, 0.82]) {
-        for (const sz of [-0.56, 0.56]) {
-          add(group, new RoundedBoxGeometry(0.11, 0.76, 0.11, 3, 0.022), mats.accentMetal, [sx, -0.14, sz]);
-        }
-      }
-      // Sculpted magnetic front latch medallion
-      add(group, new RoundedBoxGeometry(0.36, 0.18, 0.08, 4, 0.025), mats.accentMetal, [0, 0.15, 0.58]);
+      // 8. Baked luxury Collector Vault / Gift Bundle / Anthology Box (`collector_vault_box.glb`)
+      //    with brushed metallic corner guards, magnetic front clasp, velvet bed,
+      //    4 Collector Boosters, Foil Promo card, and shared glossy black D20.
+      let bakedVault: BakedVaultInstance | null = null;
+      let pendingOpen = 0;
 
-      // Collector interior showcase (Collector Pack v3 boosters + Collector Foil card + Spindown)
-      const vaultTray = new THREE.Group();
-      const collectorPack = createPackV3MeshGroup(
-        { ...skin, packTier: "collector", finish: "collector_foil" },
-        0.31,
-      );
-      readyPromises.push(collectorPack.ready);
-      subDisposables.push(() => collectorPack.dispose());
-      for (let i = 0; i < 4; i++) {
-        const pMesh = i === 0 ? collectorPack.group : collectorPack.clonePack();
-        pMesh.position.set(-0.48 + i * 0.22, -0.02, 0.04);
-        pMesh.rotation.set(-0.22, 0.15, 0);
-        vaultTray.add(pMesh);
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching Collector Vault silhouette.
+        add(group, new THREE.BoxGeometry(1.84, 0.64, 1.24), mats.sideWrapMat, [0, -0.1, 0]);
+        add(group, new THREE.BoxGeometry(1.86, 0.19, 1.26), mats.heroPrintMat, [0, 0.31, 0]);
+        add(group, new THREE.BoxGeometry(1.5, 0.5, 1.0), mats.darkTrim, [0, -0.05, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedVaultInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedVault = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
       }
-      const vaultSpindown = add(
-        vaultTray,
-        new THREE.IcosahedronGeometry(0.14, 0),
-        mats.spindownMat,
-        [0.48, 0.02, 0.08],
-      );
-      group.add(vaultTray);
-
-      const vaultLid = new THREE.Group();
-      vaultLid.position.set(0, 0.23, -0.58);
-      add(vaultLid, new RoundedBoxGeometry(1.7, 0.18, 1.18, 5, 0.04), hingedLidMats, [0, 0.09, 0.58]);
-      group.add(vaultLid);
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        vaultLid.rotation.x = -t * 1.52;
-        vaultTray.position.y = t * 0.26;
-        vaultSpindown.rotation.y = t * 1.1;
+        pendingOpen = clamp01(p);
+        bakedVault?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "vintage_deck_box": {
-      // 9. Classic vertical flip-top cardboard tuck box for 60-card Vintage Starter Decks
-      //    (Alpha-Tempest), 75-card Tournament Packs (Urza's Saga-Alara), and single 60/75-card
-      //    preconstructed decks (Theme, Intro, Planeswalker, Challenger, Event, Guild Kits).
-      add(group, new RoundedBoxGeometry(0.96, 1.38, 0.44, 5, 0.032), printedBoxMats, [0, -0.04, 0]);
-      // Subtle gold accent base collar + vintage thumb-notch bezel on top front edge
-      add(group, new RoundedBoxGeometry(0.98, 0.035, 0.46, 2, 0.01), mats.accentMetal, [0, -0.71, 0]);
-      add(group, new RoundedBoxGeometry(0.28, 0.06, 0.03, 3, 0.012), mats.darkTrim, [0, 0.62, 0.215]);
+      // 9. Baked Vintage Starter Deck / Tournament Pack Tuck Box (`vintage_deck_box.glb`)
+      //    with rear-hinged top lid (-155 deg), unfolding inner dust flaps, matte-black
+      //    deck brick, vintage rulebook, and 3 Scryfall reveal cards in a calm fan.
+      let bakedVintage: BakedVintageDeckInstance | null = null;
+      let pendingOpen = 0;
 
-      // Inner 60/75-card stacked deck brick + printed Scryfall face card + rulebook insert
-      const deckTray = new THREE.Group();
-      add(deckTray, new RoundedBoxGeometry(0.76, 1.06, 0.28, 3, 0.015), mats.darkTrim, [0, -0.04, -0.02]);
-      add(deckTray, new THREE.PlaneGeometry(0.72, 1.01), mats.cardFaceMat, [0, -0.04, 0.125]);
-      // Folded vintage rulebook slipped behind the deck stack
-      add(deckTray, new RoundedBoxGeometry(0.74, 1.02, 0.04, 2, 0.008), mats.accentMetal, [0, -0.02, -0.175]);
-      group.add(deckTray);
-
-      // Hinged top flip-open tuck lid
-      const tuckFlap = new THREE.Group();
-      tuckFlap.position.set(0, 0.65, -0.21);
-      add(tuckFlap, new RoundedBoxGeometry(0.96, 0.055, 0.44, 4, 0.02), topPrintedBoxMats, [0, 0.025, 0.21]);
-      add(tuckFlap, new RoundedBoxGeometry(0.84, 0.14, 0.025, 3, 0.01), mats.accentMetal, [0, -0.06, 0.42]);
-      group.add(tuckFlap);
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching real Vintage Deck Box silhouette.
+        add(group, new THREE.BoxGeometry(1.02, 1.38, 0.44), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.02, 0.04, 0.44), mats.heroPrintMat, [0, 0.7, 0]);
+        add(group, new THREE.BoxGeometry(0.84, 1.18, 0.3), mats.darkTrim, [0, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedVintageDeckInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedVintage = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        tuckFlap.rotation.x = -t * 1.82;
-        deckTray.position.y = t * 0.42;
-        deckTray.position.z = t * 0.06;
+        pendingOpen = clamp01(p);
+        bakedVintage?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "multiplayer_board_box": {
-      // 10. Wide flat beveled multiplayer / board-game tray box for Planechase, Archenemy,
-      //     Game Night, Explorers of Ixalan, Foundations Beginner Box / Starter Collection,
-      //     Draft Night (12 Play + 1 Collector + 90 basics), Toolkits, and Holiday Gift Boxes.
-      add(group, new RoundedBoxGeometry(1.96, 0.44, 1.32, 5, 0.036), printedBoxMats, [0, -0.18, 0]);
-      add(group, new RoundedBoxGeometry(1.82, 0.12, 1.18, 2, 0.015), mats.velvetLiner, [0, 0.02, 0]);
+      // 10. Baked Multiplayer / Board-Game Box (`multiplayer_board_box.glb`) for
+      //     Game Night, Planechase, Archenemy, Foundations Beginner Box, and Draft Night.
+      let bakedMultiplayer: BakedMultiplayerBoxInstance | null = null;
+      let pendingOpen = 0;
 
-      const multiTray = new THREE.Group();
-      // 4 upright mini deck boxes in left bay
-      for (let i = 0; i < 4; i++) {
-        add(
-          multiTray,
-          new RoundedBoxGeometry(0.22, 0.34, 0.44, 3, 0.016),
-          i % 2 === 0 ? mats.sideWrapMat : mats.darkTrim,
-          [-0.72 + i * 0.26, -0.08, -0.26],
-        );
-        add(
-          multiTray,
-          new RoundedBoxGeometry(0.23, 0.03, 0.45, 2, 0.008),
-          mats.accentMetal,
-          [-0.72 + i * 0.26, 0.09, -0.26],
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching Multiplayer Board Box silhouette.
+        add(group, new THREE.BoxGeometry(1.96, 0.4, 1.48), mats.sideWrapMat, [0, -0.08, 0]);
+        add(group, new THREE.BoxGeometry(1.98, 0.14, 1.5), mats.heroPrintMat, [0, 0.14, 0]);
+        add(group, new THREE.BoxGeometry(1.7, 0.25, 1.25), mats.darkTrim, [0, -0.04, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedMultiplayerBoxInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedMultiplayer = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
         );
       }
-
-      // 3 real Pack Architecture v3 boosters nestled in front-left bay
-      const multiPack = createPackV3MeshGroup(skin, 0.25);
-      readyPromises.push(multiPack.ready);
-      subDisposables.push(() => multiPack.dispose());
-      for (let i = 0; i < 3; i++) {
-        const pMesh = i === 0 ? multiPack.group : multiPack.clonePack();
-        pMesh.position.set(-0.62 + i * 0.28, -0.1, 0.3);
-        pMesh.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
-        multiTray.add(pMesh);
-      }
-
-      // Oversized Plane / Scheme / Display card (88 x 126mm proportions) in right bay
-      add(
-        multiTray,
-        new RoundedBoxGeometry(0.58, 0.42, 0.026, 2, 0.008),
-        [
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.accentMetal,
-          mats.cardFaceMat,
-          mats.cardFaceMat,
-        ],
-        [0.52, -0.06, -0.18],
-        [-0.35, -0.12, 0],
-      );
-
-      // Spindown D20 + 6-sided Planar Die in front-right dice well
-      const multiSpindown = add(
-        multiTray,
-        new THREE.IcosahedronGeometry(0.115, 0),
-        mats.spindownMat,
-        [0.42, -0.09, 0.32],
-      );
-      const planarDie = add(
-        multiTray,
-        new RoundedBoxGeometry(0.17, 0.17, 0.17, 3, 0.025),
-        mats.accentMetal,
-        [0.72, -0.09, 0.32],
-      );
-      group.add(multiTray);
-
-      // Lift-off beveled display lid with full-bleed Scryfall cover art + inner marquee
-      const boardLid = new THREE.Group();
-      boardLid.position.set(0, 0.04, -0.66);
-      add(boardLid, new RoundedBoxGeometry(1.98, 0.12, 1.34, 5, 0.036), hingedLidMats, [0, 0.06, 0.66]);
-      group.add(boardLid);
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        boardLid.rotation.x = -t * 1.48;
-        multiTray.position.y = t * 0.24;
-        multiSpindown.rotation.y = t * 1.0;
-        planarDie.rotation.y = -t * 1.2;
+        pendingOpen = clamp01(p);
+        bakedMultiplayer?.setOpenProgress(pendingOpen);
       };
       break;
     }
 
     case "master_carton": {
-      // 11. Factory-sealed corrugated wholesale Master Case carton (6x Booster Boxes /
-      //     6x Bundles / 18x Prerelease Packs) with twin folding cardboard flaps.
-      const cartonBodyMats = [
-        mats.heroPrintMat,
-        mats.heroPrintMat,
-        mats.darkTrim,
-        mats.darkTrim,
-        mats.heroPrintMat,
-        mats.heroPrintMat,
-      ];
-      add(group, new RoundedBoxGeometry(1.76, 1.04, 1.22, 4, 0.024), cartonBodyMats, [0, -0.08, 0]);
+      // 11. Baked Wholesale 6-Box Master Case Carton (`master_carton.glb`) with
+      //     corrugated kraft stencil, white thermal FACTORY SEALED manifest sticker,
+      //     4 articulated RSC top flaps + packing tape, and 6 flat landscape inner
+      //     Booster Display Boxes with calm hero extraction & +42 deg pitch.
+      let bakedCarton: BakedMasterCartonInstance | null = null;
+      let pendingOpen = 0;
 
-      // 6 inner display boxes stacked neatly (2x3) revealed as flaps fold open
-      const innerBoxes = new THREE.Group();
-      for (const colX of [-0.42, 0.42]) {
-        for (let row = 0; row < 3; row++) {
-          add(
-            innerBoxes,
-            new RoundedBoxGeometry(0.74, 0.28, 1.04, 3, 0.018),
-            row % 2 === 0 ? mats.sideWrapMat : mats.darkTrim,
-            [colX, -0.4 + row * 0.31, 0],
-          );
-        }
+      if (typeof document === "undefined") {
+        // Headless non-DOM test placeholder matching Master Carton silhouette.
+        add(group, new THREE.BoxGeometry(2.12, 1.07, 0.82), mats.sideWrapMat, [0, -0.04, 0]);
+        add(group, new THREE.BoxGeometry(2.12, 0.05, 0.82), mats.heroPrintMat, [0, 0.51, 0]);
+        add(group, new THREE.BoxGeometry(1.9, 0.9, 0.68), mats.darkTrim, [0, -0.04, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedMasterCartonInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedCarton = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
       }
-      group.add(innerBoxes);
-
-      // Twin hinged corrugated top flaps meeting along the center security-tape seam
-      const leftFlap = new THREE.Group();
-      leftFlap.position.set(-0.88, 0.44, 0);
-      add(leftFlap, new RoundedBoxGeometry(0.87, 0.045, 1.22, 3, 0.012), mats.heroPrintMat, [0.435, 0.022, 0]);
-      add(leftFlap, new RoundedBoxGeometry(0.08, 0.05, 1.23, 2, 0.008), mats.accentMetal, [0.83, 0.024, 0]);
-      group.add(leftFlap);
-
-      const rightFlap = new THREE.Group();
-      rightFlap.position.set(0.88, 0.44, 0);
-      add(rightFlap, new RoundedBoxGeometry(0.87, 0.045, 1.22, 3, 0.012), mats.heroPrintMat, [-0.435, 0.022, 0]);
-      add(rightFlap, new RoundedBoxGeometry(0.08, 0.05, 1.23, 2, 0.008), mats.accentMetal, [-0.83, 0.024, 0]);
-      group.add(rightFlap);
 
       setOpenProgress = (p) => {
-        const t = clamp01(p);
-        leftFlap.rotation.z = t * 2.05;
-        rightFlap.rotation.z = -t * 2.05;
-        innerBoxes.position.y = t * 0.16;
+        pendingOpen = clamp01(p);
+        bakedCarton?.setOpenProgress(pendingOpen);
       };
       break;
     }

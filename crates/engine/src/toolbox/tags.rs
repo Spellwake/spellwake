@@ -27,6 +27,27 @@ pub enum TagKey {
     Label(String),
     /// Association with another game object (e.g. linked exile, imprinted card).
     LinkedSource(ObjectId),
+    /// Program-time symbolic key resolved against the resolving ability's source object
+    /// into [`TagKey::LinkedSourceLabeled`], isolating linked-ability state per source instance
+    /// (CR 607.2 / CR 400.7).
+    ResolvingSource(String),
+    /// Runtime-resolved association with a specific source object under a relation label.
+    LinkedSourceLabeled(ObjectId, String),
+}
+
+impl TagKey {
+    /// Resolve a symbolic program-time tag key against the resolving ability's source object.
+    ///
+    /// Returns `None` when the key requires a resolving source object and none is available.
+    #[must_use]
+    pub fn resolve_for_source(&self, source_id: Option<ObjectId>) -> Option<Self> {
+        match self {
+            Self::ResolvingSource(label) => {
+                source_id.map(|src| Self::LinkedSourceLabeled(src, label.clone()))
+            }
+            other => Some(other.clone()),
+        }
+    }
 }
 
 /// Typed value attached to an object under a [`TagKey`].
@@ -65,6 +86,54 @@ impl ObjectTagStore {
     /// Clear all tags attached to `object`.
     pub fn clear_object(&mut self, object: ObjectId) {
         self.tags.remove(&object);
+    }
+
+    /// CR 123.3d: Transfer sticker tags (`"STICKERED"` and `"sticker:*"`) from `from` to `to`
+    /// when an object moves between public zones.
+    pub fn transfer_sticker_tags(&mut self, from: ObjectId, to: ObjectId) {
+        if from == to {
+            return;
+        }
+        let Some(from_map) = self.tags.get_mut(&from) else {
+            return;
+        };
+        let keys: Vec<TagKey> = from_map
+            .keys()
+            .filter(
+                |k| matches!(k, TagKey::Label(s) if s == "STICKERED" || s.starts_with("sticker:")),
+            )
+            .cloned()
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        let mut moved = Vec::with_capacity(keys.len());
+        for k in keys {
+            if let Some(v) = from_map.remove(&k) {
+                moved.push((k, v));
+            }
+        }
+        if from_map.is_empty() {
+            self.tags.remove(&from);
+        }
+        let to_map = self.tags.entry(to).or_default();
+        for (k, v) in moved {
+            to_map.insert(k, v);
+        }
+    }
+
+    /// Return all objects that carry any `TagKey::Label` starting with `prefix`.
+    #[must_use]
+    pub fn objects_with_label_prefix(&self, prefix: &str) -> Vec<ObjectId> {
+        self.tags
+            .iter()
+            .filter(|(_, entries)| {
+                entries
+                    .keys()
+                    .any(|k| matches!(k, TagKey::Label(s) if s.starts_with(prefix)))
+            })
+            .map(|(&id, _)| id)
+            .collect()
     }
 
     /// Read the value of `key` on `object`.
@@ -136,6 +205,7 @@ pub enum StateTrackValue {
     Seat(SeatId),
     Bool(bool),
     Label(String),
+    Objects(Vec<ObjectId>),
 }
 
 /// Mutation applied by `Instruction::UpdateStateTrack`.
@@ -144,8 +214,10 @@ pub enum StateTrackOp {
     SetInt(Box<ValueExpr>),
     AddInt(Box<ValueExpr>),
     SetBool(bool),
+    ToggleBool,
     SetSeat(Box<PlayerSelector>),
     SetLabel(String),
+    SetObjects(Box<ObjectQuery>),
     Clear,
 }
 
@@ -167,6 +239,7 @@ impl StateTrackStore {
     pub fn int_or_zero(&self, key: &StateTrackKey) -> RulesInteger {
         match self.tracks.get(key) {
             Some(StateTrackValue::Int(v)) => v.clone(),
+            Some(StateTrackValue::Bool(true)) => RulesInteger::from(1),
             _ => RulesInteger::from(0),
         }
     }
@@ -187,6 +260,19 @@ impl StateTrackStore {
     pub fn clear(&mut self, key: &StateTrackKey) -> Option<StateTrackValue> {
         self.tracks.remove(key)
     }
+
+    /// Remove all per-player track entries whose name starts with `prefix`.
+    pub fn clear_player_key_prefix(&mut self, prefix: &str) {
+        self.tracks.retain(
+            |key, _| !matches!(key, StateTrackKey::Player(_, name) if name.starts_with(prefix)),
+        );
+    }
+
+    /// Remove all per-object track entries with exact `name`.
+    pub fn clear_object_key(&mut self, name: &str) {
+        self.tracks
+            .retain(|key, _| !matches!(key, StateTrackKey::Object(_, k) if k == name));
+    }
 }
 
 /// Category of supplemental side-deck.
@@ -196,6 +282,7 @@ pub enum SideDeckKind {
     Attraction,
     Contraption,
     Dungeon,
+    Sticker,
     Custom(u16),
 }
 
@@ -280,6 +367,40 @@ pub enum SideDeckOpKind {
     CycleToBottom,
     /// Move all discarded cards back into the deck (ordered deterministically).
     RecycleDiscardToBottom,
+    /// Open the top Attraction (or side-deck permanent) directly onto the battlefield.
+    OpenToBattlefield,
+    /// CR 701.39: Assemble `count` Contraptions onto sprockets chosen by the assembling player.
+    ///
+    /// When `assembler` is `Some`, active `ReplaceableEvent::AssembleContraption` replacement
+    /// effects (e.g. Steamflogger Boss) are evaluated against each assembling permanent and its
+    /// controller's Contraption deck is used. When `assembler` is `None`, the player selected by
+    /// `SideDeckOpSpec::owner` (or the resolving controller) assembles directly without permanent
+    /// replacement effects.
+    ///
+    /// When `sprocket` is `None`, prompts the player to choose a sprocket (`1..=3`) for each
+    /// Contraption actually available in their Contraption deck. When `Some(s)`, places one
+    /// Contraption directly onto sprocket `s` (`1..=3`).
+    AssembleContraption {
+        count: Box<crate::program::ValueExpr>,
+        assembler: Option<Box<crate::toolbox::ObjectQuery>>,
+        sprocket: Option<u8>,
+    },
+    /// Unstable: Reassemble each Contraption matching `target` onto a sprocket chosen by the
+    /// controller of `assembler` (or `SideDeckOpSpec::owner` / resolving controller).
+    ///
+    /// If the player already controls the Contraption, they must choose a different sprocket
+    /// (`1..=3` excluding its current sprocket). If another player controls it, the player gains
+    /// control of it indefinitely (Layer 2) and may choose any sprocket (`1..=3`).
+    ReassembleContraption {
+        target: Box<crate::toolbox::ObjectQuery>,
+        assembler: Option<Box<crate::toolbox::ObjectQuery>>,
+        sprocket: Option<u8>,
+    },
+    /// Unstable: Advance the selected player's CRANK! counter (`1 -> 2 -> 3 -> 1`, or `0 -> 1`)
+    /// and crank any number of Contraptions they control on that sprocket.
+    AdvanceCrankAndCrank {
+        crank_targets: Option<Box<crate::toolbox::ObjectQuery>>,
+    },
 }
 
 /// Program specification for `Instruction::SideDeckOp`.

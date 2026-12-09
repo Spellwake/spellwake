@@ -272,7 +272,26 @@ impl EffectWindow {
                                         | crate::program::EffectManaYield::CommanderIdentity {
                                             ..
                                         }
-                                        | crate::program::EffectManaYield::DistinctColors { .. },
+                                        | crate::program::EffectManaYield::DraftColorsForCardsNamed {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::SourceCircledColors {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::DistinctColors { .. }
+                                        | crate::program::EffectManaYield::DistinctColorsEach {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::AnyCombinationOfLastMovedColors {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::FilterProducible {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::ColorAmong { .. }
+                                        | crate::program::EffectManaYield::TriggerProducedMana {
+                                            ..
+                                        },
                                     ),
                                 ) => !bound.colors.is_empty(),
                                 (Instruction::ApplyContinuous(spec), _)
@@ -1014,7 +1033,7 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();
@@ -1026,7 +1045,8 @@ impl EffectWindow {
                     crate::land::EntryChoice::Players(_)
                     | crate::land::EntryChoice::CardName(_)
                     | crate::land::EntryChoice::PayLife(_)
-                    | crate::land::EntryChoice::OptionIndex(_) => {
+                    | crate::land::EntryChoice::OptionIndex(_)
+                    | crate::land::EntryChoice::Text(_) => {
                         next.resolution_entry_choices.insert(bound.object, choice);
                     }
                     crate::land::EntryChoice::Opponent(_) => {
@@ -1075,21 +1095,42 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();
                 next.revision = revision;
+                let primary_is_pay_life = match &next.pending_work {
+                    Some(PendingWork::LandPlay(w)) => next
+                        .prospective_definition(w.land)
+                        .and_then(Program::permanent)
+                        .and_then(|p| p.entry_tap)
+                        .is_some_and(|t| matches!(t, crate::land::EntryTap::UnlessPayLife(_))),
+                    _ => false,
+                };
                 let Some(PendingWork::LandPlay(work)) = &mut next.pending_work else {
                     return Err(EffectError::WrongResolutionFrame);
                 };
-                work.choice = Some(choice);
+                if let crate::land::EntryChoice::PayLife(pay) = choice
+                    && (work.choice.is_some() || !primary_is_pay_life)
+                {
+                    work.pay_life_choice = Some(pay);
+                } else {
+                    work.choice = Some(choice);
+                }
                 next.progress_land_play()
             }
             EffectDecision::EntryChoice(bound) => {
                 let revision = self.next_revision(expected)?;
-                let linked = self.linked_return_work.is_some();
-                if linked {
+                let scheme_choice = self.pending_scheme_choice_decision()?.as_ref() == Some(bound);
+                let attached_choice = !scheme_choice
+                    && self.pending_attached_choice_decision()?.as_ref() == Some(bound);
+                let linked =
+                    !scheme_choice && !attached_choice && self.linked_return_work.is_some();
+                if scheme_choice || attached_choice {
+                    // Validated by equality against `pending_scheme_choice_decision` /
+                    // `pending_attached_choice_decision`.
+                } else if linked {
                     if self.linked_return_decision()?.as_ref() != Some(frame) {
                         return Err(EffectError::WrongResolutionFrame);
                     }
@@ -1102,11 +1143,43 @@ impl EffectWindow {
                 let DecisionReply::EntryChoice(choice) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
-                if !self.valid_entry_choice(bound, choice) {
+                if !self.valid_entry_choice(bound, choice.clone()) {
                     return Err(EffectError::IllegalTarget);
                 }
                 let mut next = self.clone();
                 next.revision = revision;
+                if scheme_choice {
+                    let pending = next
+                        .pending_scheme_choices
+                        .pop_front()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let append = next.apply_scheme_choice(pending, choice, turn)?;
+                    if matches!(next.pending_work, Some(PendingWork::Checks(_))) {
+                        return next.progress_checks(CheckJournal::default(), append, turn);
+                    }
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        append,
+                    );
+                }
+                if attached_choice {
+                    next.prune_stale_attached_choices();
+                    let pending = next
+                        .pending_attached_choices
+                        .pop_front()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    next.apply_attached_choice(pending, choice, bound)?;
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        RulesJournal::default(),
+                    );
+                }
                 if linked {
                     next.linked_return_work
                         .as_mut()
@@ -1154,9 +1227,24 @@ impl EffectWindow {
                 self.resume_resolution_selection(expected, frame, actor, reply)
             }
             EffectDecision::OptionalEffect(bound)
+                if self.pending_turn_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_turn_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
                 if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_life_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
+                if self.pending_token_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_token_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
+                if self.pending_optional_damage_redirect().is_some() =>
+            {
+                self.resume_optional_damage_redirect(expected, bound, actor, reply)
             }
             EffectDecision::OptionalEffect(_)
                 if matches!(self.pending_work, Some(PendingWork::LibraryTop(_))) =>
@@ -1222,6 +1310,29 @@ impl EffectWindow {
                 let DecisionReply::Proliferate(selected) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
+                if matches!(
+                    &self.pending_work,
+                    Some(PendingWork::Damage(work)) if work.pending_proliferate.as_ref() == Some(bound)
+                ) {
+                    let revision = self.next_revision(expected)?;
+                    if actor != bound.chooser() {
+                        return Err(EffectError::WrongChooser);
+                    }
+                    let mut next = self.clone();
+                    next.revision = revision;
+                    if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+                        work.pending_proliferate = None;
+                    }
+                    let mut append = RulesJournal::default();
+                    next.proliferate_damage_followup(bound, selected, &mut append)?;
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        append,
+                    );
+                }
                 let revision = self.next_revision(expected)?;
                 if self.proliferate_choice()? != *bound {
                     return Err(EffectError::WrongResolutionFrame);
@@ -1354,10 +1465,19 @@ impl EffectWindow {
                         if matches!(
                             spec.op,
                             crate::toolbox::StackOpKind::Retarget {
-                                single_target_only: true
+                                single_target_only: true,
+                                ..
                             }
                         )
                 );
+                let required_filter = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_filter(),
+                    _ => None,
+                };
+                let player_only = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_player_only(),
+                    _ => false,
+                };
                 let selected = if is_copy_ability {
                     let source =
                         next.capture_ability(bound.original, &next.evaluated_characteristics()?)?;
@@ -1368,6 +1488,8 @@ impl EffectWindow {
                         bound.original,
                         choice,
                         is_change_only,
+                        required_filter,
+                        player_only,
                     )?
                 } else {
                     let source = next.capture_copy_source(bound.original, 0.into())?;
