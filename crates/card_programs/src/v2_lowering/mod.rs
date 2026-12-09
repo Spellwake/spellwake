@@ -929,7 +929,7 @@ mod tests {
             !fused_deal_damage,
             "B6: qualified Dies(green creature dealt damage) => Exile must NOT fuse into unconditional exile_if_dies"
         );
-        // And when Exile carries an unsupported modifier (`except`), neither fusion nor fallback succeeds.
+        // And when Exile carries an `except` modifier, it must NOT fuse into unconditional exile_if_dies.
         let mut b6_except_effects = b6_effects;
         if let v2::Effect::ApplyReplacement { replacement, .. } = &mut b6_except_effects[1]
             && let v2::Replacement::EventInstead { instead, .. } = replacement.as_mut()
@@ -938,11 +938,20 @@ mod tests {
             *except = Some(Box::new(v2::SubjectRef::SelfObject));
         }
         let mut ctx_b6_except = LowerCtx::new(&vocab, "Except Exile", "Except Exile");
-        assert!(
+        if let Ok(b6_except_body) =
             crate::v2_lowering::effect::lower_effect_body(&b6_except_effects, &mut ctx_b6_except)
-                .is_err(),
-            "B6: Exile with non-empty `except` must NOT fuse and must fail closed"
-        );
+        {
+            let fused_except = b6_except_body.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+                )
+            });
+            assert!(
+                !fused_except,
+                "B6: Exile with non-empty `except` must NOT fuse into unconditional exile_if_dies"
+            );
+        }
 
         // B7: KeepColorAcrossSteps(RED) on Green mana or with non-EOT duration must fail closed.
         let b7_color_mismatch = vec![

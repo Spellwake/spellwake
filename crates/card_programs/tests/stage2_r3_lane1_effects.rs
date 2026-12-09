@@ -228,50 +228,121 @@ fn cast_and_resolve_free_spell(mut state: GameState, caster: SeatId, card: CardI
 #[test]
 fn unimplemented_wave5_effects_fail_closed_without_proxies() {
     let vocab = test_vocab();
-    let fail_closed_cards = [
-        make_card(
-            "Graveyard Dig",
-            "{1}{B/G}",
-            "Sorcery",
-            "Return up to two target [black or green] creature cards from your graveyard to your hand.\nYou may cast this spell for {2}{B/G}{B/G}. If you do, ignore the bracketed text.",
-            None,
-            false,
+
+    // These 4 Wave 5 cards now compile cleanly via native engine primitives without proxies.
+    let graveyard_dig = make_card(
+        "Graveyard Dig",
+        "{1}{B/G}",
+        "Sorcery",
+        "Return up to two target [black or green] creature cards from your graveyard to your hand.\nYou may cast this spell for {2}{B/G}{B/G}. If you do, ignore the bracketed text.",
+        None,
+        false,
+    );
+    let gd_prog =
+        compile_v2_with_reason(&graveyard_dig, &vocab).expect("Graveyard Dig must compile");
+    gd_prog.validate(&vocab).expect("Graveyard Dig validates");
+    assert!(
+        matches!(
+            gd_prog.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::CleaveHybrid { .. })
         ),
-        make_card(
-            "Pick Your Poison",
-            "{3}{B}{G}",
-            "Sorcery",
-            "Choose any number of modes that total exactly 4. You may choose the same mode more than once.\n[1] Put a +1/+1 counter on target creature.\n[2] Create a 1/1 black Snake creature token with deathtouch.\n[4] All creatures get -2/-2 until end of turn.",
-            None,
-            false,
-        ),
-        make_card(
-            "Do-Over",
-            "{1}{U}",
-            "Instant",
-            "Restart the turn, except with Do-Over in exile.",
-            None,
-            false,
-        ),
-        make_card(
-            "Chronobot",
-            "{2}",
-            "Artifact Creature — Construct",
-            "When Chronobot enters, switch upkeep steps with target opponent for as long as it remains on the battlefield.",
-            Some(("2", "2")),
-            false,
-        ),
-    ];
-    for card in &fail_closed_cards {
-        let err = compile_v2_with_reason(card, &vocab)
-            .expect_err("unimplemented wave5 effect must fail closed without semantic proxies");
-        assert_eq!(
-            err.reason_code(),
-            "v2:effect:wave5-unsupported",
-            "{} should fail closed with v2:effect:wave5-unsupported",
-            card.name
-        );
-    }
+        "Graveyard Dig must emit ConditionalCastCost::CleaveHybrid"
+    );
+
+    let pick_your_poison = make_card(
+        "Pick Your Poison",
+        "{3}{B}{G}",
+        "Sorcery",
+        "Choose any number of modes that total exactly 4. You may choose the same mode more than once.\n[1] Put a +1/+1 counter on target creature.\n[2] Create a 1/1 black Snake creature token with deathtouch.\n[4] All creatures get -2/-2 until end of turn.",
+        None,
+        false,
+    );
+    let pyp_prog =
+        compile_v2_with_reason(&pick_your_poison, &vocab).expect("Pick Your Poison must compile");
+    pyp_prog
+        .validate(&vocab)
+        .expect("Pick Your Poison validates");
+    let ProgramKind::Spell(pyp_spell) = &pyp_prog.kind else {
+        panic!("Pick Your Poison must compile as a spell");
+    };
+    assert!(
+        pyp_spell
+            .body
+            .instructions
+            .iter()
+            .any(|i| matches!(i, Instruction::PromptChoice(_))),
+        "Pick Your Poison must emit its weighted budget modal PromptChoice"
+    );
+
+    let do_over = make_card(
+        "Do-Over",
+        "{1}{U}",
+        "Instant",
+        "Restart the turn, except with Do-Over in exile.",
+        None,
+        false,
+    );
+    let do_over_prog = compile_v2_with_reason(&do_over, &vocab).expect("Do-Over must compile");
+    do_over_prog.validate(&vocab).expect("Do-Over validates");
+    let ProgramKind::Spell(do_over_spell) = &do_over_prog.kind else {
+        panic!("Do-Over must compile as a spell");
+    };
+    assert!(
+        do_over_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::RestartTurn
+                    )
+                )
+        )),
+        "Do-Over must emit TurnFlowOp::RestartTurn"
+    );
+
+    let chronobot = make_card(
+        "Chronobot",
+        "{2}",
+        "Artifact Creature — Construct",
+        "When Chronobot enters, switch upkeep steps with target opponent for as long as it remains on the battlefield.",
+        Some(("2", "2")),
+        false,
+    );
+    let chrono_prog = compile_v2_with_reason(&chronobot, &vocab).expect("Chronobot must compile");
+    chrono_prog.validate(&vocab).expect("Chronobot validates");
+    assert!(
+        chrono_prog.triggered.iter().any(|tr| {
+            tr.body.instructions.iter().any(|i| {
+                matches!(
+                    i,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::SwitchStepWithOpponent {
+                                step: Step::Upkeep,
+                                while_source_on_battlefield: true,
+                            }
+                        )
+                )
+            })
+        }),
+        "Chronobot must emit PlayerMutation::SwitchStepWithOpponent for Step::Upkeep"
+    );
+
+    // Genuinely unsupported / malformed oracle text must still fail closed without proxies.
+    let malformed = make_card(
+        "Unimplemented Nonsense",
+        "{1}{U}",
+        "Instant",
+        "Flibbertigibbet target permanent.",
+        None,
+        false,
+    );
+    assert!(
+        compile_v2_with_reason(&malformed, &vocab).is_err(),
+        "malformed oracle text must fail closed without semantic proxies"
+    );
 }
 
 #[test]

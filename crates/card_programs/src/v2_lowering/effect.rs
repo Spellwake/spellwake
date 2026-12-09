@@ -44774,8 +44774,12 @@ fn try_fuse_choose_per_type_and_sacrifice_rest(
                     || !pf.any_colors.is_empty()
                     || !pf.stat_bounds.is_empty()
                     || pf.any_types.0.count_ones() != 1
+                    || (pf.forbidden_types.0 & !ast::CardTypeMask::LAND.0) != 0
                 {
                     return Ok(None);
+                }
+                if (pf.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0 {
+                    nonland = true;
                 }
                 let mask = match pf.any_types {
                     ast::CardTypeMask::ARTIFACT => EngineCardTypeMask::ARTIFACT,

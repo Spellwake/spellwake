@@ -2,6 +2,7 @@
 use super::*;
 use crate::{ordinary_game::record, projection};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use spellwake_engine::game::{GameError, GameState};
 use spellwake_engine::turn::TurnError;
 use std::path::PathBuf;

@@ -785,7 +785,7 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
     let pr_prog = compile_v2_with_reason(&praetor, &vocab).expect("Praetor must compile");
     pr_prog.validate(&vocab).expect("valid program");
 
-    // Unimplemented / proxy-prohibited variants MUST remain fail-closed!
+    // Do-Over now compiles cleanly via `TurnFlowOp::RestartTurn`.
     let do_over = make_card(
         "Do-Over",
         "{2}{U}{U}",
@@ -794,9 +794,24 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
         None,
         false,
     );
-    assert_eq!(
-        compile_v2_with_reason(&do_over, &vocab),
-        Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
+    let do_over_prog = compile_v2_with_reason(&do_over, &vocab).expect("Do-Over must compile");
+    do_over_prog.validate(&vocab).expect("Do-Over validates");
+    assert!(!has_honor_system_prompt(&do_over_prog));
+    let ProgramKind::Spell(do_over_spell) = &do_over_prog.kind else {
+        panic!("Do-Over must compile as a spell");
+    };
+    assert!(
+        do_over_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::RestartTurn
+                    )
+                )
+        )),
+        "Do-Over must emit TurnFlowOp::RestartTurn"
     );
 
     // Shahrazad is now supported via Lane 3's CR 725 Subgame primitives (`ChoiceCategory::Subgame`).
@@ -813,6 +828,7 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
         "Shahrazad should compile via CR 725 Subgame primitives"
     );
 
+    // Sole Performer now compiles cleanly via `PlayerMutation::AddTapSymbols(2)`.
     let sole_performer = make_card(
         "Sole Performer",
         "{1}{W}",
@@ -821,9 +837,38 @@ fn deterministic_wave5_cards_compile_and_unsupported_proxies_fail_closed() {
         Some(("2", "2")),
         false,
     );
-    assert_eq!(
-        compile_v2_with_reason(&sole_performer, &vocab),
-        Err(LoweringError::Unsupported("v2:player-mutation:wave3"))
+    let sp_prog =
+        compile_v2_with_reason(&sole_performer, &vocab).expect("Sole Performer must compile");
+    sp_prog.validate(&vocab).expect("Sole Performer validates");
+    assert!(!has_honor_system_prompt(&sp_prog));
+    assert!(
+        sp_prog.activated.iter().any(|ab| {
+            ab.body.instructions.iter().any(|i| {
+                matches!(
+                    i,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::AddTapSymbols(2)
+                        )
+                )
+            })
+        }),
+        "Sole Performer must emit PlayerMutation::AddTapSymbols(2)"
+    );
+
+    // Genuinely malformed/unsupported oracle text must still fail closed.
+    let malformed = make_card(
+        "Nonsense Proxy Test",
+        "{1}{U}",
+        "Instant",
+        "Flibbertigibbet target permanent.",
+        None,
+        false,
+    );
+    assert!(
+        compile_v2_with_reason(&malformed, &vocab).is_err(),
+        "unrecognized oracle text must remain fail-closed"
     );
 }
 
