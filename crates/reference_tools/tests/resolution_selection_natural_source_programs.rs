@@ -99,6 +99,9 @@ fn expected(helper: &Helper) -> Program {
     // Independent complete value from the saved Basic Land face, not the
     // production BasicLand constructor or a clone of a teaching definition.
     Program {
+        extra_colors: Default::default(),
+        loyalty_is_star: false,
+        mulligan_exile_hand_draw: false,
         cannot_be_copied: false,
         planar_subtypes: std::collections::BTreeSet::new(),
         cast_while_searching_library: false,
