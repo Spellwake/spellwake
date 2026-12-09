@@ -8390,31 +8390,29 @@ impl MilestoneGameTracker {
                     }
                 }
 
+                // Phyrexia Ch. 19: Complete Chapter III of any March of the Machine Praetor Saga.
                 RulesOccurrence::FinalSagaChapterCompleted {
                     saga, controller, ..
-                } => {
-                    // Phyrexia Ch. 19: Complete Chapter III of any March of the Machine Praetor Saga.
-                    if self
-                        .resolve_object_snapshot(*saga, evaluated)
-                        .is_some_and(|s| {
-                            s.names.iter().any(|n| {
-                                matches!(
-                                    n.as_str(),
-                                    "The Argent Etchings"
-                                        | "The Great Synthesis"
-                                        | "The True Scriptures"
-                                        | "The Great Work"
-                                        | "The Grand Evolution"
-                                )
-                            })
+                } if self
+                    .resolve_object_snapshot(*saga, evaluated)
+                    .is_some_and(|s| {
+                        s.names.iter().any(|n| {
+                            matches!(
+                                n.as_str(),
+                                "The Argent Etchings"
+                                    | "The Great Synthesis"
+                                    | "The True Scriptures"
+                                    | "The Great Work"
+                                    | "The Grand Evolution"
+                            )
                         })
-                    {
-                        self.credit_once_per_game(
-                            out,
-                            *controller,
-                            "native:story:phyrexia-praetor-saga-ch3",
-                        );
-                    }
+                    }) =>
+                {
+                    self.credit_once_per_game(
+                        out,
+                        *controller,
+                        "native:story:phyrexia-praetor-saga-ch3",
+                    );
                 }
 
                 _ => {}
