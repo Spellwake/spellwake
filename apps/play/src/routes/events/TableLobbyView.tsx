@@ -141,6 +141,7 @@ export function TableLobbyView({
   const isTeamMode =
     table.isTwoHeadedGiant ||
     table.tableProfileKey === "two_headed_giant" ||
+    table.tableProfileKey === "three_headed_giant" ||
     table.tableProfileKey === "emperor";
 
   const [sideTab, setSideTab] = useState<"chat" | "rules">("chat");
@@ -864,7 +865,7 @@ export function TableLobbyView({
                       ? [
                           formatName ?? "Constructed",
                           table.commanderBracket !== null
-                            ? `Bracket ${table.commanderBracket}`
+                            ? `B${table.commanderBracket}`
                             : null,
                         ]
                           .filter(Boolean)

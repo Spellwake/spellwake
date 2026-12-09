@@ -335,7 +335,8 @@ pub fn dispatch_operator_alert(
         github_issue_created = true;
     }
 
-    let resend_email_id = send_resend_email(&client, config, alert, github_issue_url.as_deref())?;
+    let resend_email_id =
+        send_resend_email(&client, config, alert, github_issue_url.as_deref(), None)?;
 
     Ok(AlertDispatchReceipt {
         fingerprint: alert.fingerprint.clone(),
@@ -356,6 +357,27 @@ pub fn dispatch_email_alert(
     config: &AlertDispatcherConfig,
     alert: &OperatorAlert,
 ) -> Result<Option<String>, AlertError> {
+    dispatch_email_alert_inner(config, alert, None)
+}
+
+/// Dispatch an email-only operator report via Resend using a custom HTML body
+/// alongside `alert.body_markdown` as the plain-text fallback.
+///
+/// # Errors
+/// Returns an `AlertError` when the payload is invalid or Resend delivery fails.
+pub fn dispatch_custom_html_email(
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+    custom_html: &str,
+) -> Result<Option<String>, AlertError> {
+    dispatch_email_alert_inner(config, alert, Some(custom_html))
+}
+
+fn dispatch_email_alert_inner(
+    config: &AlertDispatcherConfig,
+    alert: &OperatorAlert,
+    custom_html: Option<&str>,
+) -> Result<Option<String>, AlertError> {
     if alert.fingerprint.trim().is_empty() || alert.title.trim().is_empty() {
         return Err(AlertError::InvalidPayload(
             "fingerprint and title are required",
@@ -369,7 +391,7 @@ pub fn dispatch_email_alert(
         .user_agent("SpellwakeAlerts/1.0 (+https://spellwake.com)")
         .build()
         .map_err(|_| AlertError::Transport("failed to construct HTTP client"))?;
-    send_resend_email(&client, config, alert, None)
+    send_resend_email(&client, config, alert, None, custom_html)
 }
 
 /// Ping an optional external dead-man's-switch heartbeat URL (`OPS_HEARTBEAT_URL`, e.g. Healthchecks.io).
@@ -402,6 +424,7 @@ fn send_resend_email(
     config: &AlertDispatcherConfig,
     alert: &OperatorAlert,
     github_issue_url: Option<&str>,
+    custom_html: Option<&str>,
 ) -> Result<Option<String>, AlertError> {
     let (Some(api_key), Some(to_email)) = (
         config.resend_api_key.as_deref(),
@@ -409,7 +432,10 @@ fn send_resend_email(
     ) else {
         return Ok(None);
     };
-    let html = render_alert_email_html(alert, github_issue_url);
+    let html = match custom_html {
+        Some(raw) if !raw.trim().is_empty() => raw.to_owned(),
+        _ => render_alert_email_html(alert, github_issue_url),
+    };
     let plain = match github_issue_url {
         Some(url) => format!(
             "{}\n\nIssue: {url}\n\n{}",

@@ -248,7 +248,7 @@ impl Root {
             {
                 return Err(NativeInitialError::Invalid);
             }
-        } else if variant == TableVariant::TwoHeadedGiant {
+        } else if variant.uses_shared_team_turns() {
             return Err(NativeInitialError::Invalid);
         }
         if &self.program_source_id != source.identity() {

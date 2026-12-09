@@ -473,7 +473,12 @@ export function classifyMtgjsonProductLine(
   ) {
     if (sub.includes("collector") || title.includes("collector")) return "collector_booster";
     if (sub.includes("play") || title.includes("play booster")) return "play_booster";
-    if (sub.includes("set") || title.includes("set booster")) return "set_booster";
+    if (
+      sub.includes("set") ||
+      (title.includes("set booster") && !title.includes("core set booster"))
+    ) {
+      return "set_booster";
+    }
     if (sub.includes("jumpstart") || title.includes("jumpstart")) return "jumpstart_booster";
     if (sub.includes("theme") || title.includes("theme booster")) return "theme_booster";
     if (

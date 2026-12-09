@@ -15,6 +15,7 @@ import {
   TextField,
 } from "@spellwake/ui";
 import type { SignInProvider } from "../../auth/oauth";
+import { TurnstileWidget } from "../../auth/TurnstileWidget";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import {
   PolicyCommitmentDialog,
@@ -139,6 +140,10 @@ export type SignInScreenProps = {
   pendingProvider?: SignInProvider | null;
   /** Change this to send focus to the email field, as after a refused address. */
   focusField: number;
+  /** Optional Cloudflare Turnstile site key; omitted in local dev. */
+  turnstileSiteKey?: string | null;
+  turnstileResetNonce?: number;
+  onTurnstileToken?: (token: string | null) => void;
   onEmailChange: (email: string) => void;
   onSubmitEmail: () => void;
   onProvider: (provider: SignInProvider) => void;
@@ -154,6 +159,9 @@ export function SignInScreen({
   isSendingEmail = false,
   pendingProvider = null,
   focusField,
+  turnstileSiteKey = null,
+  turnstileResetNonce = 0,
+  onTurnstileToken,
   onEmailChange,
   onSubmitEmail,
   onProvider,
@@ -214,6 +222,13 @@ export function SignInScreen({
             onValueChange={onEmailChange}
             {...(error ? { error } : {})}
           />
+          {turnstileSiteKey && onTurnstileToken ? (
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              resetNonce={turnstileResetNonce}
+              onToken={onTurnstileToken}
+            />
+          ) : null}
           <ActionButton
             type="submit"
             className={s.submit}
@@ -314,68 +329,6 @@ export function CodeScreen({
         pending={isChecking}
         {...(error ? { error } : {})}
       />
-    </EntryCard>
-  );
-}
-
-export type UsernameScreenProps = {
-  username: string;
-  error: string | null;
-  isCreating: boolean;
-  /** Change this to send focus to the field, as after a refused name. */
-  focusField: number;
-  onUsernameChange: (username: string) => void;
-  onSubmit: () => void;
-};
-
-/** AE-04: a new account's one, permanent public name. */
-export function UsernameScreen({
-  username,
-  error,
-  isCreating,
-  focusField,
-  onUsernameChange,
-  onSubmit,
-}: UsernameScreenProps): ReactElement {
-  const card = useFieldFocus(focusField, true);
-  return (
-    <EntryCard
-      cardRef={card}
-      focusHeading={false}
-      title="Choose your username"
-      lede="Your public name. You can’t change it later."
-    >
-      <form
-        noValidate
-        className={s.form}
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          if (!isCreating) onSubmit();
-        }}
-      >
-        <TextField
-          label="Username"
-          className={s.field}
-          name="username"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="done"
-          maxLength={24}
-          value={username}
-          onValueChange={onUsernameChange}
-          {...(error ? { error } : {})}
-        />
-        <ActionButton
-          type="submit"
-          className={s.submit}
-          disabled={isCreating}
-          pending={isCreating}
-        >
-          Create account
-        </ActionButton>
-      </form>
     </EntryCard>
   );
 }

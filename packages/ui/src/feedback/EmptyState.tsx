@@ -15,7 +15,9 @@ export type EmptyStateIllustration =
   | "updates"
   | "market"
   | "trade"
-  | "predictions";
+  | "predictions"
+  | "packs"
+  | "prizes";
 
 export type EmptyStateProps =
   | {
@@ -30,6 +32,8 @@ export type EmptyStateProps =
       action?: ReactNode;
       /** Optional empty-state artwork variant. Defaults to the optical loupe. */
       illustration?: EmptyStateIllustration;
+      /** Compact sizing for nested trays and modal wells. */
+      size?: "default" | "compact";
     };
 
 const REST_X = 20;
@@ -222,6 +226,22 @@ const POINTER_CONFIGS: Record<
     maxRot: 4.5,
     varPrefix: "pred",
   },
+  packs: {
+    restX: 0,
+    restY: 0,
+    maxX: 0,
+    maxY: 0,
+    maxRot: 0,
+    varPrefix: "packs",
+  },
+  prizes: {
+    restX: 0,
+    restY: 0,
+    maxX: 0,
+    maxY: 0,
+    maxRot: 0,
+    varPrefix: "prizes",
+  },
 };
 
 /** Successful empty list or group. The owner supplies the scoped message and optional action. */
@@ -230,7 +250,10 @@ export function EmptyState({
   action,
   treatment = "plain",
   illustration = "loupe",
+  ...rest
 }: EmptyStateProps) {
+  const size = "size" in rest ? (rest.size ?? "default") : "default";
+  const isCompact = size === "compact";
   const animate = useAllowsControlMotion();
   const showVisual = treatment === "plain" || treatment === "panel";
   const pointer = usePointerFollow(
@@ -238,20 +261,97 @@ export function EmptyState({
     POINTER_CONFIGS[illustration],
   );
 
-  return (
-    <motion.div
-      className={[s.theme, s.empty, treatment === "panel" ? s.panel : ""].join(
-        " ",
-      )}
-      initial={animate ? { opacity: 0.6, y: 3 } : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: animate ? controlMotion.settle : 0,
-        ease: controlMotion.ease,
-      }}
-    >
-      {showVisual &&
-        (illustration === "search" ? (
+  const isImprinted = illustration === "packs" || illustration === "prizes";
+  const visualNode = showVisual ? (
+    illustration === "packs" ? (
+      <div
+        className={isCompact ? s.imprintedSealCompact : s.imprintedSeal}
+        aria-hidden="true"
+      >
+        <svg
+          width={isCompact ? 24 : 30}
+          height={isCompact ? 24 : 30}
+          viewBox="0 0 28 28"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          {/* Crimped foil booster pack silhouette */}
+          <path
+            d="M7.5 3.5L9.2 5L11 3.5L12.8 5L14 3.5L15.2 5L17 3.5L18.8 5L20.5 3.5V24.5L18.8 23L17 24.5L15.2 23L14 24.5L12.8 23L11 24.5L9.2 23L7.5 24.5V3.5Z"
+            stroke="currentColor"
+            strokeWidth="1.45"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.08"
+          />
+          <line
+            x1="8.2"
+            y1="7.5"
+            x2="19.8"
+            y2="7.5"
+            stroke="currentColor"
+            strokeWidth="1.1"
+            strokeOpacity="0.55"
+          />
+          <line
+            x1="8.2"
+            y1="20.5"
+            x2="19.8"
+            y2="20.5"
+            stroke="currentColor"
+            strokeWidth="1.1"
+            strokeOpacity="0.55"
+          />
+          {/* Engraved 4-point arcane spark */}
+          <path
+            d="M14 10.2L15.1 12.9L17.8 14L15.1 15.1L14 17.8L12.9 15.1L10.2 14L12.9 12.9L14 10.2Z"
+            fill="currentColor"
+            fillOpacity="0.82"
+          />
+        </svg>
+      </div>
+    ) : illustration === "prizes" ? (
+      <div
+        className={isCompact ? s.imprintedSealCompact : s.imprintedSeal}
+        aria-hidden="true"
+      >
+        <svg
+          width={isCompact ? 24 : 30}
+          height={isCompact ? 24 : 30}
+          viewBox="0 0 28 28"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          {/* Floating crest spark */}
+          <path
+            d="M14 3.4L14.7 5.1L16.4 5.8L14.7 6.5L14 8.2L13.3 6.5L11.6 5.8L13.3 5.1L14 3.4Z"
+            fill="currentColor"
+            fillOpacity="0.82"
+          />
+          {/* Ceremonial prize chalice */}
+          <path
+            d="M9 10H19V13.2C19 16 16.8 18.2 14 18.2C11.2 18.2 9 16 9 13.2V10Z"
+            stroke="currentColor"
+            strokeWidth="1.45"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.09"
+          />
+          <path
+            d="M9 11.2H6.8C6.8 13.8 7.7 15.4 9.5 15.8M19 11.2H21.2C21.2 13.8 20.3 15.4 18.5 15.8"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14 18.2V22.2M10.5 22.8H17.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    ) : illustration === "search" ? (
           <div
             className={s.searchStage}
             aria-hidden="true"
@@ -451,6 +551,31 @@ export function EmptyState({
               <span className={s.loupeHandle} />
             </div>
           </div>
+        )
+  ) : null;
+
+  return (
+    <motion.div
+      className={[
+        s.theme,
+        s.empty,
+        treatment === "panel" ? s.panel : "",
+        isCompact ? s.emptyCompact : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      initial={animate ? { opacity: 0.6, y: 3 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: animate ? controlMotion.settle : 0,
+        ease: controlMotion.ease,
+      }}
+    >
+      {visualNode &&
+        (isCompact && !isImprinted ? (
+          <div className={s.compactStageWrap}>{visualNode}</div>
+        ) : (
+          visualNode
         ))}
       <p
         className={
@@ -458,7 +583,9 @@ export function EmptyState({
             ? s.contained
             : treatment === "quiet"
               ? s.quiet
-              : s.title
+              : isCompact
+                ? s.titleCompact
+                : s.title
         }
       >
         {title}

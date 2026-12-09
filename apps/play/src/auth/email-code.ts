@@ -10,11 +10,15 @@ type Auth = Pick<ApplicationServices["auth"], "signInWithOtp" | "verifyOtp">;
 export async function sendEmailCode(
   services: { auth: Auth },
   email: string,
+  captchaToken?: string,
 ): Promise<"sent" | "failed"> {
   try {
     const result = await services.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     });
     if (!result.error) return "sent";
     console.warn("account_auth code=email_send_rejected");

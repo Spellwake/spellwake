@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors with shared obsidian-glass tokens.
 import {
   createVar,
   fallbackVar,
@@ -124,9 +123,9 @@ export const stepButton = style({
   height: p.adjustButton,
   border: `1px solid ${t.color.edge}`,
   borderRadius: p.pill,
-  background: "rgba(13, 17, 25, 0.52)",
-  backdropFilter: "blur(14px) saturate(160%)",
-  WebkitBackdropFilter: "blur(14px) saturate(160%)",
+  background: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.1)",
   color: t.color.ink,
   cursor: "pointer",
@@ -171,9 +170,9 @@ export const toggle = style({
   margin: 0,
   borderRadius: p.pill,
   border: `1px solid ${p.offEdge}`,
-  backgroundColor: "rgba(13, 17, 25, 0.58)",
-  backdropFilter: "blur(12px) saturate(150%)",
-  WebkitBackdropFilter: "blur(12px) saturate(150%)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.45)",
   cursor: "pointer",
   selectors: {
@@ -216,7 +215,7 @@ export const thumbTravel = style({
       height: p.switchThumb,
       borderRadius: "50%",
       backgroundColor: p.offThumb,
-      boxShadow: "0 1px 4px rgba(0, 0, 0, 0.5)",
+      boxShadow: t.shadow.card,
     },
     [`${toggle}:checked + &::before`]: {
       background:
@@ -280,9 +279,9 @@ export const radio = style({
   border: `1.5px solid ${t.color.goldEdge}`,
   borderRadius: "50%",
   cursor: "inherit",
-  background: "rgba(13, 17, 25, 0.54)",
-  backdropFilter: "blur(10px)",
-  WebkitBackdropFilter: "blur(10px)",
+  background: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   selectors: {
     "&::before": {
       opacity: 0,
@@ -351,7 +350,7 @@ export const chip = style({
   WebkitBackdropFilter: t.effect.backdrop,
   boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.18)",
   color: t.color.ink,
-  font: `500 17.5px/1.15 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.15 ${t.font.face}`,
   WebkitFontSmoothing: "antialiased",
   selectors: {
     "&::before": {
@@ -365,7 +364,7 @@ export const chip = style({
         "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
     },
     "input:checked + &": {
-      color: "#15120c",
+      color: t.ink.inverse,
       fontWeight: 600,
       borderColor: t.color.gold,
       boxShadow:
@@ -378,7 +377,7 @@ export const chip = style({
     },
     "input:enabled:not(:checked) + &:hover": {
       borderColor: t.color.goldEdge,
-      background: "rgba(24, 31, 44, 0.68)",
+      background: t.glass.elevated,
     },
     "input:disabled + &": { opacity: 0.48, cursor: "default" },
   },

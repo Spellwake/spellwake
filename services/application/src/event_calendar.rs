@@ -287,69 +287,57 @@ pub struct ScheduledCollectionOccurrence {
 /// Global weekday flights covering Americas Prime (`01:00` UTC = 8 PM EST / 5 PM PST),
 /// Americas Late (`03:00` UTC = 10 PM EST / 7 PM PST), West Coast Night (`06:00` UTC = 1 AM EST / 10 PM PST),
 /// APAC Prime (`09:00` UTC = 6 PM JST / 4 AM EST), and Europe Prime (`17:00` UTC = 6 PM CET / 12 PM EST).
-pub const WEEKDAY_FLIGHT_HOURS: &[(&str, u8, &str)] = &[
-    ("na", 1, "Americas Prime"),
-    ("na-late", 3, "Americas Late"),
-    ("west", 6, "West Coast Night"),
-    ("apac", 9, "APAC Prime"),
-    ("eu", 17, "Europe Prime"),
-];
-
-/// Format rotation for Saturday Weekend Major Swiss events (cycles cleanly every 4 weeks).
-pub const SATURDAY_MAJOR_FORMAT_ROTATION: &[(&str, &str)] = &[
-    ("legacy", "Legacy Major"),
-    ("pioneer", "Pioneer Major"),
-    ("premodern", "Premodern Major"),
-    ("vintage", "Vintage Major"),
-];
-
-// Helper constructs three recurring UTC flight slots with shared static metadata.
 #[allow(clippy::too_many_arguments)]
-fn push_weekday_flights(
-    slots: &mut Vec<WeeklyCalendarSlot>,
-    prefix: &str,
+fn slot(
+    slot_key: &str,
     weekday: CalendarWeekday,
+    utc_hour: u8,
+    flight_label: &str,
     kind: ScheduledEventKind,
     title: &str,
     format_key: &str,
+    commander_bracket: Option<u8>,
     entry: &ScheduledEventEntry,
     min_players: u16,
     max_players: u16,
     trophy_title: &str,
-) {
-    for &(suffix, utc_hour, label) in WEEKDAY_FLIGHT_HOURS {
-        slots.push(WeeklyCalendarSlot {
-            slot_key: format!("{prefix}-{suffix}"),
-            weekday,
-            utc_hour,
-            flight_label: Some(label.to_owned()),
-            kind,
-            title: title.to_owned(),
-            format_key: format_key.to_owned(),
-            commander_bracket: None,
-            rotation_formats: None,
-            rotation_titles: None,
-            entry: entry.clone(),
-            min_players,
-            max_players,
-            trophy_title: trophy_title.to_owned(),
-        });
+) -> WeeklyCalendarSlot {
+    WeeklyCalendarSlot {
+        slot_key: slot_key.to_owned(),
+        weekday,
+        utc_hour,
+        flight_label: Some(flight_label.to_owned()),
+        kind,
+        title: title.to_owned(),
+        format_key: format_key.to_owned(),
+        commander_bracket,
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: entry.clone(),
+        min_players,
+        max_players,
+        trophy_title: trophy_title.to_owned(),
     }
 }
 
-/// Canonical default Collection Play weekly calendar.
+/// Canonical 40-slot default Collection Play weekly calendar, mirrored from
+/// `app.collection_event_schedule` (`enabled = true`).
 ///
-/// Weekdays run 5 global flights (`01:00`, `03:00`, `06:00`, `09:00`, `17:00` UTC) so East Coast
-/// evening (10 PM EST), West Coast late night (10 PM PST), APAC, and Europe all have prime slots.
-/// Weekends run Friday-night Americas FNM drafts, rotating Saturday Majors + Flashback Draft
-/// (including Americas night + West Coast late flights), and Sunday Commander Day (Brackets 3, 4, 5)
-/// + EU-prime Canadian Highlander + Keeper Sealed.
+/// Constructed Swiss, Commander, and Sealed require `min_players = 4`;
+/// Booster Draft slots require `min_players = 6`.
 #[must_use]
 pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
     let swiss_entry = ScheduledEventEntry {
         entry_coins: 500,
         burn_coins: 0,
         house_bonus_coins: 150,
+        required_sealed_product_kind: None,
+        required_sealed_product_qty: 0,
+    };
+    let major_entry = ScheduledEventEntry {
+        entry_coins: 500,
+        burn_coins: 0,
+        house_bonus_coins: 250,
         required_sealed_product_kind: None,
         required_sealed_product_qty: 0,
     };
@@ -360,12 +348,12 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
         required_sealed_product_kind: Some("play_booster".to_owned()),
         required_sealed_product_qty: 3,
     };
-    let flashback_draft_entry = ScheduledEventEntry {
+    let phantom_draft_entry = ScheduledEventEntry {
         entry_coins: 600,
         burn_coins: 0,
         house_bonus_coins: 200,
-        required_sealed_product_kind: Some("draft_booster".to_owned()),
-        required_sealed_product_qty: 3,
+        required_sealed_product_kind: None,
+        required_sealed_product_qty: 0,
     };
     let sealed_entry = ScheduledEventEntry {
         entry_coins: 600,
@@ -374,307 +362,576 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
         required_sealed_product_kind: Some("play_booster".to_owned()),
         required_sealed_product_qty: 6,
     };
-    let major_formats: Vec<String> = SATURDAY_MAJOR_FORMAT_ROTATION
-        .iter()
-        .map(|(fmt, _)| (*fmt).to_owned())
-        .collect();
-    let major_titles: Vec<String> = SATURDAY_MAJOR_FORMAT_ROTATION
-        .iter()
-        .map(|(_, title)| (*title).to_owned())
-        .collect();
 
-    let mut slots = Vec::with_capacity(39);
-    push_weekday_flights(
-        &mut slots,
-        "mon-pauper",
-        CalendarWeekday::Monday,
-        ScheduledEventKind::WeeklySwiss,
-        "Pauper Weekly Swiss",
-        "pauper",
-        &swiss_entry,
-        8,
-        64,
-        "Pauper Champion",
-    );
-    push_weekday_flights(
-        &mut slots,
-        "tue-standard",
-        CalendarWeekday::Tuesday,
-        ScheduledEventKind::WeeklySwiss,
-        "Standard Weekly Swiss",
-        "standard",
-        &swiss_entry,
-        8,
-        64,
-        "Standard Champion",
-    );
-    push_weekday_flights(
-        &mut slots,
-        "wed-premodern",
-        CalendarWeekday::Wednesday,
-        ScheduledEventKind::WeeklySwiss,
-        "Premodern Weekly Swiss",
-        "premodern",
-        &swiss_entry,
-        8,
-        64,
-        "Premodern Champion",
-    );
-    push_weekday_flights(
-        &mut slots,
-        "thu-modern",
-        CalendarWeekday::Thursday,
-        ScheduledEventKind::WeeklySwiss,
-        "Modern Weekly Swiss",
-        "modern",
-        &swiss_entry,
-        8,
-        64,
-        "Modern Champion",
-    );
-    push_weekday_flights(
-        &mut slots,
-        "fri-draft",
-        CalendarWeekday::Friday,
-        ScheduledEventKind::FridayNightDraft,
-        "Keeper Draft",
-        "draft",
-        &keeper_draft_entry,
-        8,
-        64,
-        "FNM Draft 3-0 Trophy",
-    );
-
-    // Saturday: Friday-night Americas FNM Keeper Drafts (01:00, 03:00, 06:00 UTC) + Weekend Majors + Flashback Draft
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-fnm-na".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 1,
-        flight_label: Some("Americas Prime".to_owned()),
-        kind: ScheduledEventKind::FridayNightDraft,
-        title: "Keeper Draft".to_owned(),
-        format_key: "draft".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: keeper_draft_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "FNM Draft 3-0 Trophy".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-fnm-na-late".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 3,
-        flight_label: Some("Americas Late".to_owned()),
-        kind: ScheduledEventKind::FridayNightDraft,
-        title: "Keeper Draft".to_owned(),
-        format_key: "draft".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: keeper_draft_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "FNM Draft 3-0 Trophy".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-fnm-west".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 6,
-        flight_label: Some("West Coast Night".to_owned()),
-        kind: ScheduledEventKind::FridayNightDraft,
-        title: "Keeper Draft".to_owned(),
-        format_key: "draft".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: keeper_draft_entry,
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "FNM Draft 3-0 Trophy".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-major-early".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 16,
-        flight_label: Some("Weekend Early".to_owned()),
-        kind: ScheduledEventKind::WeekendMajorSwiss,
-        title: "Weekend Major Swiss".to_owned(),
-        format_key: "legacy".to_owned(),
-        commander_bracket: None,
-        rotation_formats: Some(major_formats.clone()),
-        rotation_titles: Some(major_titles.clone()),
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 128,
-        trophy_title: "Weekend Major Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-flashback-draft".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 18,
-        flight_label: Some("Weekend Prime".to_owned()),
-        kind: ScheduledEventKind::SpotlightFlashbackDraft,
-        title: "Spotlight Flashback Draft".to_owned(),
-        format_key: "draft".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: flashback_draft_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Flashback Draft 3-0 Trophy".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sat-major-late".to_owned(),
-        weekday: CalendarWeekday::Saturday,
-        utc_hour: 21,
-        flight_label: Some("Weekend Americas".to_owned()),
-        kind: ScheduledEventKind::WeekendMajorSwiss,
-        title: "Weekend Major Swiss".to_owned(),
-        format_key: "legacy".to_owned(),
-        commander_bracket: None,
-        rotation_formats: Some(major_formats.clone()),
-        rotation_titles: Some(major_titles.clone()),
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 128,
-        trophy_title: "Weekend Major Champion".to_owned(),
-    });
-
-    // Sunday: Saturday-night Americas Weekend Major (03:00 UTC) + West Coast Flashback Draft (06:00 UTC)
-    // + Commander Day (Brackets 3, 4, 5) + EU-prime Canadian Highlander + Keeper Sealed
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-major-night".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 3,
-        flight_label: Some("Americas Late".to_owned()),
-        kind: ScheduledEventKind::WeekendMajorSwiss,
-        title: "Weekend Major Swiss".to_owned(),
-        format_key: "legacy".to_owned(),
-        commander_bracket: None,
-        rotation_formats: Some(major_formats),
-        rotation_titles: Some(major_titles),
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 128,
-        trophy_title: "Weekend Major Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-flashback-west".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 6,
-        flight_label: Some("West Coast Night".to_owned()),
-        kind: ScheduledEventKind::SpotlightFlashbackDraft,
-        title: "Spotlight Flashback Draft".to_owned(),
-        format_key: "draft".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: flashback_draft_entry,
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Flashback Draft 3-0 Trophy".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-commander-b3".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 16,
-        flight_label: Some("Bracket 3".to_owned()),
-        kind: ScheduledEventKind::CommanderBracketShowcase,
-        title: "Commander Bracket 3".to_owned(),
-        format_key: "commander".to_owned(),
-        commander_bracket: Some(3),
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Commander Bracket 3 Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-sealed-challenge".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 17,
-        flight_label: Some("Weekend Prime".to_owned()),
-        kind: ScheduledEventKind::SealedChallenge,
-        title: "Keeper Sealed Challenge".to_owned(),
-        format_key: "sealed".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: sealed_entry,
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Sealed Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-canlander-eu".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 18,
-        flight_label: Some("Europe Prime".to_owned()),
-        kind: ScheduledEventKind::WeeklySwiss,
-        title: "Canadian Highlander Weekly".to_owned(),
-        format_key: "canadian-highlander".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Canadian Highlander Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-commander-b4".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 19,
-        flight_label: Some("Bracket 4".to_owned()),
-        kind: ScheduledEventKind::CommanderBracketShowcase,
-        title: "Commander Bracket 4".to_owned(),
-        format_key: "commander".to_owned(),
-        commander_bracket: Some(4),
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Commander Bracket 4 Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-tlr-pm".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 21,
-        flight_label: Some("Weekend Prime".to_owned()),
-        kind: ScheduledEventKind::WeeklySwiss,
-        title: "Tiny Leaders Reborn".to_owned(),
-        format_key: "tlr".to_owned(),
-        commander_bracket: None,
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: swiss_entry.clone(),
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "Tiny Leaders Reborn Champion".to_owned(),
-    });
-    slots.push(WeeklyCalendarSlot {
-        slot_key: "sun-commander-b5".to_owned(),
-        weekday: CalendarWeekday::Sunday,
-        utc_hour: 22,
-        flight_label: Some("Bracket 5 · cEDH".to_owned()),
-        kind: ScheduledEventKind::CommanderBracketShowcase,
-        title: "cEDH (Bracket 5)".to_owned(),
-        format_key: "commander".to_owned(),
-        commander_bracket: Some(5),
-        rotation_formats: None,
-        rotation_titles: None,
-        entry: swiss_entry,
-        min_players: 8,
-        max_players: 64,
-        trophy_title: "cEDH Bracket 5 Champion".to_owned(),
-    });
-
-    slots
+    vec![
+        // Monday UTC (includes Sunday night Americas slots)
+        slot(
+            "sun-vintage-na",
+            CalendarWeekday::Monday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeekendMajorSwiss,
+            "Vintage",
+            "vintage",
+            None,
+            &major_entry,
+            4,
+            128,
+            "Vintage Champion",
+        ),
+        slot(
+            "sun-commander-b3-na",
+            CalendarWeekday::Monday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 3",
+            "commander",
+            Some(3),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 3 Champion",
+        ),
+        slot(
+            "mon-standard-apac",
+            CalendarWeekday::Monday,
+            9,
+            "APAC Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Standard",
+            "standard",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Standard Champion",
+        ),
+        slot(
+            "mon-pauper-eu",
+            CalendarWeekday::Monday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Pauper",
+            "pauper",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pauper Champion",
+        ),
+        // Tuesday UTC (includes Monday night Americas slots)
+        slot(
+            "mon-standard-na",
+            CalendarWeekday::Tuesday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Standard",
+            "standard",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Standard Champion",
+        ),
+        slot(
+            "mon-oathbreaker-na",
+            CalendarWeekday::Tuesday,
+            2,
+            "Weekly Spotlight",
+            ScheduledEventKind::WeeklySwiss,
+            "Oathbreaker",
+            "oathbreaker",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Oathbreaker Champion",
+        ),
+        slot(
+            "mon-commander-b3-late",
+            CalendarWeekday::Tuesday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 3",
+            "commander",
+            Some(3),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 3 Champion",
+        ),
+        slot(
+            "tue-pioneer-apac",
+            CalendarWeekday::Tuesday,
+            9,
+            "APAC Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Pioneer",
+            "pioneer",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pioneer Champion",
+        ),
+        slot(
+            "tue-premodern-eu",
+            CalendarWeekday::Tuesday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Premodern",
+            "premodern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Premodern Champion",
+        ),
+        // Wednesday UTC (includes Tuesday night Americas slots)
+        slot(
+            "tue-pioneer-na",
+            CalendarWeekday::Wednesday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Pioneer",
+            "pioneer",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pioneer Champion",
+        ),
+        slot(
+            "tue-pauper-edh-na",
+            CalendarWeekday::Wednesday,
+            2,
+            "Weekly Spotlight",
+            ScheduledEventKind::WeeklySwiss,
+            "Pauper Commander",
+            "paupercommander",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pauper Commander Champion",
+        ),
+        slot(
+            "tue-premodern-na-late",
+            CalendarWeekday::Wednesday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::WeeklySwiss,
+            "Premodern",
+            "premodern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Premodern Champion",
+        ),
+        slot(
+            "wed-modern-apac",
+            CalendarWeekday::Wednesday,
+            9,
+            "APAC Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Modern",
+            "modern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Modern Champion",
+        ),
+        slot(
+            "wed-commander-b3-eu",
+            CalendarWeekday::Wednesday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 3",
+            "commander",
+            Some(3),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 3 Champion",
+        ),
+        // Thursday UTC (includes Wednesday night Americas slots)
+        slot(
+            "wed-modern-na",
+            CalendarWeekday::Thursday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Modern",
+            "modern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Modern Champion",
+        ),
+        slot(
+            "wed-penny-na",
+            CalendarWeekday::Thursday,
+            2,
+            "Weekly Spotlight",
+            ScheduledEventKind::WeeklySwiss,
+            "Penny Dreadful",
+            "penny",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Penny Dreadful Champion",
+        ),
+        slot(
+            "wed-legacy-na-late",
+            CalendarWeekday::Thursday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::WeeklySwiss,
+            "Legacy",
+            "legacy",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Legacy Champion",
+        ),
+        slot(
+            "thu-legacy-apac",
+            CalendarWeekday::Thursday,
+            9,
+            "APAC Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Legacy",
+            "legacy",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Legacy Champion",
+        ),
+        slot(
+            "thu-prefire-eu",
+            CalendarWeekday::Thursday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Pre-FIRE Modern",
+            "pre-fire-modern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pre-FIRE Modern Champion",
+        ),
+        // Friday UTC (includes Thursday night Americas slots)
+        slot(
+            "thu-pauper-na",
+            CalendarWeekday::Friday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Pauper",
+            "pauper",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pauper Champion",
+        ),
+        slot(
+            "thu-predh-na",
+            CalendarWeekday::Friday,
+            2,
+            "Weekly Spotlight",
+            ScheduledEventKind::WeeklySwiss,
+            "PreDH",
+            "predh",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "PreDH Champion",
+        ),
+        slot(
+            "thu-prefire-na-late",
+            CalendarWeekday::Friday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::WeeklySwiss,
+            "Pre-FIRE Modern",
+            "pre-fire-modern",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Pre-FIRE Modern Champion",
+        ),
+        slot(
+            "fri-draft-apac",
+            CalendarWeekday::Friday,
+            9,
+            "APAC Prime",
+            ScheduledEventKind::FridayNightDraft,
+            "Keeper Draft",
+            "draft",
+            None,
+            &keeper_draft_entry,
+            6,
+            64,
+            "Keeper Draft 3-0 Trophy",
+        ),
+        slot(
+            "fri-phantom-draft-eu",
+            CalendarWeekday::Friday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::FridayNightDraft,
+            "Phantom Draft",
+            "draft",
+            None,
+            &phantom_draft_entry,
+            6,
+            64,
+            "Phantom Draft 3-0 Trophy",
+        ),
+        // Saturday UTC (includes Friday night Americas FNM slots)
+        slot(
+            "fri-draft-na",
+            CalendarWeekday::Saturday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::FridayNightDraft,
+            "Keeper Draft",
+            "draft",
+            None,
+            &keeper_draft_entry,
+            6,
+            64,
+            "Keeper Draft 3-0 Trophy",
+        ),
+        slot(
+            "fri-commander-b3-na",
+            CalendarWeekday::Saturday,
+            2,
+            "Americas Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 3",
+            "commander",
+            Some(3),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 3 Champion",
+        ),
+        slot(
+            "fri-phantom-draft-late",
+            CalendarWeekday::Saturday,
+            3,
+            "Americas Late",
+            ScheduledEventKind::FridayNightDraft,
+            "Phantom Draft",
+            "draft",
+            None,
+            &phantom_draft_entry,
+            6,
+            64,
+            "Phantom Draft 3-0 Trophy",
+        ),
+        slot(
+            "fri-draft-west",
+            CalendarWeekday::Saturday,
+            4,
+            "West Coast Night",
+            ScheduledEventKind::FridayNightDraft,
+            "Keeper Draft",
+            "draft",
+            None,
+            &keeper_draft_entry,
+            6,
+            64,
+            "Keeper Draft 3-0 Trophy",
+        ),
+        slot(
+            "sat-commander-b3-eu",
+            CalendarWeekday::Saturday,
+            16,
+            "Europe Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 3",
+            "commander",
+            Some(3),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 3 Champion",
+        ),
+        slot(
+            "sat-sealed-challenge",
+            CalendarWeekday::Saturday,
+            17,
+            "Weekend Prime",
+            ScheduledEventKind::SealedChallenge,
+            "Keeper Sealed",
+            "sealed",
+            None,
+            &sealed_entry,
+            4,
+            64,
+            "Keeper Sealed Champion",
+        ),
+        slot(
+            "sat-standard-weekend",
+            CalendarWeekday::Saturday,
+            21,
+            "Weekend Prime",
+            ScheduledEventKind::WeekendMajorSwiss,
+            "Standard",
+            "standard",
+            None,
+            &major_entry,
+            4,
+            128,
+            "Standard Champion",
+        ),
+        // Sunday UTC (includes Saturday night Americas slots)
+        slot(
+            "sat-modern-na",
+            CalendarWeekday::Sunday,
+            1,
+            "Americas Prime",
+            ScheduledEventKind::WeekendMajorSwiss,
+            "Modern",
+            "modern",
+            None,
+            &major_entry,
+            4,
+            128,
+            "Modern Champion",
+        ),
+        slot(
+            "sat-commander-b4-na",
+            CalendarWeekday::Sunday,
+            2,
+            "Americas Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 4",
+            "commander",
+            Some(4),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 4 Champion",
+        ),
+        slot(
+            "sat-commander-b5-west",
+            CalendarWeekday::Sunday,
+            4,
+            "West Coast Night",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "cEDH (Bracket 5)",
+            "commander",
+            Some(5),
+            &swiss_entry,
+            4,
+            64,
+            "cEDH Bracket 5 Champion",
+        ),
+        slot(
+            "sun-vintage-eu",
+            CalendarWeekday::Sunday,
+            16,
+            "Europe Prime",
+            ScheduledEventKind::WeekendMajorSwiss,
+            "Vintage",
+            "vintage",
+            None,
+            &major_entry,
+            4,
+            128,
+            "Vintage Champion",
+        ),
+        slot(
+            "sun-canlander-eu",
+            CalendarWeekday::Sunday,
+            18,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Canadian Highlander",
+            "canadian-highlander",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Canadian Highlander Champion",
+        ),
+        slot(
+            "sun-commander-b4",
+            CalendarWeekday::Sunday,
+            19,
+            "Weekend Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "Commander Bracket 4",
+            "commander",
+            Some(4),
+            &swiss_entry,
+            4,
+            64,
+            "Commander Bracket 4 Champion",
+        ),
+        slot(
+            "sun-oldschool-pm",
+            CalendarWeekday::Sunday,
+            20,
+            "Weekend Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Old School 93/94",
+            "oldschool",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Old School 93/94 Champion",
+        ),
+        slot(
+            "sun-tlr-pm",
+            CalendarWeekday::Sunday,
+            21,
+            "Weekend Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Tiny Leaders Reborn",
+            "tlr",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Tiny Leaders Reborn Champion",
+        ),
+        slot(
+            "sun-commander-b5",
+            CalendarWeekday::Sunday,
+            22,
+            "Weekend Prime",
+            ScheduledEventKind::CommanderBracketShowcase,
+            "cEDH (Bracket 5)",
+            "commander",
+            Some(5),
+            &swiss_entry,
+            4,
+            64,
+            "cEDH Bracket 5 Champion",
+        ),
+    ]
 }
 
 /// Format a UTC `unix_day` (`unix_seconds / 86_400`) as canonical `YYYY-MM-DD`
@@ -1382,8 +1639,8 @@ mod tests {
         };
 
         let events = materialize_collection_calendar_window(monday_day, 28, Some(&pre));
-        // 4 weeks * 39 weekly slots (156) + 9 prerelease - 4 overlapping weekend slots = 161.
-        assert_eq!(events.len(), 161);
+        // 4 weeks * 40 weekly slots (160) + 9 prerelease (Fri-Sun 18/20/21 UTC) - 5 overlapping slots = 164.
+        assert_eq!(events.len(), 164);
         assert_eq!(format_unix_day_iso(monday_day), "2026-11-30");
 
         // No two events may have overlapping 30-minute open windows.
@@ -1399,27 +1656,32 @@ mod tests {
             events.iter().map(|e| e.idempotency_key.as_str()).collect();
         assert_eq!(unique_keys.len(), events.len());
 
-        // Weekdays (e.g. Wednesday Premodern) have 5 global flights: 01:00, 03:00, 06:00, 09:00, 17:00 UTC.
-        let wed_premodern_hours: Vec<i64> = events
+        // Pauper runs twice weekly (Mon EU 18:00 UTC + Thu NA = Fri 01:00 UTC).
+        let pauper_slots: Vec<(i64, i64)> = events
             .iter()
-            .filter(|e| e.unix_day == monday_day + 2 && e.format_key == "premodern")
-            .map(|e| (e.starts_at_unix_seconds - e.unix_day * 86_400) / 3_600)
+            .filter(|e| e.unix_day < monday_day + 7 && e.format_key == "pauper")
+            .map(|e| {
+                (
+                    e.unix_day - monday_day,
+                    (e.starts_at_unix_seconds - e.unix_day * 86_400) / 3_600,
+                )
+            })
             .collect();
-        assert_eq!(wed_premodern_hours, vec![1, 3, 6, 9, 17]);
+        assert_eq!(pauper_slots, vec![(0, 18), (4, 1)]);
 
-        // Over 4 Saturdays, all 4 Major formats appear cleanly.
+        // Weekend Majors cover Standard, Modern, and Vintage.
         let major_formats: BTreeSet<&str> = events
             .iter()
             .filter(|e| e.kind == ScheduledEventKind::WeekendMajorSwiss)
             .map(|e| e.format_key.as_str())
             .collect();
-        assert_eq!(major_formats.len(), 4);
-        assert!(major_formats.contains("legacy"));
-        assert!(major_formats.contains("pioneer"));
-        assert!(major_formats.contains("premodern"));
+        assert_eq!(major_formats.len(), 3);
+        assert!(major_formats.contains("standard"));
+        assert!(major_formats.contains("modern"));
         assert!(major_formats.contains("vintage"));
 
-        // Sunday Commander Day includes Brackets 3, 4, and 5 (cEDH) plus EU-prime Canadian Highlander.
+        // Sunday includes Canadian Highlander (18:00), Commander B4 (19:00), Old School 93/94 (20:00),
+        // Tiny Leaders Reborn (21:00), and cEDH B5 (22:00 UTC).
         let sunday_day = monday_day + 6;
         let commander_brackets: BTreeSet<u8> = events
             .iter()
@@ -1428,7 +1690,7 @@ mod tests {
             })
             .filter_map(|e| e.commander_bracket)
             .collect();
-        assert_eq!(commander_brackets, BTreeSet::from([3, 4, 5]));
+        assert_eq!(commander_brackets, BTreeSet::from([4, 5]));
 
         let canlander_eu = events
             .iter()
@@ -1437,6 +1699,14 @@ mod tests {
         let canlander_hour =
             (canlander_eu.unwrap().starts_at_unix_seconds - sunday_day * 86_400) / 3_600;
         assert_eq!(canlander_hour, 18);
+
+        let oldschool_pm = events
+            .iter()
+            .find(|e| e.unix_day == sunday_day && e.format_key == "oldschool");
+        assert!(oldschool_pm.is_some());
+        let oldschool_hour =
+            (oldschool_pm.unwrap().starts_at_unix_seconds - sunday_day * 86_400) / 3_600;
+        assert_eq!(oldschool_hour, 20);
 
         let tlr_pm = events
             .iter()
@@ -1456,7 +1726,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(prereleases.len(), 4);
+        assert_eq!(prereleases.len(), 3);
         for ev in prereleases {
             assert_eq!(
                 ev.entry.required_sealed_product_kind.as_deref(),
@@ -1464,7 +1734,7 @@ mod tests {
             );
             assert_eq!(ev.entry.required_sealed_product_qty, 1);
             assert_eq!(ev.entry.entry_coins, 600);
-            assert_eq!(ev.entry.burn_coins, 200);
+            assert_eq!(ev.entry.burn_coins, 0);
         }
     }
 

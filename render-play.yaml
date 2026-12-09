@@ -18,6 +18,8 @@ services:
         sync: false
       - key: VITE_APPLICATION_API_URL
         sync: false
+      - key: VITE_TURNSTILE_SITE_KEY
+        sync: false
       - key: SPELLWAKE_RELEASE_ASSETS
         value: "true"
       - key: SPELLWAKE_ASSETS_TOKEN

@@ -77,6 +77,8 @@ struct ReconcileRequest {
 struct OpsHealthRequest {
     #[serde(default)]
     test: bool,
+    #[serde(default)]
+    daily_digest: bool,
 }
 
 pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) -> Response {
@@ -94,17 +96,17 @@ pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) 
     if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
         return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
     }
-    let test_email = if is_json_content_type(request.headers()) {
+    let (test_email, daily_digest) = if is_json_content_type(request.headers()) {
         match to_bytes(request.into_body(), MAX_RECONCILE_BODY).await {
             Ok(bytes) if !bytes.is_empty() => match parse_object::<OpsHealthRequest>(&bytes) {
-                Ok(parsed) => parsed.test,
+                Ok(parsed) => (parsed.test, parsed.daily_digest),
                 Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
             },
-            Ok(_) => false,
+            Ok(_) => (false, false),
             Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
         }
     } else {
-        false
+        (false, false)
     };
 
     state
@@ -117,7 +119,7 @@ pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) 
             else {
                 return unavailable();
             };
-            match crate::ops_health::run_ops_health_sweep(&backend, test_email) {
+            match crate::ops_health::run_ops_health_sweep(&backend, test_email, daily_digest) {
                 Ok(report) => success(report),
                 Err(err) => {
                     tracing::error!(error = %err, "ops health sweep failed");

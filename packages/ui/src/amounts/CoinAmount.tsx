@@ -10,6 +10,7 @@ export type CoinAmountProps = {
   unavailableLabel?: string;
   /** Optional custom digit renderer (e.g. `@number-flow/react`) for animated balances. */
   renderDigits?: ((amount: number) => ReactNode) | undefined;
+  className?: string | undefined;
 };
 /** Render the supplied whole-coin amount immediately, or an accessible unavailable state. */
 export function CoinAmount({
@@ -18,12 +19,13 @@ export function CoinAmount({
   unit,
   unavailableLabel = "Coin amount unavailable",
   renderDigits,
+  className,
 }: CoinAmountProps) {
   const known = amount !== null && Number.isSafeInteger(amount) && amount >= 0;
   const formatted = known ? amount.toLocaleString() : "–";
   const unitLabel = unit === "/ ea" ? "each" : unit;
   return (
-    <span className={s.coin}>
+    <span className={className ? `${s.coin} ${className}` : s.coin}>
       {known && <img src={iconSrc} alt="" className={s.icon} />}
       <span className={s.coinText} aria-hidden="true">
         <span className={s.coinValue}>

@@ -18,9 +18,8 @@ import { sendEmailCode, verifyEmailCode } from "../../auth/email-code";
 import {
   CODE_LENGTH,
   emailProblem,
-  registrationProblem,
+  normalizeEmail,
   RESEND_WAIT_SECONDS,
-  usernameProblem,
 } from "../../auth/entry-flow";
 import {
   authDestination,
@@ -32,7 +31,6 @@ import {
   type SignInProvider,
 } from "../../auth/oauth";
 import { endCurrentSession } from "../../auth/services";
-import { ownerBearer } from "../../data/account";
 import {
   holdInvite,
   inviteLocation,
@@ -45,7 +43,6 @@ import {
   DeletionPendingScreen,
   ReturnScreen,
   SignInScreen,
-  UsernameScreen,
 } from "./EntryScreens";
 
 /**
@@ -211,6 +208,9 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   return <AccountReturn />;
 }
 
+const TURNSTILE_SITE_KEY =
+  (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || "";
+
 /** AE-01 to AE-03: providers, or an email and its one-time code. */
 export function EntryRoute({
   mode,
@@ -223,6 +223,8 @@ export function EntryRoute({
   const [parameters] = useSearchParams();
   const next = authDestination(parameters.get("next"));
   const [email, setEmail] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetNonce, setCaptchaResetNonce] = useState(0);
   /** The exact address a code was sent to, or null on the entry step. */
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -308,12 +310,24 @@ export function EntryRoute({
       toast.error("Sign-in isn’t available right now.");
       return;
     }
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setError("Complete the verification check to continue.");
+      return;
+    }
     if (!begin("sending")) return;
-    const address = email.trim();
+    const address = normalizeEmail(email);
     const mine = ++attempt.current;
-    const result = await sendEmailCode({ auth: live.auth }, address);
+    const result = await sendEmailCode(
+      { auth: live.auth },
+      address,
+      captchaToken ?? undefined,
+    );
     if (mine !== attempt.current) return;
     end();
+    if (TURNSTILE_SITE_KEY) {
+      setCaptchaToken(null);
+      setCaptchaResetNonce((n) => n + 1);
+    }
     if (result !== "sent") {
       toast.error("Couldn’t send code.");
       return;
@@ -422,6 +436,12 @@ export function EntryRoute({
       isSendingEmail={busy === "sending"}
       pendingProvider={pendingProvider}
       focusField={focusField}
+      turnstileSiteKey={TURNSTILE_SITE_KEY || null}
+      turnstileResetNonce={captchaResetNonce}
+      onTurnstileToken={(token) => {
+        setCaptchaToken(token);
+        if (token) setError(null);
+      }}
       onEmailChange={(value) => {
         setEmail(value);
         setError(null);
@@ -482,76 +502,6 @@ export function AuthCallbackRoute(): ReactElement {
     <ReturnScreen
       state={outcome === "failed" ? "failed" : "checking"}
       onBack={() => void navigate(SIGN_IN, { replace: true })}
-    />
-  );
-}
-
-/** AE-04: a signed-in person with no account yet chooses their one public name. */
-export function UsernameRoute(): ReactElement | null {
-  const { state, services, refresh } = useAccount();
-  const [username, setUsername] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
-  const [focusField, setFocusField] = useState(0);
-  const inFlight = useRef(false);
-
-  if (state.status === "unconfigured" || !services)
-    return <Navigate to="/" replace />;
-  if (state.status === "signed_out") return <Navigate to={SIGN_IN} replace />;
-  if (state.status !== "ready") return <AccountReturn />;
-  if (state.session.accountId)
-    return <Navigate to={landing(authDestination(null))} replace />;
-  const session = state.session;
-  const live = services;
-
-  async function create(): Promise<void> {
-    const problem = usernameProblem(username);
-    if (problem) {
-      setError(problem);
-      setFocusField((value) => value + 1);
-      return;
-    }
-    // One registration at a time. The name stays in the field whatever happens.
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setIsCreating(true);
-    try {
-      const result = await live.api.register(
-        await ownerBearer(live, session),
-        username,
-      );
-      if (result.status === "success") {
-        // The canonical session now names the account, which moves this screen on.
-        await refresh();
-        return;
-      }
-      const reason =
-        result.status === "fail"
-          ? registrationProblem(result.data)
-          : { notice: "Couldn’t create account." };
-      if ("field" in reason) {
-        setError(reason.field);
-        setFocusField((value) => value + 1);
-      } else toast.error(reason.notice);
-    } catch {
-      toast.error("Couldn’t create account.");
-    } finally {
-      inFlight.current = false;
-      setIsCreating(false);
-    }
-  }
-
-  return (
-    <UsernameScreen
-      username={username}
-      error={error}
-      isCreating={isCreating}
-      focusField={focusField}
-      onUsernameChange={(value) => {
-        setUsername(value);
-        setError(null);
-      }}
-      onSubmit={() => void create()}
     />
   );
 }

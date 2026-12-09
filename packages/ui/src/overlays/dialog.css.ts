@@ -163,6 +163,21 @@ export const body = style({
   fontSize: "18.5px",
   lineHeight: 1.5,
   color: t.color.ink,
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  selectors: {
+    "&::-webkit-scrollbar": {
+      width: "6px",
+      height: "6px",
+    },
+    "&::-webkit-scrollbar-track": {
+      background: "transparent",
+    },
+    "&::-webkit-scrollbar-thumb": {
+      background: t.chrome.scrollbar,
+      borderRadius: t.radius.pill,
+    },
+  },
 });
 
 export const foot = style({

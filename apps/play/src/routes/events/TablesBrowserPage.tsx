@@ -272,7 +272,7 @@ function TableInspectorContent({
   } else {
     formatParts.push(formatName ?? cardSourceLabel(table.cardSource));
     if (table.commanderBracket !== null) {
-      formatParts.push(`Bracket ${table.commanderBracket}`);
+      formatParts.push(`B${table.commanderBracket}`);
     }
   }
   const formatText = formatParts.join(" · ");

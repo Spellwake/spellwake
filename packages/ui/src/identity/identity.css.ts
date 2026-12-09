@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors with shared obsidian-glass tokens.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { feedbackTransition, standardMotion } from "../control-motion";
 import { controlTokens as t } from "../controls.css";
@@ -46,7 +45,7 @@ export const art = style({
   height: "100%",
   borderRadius: "inherit",
   overflow: "hidden",
-  background: "rgba(13, 17, 25, 0.85)",
+  background: t.glass.elevated,
 });
 
 globalStyle(`${art} > img, ${art} > svg`, {
@@ -67,7 +66,7 @@ export const identity = style({
   border: 0,
   background: "transparent",
   color: t.color.ink,
-  font: `500 15px/1.2 ${sans}`,
+  font: `500 ${t.type.sm}/1.2 ${sans}`,
   WebkitFontSmoothing: "antialiased",
   textAlign: "start",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.55)",
@@ -102,23 +101,23 @@ export const detail = style({
 
 export const layouts = {
   standings: style({
-    font: `500 16px/1.2 ${sans}`,
+    font: `500 ${t.type.md}/1.2 ${sans}`,
     gap: 12,
     padding: "6px 10px",
     borderRadius: 10,
-    selectors: { "&:hover": { backgroundColor: "rgba(255, 244, 214, 0.06)" } },
+    selectors: { "&:hover": { backgroundColor: t.chrome.hover } },
   }),
   profile: style({
-    font: `500 28px/1.15 ${serif}`,
+    font: `500 ${t.type.display}/1.15 ${serif}`,
     gap: 18,
     letterSpacing: "0.01em",
   }),
   heading: style({
-    font: `500 18px/1.2 ${serif}`,
+    font: `500 ${t.type.lg}/1.2 ${serif}`,
     gap: 12,
   }),
   tray: style({
-    font: `500 17px/1.2 ${serif}`,
+    font: `500 ${t.type.md}/1.2 ${serif}`,
     gap: 12,
     color: t.color.ink,
   }),
@@ -127,7 +126,7 @@ export const layouts = {
     minHeight: 70,
     gap: 16,
     padding: "12px 18px",
-    font: `500 19px/1.2 ${sans}`,
+    font: `500 ${t.type.lg}/1.2 ${sans}`,
     border: `1px solid ${t.color.edge}`,
     borderRadius: 14,
     background: t.color.surface,
@@ -137,7 +136,7 @@ export const layouts = {
     selectors: {
       "&:hover": {
         borderColor: t.color.goldEdge,
-        backgroundColor: "rgba(22, 29, 42, 0.68)",
+        backgroundColor: t.glass.elevated,
       },
     },
   }),
@@ -149,11 +148,11 @@ export const layouts = {
     padding: "3px 12px 3px 6px",
     borderRadius: 999,
     border: "1px solid rgba(255, 244, 214, 0.16)",
-    font: `500 14px/1.15 ${sans}`,
+    font: `500 ${t.type.sm}/1.15 ${sans}`,
     color: t.color.ink,
-    background: "rgba(12, 16, 24, 0.54)",
-    backdropFilter: "blur(18px) saturate(165%)",
-    WebkitBackdropFilter: "blur(18px) saturate(165%)",
+    background: t.glass.panel,
+    backdropFilter: t.glass.blurPanel,
+    WebkitBackdropFilter: t.glass.blurPanel,
     boxShadow:
       "inset 0 1px 0 rgba(255, 244, 214, 0.16), 0 8px 22px rgba(0, 0, 0, 0.34)",
     selectors: {
@@ -182,7 +181,7 @@ export const layouts = {
         boxShadow: "inset 0 0 0 1px rgba(244, 234, 210, 0.65)",
       },
       "&:hover": {
-        backgroundColor: "rgba(24, 31, 44, 0.72)",
+        backgroundColor: t.glass.elevated,
         borderColor: t.color.goldEdge,
       },
     },
@@ -216,10 +215,10 @@ export const eye = style({
   display: "grid",
   placeItems: "center",
   borderRadius: "50%",
-  background: "rgba(12, 16, 24, 0.92)",
+  background: t.glass.elevated,
   border: `1px solid ${t.color.gold}`,
   color: t.color.ink,
-  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.7)",
+  boxShadow: t.shadow.card,
 });
 
 export const caption = style({
@@ -229,7 +228,7 @@ export const caption = style({
   right: 0,
   marginTop: 5,
   textAlign: "center",
-  font: `600 12px/1.3 ${sans}`,
+  font: `600 ${t.type.xs}/1.3 ${sans}`,
   color: t.color.gold,
   textShadow: "0 1px 4px rgba(0, 0, 0, 0.9)",
 });

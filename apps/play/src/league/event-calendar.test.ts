@@ -23,10 +23,10 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 4 weeks * 39 weekly slots (156) + 12 prerelease - 4 overlapping weekend slots + 3 phantom preview = 167
-    expect(events.length).toBe(167);
+    // 4 weeks * 40 weekly slots (160) + 12 prerelease (Thu-Sun 18/20/21 UTC) - 6 overlapping slots + 3 phantom preview = 169
+    expect(events.length).toBe(169);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(167);
+    expect(uniqueKeys.size).toBe(169);
 
     // Non-overlapping 30-minute open-window invariant holds across every scheduled pair.
     for (let i = 1; i < events.length; i++) {
@@ -35,28 +35,28 @@ describe("event-calendar", () => {
       expect(openWindowsOverlap(prev, curr)).toBe(false);
     }
 
-    // Weekdays (e.g. Wednesday Premodern) run 5 global flights: 01:00, 03:00, 06:00, 09:00, 17:00 UTC.
-    const wedPremodern = events.filter(
+    // Pauper runs twice weekly (Mon EU 18:00 UTC + Thu NA = Fri 01:00 UTC).
+    const pauperSlots = events.filter(
       (e) =>
-        e.weekday === "wednesday" &&
-        e.formatKey === "premodern" &&
-        e.startsAtIso.startsWith("2026-12-02"),
+        e.formatKey === "pauper" &&
+        Date.parse(e.startsAtIso) < Date.parse("2026-12-07T00:00:00Z"),
     );
-    expect(wedPremodern.map((e) => new Date(e.startsAtIso).getUTCHours())).toEqual([
-      1, 3, 6, 9, 17,
+    expect(pauperSlots.map((e) => `${e.weekday}:${new Date(e.startsAtIso).getUTCHours()}`)).toEqual([
+      "monday:18",
+      "friday:1",
     ]);
 
-    const majors = new Set(
+    const weekendMajors = new Set(
       events
         .filter((e) => e.kind === "weekend_major_swiss")
         .map((e) => e.formatKey),
     );
-    expect(majors.has("legacy")).toBe(true);
-    expect(majors.has("pioneer")).toBe(true);
-    expect(majors.has("premodern")).toBe(true);
-    expect(majors.has("vintage")).toBe(true);
+    expect(weekendMajors.has("standard")).toBe(true);
+    expect(weekendMajors.has("modern")).toBe(true);
+    expect(weekendMajors.has("vintage")).toBe(true);
 
-    // Sunday Commander Day has Brackets 3, 4, and 5 (cEDH) + EU-prime Canadian Highlander.
+    // Sunday includes Canadian Highlander (18:00), Commander B4 (19:00), Old School 93/94 (20:00),
+    // Tiny Leaders Reborn (21:00), and cEDH B5 (22:00 UTC).
     const sundayBrackets = new Set(
       events
         .filter(
@@ -67,12 +67,17 @@ describe("event-calendar", () => {
         )
         .map((e) => e.commanderBracket),
     );
-    expect(Array.from(sundayBrackets).sort()).toEqual([3, 4, 5]);
+    expect(Array.from(sundayBrackets).sort()).toEqual([4, 5]);
     const canlander = events.find(
       (e) => e.weekday === "sunday" && e.formatKey === "canadian-highlander",
     );
     expect(canlander).toBeDefined();
     expect(new Date(canlander!.startsAtIso).getUTCHours()).toBe(18);
+    const oldschool = events.find(
+      (e) => e.weekday === "sunday" && e.formatKey === "oldschool",
+    );
+    expect(oldschool).toBeDefined();
+    expect(new Date(oldschool!.startsAtIso).getUTCHours()).toBe(20);
     const tlr = events.find(
       (e) => e.weekday === "sunday" && e.formatKey === "tlr",
     );

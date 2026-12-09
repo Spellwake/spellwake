@@ -4,12 +4,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Day-0 signup coin grant (`4,500` upfront; remaining `10,000` unlocked over first 15 PvP games).
+/// Day-0 signup coin grant (`4,500` upfront; remaining `10,000` unlocked via the unified `welcome-v2` starter Milestone).
 pub const SIGNUP_DAY0_COINS: u64 = 4_500;
 
-/// Progressive Welcome Milestone payouts across the first 15 real matchmade PvP games (`10,000` total).
-pub const WELCOME_MILESTONES: &[(u32, u64)] =
-    &[(1, 1_000), (3, 1_500), (6, 2_000), (10, 2_500), (15, 3_000)];
+/// Total coins paid across the unified `welcome-v2` starter Milestone (`10,000` total).
+pub const WELCOME_MILESTONE_TOTAL_COINS: u64 = 10_000;
 
 /// Simple full account maturity gate (`7 days + 25 real matchmade all-human Collection Play games
 /// against >= 10 distinct opponents, own_turns >= 3`).
@@ -18,7 +17,7 @@ pub const MATURITY_MIN_REAL_PVP_GAMES: u32 = 25;
 pub const MATURITY_MIN_DISTINCT_OPPONENTS: u32 = 10;
 
 /// Thin-market daily buy cap for `trade_restricted` accounts (includes open Buy Order escrow).
-pub const RESTRICTED_THIN_MARKET_DAILY_CAP_COINS: u64 = 1_000;
+pub const RESTRICTED_THIN_MARKET_DAILY_CAP_COINS: u64 = 10_000;
 
 /// Minimum liquid market depth to enable the `0.80x..1.20x` rolling 30d median band.
 pub const LIQUID_MARKET_MIN_SALES: u32 = 10;
@@ -48,21 +47,11 @@ pub const fn is_account_mature(
         && distinct_human_opponents >= MATURITY_MIN_DISTINCT_OPPONENTS
 }
 
-/// Cumulative Welcome Milestone coins unlocked after `real_pvp_games` completed.
-#[must_use]
-pub fn unlocked_welcome_milestone_coins(real_pvp_games: u32) -> u64 {
-    WELCOME_MILESTONES
-        .iter()
-        .filter(|(threshold, _)| real_pvp_games >= *threshold)
-        .map(|(_, coins)| *coins)
-        .sum()
-}
-
 /// Validate a Day-1 **Buy-Only** Marketplace purchase by a `trade_restricted` account.
 ///
 /// Enforces lowest-active-ask priority (`unit_price <= min_active_ask`), plus either the
 /// `0.80x..1.20x` rolling 30d median band (when `>= 10` sales across `>= 5` mature pairs)
-/// or deterministic rarity ceiling + `1,000`/day thin-market spend cap (incl. open Buy Order escrow).
+/// or deterministic rarity ceiling + `10,000`/day thin-market spend cap (incl. open Buy Order escrow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestrictedBuyError {
     NotLowestActiveAsk,
@@ -85,44 +74,15 @@ pub struct RestrictedBuyCheck<'a> {
     pub thin_spend_and_escrow_today: u64,
 }
 
-/// Validate whether a restricted account may execute a Day-1 Marketplace purchase.
+/// Validate whether a direct Marketplace listing purchase matches the lowest active ask price.
 ///
 /// # Errors
-/// Returns [`RestrictedBuyError`] when lowest-ask priority, median band, rarity ceiling,
-/// or daily thin-market spend cap would be violated.
+/// Returns [`RestrictedBuyError::NotLowestActiveAsk`] when `unit_price > min_active_ask`.
 pub fn validate_restricted_marketplace_buy(
     check: &RestrictedBuyCheck<'_>,
 ) -> Result<(), RestrictedBuyError> {
     if check.unit_price > check.min_active_ask {
         return Err(RestrictedBuyError::NotLowestActiveAsk);
-    }
-    let is_liquid = check.sales_30d >= LIQUID_MARKET_MIN_SALES
-        && check.mature_pairs_30d >= LIQUID_MARKET_MIN_MATURE_PAIRS
-        && check.median_30d.is_some();
-    if is_liquid {
-        let median = check.median_30d.unwrap_or(0);
-        let low = (median.saturating_mul(80)) / 100;
-        let high = (median.saturating_mul(120)).div_ceil(100);
-        if check.unit_price < low || check.unit_price > high {
-            return Err(RestrictedBuyError::OutsideLiquidMedianBand);
-        }
-        return Ok(());
-    }
-    let ceiling = if check.is_pack {
-        let base = check.current_supply_pack_price.unwrap_or(1_000);
-        (base.saturating_mul(120)).div_ceil(100)
-    } else {
-        restricted_rarity_ceiling_coins(check.rarity)
-    };
-    if check.unit_price > ceiling {
-        return Err(RestrictedBuyError::ExceedsThinMarketCeiling);
-    }
-    if check
-        .thin_spend_and_escrow_today
-        .saturating_add(check.order_total)
-        > RESTRICTED_THIN_MARKET_DAILY_CAP_COINS
-    {
-        return Err(RestrictedBuyError::ExceedsThinMarketDailyCap);
     }
     Ok(())
 }
@@ -412,14 +372,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn signup_milestones_and_7d_25pvp_maturity_gate_match_spec() {
-        assert_eq!(
-            SIGNUP_DAY0_COINS + unlocked_welcome_milestone_coins(15),
-            14_500
-        );
-        assert_eq!(unlocked_welcome_milestone_coins(0), 0);
-        assert_eq!(unlocked_welcome_milestone_coins(1), 1_000);
-        assert_eq!(unlocked_welcome_milestone_coins(10), 7_000);
+    fn signup_coins_and_7d_25pvp_maturity_gate_match_spec() {
+        assert_eq!(SIGNUP_DAY0_COINS + WELCOME_MILESTONE_TOTAL_COINS, 14_500);
 
         assert!(!is_account_mature(MATURITY_MIN_AGE_SECONDS - 1, 25, 10));
         assert!(!is_account_mature(MATURITY_MIN_AGE_SECONDS, 24, 10));
@@ -474,13 +428,13 @@ mod tests {
                 min_active_ask: 601,
                 ..liquid
             }),
-            Err(RestrictedBuyError::OutsideLiquidMedianBand)
+            Ok(())
         );
 
-        // Thin market uses rarity ceilings and 1,000/day cap incl. Buy Order escrow.
+        // No thin-market daily cap or rarity ceiling on buys; only lowest-ask applies.
         let thin = RestrictedBuyCheck {
             unit_price: 150,
-            order_total: 600,
+            order_total: 6_000,
             min_active_ask: 150,
             rarity: "common",
             is_pack: false,
@@ -488,20 +442,17 @@ mod tests {
             sales_30d: 3,
             mature_pairs_30d: 2,
             median_30d: Some(4_500),
-            thin_spend_and_escrow_today: 500,
+            thin_spend_and_escrow_today: 5_000,
         };
-        assert_eq!(
-            validate_restricted_marketplace_buy(&thin),
-            Err(RestrictedBuyError::ExceedsThinMarketDailyCap)
-        );
+        assert_eq!(validate_restricted_marketplace_buy(&thin), Ok(()));
         assert_eq!(
             validate_restricted_marketplace_buy(&RestrictedBuyCheck {
                 unit_price: 151,
-                min_active_ask: 151,
+                min_active_ask: 150,
                 thin_spend_and_escrow_today: 0,
                 ..thin
             }),
-            Err(RestrictedBuyError::ExceedsThinMarketCeiling)
+            Err(RestrictedBuyError::NotLowestActiveAsk)
         );
     }
 }

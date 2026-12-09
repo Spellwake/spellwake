@@ -309,26 +309,54 @@ fn smooth_v2_multiplier_rational(w: u64, r: u64) -> Result<(u128, u128), SealedP
     }
 }
 
-/// Standard flagship quarterly print-run reference (pack-units) used for automatic
-/// print-run scarcity scaling: `clamp(sqrt(3708 / N), 1.00x, 5.00x)`.
-pub const FLAGSHIP_REFERENCE_PACK_UNITS: u64 = 3_708;
+/// Standard flagship quarterly print-run reference (pack-units at 1x baseline MAU) used as a
+/// fallback when a caller does not pass `relative_supply_ratio_bps` explicitly.
+pub const FLAGSHIP_REFERENCE_PACK_UNITS: u64 = 3_500;
+
+/// Relative print-run supply ratio for a Standard Flagship set (`10_000 = 1.00x`).
+pub const STANDARD_FLAGSHIP_RATIO_BPS: u32 = 10_000;
 
 const PRINT_SCARCITY_BPS_DEN: u128 = 10_000;
 const PRINT_SCARCITY_BPS_MIN: u128 = 10_000;
-const PRINT_SCARCITY_BPS_MAX: u128 = 50_000;
+const PRINT_SCARCITY_BPS_MAX: u128 = 100_000;
+const PRINT_SCARCITY_EXPONENT: f64 = 0.65;
 
-/// Compute the deterministic print-run scarcity multiplier in basis points (`10_000 = 1.00x`,
-/// `50_000 = 5.00x`) from a set's normal print run `N`, matching `app.quote_set_pool_sku_coins`.
+/// Compute the deterministic MAU-invariant print-run scarcity multiplier in basis points
+/// (`10_000 = 1.00x`, `100_000 = 10.00x`) from a set's historical `relative_supply_ratio_bps`
+/// (`10_000 = 1.00x` Flagship Standard, `300 = 0.03x` Alpha):
+/// `clamp(floor((10_000 / ratio_bps)^0.65 * 10_000), 10_000, 100_000)`.
+///
+/// Matches `app.quote_set_pool_sku_coins` in Postgres.
+#[must_use]
+pub fn print_run_scarcity_bps_from_ratio(relative_supply_ratio_bps: u32) -> u128 {
+    if relative_supply_ratio_bps == 0 {
+        return PRINT_SCARCITY_BPS_MAX;
+    }
+    if relative_supply_ratio_bps >= STANDARD_FLAGSHIP_RATIO_BPS {
+        return PRINT_SCARCITY_BPS_MIN;
+    }
+    let ratio = f64::from(STANDARD_FLAGSHIP_RATIO_BPS) / f64::from(relative_supply_ratio_bps);
+    // ratio is bounded in (1.0, 10_000.0], so ratio^0.65 * 10_000 is finite, positive, and <= 4_000_000.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bps = (ratio.powf(PRINT_SCARCITY_EXPONENT) * 10_000.0).floor() as u128;
+    bps.clamp(PRINT_SCARCITY_BPS_MIN, PRINT_SCARCITY_BPS_MAX)
+}
+
+/// Fallback print-run scarcity multiplier derived from `normal_pack_units` against the
+/// `1x` baseline flagship reference (`3_500` pack-units) when `relative_supply_ratio_bps`
+/// is not provided explicitly.
 #[must_use]
 pub fn print_run_scarcity_bps(normal_pack_units: u64) -> u128 {
     if normal_pack_units == 0 || normal_pack_units >= FLAGSHIP_REFERENCE_PACK_UNITS {
         return PRINT_SCARCITY_BPS_MIN;
     }
-    let radicand = (u128::from(FLAGSHIP_REFERENCE_PACK_UNITS) * 100_000_000u128)
-        / u128::from(normal_pack_units);
-    radicand
-        .isqrt()
-        .clamp(PRINT_SCARCITY_BPS_MIN, PRINT_SCARCITY_BPS_MAX)
+    let derived_ratio_bps = u32::try_from(
+        (u128::from(normal_pack_units) * u128::from(STANDARD_FLAGSHIP_RATIO_BPS))
+            / u128::from(FLAGSHIP_REFERENCE_PACK_UNITS),
+    )
+    .unwrap_or(STANDARD_FLAGSHIP_RATIO_BPS)
+    .clamp(1, STANDARD_FLAGSHIP_RATIO_BPS);
+    print_run_scarcity_bps_from_ratio(derived_ratio_bps)
 }
 
 /// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
@@ -337,7 +365,7 @@ pub fn print_run_scarcity_bps(normal_pack_units: u64) -> u128 {
 ///
 /// Sums per-unit ceiling prices across all deducted `quantity * pack_equivalent_units`,
 /// preserving any base bulk discount on `base_price_coins` while applying automatic
-/// print-run scarcity (`clamp(sqrt(3708 / N), 1.00x, 5.00x)`) and Smooth V2 depletion scaling.
+/// softened print-run scarcity (`clamp((1 / R_set)^0.65, 1.00x, 10.00x)`) and Smooth V2 depletion scaling.
 pub fn quote_sealed_product_coins(
     recipe: &SealedProductRecipe,
     quantity: u32,
@@ -354,14 +382,36 @@ pub fn quote_sealed_product_coins(
 }
 
 /// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
-/// Smooth V2 Supply Shop pool with automatic print-run scarcity `clamp(sqrt(3708 / N), 1.0x, 5.0x)`
-/// and bounded carryover / clearance scaling `max(3/5, N / W)`.
+/// Smooth V2 Supply Shop pool with fallback `normal_pack_units` scarcity and bounded carryover
+/// clearance scaling `max(3/5, N / W)`.
 pub fn quote_sealed_product_coins_with_scarcity(
     recipe: &SealedProductRecipe,
     quantity: u32,
     starting_pack_units: u64,
     remaining_pack_units: u64,
     normal_pack_units: u64,
+) -> Result<u64, SealedProductError> {
+    quote_sealed_product_coins_with_ratio(
+        recipe,
+        quantity,
+        starting_pack_units,
+        remaining_pack_units,
+        normal_pack_units,
+        None,
+    )
+}
+
+/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
+/// Smooth V2 Supply Shop pool with MAU-invariant `relative_supply_ratio_bps` scarcity
+/// `clamp((10_000 / ratio_bps)^0.65, 1.00x, 10.00x)` and bounded carryover clearance scaling
+/// `max(3/5, N / W)`.
+pub fn quote_sealed_product_coins_with_ratio(
+    recipe: &SealedProductRecipe,
+    quantity: u32,
+    starting_pack_units: u64,
+    remaining_pack_units: u64,
+    normal_pack_units: u64,
+    relative_supply_ratio_bps: Option<u32>,
 ) -> Result<u64, SealedProductError> {
     if recipe.pack_equivalent_units == 0
         || recipe.base_price_coins == 0
@@ -385,8 +435,12 @@ pub fn quote_sealed_product_coins_with_scarcity(
         });
     }
 
-    // Automatic print-run scarcity multiplier in basis points: clamp(sqrt(3708 / N), 1.00x, 5.00x).
-    let print_scarcity_num = print_run_scarcity_bps(normal_pack_units);
+    // Automatic softened print-run scarcity multiplier in basis points:
+    // clamp((10_000 / ratio_bps)^0.65, 1.00x, 10.00x).
+    let print_scarcity_num = match relative_supply_ratio_bps {
+        Some(ratio_bps) => print_run_scarcity_bps_from_ratio(ratio_bps),
+        None => print_run_scarcity_bps(normal_pack_units),
+    };
 
     // Bounded carryover / clearance multiplier: max(3/5, N / W)
     let w128 = u128::from(starting_pack_units);
@@ -696,11 +750,13 @@ impl SetSupplyPool {
                 let units = u64::from(recipe.pack_equivalent_units.max(1));
                 let max_qty = avail_now / units;
                 let unit_quote = if max_qty > 0 {
-                    quote_sealed_product_coins(
+                    quote_sealed_product_coins_with_ratio(
                         recipe,
                         1,
                         self.starting_pack_units,
                         self.remaining_pack_units,
+                        self.starting_pack_units,
+                        Some(self.relative_supply_ratio_bps),
                     )
                     .ok()
                 } else {
@@ -740,11 +796,13 @@ impl SetSupplyPool {
                 remaining: avail_now,
             });
         }
-        let coins = quote_sealed_product_coins(
+        let coins = quote_sealed_product_coins_with_ratio(
             recipe,
             quantity,
             self.starting_pack_units,
             self.remaining_pack_units,
+            self.starting_pack_units,
+            Some(self.relative_supply_ratio_bps),
         )?;
         self.remaining_pack_units = self
             .remaining_pack_units
@@ -947,42 +1005,76 @@ mod tests {
             contents: vec![],
         };
 
-        // Flagship Standard print run (N = W = 3,708): starts at 1.00x (1,000/pack).
+        // Flagship Standard print run (1.00x ratio): starts at 1.00x (1,000/pack).
         assert_eq!(
-            quote_sealed_product_coins(
+            quote_sealed_product_coins_with_ratio(
                 &booster,
                 1,
                 FLAGSHIP_REFERENCE_PACK_UNITS,
-                FLAGSHIP_REFERENCE_PACK_UNITS
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                FLAGSHIP_REFERENCE_PACK_UNITS,
+                Some(10_000),
             )
             .expect("flagship fresh"),
             1_000
         );
 
-        // Carryover oversupply (N = 3,708, W = 6,180): clearance floor at 0.60x (600/pack).
+        // MAU-invariance: 5x larger pool with same 1.00x ratio keeps identical Day-1 price.
         assert_eq!(
-            quote_sealed_product_coins_with_scarcity(
+            quote_sealed_product_coins_with_ratio(
                 &booster,
                 1,
-                6_180,
-                6_180,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                FLAGSHIP_REFERENCE_PACK_UNITS * 5,
+                Some(10_000),
+            )
+            .expect("flagship 5x mau"),
+            1_000
+        );
+
+        // Carryover oversupply (N = 3,500, W = 5,834): clearance floor at 0.60x (600/pack).
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(
+                &booster,
+                1,
+                5_834,
+                5_834,
                 FLAGSHIP_REFERENCE_PACK_UNITS,
+                Some(10_000),
             )
             .expect("flagship clearance"),
             600
         );
 
-        // Small Masters / specialty print run (N = W = 927): automatic 2.00x scarcity (2,000/pack).
+        // 2009-2019 tier (0.50x ratio): (1/0.50)^0.65 = 1.5691x -> 1,570 coins/pack.
         assert_eq!(
-            quote_sealed_product_coins(&booster, 1, 927, 927).expect("masters fresh"),
-            2_000
+            quote_sealed_product_coins_with_ratio(&booster, 1, 1_750, 1_750, 1_750, Some(5_000))
+                .expect("modern archive fresh"),
+            1_570
         );
 
-        // Vintage / Alpha print run (N = W = 103): capped at 5.00x (5,000/pack on Day 1) and rises as packs sell.
-        let alpha_fresh = quote_sealed_product_coins(&booster, 1, 103, 103).expect("alpha fresh");
-        let alpha_scarce = quote_sealed_product_coins(&booster, 1, 103, 10).expect("alpha scarce");
-        assert_eq!(alpha_fresh, 5_000);
-        assert!(alpha_scarce > alpha_fresh);
+        // Masters tier (0.35x ratio): (1/0.35)^0.65 = 1.9782x -> 1,979 coins/pack.
+        assert_eq!(
+            quote_sealed_product_coins_with_ratio(&booster, 1, 1_225, 1_225, 1_225, Some(3_500))
+                .expect("masters fresh"),
+            1_979
+        );
+
+        // Vintage / Alpha tier (0.03x ratio): (1/0.03)^0.65 = 9.7704x -> 9,771 coins/pack on Day 1,
+        // scaling up via Smooth V2 as packs sell (and unchanged at 5x MAU).
+        let alpha_fresh =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 105, 105, 105, Some(300))
+                .expect("alpha fresh");
+        let alpha_5x_mau =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 525, 525, 525, Some(300))
+                .expect("alpha 5x mau");
+        let alpha_scarce =
+            quote_sealed_product_coins_with_ratio(&booster, 1, 105, 10, 105, Some(300))
+                .expect("alpha scarce");
+        assert_eq!(alpha_fresh, 9_771);
+        assert_eq!(alpha_5x_mau, alpha_fresh);
+        assert!(alpha_scarce > alpha_fresh * 2);
 
         // Multi-unit prerelease rises monotonically as remaining units drop.
         let fresh_quote = quote_sealed_product_coins(

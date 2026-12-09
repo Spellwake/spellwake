@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// Default shared team starting life total in Two-Headed Giant (CR 810.6).
 pub const TWO_HEADED_GIANT_STARTING_LIFE: i64 = 30;
 
+/// Default shared team starting life total in Three-Headed Giant (3v3, 15 per head).
+pub const THREE_HEADED_GIANT_STARTING_LIFE: i64 = 45;
+
 /// Default starting life total for the revealed King in Kingdoms (5–6p).
 pub const KINGDOMS_KING_STARTING_LIFE: i64 = 50;
 
@@ -28,6 +31,8 @@ pub enum TableVariant {
     StandardFfa,
     /// Two-Headed Giant (2v2): shared team life (30 default), shared team turns, simultaneous combat.
     TwoHeadedGiant,
+    /// Three-Headed Giant (3v3): shared team life (45 default), shared team turns, simultaneous combat.
+    ThreeHeadedGiant,
     /// Emperor (3v3): 2 teams of 3 (`[Lt, Emperor, Lt]`), default RoI 1, creature deployment passing.
     Emperor,
     /// Kingdoms (5–6p): hidden roles (King/Knight/Bandits/Assassin/optional Usurper) with role wins.
@@ -40,7 +45,16 @@ impl TableVariant {
     /// Whether seats in this variant are grouped into explicit teams.
     #[must_use]
     pub const fn is_team_based(self) -> bool {
-        matches!(self, Self::TwoHeadedGiant | Self::Emperor | Self::Archenemy)
+        matches!(
+            self,
+            Self::TwoHeadedGiant | Self::ThreeHeadedGiant | Self::Emperor | Self::Archenemy
+        )
+    }
+
+    /// Whether teams share turns, life totals, and simultaneous combat (2HG / 3HG).
+    #[must_use]
+    pub const fn uses_shared_team_turns(self) -> bool {
+        matches!(self, Self::TwoHeadedGiant | Self::ThreeHeadedGiant)
     }
 
     /// Default Range of Influence applied when the caller does not override it.
@@ -48,7 +62,11 @@ impl TableVariant {
     pub const fn default_range_of_influence(self) -> Option<u8> {
         match self {
             Self::Emperor => Some(1),
-            Self::StandardFfa | Self::TwoHeadedGiant | Self::Kingdoms | Self::Archenemy => None,
+            Self::StandardFfa
+            | Self::TwoHeadedGiant
+            | Self::ThreeHeadedGiant
+            | Self::Kingdoms
+            | Self::Archenemy => None,
         }
     }
 
@@ -57,6 +75,7 @@ impl TableVariant {
     pub const fn default_starting_life(self) -> Option<i64> {
         match self {
             Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
+            Self::ThreeHeadedGiant => Some(THREE_HEADED_GIANT_STARTING_LIFE),
             Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
         }
     }
@@ -66,6 +85,7 @@ impl TableVariant {
     pub fn from_profile_key(key: &str) -> Self {
         match key {
             "two_headed_giant" | "two-headed-giant" | "2hg" => Self::TwoHeadedGiant,
+            "three_headed_giant" | "three-headed-giant" | "3hg" => Self::ThreeHeadedGiant,
             "emperor" => Self::Emperor,
             "kingdoms" => Self::Kingdoms,
             "archenemy" => Self::Archenemy,
@@ -1670,5 +1690,67 @@ mod tests {
         assert_eq!(k6.king_seat(), Some(orig_usurper));
         assert_eq!(k6.role_of(orig_king), Some(KingdomsRole::Usurper));
         assert!(!elim6.contains(&orig_king));
+    }
+
+    #[test]
+    fn three_headed_giant_variant_and_shared_turns() {
+        assert_eq!(
+            TableVariant::from_profile_key("three_headed_giant"),
+            TableVariant::ThreeHeadedGiant
+        );
+        assert_eq!(
+            TableVariant::from_profile_key("3hg"),
+            TableVariant::ThreeHeadedGiant
+        );
+        assert!(TableVariant::ThreeHeadedGiant.is_team_based());
+        assert!(TableVariant::ThreeHeadedGiant.uses_shared_team_turns());
+        assert_eq!(
+            TableVariant::ThreeHeadedGiant.default_starting_life(),
+            Some(THREE_HEADED_GIANT_STARTING_LIFE)
+        );
+        assert_eq!(
+            TableVariant::ThreeHeadedGiant.default_range_of_influence(),
+            None
+        );
+
+        let order = [
+            SeatId(0),
+            SeatId(1),
+            SeatId(2),
+            SeatId(3),
+            SeatId(4),
+            SeatId(5),
+        ];
+        let teams = BTreeMap::from([
+            (SeatId(0), TeamId(0)),
+            (SeatId(1), TeamId(0)),
+            (SeatId(2), TeamId(0)),
+            (SeatId(3), TeamId(1)),
+            (SeatId(4), TeamId(1)),
+            (SeatId(5), TeamId(1)),
+        ]);
+        let mut turn = SharedTeamTurnState::new(&order, teams, TeamId(0)).unwrap();
+        assert_eq!(
+            turn.simultaneous_attackers(),
+            &[SeatId(0), SeatId(1), SeatId(2)]
+        );
+        assert_eq!(
+            turn.simultaneous_defenders(),
+            vec![SeatId(3), SeatId(4), SeatId(5)]
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(0)).unwrap(),
+            TeamPriorityStatus::WaitingForTeammate
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(1)).unwrap(),
+            TeamPriorityStatus::WaitingForTeammate
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(2)).unwrap(),
+            TeamPriorityStatus::TeamPassed {
+                next_team: TeamId(1)
+            }
+        );
     }
 }

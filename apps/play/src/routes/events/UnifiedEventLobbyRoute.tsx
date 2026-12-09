@@ -6,6 +6,11 @@ import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { filterFormatsByScope } from "../../data/formats";
+import { scryfallImage } from "../../data/scryfall-images";
+import {
+  formatPrintingTreatment,
+  visibleFinishLabel,
+} from "../../cosmetics/card-foils";
 import {
   HostTableDialog,
   type FormatOption,
@@ -485,6 +490,11 @@ export function UnifiedEventLobbyRoute({
       }
       const ownedByProductId = new Map<string, number>();
       const hostAssets: HostPrizeAssetOption[] = [];
+      const cardAssetItems: Array<{
+        assetDefinitionId: string;
+        printingId: string;
+        availableQuantity: number;
+      }> = [];
       if (invRes.status === "success") {
         for (const item of invRes.data.items) {
           const avail = Number(item.available) || 0;
@@ -496,14 +506,99 @@ export function UnifiedEventLobbyRoute({
               label: item.asset.title ?? "Sealed product",
               availableQuantity: avail,
               setCode: item.asset.setCode ?? null,
+              assetKind: "sealed_product",
+            });
+          } else if (item.asset.kind === "card") {
+            cardAssetItems.push({
+              assetDefinitionId: item.assetId,
+              printingId: item.asset.printingId,
+              availableQuantity: avail,
             });
           }
         }
       }
+      if (cardAssetItems.length > 0) {
+        const printingIds = Array.from(
+          new Set(cardAssetItems.map((c) => c.printingId)),
+        ).slice(0, 120);
+        const catRes = await services.api.catalogue(
+          token,
+          { definitionIds: [], printingIds },
+          signal,
+        );
+        if (catRes.status === "success") {
+          const defIds = Array.from(
+            new Set(catRes.data.printings.map((p) => p.definitionId)),
+          );
+          const defRes =
+            defIds.length > 0
+              ? await services.api.catalogue(
+                  token,
+                  { definitionIds: defIds, printingIds: [] },
+                  signal,
+                )
+              : null;
+          const defNameById = new Map<string, string>();
+          if (defRes?.status === "success") {
+            for (const d of defRes.data.cards) {
+              defNameById.set(d.id, d.name);
+            }
+          }
+          const printingById = new Map(
+            catRes.data.printings.map((p) => [p.id, p]),
+          );
+          for (const c of cardAssetItems) {
+            const p = printingById.get(c.printingId);
+            if (!p) continue;
+            const name = defNameById.get(p.definitionId);
+            if (!name) continue;
+            const setCode = p.set.code?.toUpperCase() ?? null;
+            const treatment = visibleFinishLabel(
+              formatPrintingTreatment({
+                finish: p.finish,
+                promoTypes: p.promoTypes ?? null,
+                frameEffects: p.frameEffects ?? null,
+                borderColor: p.borderColor ?? null,
+              }),
+            );
+            const faceUrl = p.externalPrintingRef
+              ? scryfallImage(p.externalPrintingRef, "normal")
+              : null;
+            hostAssets.push({
+              assetDefinitionId: c.assetDefinitionId,
+              label: treatment ? `${name} (${treatment})` : name,
+              availableQuantity: c.availableQuantity,
+              setCode,
+              assetKind: "card",
+              faceUrl,
+            });
+          }
+        }
+      }
+      const NON_DRAFTABLE_PRODUCT_LINES = new Set([
+        "collector_booster",
+        "theme_booster",
+        "promo_pack",
+        "jumpstart_booster",
+      ]);
+      const NON_DRAFTABLE_BOOSTER_TITLE =
+        /\b(six[- ]card|6[- ]card|sample|collector|welcome|promo|theme\s+booster|set\s+of\s+\d+|land\s+pack|showdown|box\s+topper|jumpstart|booster\s+battle|vip\s+edition|set\s+booster|beyond\s+booster|epilogue|value\s+booster|advanced\s+booster|demo\s+(game\s+)?booster|treasure\s+chest|nightmare\s+bundle|booster\s+kit|prerelease|guild\s+kit|sleeved)\b/i;
       const items: LimitedPackOption[] = [];
       for (const pool of shopRes.data.pools) {
         for (const prod of pool.products) {
-          if (prod.physicalModelKind !== "booster_pack") continue;
+          const isPrereleaseKit =
+            /\bprerelease\b/i.test(prod.title) &&
+            !/\b(case|display|promo|booster)\b/i.test(prod.title);
+          const isBoosterPack = prod.physicalModelKind === "booster_pack";
+          if (!isBoosterPack && !isPrereleaseKit) continue;
+          if (
+            isBoosterPack &&
+            (NON_DRAFTABLE_PRODUCT_LINES.has(prod.productLine) ||
+              prod.packEquivalentUnits !== 1 ||
+              NON_DRAFTABLE_BOOSTER_TITLE.test(prod.title))
+          ) {
+            continue;
+          }
           const unitCoins = Number(prod.unitQuoteCoins ?? prod.basePriceCoins) || 0;
           items.push({
             id: prod.id,
@@ -514,6 +609,8 @@ export function UnifiedEventLobbyRoute({
             unitCoins,
             availableQuantity: prod.availableQuantity,
             ownedQuantity: ownedByProductId.get(prod.id) ?? 0,
+            packEquivalent: isPrereleaseKit ? 6 : 1,
+            sealedOnly: isPrereleaseKit,
           });
         }
       }
@@ -604,6 +701,7 @@ export function UnifiedEventLobbyRoute({
         { id: "prof-duel", key: "duel_1v1", minSeats: 2, maxSeats: 2 },
         { id: "prof-ffa", key: "free_for_all", minSeats: 3, maxSeats: 6 },
         { id: "prof-2hg", key: "two_headed_giant", minSeats: 4, maxSeats: 4 },
+        { id: "prof-3hg", key: "three_headed_giant", minSeats: 6, maxSeats: 6 },
         { id: "prof-kingdoms", key: "kingdoms", minSeats: 5, maxSeats: 6 },
         { id: "prof-emperor", key: "emperor", minSeats: 6, maxSeats: 6 },
         { id: "prof-archenemy", key: "archenemy", minSeats: 4, maxSeats: 4 },

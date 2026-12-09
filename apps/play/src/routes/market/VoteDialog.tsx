@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI — rework onto SplitStageDialog / shared obsidian-glass modal primitives and Sonner toast (remove raw HTML <table> and FeedbackMessages).
 import {
   useEffect,
   useMemo,

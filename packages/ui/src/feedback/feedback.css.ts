@@ -37,6 +37,41 @@ export const empty = style({
   overflowWrap: "anywhere",
 });
 
+export const emptyCompact = style({
+  gap: "8px",
+  padding: "18px 4px 10px",
+});
+
+export const compactStageWrap = style({
+  height: "86px",
+  display: "grid",
+  placeItems: "center",
+  transform: "scale(0.58)",
+  transformOrigin: "center center",
+});
+
+export const imprintedSeal = style({
+  width: "60px",
+  height: "60px",
+  borderRadius: "50%",
+  display: "grid",
+  placeItems: "center",
+  background:
+    "radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.03) 0%, rgba(6, 8, 12, 0.72) 100%)",
+  border: "1px solid rgba(255, 255, 255, 0.07)",
+  boxShadow:
+    "inset 0 2px 7px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(255, 255, 255, 0.05)",
+  color: "rgba(214, 183, 108, 0.58)",
+});
+
+export const imprintedSealCompact = style([
+  imprintedSeal,
+  {
+    width: "48px",
+    height: "48px",
+  },
+]);
+
 export const loupeStage = style({
   position: "relative",
   width: "144px",
@@ -1042,6 +1077,14 @@ export const title = style({
   fontSize: f.titleSize,
   fontWeight: 500,
   lineHeight: 1.2,
+});
+export const titleCompact = style({
+  margin: 0,
+  fontFamily: '"Lora", Georgia, serif',
+  fontSize: t.type.sm,
+  fontWeight: 500,
+  lineHeight: 1.25,
+  color: t.ink.secondary,
 });
 export const quiet = style({
   color: f.secondaryInk,

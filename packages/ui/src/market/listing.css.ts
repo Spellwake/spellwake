@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens and BrowseTile/stage primitives.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { feedbackTransition, standardMotion } from "../control-motion";
 import { controlTokens as t } from "../controls.css";
@@ -51,9 +50,9 @@ export const selection = style({
   border: `1px solid ${t.color.gold}`,
   boxShadow:
     "inset 0 1px 0 rgba(255, 244, 214, 0.16), 0 0 14px rgba(215, 183, 124, 0.18)",
-  background: "rgba(22, 28, 40, 0.62)",
-  backdropFilter: "blur(16px) saturate(160%)",
-  WebkitBackdropFilter: "blur(16px) saturate(160%)",
+  background: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
 });
 
 export const summary = style({
@@ -63,7 +62,7 @@ export const summary = style({
   width: "100%",
   alignItems: "center",
   gap: "18px",
-  font: `400 17.5px/1.35 ${sans}`,
+  font: `400 ${t.type.lg}/1.35 ${sans}`,
   color: t.color.muted,
   WebkitFontSmoothing: "antialiased",
   textAlign: "start",

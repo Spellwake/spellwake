@@ -52,6 +52,7 @@ pub struct LimitedEntrySchedule {
     pub entry_coins: u64,
     pub entry_pack_count: u8,
     pub burn_coins: u64,
+    pub house_bonus_coins: u64,
     pub keeps_cards: bool,
     pub requires_maturity: bool,
     pub league_match_count: u8,
@@ -65,6 +66,7 @@ impl LimitedEconomyMode {
                 entry_coins: 0,
                 entry_pack_count: 0,
                 burn_coins: 0,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: false,
                 league_match_count: 3,
@@ -73,6 +75,7 @@ impl LimitedEconomyMode {
                 entry_coins: 500,
                 entry_pack_count: 0,
                 burn_coins: 75,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: false,
                 league_match_count: 3,
@@ -81,6 +84,7 @@ impl LimitedEconomyMode {
                 entry_coins: 1_500,
                 entry_pack_count: 0,
                 burn_coins: 225,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: true,
                 league_match_count: 3,
@@ -89,6 +93,7 @@ impl LimitedEconomyMode {
                 entry_coins: 2_000,
                 entry_pack_count: 0,
                 burn_coins: 300,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: true,
                 league_match_count: 5,
@@ -96,7 +101,8 @@ impl LimitedEconomyMode {
             Self::CollectionKeeperDraft => LimitedEntrySchedule {
                 entry_coins: 600,
                 entry_pack_count: 3,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 200,
                 keeps_cards: true,
                 requires_maturity: true,
                 league_match_count: 3,
@@ -104,7 +110,8 @@ impl LimitedEconomyMode {
             Self::CollectionKeeperSealed => LimitedEntrySchedule {
                 entry_coins: 600,
                 entry_pack_count: 6,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 250,
                 keeps_cards: true,
                 requires_maturity: true,
                 league_match_count: 5,
@@ -630,6 +637,7 @@ fn strip_trailing_annotations(mut name: &str) -> &str {
 pub struct LimitedPodPayoutTable {
     pub total_entries_coins: u64,
     pub total_burn_coins: u64,
+    pub total_house_bonus_coins: u64,
     pub prize_pool_coins: u64,
     pub payout_3_0: u64,
     pub payout_2_1_each: u64,
@@ -650,11 +658,15 @@ pub fn compute_8p_draft_pod_payouts(
     let sched = mode.entry_schedule();
     let total_entries = sched.entry_coins.saturating_mul(8);
     let total_burn = sched.burn_coins.saturating_mul(8);
-    let prize_pool = total_entries.saturating_sub(total_burn);
+    let total_house_bonus = sched.house_bonus_coins.saturating_mul(8);
+    let prize_pool = total_entries
+        .saturating_sub(total_burn)
+        .saturating_add(total_house_bonus);
     if prize_pool == 0 {
         return Ok(LimitedPodPayoutTable {
             total_entries_coins: total_entries,
             total_burn_coins: total_burn,
+            total_house_bonus_coins: total_house_bonus,
             prize_pool_coins: 0,
             payout_3_0: 0,
             payout_2_1_each: 0,
@@ -668,12 +680,15 @@ pub fn compute_8p_draft_pod_payouts(
         let dust_burn = prize_pool % 8;
         let effective_burn = total_burn + dust_burn;
         let effective_pool = flat * 8;
-        if flat > sched.entry_coins || effective_pool + effective_burn != total_entries {
+        if flat > sched.entry_coins
+            || effective_pool + effective_burn != total_entries + total_house_bonus
+        {
             return Err(LimitedError::InvalidPayoutConservation);
         }
         return Ok(LimitedPodPayoutTable {
             total_entries_coins: total_entries,
             total_burn_coins: effective_burn,
+            total_house_bonus_coins: total_house_bonus,
             prize_pool_coins: effective_pool,
             payout_3_0: flat,
             payout_2_1_each: flat,
@@ -685,12 +700,15 @@ pub fn compute_8p_draft_pod_payouts(
     let payout_2_1_each = (prize_pool * 40 / 100) / 3;
     let payout_1_2_each = (prize_pool * 10 / 100) / 3;
     let payout_3_0 = prize_pool - payout_2_1_each * 3 - payout_1_2_each * 3;
-    if payout_3_0 + payout_2_1_each * 3 + payout_1_2_each * 3 + total_burn != total_entries {
+    if payout_3_0 + payout_2_1_each * 3 + payout_1_2_each * 3 + total_burn
+        != total_entries + total_house_bonus
+    {
         return Err(LimitedError::InvalidPayoutConservation);
     }
     Ok(LimitedPodPayoutTable {
         total_entries_coins: total_entries,
         total_burn_coins: total_burn,
+        total_house_bonus_coins: total_house_bonus,
         prize_pool_coins: prize_pool,
         payout_3_0,
         payout_2_1_each,
@@ -1000,18 +1018,30 @@ mod tests {
         assert_eq!(np.payout_0_3_each, 425);
         assert!(np.payout_3_0 <= 500);
 
-        // Keeper Draft & Sealed enforce locked 200 coin burn.
+        // Keeper Draft & Sealed enforce zero burn + house bonus matching SQL 20261207000800.
         assert_eq!(
             LimitedEconomyMode::CollectionKeeperDraft
                 .entry_schedule()
                 .burn_coins,
+            0
+        );
+        assert_eq!(
+            LimitedEconomyMode::CollectionKeeperDraft
+                .entry_schedule()
+                .house_bonus_coins,
             200
         );
         assert_eq!(
             LimitedEconomyMode::CollectionKeeperSealed
                 .entry_schedule()
                 .burn_coins,
-            200
+            0
+        );
+        assert_eq!(
+            LimitedEconomyMode::CollectionKeeperSealed
+                .entry_schedule()
+                .house_bonus_coins,
+            250
         );
 
         for mode in [
@@ -1027,7 +1057,7 @@ mod tests {
                     + p.payout_1_2_each * 3
                     + p.payout_0_3_each
                     + p.total_burn_coins,
-                p.total_entries_coins
+                p.total_entries_coins + p.total_house_bonus_coins
             );
         }
     }

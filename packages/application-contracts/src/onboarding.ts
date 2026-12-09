@@ -25,23 +25,6 @@ export type OnboardingReferralSource = z.infer<
   typeof onboardingReferralSourceSchema
 >;
 
-export const welcomeMilestoneStepSchema = z.strictObject({
-  gamesRequired: z.number().int().positive(),
-  rewardCoins: z.number().int().positive(),
-  claimed: z.boolean(),
-  awardedAt: instantSchema.nullable(),
-});
-export type WelcomeMilestoneStep = z.infer<typeof welcomeMilestoneStepSchema>;
-
-export const welcomeMilestonesSchema = z.strictObject({
-  qualifyingGames: z.number().int().nonnegative(),
-  totalEarnedCoins: z.number().int().nonnegative(),
-  totalPossibleCoins: z.number().int().positive(),
-  allClaimed: z.boolean(),
-  steps: z.array(welcomeMilestoneStepSchema),
-});
-export type WelcomeMilestones = z.infer<typeof welcomeMilestonesSchema>;
-
 export const starterDeckClaimSummarySchema = z.strictObject({
   deckCodes: z.array(z.string()).length(2),
   deckId: identifierSchema.nullable(),
@@ -56,7 +39,6 @@ export const onboardingStatusSchema = z.strictObject({
   starterDeckClaim: starterDeckClaimSummarySchema.nullable(),
   howHeard: onboardingReferralSourceSchema.nullable(),
   howHeardDetail: z.string().nullable(),
-  welcomeMilestones: welcomeMilestonesSchema,
 });
 export type OnboardingStatus = z.infer<typeof onboardingStatusSchema>;
 

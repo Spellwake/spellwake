@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI — remove TitleTrail and hard-coded hexes; consolidate onto shared obsidian-glass stage primitives.
 import type { ReactElement } from "react";
 import { CalendarDays, Check } from "@spellwake/ui/icons";
 import { PredictionsIcon } from "@spellwake/ui";
@@ -80,38 +79,5 @@ export function SidePill({
     <span className={small ? s.sideChip : s.pill} data-tone={side}>
       {side === "yes" ? "Yes" : "No"}
     </span>
-  );
-}
-
-// TODO(legacy-ui): NEEDS TO BE DELETED - old legacy bad design (only used by legacy Standings/History).
-/** A trail of sparks after the page title, drawn rather than painted. */
-export function TitleTrail(): ReactElement {
-  return (
-    <svg className={s.trail} viewBox="0 0 190 44" aria-hidden="true">
-      <defs>
-        <linearGradient id="prediction-trail" x1="0" x2="1">
-          <stop offset="0" stopColor="#d9b878" stopOpacity="0" />
-          <stop offset="0.55" stopColor="#e7cf9f" stopOpacity="0.75" />
-          <stop offset="1" stopColor="#f3b45a" stopOpacity="0.9" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M2 40 C 52 34, 84 12, 120 9 S 170 12, 186 18"
-        fill="none"
-        stroke="url(#prediction-trail)"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      {[
-        [126, 9, 1.4],
-        [140, 8.6, 1.1],
-        [152, 9.4, 1.6],
-        [163, 11, 1.1],
-        [174, 13.4, 1.3],
-        [186, 18, 1.8],
-      ].map(([cx, cy, r]) => (
-        <circle key={cx} cx={cx} cy={cy} r={r} fill="#f6d79c" />
-      ))}
-    </svg>
   );
 }

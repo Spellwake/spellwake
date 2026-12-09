@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors, solid dividers, and non-glass fills with shared obsidian-glass modal tokens.
 import { style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
@@ -46,12 +45,12 @@ export const dropBadge = style({
   display: "inline-flex",
   alignItems: "center",
   padding: "5px 12px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: "1px solid rgba(226, 196, 137, 0.34)",
   backgroundColor: "rgba(226, 196, 137, 0.12)",
-  color: "#ead2a0",
+  color: t.ink.goldBright,
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1.1,
   whiteSpace: "nowrap",
@@ -70,16 +69,16 @@ export const searchInput = style({
   width: "100%",
   height: "38px",
   padding: "0 14px 0 36px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(9, 11, 16, 0.72)",
+  backgroundColor: t.glass.recessed,
   color: shellTokens.ink,
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   lineHeight: 1,
   boxSizing: "border-box",
   selectors: {
-    "&::placeholder": { color: "#858077" },
+    "&::placeholder": { color: t.ink.quiet },
     "&:focus-visible": focus,
   },
 });
@@ -91,7 +90,7 @@ export const searchIcon = style({
   transform: "translateY(-50%)",
   width: "15px",
   height: "15px",
-  color: "#858077",
+  color: t.ink.quiet,
   pointerEvents: "none",
 });
 
@@ -115,12 +114,12 @@ export const stepTab = style({
   gap: "10px",
   minHeight: "42px",
   padding: "8px 14px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${edge}`,
   backgroundColor: "rgba(255, 255, 255, 0.03)",
-  color: "#b8b3a6",
+  color: t.ink.secondary,
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1.1,
   cursor: "pointer",
@@ -133,14 +132,14 @@ export const stepTab = style({
     '&[aria-selected="true"]': {
       borderColor: "rgba(226, 196, 137, 0.64)",
       backgroundColor: "rgba(226, 196, 137, 0.13)",
-      color: "#f8f4ea",
+      color: t.ink.primary,
       boxShadow: "inset 0 0 0 1px rgba(226, 196, 137, 0.16)",
     },
     "&:focus-visible": focus,
   },
   "@media": {
     "(max-width: 640px)": {
-      fontSize: "13px",
+      fontSize: t.type.xs,
       gap: "6px",
       padding: "8px 10px",
     },
@@ -152,12 +151,12 @@ export const stepNum = style({
   placeItems: "center",
   width: "20px",
   height: "20px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   backgroundColor: "rgba(255, 255, 255, 0.08)",
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
-  color: "#c8c2b4",
+  color: t.ink.secondary,
   flexShrink: 0,
   selectors: {
     [`${stepTab}[aria-selected="true"] &`]: {
@@ -173,13 +172,13 @@ export const stepNum = style({
 
 export const stepCount = style({
   fontFamily: t.font.mono,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
-  color: "#9a958a",
+  color: t.ink.muted,
   selectors: {
     [`${stepTab}[aria-selected="true"] &`]: {
-      color: "#ead2a0",
+      color: t.ink.goldBright,
     },
   },
 });
@@ -219,7 +218,7 @@ export const card = style({
   flexDirection: "column",
   justifyContent: "flex-end",
   padding: "12px 13px",
-  borderRadius: "12px",
+  borderRadius: t.radius.md,
   border: `1px solid ${edge}`,
   backgroundColor: "#10141c",
   backgroundImage:
@@ -283,9 +282,9 @@ export const cardCheck = style({
   placeItems: "center",
   width: "24px",
   height: "24px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: "1.5px solid rgba(255, 255, 255, 0.28)",
-  backgroundColor: "rgba(10, 13, 19, 0.56)",
+  backgroundColor: t.glass.control,
   color: "transparent",
   transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
   selectors: {
@@ -293,7 +292,7 @@ export const cardCheck = style({
       borderColor: champagne,
       backgroundColor: champagne,
       color: ivoryInk,
-      boxShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+      boxShadow: t.shadow.card,
     },
   },
 });
@@ -309,10 +308,10 @@ export const cardFooter = style({
 
 export const cardName = style({
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   lineHeight: 1.2,
-  color: "#f6f2e8",
+  color: t.ink.primary,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -323,10 +322,10 @@ export const cardMeta = style({
   alignItems: "center",
   gap: "6px",
   fontFamily: t.font.mono,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   lineHeight: 1.15,
-  color: "#b8b3a6",
+  color: t.ink.secondary,
   letterSpacing: "0.02em",
 });
 
@@ -353,8 +352,8 @@ export const emptyText = style({
   margin: 0,
   padding: "48px 16px",
   textAlign: "center",
-  fontSize: "15px",
-  color: "#9a958a",
+  fontSize: t.type.sm,
+  color: t.ink.muted,
 });
 
 export const dock = style([
@@ -417,11 +416,11 @@ export const dockGroup = style({
 
 export const dockLabel = style({
   fontFamily: t.font.face,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.1em",
   textTransform: "uppercase",
-  color: "#858077",
+  color: t.ink.quiet,
   lineHeight: 1,
 });
 
@@ -438,12 +437,12 @@ export const filledSlot = style({
   gap: "5px",
   height: "30px",
   padding: "0 9px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: "1px solid rgba(226, 196, 137, 0.55)",
   backgroundColor: "rgba(226, 196, 137, 0.22)",
-  color: "#f8ead0",
+  color: t.ink.goldBright,
   fontFamily: t.font.mono,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1,
   cursor: "pointer",
@@ -478,11 +477,11 @@ export const emptySlot = style({
   placeItems: "center",
   width: "46px",
   height: "30px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: "1px dashed rgba(255, 255, 255, 0.18)",
   backgroundColor: "rgba(255, 255, 255, 0.02)",
-  color: "#858077",
-  fontSize: "14px",
+  color: t.ink.quiet,
+  fontSize: t.type.sm,
   lineHeight: 1,
   cursor: "pointer",
   transition: "border-color 120ms ease, color 120ms ease",
@@ -504,17 +503,17 @@ export const saveBtn = style({
   gap: "8px",
   minHeight: "44px",
   padding: "0 24px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${ivory}`,
   backgroundColor: ivory,
   color: ivoryInk,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   lineHeight: 1,
   whiteSpace: "nowrap",
   cursor: "pointer",
-  boxShadow: "0 6px 20px rgba(0, 0, 0, 0.32)",
+  boxShadow: t.shadow.card,
   transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
@@ -538,15 +537,15 @@ export const quietState = style({
 export const quietTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "22px",
+  fontSize: t.type.xl,
   fontWeight: 500,
   color: shellTokens.ink,
 });
 
 export const quietBody = style({
   margin: 0,
-  fontSize: "15px",
-  color: "#b8b3a6",
+  fontSize: t.type.sm,
+  color: t.ink.secondary,
 });
 
 export const resultsWrap = style({
@@ -560,10 +559,10 @@ export const resultsTable = style({
   width: "100%",
   borderCollapse: "collapse",
   border: `1px solid ${rule}`,
-  borderRadius: "12px",
+  borderRadius: t.radius.md,
   overflow: "hidden",
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   color: shellTokens.ink,
 });
 
@@ -571,10 +570,10 @@ export const resultsTh = style({
   padding: "11px 16px",
   textAlign: "left",
   fontWeight: 600,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
-  color: "#9a958a",
+  color: t.ink.muted,
   backgroundColor: "rgba(255, 255, 255, 0.04)",
   borderBottom: `1px solid ${rule}`,
 });

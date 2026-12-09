@@ -91,6 +91,14 @@ export const switchLabel = style({
   color: t.ink.secondary,
 });
 
+export const hostModalActions = style({
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+});
+
 export const modalFooter = style({
   display: "flex",
   alignItems: "center",
@@ -708,6 +716,7 @@ export const checkRowSub = style({
 export const hostModalDialog = style({
   selectors: {
     "&&": {
+      maxHeight: "min(820px, calc(100dvh - 48px))",
       backgroundColor: stage.shellBg,
       background: stage.shellBg,
       border: `1px solid ${stage.shellBorder}`,
@@ -742,29 +751,38 @@ export const packOptionPrice = style({
   whiteSpace: "nowrap",
 });
 
-export const packOptionCoin = style({
+export const packOwnedTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "2px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: stage.showcaseBg,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.ivory,
+  whiteSpace: "nowrap",
+});
+
+export const optionCardThumb = style({
   width: "18px",
-  height: "18px",
-  objectFit: "contain",
+  height: "25px",
+  borderRadius: t.radius.sm,
+  objectFit: "cover",
   display: "block",
   flexShrink: 0,
 });
 
-export const packOwnedTag = style({
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.status.successInk,
-  marginRight: "4px",
-  whiteSpace: "nowrap",
-});
-
-export const packCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "10px",
-  padding: "12px 14px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.recessed,
+export const prizeCardArtImg = style({
+  height: "100%",
+  width: "auto",
+  maxWidth: "100%",
+  borderRadius: t.radius.sm,
+  objectFit: "contain",
+  display: "block",
+  pointerEvents: "none",
+  userSelect: "none",
 });
 
 export const packCardHeader = style({
@@ -774,40 +792,14 @@ export const packCardHeader = style({
   gap: "12px",
 });
 
-export const packMixToggle = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.secondary,
-});
-
-export const packSlotsList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const packSlotRow = style({
-  display: "grid",
-  gridTemplateColumns: "56px minmax(0, 1fr)",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const packSlotLabel = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
 export const packCostSummary = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "8px",
-  paddingTop: "8px",
+  gap: "12px",
+  paddingTop: "12px",
   borderTop: `1px solid ${t.glass.divider}`,
-  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.secondary,
 });
 
@@ -828,12 +820,6 @@ export const entryFeePlus = style({
   flexShrink: 0,
 });
 
-export const structureCaption = style({
-  margin: "2px 0 0",
-  font: `400 ${t.type.xs}/1.35 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
 export const sectionCard = style({
   display: "flex",
   flexDirection: "column",
@@ -844,15 +830,24 @@ export const sectionCard = style({
   backgroundColor: t.glass.recessed,
 });
 
-export const sectionHeader = style({
+export const sectionHeaderBtn = style({
   position: "relative",
+  width: "100%",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
-  paddingBottom: "10px",
+  padding: 0,
+  border: "none",
+  backgroundColor: "transparent",
+  color: t.ink.secondary,
+  cursor: "pointer",
+  textAlign: "left",
   selectors: {
-    "&::after": {
+    '&[data-open="true"]': {
+      paddingBottom: "10px",
+    },
+    '&[data-open="true"]::after': {
       content: '""',
       position: "absolute",
       left: 0,
@@ -862,7 +857,39 @@ export const sectionHeader = style({
       background: dividerTokens.cutX,
       pointerEvents: "none",
     },
+    "&:hover": {
+      color: t.ink.primary,
+    },
+    "&:focus-visible": focus,
   },
+});
+
+export const sectionChevronOpen = style({
+  color: t.ink.muted,
+  flexShrink: 0,
+  transform: "rotate(0deg)",
+  "@media": {
+    [standardMotion]: {
+      transition: "transform 160ms ease, color 120ms ease",
+    },
+  },
+});
+
+export const sectionChevronClosed = style([
+  sectionChevronOpen,
+  {
+    transform: "rotate(-90deg)",
+  },
+]);
+
+export const collapsibleBody = style({
+  overflow: "hidden",
+});
+
+export const collapsibleInner = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
 });
 
 export const nameVisibilityRow = style({
@@ -883,35 +910,6 @@ export const sectionTitle = style({
   color: t.ink.secondary,
 });
 
-export const modalFormGrid3 = style({
-  display: "grid",
-  gridTemplateColumns: "1.25fr 1fr 0.95fr",
-  gap: "10px",
-  "@media": {
-    "(max-width: 520px)": {
-      gridTemplateColumns: "1fr",
-    },
-  },
-});
-
-export const scaleSpecRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "9px 12px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: stage.shellBg,
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.secondary,
-});
-
-export const scaleSpecValue = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.primary,
-});
-
 export const rulesSlitDivider = style({
   display: "block",
   width: "100%",
@@ -921,57 +919,10 @@ export const rulesSlitDivider = style({
   background: dividerTokens.cutX,
 });
 
-export const readOnlyFacts = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const readOnlySpecGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-  gap: "8px",
-});
-
-export const readOnlySpecTile = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
-  padding: "8px 11px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: stage.shellBg,
-});
-
-export const readOnlySpecLabel = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
-});
-
-export const readOnlySpecValue = style({
-  font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
-  color: t.ink.primary,
-});
-
 export const readOnlyNote = style({
   margin: 0,
   font: `400 ${t.type.xs}/1.35 ${t.font.face}`,
   color: t.ink.muted,
-});
-
-export const prizePoolRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  padding: "9px 12px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: stage.shellBg,
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.secondary,
 });
 
 export const bottomMiscRow = style({
@@ -990,54 +941,296 @@ export const feeLockedHint = style({
   color: t.ink.muted,
 });
 
-export const prizePoolSection = style({
+export const lockedEntryField = style({
   display: "flex",
-  flexDirection: "column",
-  gap: "8px",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  minHeight: "38px",
+  padding: "8px 12px",
+  borderRadius: t.radius.sm,
+  border: `1px dashed ${t.glass.border}`,
+  backgroundColor: stage.shellBg,
+  color: t.ink.muted,
+  cursor: "default",
+  userSelect: "none",
+  opacity: 0.78,
 });
 
-export const prizePoolHeader = style({
+export const lockedEntryLeft = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.secondary,
+});
+
+export const lockedEntryBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 7px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: t.glass.recessed,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.muted,
+});
+
+export const compactCoinAmount = style({
+  fontSize: t.type.xs,
+});
+
+export const entryEstimateCoin = style({
+  selectors: {
+    "&&": {
+      fontSize: t.type.md,
+    },
+  },
+});
+
+export const entryFeeValueGroup = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  flexWrap: "wrap",
+  gap: "4px 6px",
+});
+
+export const entryBreakdownInline = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "2px",
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.ink.muted,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+});
+
+export const entryBreakdownPart = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+});
+
+export const entryBreakdownSetWrap = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  lineHeight: 0,
+  transform: "translateY(-0.5px)",
+});
+
+globalStyle(`${entryBreakdownSetWrap} img`, {
+  height: "18px",
+  width: "auto",
+  maxWidth: "26px",
+  objectFit: "contain",
+});
+
+export const entryBreakdownOp = style({
+  marginInline: "3px",
+});
+
+export const entryBreakdownCoinIcon = style({
+  width: "17px",
+  height: "17px",
+  objectFit: "contain",
+  display: "block",
+  flexShrink: 0,
+  transform: "translateY(-0.5px)",
+});
+
+export const entryFeeTrailing = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.ink.muted,
+  whiteSpace: "nowrap",
+});
+
+const prizeRankBase = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "36px",
+  padding: "2px 7px",
+  borderRadius: t.radius.sm,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:focus-visible": focus,
+  },
+});
+
+export const prizeRankGold = style([
+  prizeRankBase,
+  {
+    backgroundColor: t.chrome.selected,
+    border: `1px solid ${t.chrome.selectedBorder}`,
+    color: t.ink.goldBright,
+  },
+]);
+
+export const prizeRankSilver = style([
+  prizeRankBase,
+  {
+    backgroundColor: t.glass.control,
+    border: `1px solid ${t.glass.border}`,
+    color: t.ink.primary,
+  },
+]);
+
+export const prizeRankBronze = style([
+  prizeRankBase,
+  {
+    backgroundColor: t.status.warningFill,
+    border: `1px solid ${t.status.warningBorder}`,
+    color: t.status.warningInk,
+  },
+]);
+
+export const prizeRankNeutral = style([
+  prizeRankBase,
+  {
+    backgroundColor: t.glass.recessed,
+    border: `1px solid ${t.glass.divider}`,
+    color: t.ink.secondary,
+  },
+]);
+
+export const prizeSortBtn = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: "3px 8px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: stage.shellBg,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.ink.secondary,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      color: t.ink.primary,
+      borderColor: t.glass.border,
+      backgroundColor: t.chrome.hover,
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const packTrayWell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  padding: "12px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: t.glass.elevated,
+  boxShadow: "inset 0 2px 6px rgba(0, 0, 0, 0.34)" /* token-allow: recessed imprinted tray shadow */,
+});
+
+export const packTrayHeader = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
 });
 
-export const prizeSlotList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
+export const packTrayTitle = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.primary,
 });
 
-export const prizeSlotCard = style({
+export const packTrayMuted = style({
+  fontWeight: 400,
+  color: t.ink.muted,
+});
+
+export const packTrayQuota = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.primary,
+});
+
+export const packTrayQuotaDone = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.status.successInk,
+});
+
+export const packTrayProgressTrack = style({
+  width: "100%",
+  height: "3px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.divider,
+  overflow: "hidden",
+});
+
+export const packTrayProgressFill = style({
+  height: "100%",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.ink.gold,
+  "@media": {
+    [standardMotion]: {
+      transition: "width 160ms ease",
+    },
+  },
+});
+
+export const packTrayProgressFillDone = style({
+  height: "100%",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.status.successInk,
+  "@media": {
+    [standardMotion]: {
+      transition: "width 160ms ease",
+    },
+  },
+});
+
+export const packTrayGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "8px",
+  "@media": {
+    "(max-width: 520px)": {
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    },
+  },
+});
+
+export const packMiniCard = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-  padding: "10px 11px",
+  alignItems: "center",
+  gap: "6px",
+  padding: "26px 8px 8px",
   borderRadius: t.radius.sm,
   border: `1px solid ${stage.paneDivider}`,
   backgroundColor: stage.shellBg,
+  textAlign: "center",
+  minWidth: 0,
 });
 
-export const prizeSlotTopRow = style({
-  display: "grid",
-  gridTemplateColumns: "82px minmax(0, 1fr) 74px 32px",
-  gap: "6px",
-  alignItems: "center",
-});
-
-export const prizeRemoveBtn = style({
-  width: "32px",
-  height: "32px",
+export const packMiniRemove = style({
+  position: "absolute",
+  top: "4px",
+  right: "4px",
+  width: "20px",
+  height: "20px",
   padding: 0,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
+  border: "none",
   borderRadius: t.radius.sm,
-  border: `1px solid ${stage.paneDivider}`,
   backgroundColor: "transparent",
   color: t.ink.muted,
   cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
   selectors: {
     "&:hover": {
       color: t.ink.primary,
@@ -1045,3 +1238,72 @@ export const prizeRemoveBtn = style({
     },
   },
 });
+
+export const packStillFrame = style({
+  width: "66px",
+  height: "80px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+});
+
+export const packStillBox = style({
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+  display: "block",
+  pointerEvents: "none",
+  userSelect: "none",
+});
+
+export const packMiniName = style({
+  maxWidth: "100%",
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.primary,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+export const packSourceOwned = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.status.successBorder}`,
+  backgroundColor: t.status.successFill,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  color: t.status.successInk,
+});
+
+export const packSourceSupply = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: t.chrome.selected,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  color: t.ink.goldBright,
+});
+
+export const packSourceCornerOwned = style([
+  packSourceOwned,
+  {
+    position: "absolute",
+    top: "5px",
+    left: "5px",
+    padding: "1px 5px",
+  },
+]);
+
+export const packSourceCornerSupply = style([
+  packSourceSupply,
+  {
+    position: "absolute",
+    top: "5px",
+    left: "5px",
+    padding: "1px 5px",
+  },
+]);

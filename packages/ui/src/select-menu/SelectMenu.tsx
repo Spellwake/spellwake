@@ -47,6 +47,8 @@ export interface SelectMenuProps {
   disabled?: boolean;
   defaultOpen?: boolean;
   name?: string;
+  /** Placeholder shown in the trigger when no option matches `value`. */
+  placeholder?: string;
   /** Render a filterable search input at the top of the dropdown menu. */
   searchable?: boolean;
   /** Placeholder shown in the search box when `searchable` is true. */
@@ -58,6 +60,7 @@ function SearchableSelectMenu({
   options,
   leadingIcon,
   valuePrefix,
+  placeholder,
   variant = "form",
   size = "default",
   value,
@@ -250,7 +253,7 @@ function SearchableSelectMenu({
               whiteSpace: "nowrap",
             }}
           >
-            {selectedOption?.label ?? value}
+            {selectedOption?.label ?? placeholder ?? value}
           </span>
         </span>
         {selectedOption?.trailing && (
@@ -426,6 +429,7 @@ export function SelectMenu({
   options,
   leadingIcon,
   valuePrefix,
+  placeholder,
   variant = "form",
   size = "default",
   searchable = false,
@@ -442,6 +446,7 @@ export function SelectMenu({
         searchable
         {...(leadingIcon !== undefined ? { leadingIcon } : {})}
         {...(valuePrefix !== undefined ? { valuePrefix } : {})}
+        {...(placeholder !== undefined ? { placeholder } : {})}
         {...(searchPlaceholder !== undefined ? { searchPlaceholder } : {})}
         {...props}
       />
@@ -495,11 +500,11 @@ export function SelectMenu({
                 whiteSpace: "nowrap",
               }}
             >
-              <Select.Value />
+              <Select.Value placeholder={placeholder} />
             </span>
           </span>
         ) : (
-          <Select.Value />
+          <Select.Value placeholder={placeholder} />
         )}
         <Select.Icon className={s.caret}>
           <ChevronDown

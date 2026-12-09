@@ -143,11 +143,6 @@ const router = createBrowserRouter(
           element: gated(<CubeBuilderRoute />),
         },
         {
-          path: "events/create",
-          handle: entry,
-          element: gated(<UnifiedEventLobbyRoute />),
-        },
-        {
           path: "events/:eventId",
           handle: entry,
           element: gated(<UnifiedEventLobbyRoute />),

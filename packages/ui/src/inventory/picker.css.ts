@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens and BrowseTile/stage primitives.
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "../controls.css";
 
@@ -27,15 +26,15 @@ export const picker = style({
   minWidth: 0,
   width: "100%",
   color: t.color.ink,
-  font: `400 14px/1.3 ${sans}`,
+  font: `400 ${t.type.sm}/1.3 ${sans}`,
   WebkitFontSmoothing: "antialiased",
   selectors: {
     "&[data-mode=add]": {
       border: `1px solid ${t.color.edge}`,
       borderRadius: 12,
-      background: "rgba(11, 15, 22, 0.48)",
-      backdropFilter: "blur(16px) saturate(160%)",
-      WebkitBackdropFilter: "blur(16px) saturate(160%)",
+      background: t.glass.recessed,
+      backdropFilter: t.glass.blurControl,
+      WebkitBackdropFilter: t.glass.blurControl,
     },
   },
 });
@@ -174,7 +173,7 @@ export const addButton = style({
       marginInlineStart: 12,
       borderRadius: 9,
       border: `1px solid ${t.color.goldEdge}`,
-      background: "rgba(16, 21, 31, 0.56)",
+      background: t.glass.control,
       boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
       color: t.color.gold,
     },

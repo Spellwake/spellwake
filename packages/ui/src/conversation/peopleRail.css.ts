@@ -1,4 +1,3 @@
-// TODO(legacy-ui): Legacy UI styles — replace or delete when Chat & Notifications is reworked onto shared obsidian-glass tokens.
 import { style } from "@vanilla-extract/css";
 import { standardMotion, feedbackTransition } from "../control-motion";
 import { controlTokens as t } from "../controls.css";
@@ -16,9 +15,9 @@ export const rail = style({
   border: `1px solid ${t.color.edge}`,
   borderInlineEndColor: "rgba(255, 244, 214, 0.08)",
   borderRadius: "14px 0 0 14px",
-  background: "rgba(11, 15, 22, 0.54)",
-  backdropFilter: "blur(20px) saturate(170%)",
-  WebkitBackdropFilter: "blur(20px) saturate(170%)",
+  background: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.14)",
 });
 
@@ -93,17 +92,17 @@ export const utility = style({
   boxShadow:
     "inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 4px 12px rgba(0, 0, 0, 0.35)",
   color: t.color.gold,
-  background: "rgba(16, 21, 31, 0.62)",
-  backdropFilter: "blur(12px)",
-  WebkitBackdropFilter: "blur(12px)",
+  background: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   cursor: "pointer",
   selectors: {
     "&:focus-visible": focus,
     "&:hover": {
       borderColor: t.color.gold,
-      background: "rgba(28, 35, 48, 0.78)",
+      background: t.glass.elevated,
     },
-    "&[aria-current=true]": { color: "#fff1c7", borderColor: t.color.gold },
+    "&[aria-current=true]": { color: t.ink.goldBright, borderColor: t.color.gold },
     "&:last-child:not([aria-current])": { color: t.color.ink },
   },
   "@media": {
@@ -142,11 +141,11 @@ export const count = style({
   paddingInline: 5,
   borderRadius: 999,
   border: "1px solid rgba(255, 248, 228, 0.55)",
-  color: "#15120c",
-  font: `700 11.5px/1 ${t.font.face}`,
+  color: t.ink.inverse,
+  font: `700 ${t.type.xs}/1 ${t.font.face}`,
   background:
     "linear-gradient(180deg, rgba(247, 226, 173, 0.98), rgba(203, 169, 102, 0.98))",
-  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.55)",
+  boxShadow: t.shadow.card,
 });
 
 export const dot = style({

@@ -269,6 +269,8 @@ export function tableProfileLabel(key: string | null): string {
       return "Commander Pod";
     case "two_headed_giant":
       return "Two-Headed Giant";
+    case "three_headed_giant":
+      return "Three-Headed Giant";
     case "archenemy":
       return "Archenemy";
     case "emperor":

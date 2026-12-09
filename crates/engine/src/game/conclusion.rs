@@ -273,6 +273,7 @@ impl GameState {
                 return;
             }
             crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
                 if !self.execution.seat_teams().is_empty() =>
             {
                 let teams = self.execution.seat_teams();
@@ -355,6 +356,7 @@ impl GameState {
             }
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
             | crate::variants::TableVariant::Archenemy => {}
         }
         if self

@@ -2804,7 +2804,10 @@ impl EffectWindow {
                 .kingdoms
                 .as_ref()
                 .is_some_and(|k| k.evaluate_outcome(&all_eliminated).is_some()),
-            crate::variants::TableVariant::TwoHeadedGiant if !self.seat_teams.is_empty() => {
+            crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
+                if !self.seat_teams.is_empty() =>
+            {
                 let expanded =
                     crate::variants::expand_team_losses(&self.seat_teams, &all_eliminated);
                 let surviving_teams: BTreeSet<crate::variants::TeamId> = self
@@ -2829,6 +2832,7 @@ impl EffectWindow {
             }
             crate::variants::TableVariant::StandardFfa
             | crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::ThreeHeadedGiant
             | crate::variants::TableVariant::Archenemy => {
                 self.window
                     .original_participants()
@@ -3173,12 +3177,10 @@ impl EffectWindow {
             {
                 return Err(EffectError::InvalidSetup);
             }
-        } else if table_variant == crate::variants::TableVariant::TwoHeadedGiant {
+        } else if table_variant.uses_shared_team_turns() {
             return Err(EffectError::InvalidSetup);
         }
-        let shared_team_turn = if table_variant == crate::variants::TableVariant::TwoHeadedGiant
-            && !seat_teams.is_empty()
-        {
+        let shared_team_turn = if table_variant.uses_shared_team_turns() && !seat_teams.is_empty() {
             let active_team = *seat_teams.get(&active).ok_or(EffectError::InvalidSetup)?;
             Some(
                 crate::variants::SharedTeamTurnState::new(&order, seat_teams.clone(), active_team)
@@ -3273,9 +3275,8 @@ impl EffectWindow {
                 .insert(seat, lib_size);
         }
         characteristics.register_initial_battlefield(&objects, &initial_battlefield_order)?;
-        let shared_life_teams = (table_variant == crate::variants::TableVariant::TwoHeadedGiant
-            && !seat_teams.is_empty())
-        .then(|| seat_teams.clone());
+        let shared_life_teams = (table_variant.uses_shared_team_turns() && !seat_teams.is_empty())
+            .then(|| seat_teams.clone());
         let life = crate::life::LifeState::new_with_shared_teams(&order, life, shared_life_teams)
             .ok_or(EffectError::InvalidSetup)?;
         let evaluated = evaluate(CharacteristicWorld {

@@ -319,6 +319,11 @@ function PrivacyPolicy(): ReactElement {
             memberships and Discord supporter roles.
           </li>
           <li className={s.promise}>
+            <span className={s.itemTitle}>Bot protection:</span> Cloudflare
+            Turnstile verifies sign-in and sign-up requests to block automated
+            account farms without ad tracking.
+          </li>
+          <li className={s.promise}>
             <span className={s.itemTitle}>Card data:</span> Card imagery and
             game metadata are sourced from Scryfall.
           </li>
