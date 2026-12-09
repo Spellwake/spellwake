@@ -20,6 +20,7 @@ use crate::{
 };
 use chrono::{NaiveDate, Utc};
 use flate2::read::GzDecoder;
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use spellwake_card_programs::catalog_support::{
@@ -269,25 +270,48 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
     Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
 }
 
-fn evaluate_and_prepare_scryfall_cards(
-    cards: &[Value],
-    vocabulary: &CreatureTypeVocabulary,
-) -> DynamicCatalogueBatch {
-    let policy = CataloguePolicy::canonical();
-    let oracle_vocab = OracleVocabulary::from_creature_members(vocabulary.members());
-    let mut nonland_names = None;
-    let mut seen_oracles: BTreeMap<String, (bool, bool)> = BTreeMap::new();
-    let mut batch = DynamicCatalogueBatch::default();
+struct ScryfallStreamEvaluator<'a> {
+    policy: &'static CataloguePolicy,
+    vocabulary: &'a CreatureTypeVocabulary,
+    oracle_vocab: OracleVocabulary,
+    nonland_names: Option<Arc<spellwake_engine::land::NonlandCardNames>>,
+    seen_oracles: BTreeMap<String, (bool, bool)>,
+    pending_definitions: Vec<Value>,
+    pending_printings: Vec<Value>,
+    blockers: Vec<(String, String, bool, Option<String>)>,
+    supported_count: usize,
+    unsupported_count: usize,
+    total_printings: usize,
+    collect_blockers: bool,
+}
 
-    for raw in cards {
+impl<'a> ScryfallStreamEvaluator<'a> {
+    fn new(vocabulary: &'a CreatureTypeVocabulary, collect_blockers: bool) -> Self {
+        Self {
+            policy: CataloguePolicy::canonical(),
+            vocabulary,
+            oracle_vocab: OracleVocabulary::from_creature_members(vocabulary.members()),
+            nonland_names: None,
+            seen_oracles: BTreeMap::new(),
+            pending_definitions: Vec::new(),
+            pending_printings: Vec::new(),
+            blockers: Vec::new(),
+            supported_count: 0,
+            unsupported_count: 0,
+            total_printings: 0,
+            collect_blockers,
+        }
+    }
+
+    fn evaluate_card(&mut self, raw: &Value) {
         let Some(scryfall_id) = raw.get("id").and_then(Value::as_str) else {
-            continue;
+            return;
         };
         let Some(oracle_id) = raw.get("oracle_id").and_then(Value::as_str) else {
-            continue;
+            return;
         };
         let Some(name) = raw.get("name").and_then(Value::as_str) else {
-            continue;
+            return;
         };
         let set_code = raw.get("set").and_then(Value::as_str).unwrap_or("");
         let set_name = raw.get("set_name").and_then(Value::as_str).unwrap_or("");
@@ -300,36 +324,39 @@ fn evaluate_and_prepare_scryfall_cards(
         let games = json_str_array(raw.get("games"));
         let has_paper = games.iter().any(|g| g.eq_ignore_ascii_case("paper"));
 
-        let bucket =
-            policy.classify_printing(set_code, set_name, set_type, digital, has_paper, layout);
+        let bucket = self
+            .policy
+            .classify_printing(set_code, set_name, set_type, digital, has_paper, layout);
         if bucket != CardBucket::Collectible {
-            continue;
+            return;
         }
 
         let is_ub = is_universes_beyond_json(raw);
         let oracle_ref = format!("scryfall:oracle:{oracle_id}");
 
-        if !seen_oracles.contains_key(oracle_id) {
+        if !self.seen_oracles.contains_key(oracle_id) {
             let inventory = build_single_card_inventory(raw, oracle_id);
             let verdict = evaluate_single_card_support(
                 &inventory.cards[0],
                 &inventory,
-                vocabulary,
-                &oracle_vocab,
-                &mut nonland_names,
+                self.vocabulary,
+                &self.oracle_vocab,
+                &mut self.nonland_names,
             );
             if verdict.stage2_playable {
-                batch.supported_count += 1;
+                self.supported_count += 1;
             } else {
-                batch.unsupported_count += 1;
-                batch.blockers.push((
-                    oracle_id.to_owned(),
-                    name.to_owned(),
-                    verdict.stage1_parsed,
-                    verdict.blocker_reason.clone(),
-                ));
+                self.unsupported_count += 1;
+                if self.collect_blockers {
+                    self.blockers.push((
+                        oracle_id.to_owned(),
+                        name.to_owned(),
+                        verdict.stage1_parsed,
+                        verdict.blocker_reason.clone(),
+                    ));
+                }
             }
-            seen_oracles.insert(
+            self.seen_oracles.insert(
                 oracle_id.to_owned(),
                 (verdict.stage1_parsed, verdict.stage2_playable),
             );
@@ -359,7 +386,7 @@ fn evaluate_and_prepare_scryfall_cards(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
 
-            batch.definitions.push(json!({
+            self.pending_definitions.push(json!({
                 "oracleRef": oracle_ref,
                 "name": name,
                 "isGameChanger": is_game_changer,
@@ -409,7 +436,7 @@ fn evaluate_and_prepare_scryfall_cards(
         let promo_types = json_str_array(raw.get("promo_types"));
         let border_color = raw.get("border_color").and_then(Value::as_str);
         let frame_effects = json_str_array(raw.get("frame_effects"));
-        let square_corners = policy.is_square_corner_set(set_code);
+        let square_corners = self.policy.is_square_corner_set(set_code);
         let prices = raw.get("prices");
 
         let finishes: Vec<String> = json_str_array(raw.get("finishes"))
@@ -433,7 +460,7 @@ fn evaluate_and_prepare_scryfall_cards(
                 .and_then(|p| p.get(price_key))
                 .and_then(Value::as_str);
 
-            batch.printings.push(json!({
+            self.pending_printings.push(json!({
                 "oracleRef": oracle_ref,
                 "setCode": set_code.to_ascii_uppercase(),
                 "externalPrintingRef": ext_printing_ref,
@@ -451,16 +478,197 @@ fn evaluate_and_prepare_scryfall_cards(
                 "frameEffects": frame_effects,
                 "referencePriceUsd": ref_price,
             }));
+            self.total_printings += 1;
         }
     }
 
-    batch
+    fn flush_to_backend(&mut self, backend: &BackendClient, force: bool) -> Result<(), String> {
+        let should_flush_defs = force || self.pending_definitions.len() >= 200;
+        let should_flush_printings = force || self.pending_printings.len() >= 500;
+        // Always upsert definitions before printings so every printing's oracleRef exists.
+        if (should_flush_defs || should_flush_printings) && !self.pending_definitions.is_empty() {
+            for chunk in self.pending_definitions.chunks(200) {
+                let _: Value = backend
+                    .rpc(
+                        "upsert_dynamic_catalogue_cards",
+                        &json!({ "p_definitions": chunk, "p_printings": [] }),
+                    )
+                    .map_err(|_| "rpc_upsert_dynamic_catalogue_definitions_failed".to_owned())?;
+            }
+            self.pending_definitions.clear();
+        }
+        if should_flush_printings && !self.pending_printings.is_empty() {
+            for chunk in self.pending_printings.chunks(500) {
+                let _: Value = backend
+                    .rpc(
+                        "upsert_dynamic_catalogue_cards",
+                        &json!({ "p_definitions": [], "p_printings": chunk }),
+                    )
+                    .map_err(|_| "rpc_upsert_dynamic_catalogue_printings_failed".to_owned())?;
+            }
+            self.pending_printings.clear();
+        }
+        Ok(())
+    }
+
+    fn into_batch(self) -> DynamicCatalogueBatch {
+        DynamicCatalogueBatch {
+            definitions: self.pending_definitions,
+            printings: self.pending_printings,
+            supported_count: self.supported_count,
+            unsupported_count: self.unsupported_count,
+            blockers: self.blockers,
+        }
+    }
 }
 
-fn fetch_default_cards(
+fn evaluate_and_prepare_scryfall_cards(
+    cards: &[Value],
+    vocabulary: &CreatureTypeVocabulary,
+) -> DynamicCatalogueBatch {
+    let mut evaluator = ScryfallStreamEvaluator::new(vocabulary, true);
+    for raw in cards {
+        evaluator.evaluate_card(raw);
+    }
+    evaluator.into_batch()
+}
+
+struct CountingReader<R> {
+    inner: R,
+    bytes_read: u64,
+    max_bytes: u64,
+}
+
+impl<R> CountingReader<R> {
+    fn new(inner: R, max_bytes: u64) -> Self {
+        Self {
+            inner,
+            bytes_read: 0,
+            max_bytes,
+        }
+    }
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes_read = self.bytes_read.saturating_add(n as u64);
+        if self.bytes_read > self.max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "scryfall_bulk_exceeded_size_bound",
+            ));
+        }
+        Ok(n)
+    }
+}
+
+fn stream_json_array_elements<R, F>(reader: R, mut on_item: F) -> Result<(), String>
+where
+    R: Read,
+    F: FnMut(Value) -> Result<(), String>,
+{
+    struct ArrayStreamVisitor<'a, F> {
+        on_item: &'a mut F,
+        callback_error: &'a mut Option<String>,
+    }
+
+    impl<'de, F> Visitor<'de> for ArrayStreamVisitor<'_, F>
+    where
+        F: FnMut(Value) -> Result<(), String>,
+    {
+        type Value = ();
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a JSON array of Scryfall card objects")
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            while let Some(item) = seq.next_element::<Value>()? {
+                if let Err(err) = (self.on_item)(item) {
+                    *self.callback_error = Some(err);
+                    return Err(de::Error::custom("stream_callback_aborted"));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let mut callback_error: Option<String> = None;
+    let mut deserializer = serde_json::Deserializer::from_reader(BufReader::new(reader));
+    let result = deserializer.deserialize_seq(ArrayStreamVisitor {
+        on_item: &mut on_item,
+        callback_error: &mut callback_error,
+    });
+    if let Some(err) = callback_error {
+        return Err(err);
+    }
+    match result {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if err
+                .to_string()
+                .contains("scryfall_bulk_exceeded_size_bound")
+            {
+                Err("scryfall_bulk_exceeded_size_bound".to_owned())
+            } else {
+                Err("scryfall_bulk_json_decode_failed".to_owned())
+            }
+        }
+    }
+}
+
+fn stream_default_cards_from_reader<R, F>(
+    reader: R,
+    is_gzip_jsonl: bool,
+    max_bytes: u64,
+    mut on_card: F,
+) -> Result<(), String>
+where
+    R: Read,
+    F: FnMut(Value) -> Result<(), String>,
+{
+    let counting = CountingReader::new(reader, max_bytes);
+    if is_gzip_jsonl {
+        let buf_reader = BufReader::new(GzDecoder::new(counting));
+        for line in buf_reader.lines() {
+            let line = match line {
+                Ok(l) => l,
+                Err(err) => {
+                    if err
+                        .to_string()
+                        .contains("scryfall_bulk_exceeded_size_bound")
+                    {
+                        return Err("scryfall_bulk_exceeded_size_bound".to_owned());
+                    }
+                    return Err("scryfall_bulk_gzip_decode_failed".to_owned());
+                }
+            };
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                on_card(val)?;
+            }
+        }
+        Ok(())
+    } else {
+        stream_json_array_elements(counting, on_card)
+    }
+}
+
+fn stream_default_cards_from_uri<F>(
     client: &reqwest::blocking::Client,
     download_uri: &str,
-) -> Result<Vec<Value>, String> {
+    on_card: F,
+) -> Result<(), String>
+where
+    F: FnMut(Value) -> Result<(), String>,
+{
     if !download_uri.starts_with(ALLOWED_DEFAULT_CARDS_PREFIX) {
         return Err("untrusted_scryfall_bulk_uri".to_owned());
     }
@@ -472,33 +680,43 @@ fn fetch_default_cards(
     if !resp.status().is_success() {
         return Err(format!("scryfall_bulk_http_{}", resp.status().as_u16()));
     }
-    let mut limited = resp.take(MAX_DEFAULT_CARDS_BYTES + 1);
-    let mut raw_bytes = Vec::new();
-    limited
-        .read_to_end(&mut raw_bytes)
-        .map_err(|_| "scryfall_bulk_read_failed".to_owned())?;
-    if raw_bytes.len() as u64 > MAX_DEFAULT_CARDS_BYTES {
-        return Err("scryfall_bulk_exceeded_size_bound".to_owned());
-    }
+    stream_default_cards_from_reader(
+        resp,
+        download_uri.ends_with(".gz"),
+        MAX_DEFAULT_CARDS_BYTES,
+        on_card,
+    )
+}
 
-    if download_uri.ends_with(".gz") {
-        let reader = BufReader::new(GzDecoder::new(raw_bytes.as_slice()));
-        let mut out = Vec::new();
-        for line in reader.lines() {
-            let line = line.map_err(|_| "scryfall_bulk_gzip_decode_failed".to_owned())?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-                out.push(val);
-            }
-        }
-        Ok(out)
-    } else {
-        serde_json::from_slice::<Vec<Value>>(&raw_bytes)
-            .map_err(|_| "scryfall_bulk_json_decode_failed".to_owned())
-    }
+fn build_bulk_download_http_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(600))
+        .user_agent("SpellwakeAutomation/1.0 (+https://spellwake.com)")
+        .build()
+        .map_err(|_| "http_client_init_failed".to_owned())
+}
+
+/// Stream Scryfall's latest `default-cards` bulk export one card object at a time with size
+/// and origin validation, avoiding buffering the full archive in memory.
+///
+/// # Errors
+/// Returns an error string if the Scryfall bulk metadata or archive cannot be fetched/decoded,
+/// or if `on_card` returns an error.
+pub fn stream_scryfall_default_cards<F>(
+    client: &reqwest::blocking::Client,
+    on_card: F,
+) -> Result<(), String>
+where
+    F: FnMut(Value) -> Result<(), String>,
+{
+    let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
+    let download_uri = bulk
+        .get("jsonl_download_uri")
+        .or_else(|| bulk.get("download_uri"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?;
+    stream_default_cards_from_uri(client, download_uri, on_card)
 }
 
 /// Evaluate a batch of Scryfall card JSON objects through `CataloguePolicy`, Stage 1
@@ -524,18 +742,69 @@ pub fn evaluate_scryfall_cards_on_compiler_thread(
 
 /// Download Scryfall's latest `default-cards` bulk export with size and origin validation.
 ///
+/// Prefer [`stream_scryfall_default_cards`] for bounded-memory full-archive scans.
+///
 /// # Errors
 /// Returns an error string if the Scryfall bulk metadata or archive cannot be fetched/decoded.
 pub fn fetch_scryfall_default_cards(
     client: &reqwest::blocking::Client,
 ) -> Result<Vec<Value>, String> {
-    let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
-    let download_uri = bulk
-        .get("jsonl_download_uri")
-        .or_else(|| bulk.get("download_uri"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?;
-    fetch_default_cards(client, download_uri)
+    let mut cards = Vec::new();
+    stream_scryfall_default_cards(client, |card| {
+        cards.push(card);
+        Ok(())
+    })?;
+    Ok(cards)
+}
+
+/// Run the streaming `scryfall_catalog` sync while acquiring and releasing the shared
+/// `app.automation_sync_state` lease so external runners (such as GitHub Actions) coordinate
+/// safely with Fly.io `pg_cron` wakes and record the completion fingerprint.
+///
+/// # Errors
+/// Returns an error string if the lease RPC fails or the catalog sync fails.
+pub fn sync_scryfall_catalog_with_lease(
+    backend: &BackendClient,
+    owner: &str,
+) -> Result<String, String> {
+    let acquired = backend
+        .rpc::<bool>(
+            "acquire_automation_sync_lease",
+            &json!({
+                "p_domain": "scryfall_catalog",
+                "p_owner": owner,
+                "p_lease_seconds": 900,
+            }),
+        )
+        .map_err(|e| format!("acquire_automation_sync_lease failed: {e}"))?;
+    if !acquired {
+        return Ok("skipped_lease_held".to_owned());
+    }
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent("SpellwakeAutomation/1.0 (+https://spellwake.com)")
+        .build()
+        .map_err(|_| "http_client_init_failed".to_owned())?;
+
+    let result = sync_scryfall_catalog(&client, backend);
+    let (ok, revision, err_text) = match &result {
+        Ok(rev) => (true, rev.clone(), None),
+        Err(msg) => (false, None, Some(msg.clone())),
+    };
+    let _ = backend.rpc::<i32>(
+        "finish_automation_sync_lease",
+        &json!({
+            "p_domain": "scryfall_catalog",
+            "p_owner": owner,
+            "p_ok": ok,
+            "p_remote_etag": Value::Null,
+            "p_remote_updated_at": revision,
+            "p_error": err_text,
+        }),
+    );
+
+    result.map(|rev| rev.unwrap_or_else(|| "ok".to_owned()))
 }
 
 fn scryfall_sync_fingerprint(bulk_updated: &str) -> String {
@@ -607,48 +876,45 @@ fn sync_scryfall_catalog(
             .map_err(|_| "rpc_upsert_card_sets_metadata_failed".to_owned())?;
     }
 
-    // Download default-cards and run every collectible card through the Stage 1 + Stage 2
-    // parser/rules-engine compiler gate on a 16 MiB-stack worker thread.
+    // Stream default-cards one card at a time on a 64 MiB-stack worker thread and flush
+    // definitions/printings in bounded batches so peak RAM stays under ~100 MiB.
     let download_uri = bulk
         .get("jsonl_download_uri")
         .or_else(|| bulk.get("download_uri"))
         .and_then(Value::as_str)
-        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?;
-    let cards = fetch_default_cards(client, download_uri)?;
+        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?
+        .to_owned();
     let vocabulary = load_custom_card_vocabulary_from_env()
         .map_err(|_| "creature_vocabulary_load_failed".to_owned())?;
-    let vocab_for_thread = Arc::clone(&vocabulary);
-    let batch = std::thread::Builder::new()
-        .name("spellwake-scryfall-sync-compiler".to_owned())
-        .stack_size(SYNC_COMPILER_STACK_BYTES)
-        .spawn(move || evaluate_and_prepare_scryfall_cards(&cards, &vocab_for_thread))
-        .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
-        .join()
-        .map_err(|_| "sync_compiler_thread_panicked".to_owned())?;
-
-    for chunk in batch.definitions.chunks(200) {
-        let _: Value = backend
-            .rpc(
-                "upsert_dynamic_catalogue_cards",
-                &json!({ "p_definitions": chunk, "p_printings": [] }),
-            )
-            .map_err(|_| "rpc_upsert_dynamic_catalogue_definitions_failed".to_owned())?;
-    }
-    for chunk in batch.printings.chunks(500) {
-        let _: Value = backend
-            .rpc(
-                "upsert_dynamic_catalogue_cards",
-                &json!({ "p_definitions": [], "p_printings": chunk }),
-            )
-            .map_err(|_| "rpc_upsert_dynamic_catalogue_printings_failed".to_owned())?;
-    }
+    let bulk_client = build_bulk_download_http_client()?;
+    let (supported_count, unsupported_count, total_printings) = std::thread::scope(|scope| {
+        let vocab_ref = &vocabulary;
+        let bulk_client_ref = &bulk_client;
+        let download_uri_ref = download_uri.as_str();
+        std::thread::Builder::new()
+            .name("spellwake-scryfall-sync-compiler".to_owned())
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn_scoped(scope, move || {
+                let mut evaluator = ScryfallStreamEvaluator::new(vocab_ref, false);
+                stream_default_cards_from_uri(bulk_client_ref, download_uri_ref, |card| {
+                    evaluator.evaluate_card(&card);
+                    evaluator.flush_to_backend(backend, false)
+                })?;
+                evaluator.flush_to_backend(backend, true)?;
+                Ok::<(usize, usize, usize), String>((
+                    evaluator.supported_count,
+                    evaluator.unsupported_count,
+                    evaluator.total_printings,
+                ))
+            })
+            .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
+            .join()
+            .map_err(|_| "sync_compiler_thread_panicked".to_owned())?
+    })?;
 
     Ok(Some(format!(
-        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{}|unsupported:{}|printings:{}",
+        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}",
         set_payload.len(),
-        batch.supported_count,
-        batch.unsupported_count,
-        batch.printings.len()
     )))
 }
 
@@ -2279,5 +2545,48 @@ mod tests {
             "Un-set card with required_by_base_formats = false must allow THS lowering (blocker: {:?})",
             unset_verdict.blocker_reason
         );
+    }
+
+    #[test]
+    fn stream_default_cards_parses_json_array_and_gzip_jsonl_and_enforces_size_bound() {
+        use flate2::{Compression, write::GzEncoder};
+        use std::io::Write;
+
+        let array_payload = br#"[{"id":"a","name":"Island"},{"id":"b","name":"Mountain"}]"#;
+        let mut seen = Vec::new();
+        stream_default_cards_from_reader(array_payload.as_slice(), false, 1024, |card| {
+            seen.push(card["name"].as_str().unwrap_or_default().to_owned());
+            Ok(())
+        })
+        .expect("stream json array");
+        assert_eq!(seen, vec!["Island", "Mountain"]);
+
+        // Enforces max_bytes while streaming
+        let too_small_err =
+            stream_default_cards_from_reader(array_payload.as_slice(), false, 10, |_card| Ok(()))
+                .expect_err("must reject oversize stream");
+        assert_eq!(too_small_err, "scryfall_bulk_exceeded_size_bound");
+
+        // Propagates callback abort cleanly
+        let abort_err =
+            stream_default_cards_from_reader(array_payload.as_slice(), false, 1024, |_card| {
+                Err("rpc_failed".to_owned())
+            })
+            .expect_err("must propagate callback error");
+        assert_eq!(abort_err, "rpc_failed");
+
+        // Gzipped JSONL streaming
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder
+            .write_all(b"{\"id\":\"c\",\"name\":\"Swamp\"}\n\n{\"id\":\"d\",\"name\":\"Forest\"}\n")
+            .expect("write gz");
+        let gz_bytes = encoder.finish().expect("finish gz");
+        let mut gz_seen = Vec::new();
+        stream_default_cards_from_reader(gz_bytes.as_slice(), true, 1024, |card| {
+            gz_seen.push(card["name"].as_str().unwrap_or_default().to_owned());
+            Ok(())
+        })
+        .expect("stream gz jsonl");
+        assert_eq!(gz_seen, vec!["Swamp", "Forest"]);
     }
 }

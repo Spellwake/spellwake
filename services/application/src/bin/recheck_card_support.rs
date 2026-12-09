@@ -10,7 +10,10 @@
 
 use serde_json::{Value, json};
 use spellwake_application::{
-    automation_sync::{evaluate_scryfall_cards_on_compiler_thread, fetch_scryfall_default_cards},
+    automation_sync::{
+        evaluate_scryfall_cards_on_compiler_thread, stream_scryfall_default_cards,
+        sync_scryfall_catalog_with_lease,
+    },
     backend::{BackendClient, BackendConfig},
 };
 use std::collections::BTreeSet;
@@ -26,6 +29,7 @@ fn usage() {
            --card <NAME>           Fetch & test a specific card by exact name from Scryfall (repeatable)\n\
            --set <CODE>            Fetch & test all collectible cards in a Scryfall set code (repeatable)\n\
            --all-unsupported       Re-evaluate every stage2_playable = false card in Postgres\n\
+           --sync-catalog          Run the full streaming Scryfall catalog sync against Postgres\n\
          \n\
          Options:\n\
            --apply                 Write updated stage1/stage2 status back to Postgres immediately\n\
@@ -87,6 +91,7 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut list_only = false;
     let mut all_unsupported = false;
+    let mut sync_catalog = false;
     let mut apply = false;
     let mut limit: i64 = 500;
     let mut card_names: Vec<String> = Vec::new();
@@ -101,6 +106,7 @@ fn run() -> Result<(), String> {
             }
             "--list" => list_only = true,
             "--all-unsupported" => all_unsupported = true,
+            "--sync-catalog" => sync_catalog = true,
             "--apply" => apply = true,
             "--limit" => {
                 let raw = args
@@ -129,11 +135,26 @@ fn run() -> Result<(), String> {
         }
     }
 
-    if !list_only && !all_unsupported && card_names.is_empty() && set_codes.is_empty() {
+    if !list_only
+        && !all_unsupported
+        && !sync_catalog
+        && card_names.is_empty()
+        && set_codes.is_empty()
+    {
         usage();
         return Err(
-            "specify at least one of --list, --card, --set, or --all-unsupported".to_owned(),
+            "specify at least one of --list, --card, --set, --all-unsupported, or --sync-catalog"
+                .to_owned(),
         );
+    }
+
+    if sync_catalog {
+        let backend = backend_from_env()?;
+        let owner = env::var("SPELLWAKE_SYNC_OWNER")
+            .unwrap_or_else(|_| "recheck-card-support-cli".to_owned());
+        let revision = sync_scryfall_catalog_with_lease(&backend, &owner)?;
+        println!("Scryfall catalog sync complete: {revision}");
+        return Ok(());
     }
 
     if list_only {
@@ -201,9 +222,8 @@ fn run() -> Result<(), String> {
         }
 
         let target_sets: BTreeSet<String> = set_codes.into_iter().collect();
-        eprintln!("Fetching Scryfall default-cards bulk archive...");
-        let all_cards = fetch_scryfall_default_cards(&client)?;
-        for raw in all_cards {
+        eprintln!("Streaming Scryfall default-cards bulk archive...");
+        stream_scryfall_default_cards(&client, |raw| {
             let set_hit = raw
                 .get("set")
                 .and_then(Value::as_str)
@@ -215,7 +235,8 @@ fn run() -> Result<(), String> {
             if set_hit || oracle_hit {
                 cards_to_eval.push(raw);
             }
-        }
+            Ok(())
+        })?;
     }
 
     let batch = evaluate_scryfall_cards_on_compiler_thread(cards_to_eval)?;
