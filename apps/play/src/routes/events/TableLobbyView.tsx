@@ -16,6 +16,12 @@ import {
   Star,
   UserPlus,
 } from "@spellwake/ui/icons";
+import {
+  CubeBoxStill,
+  DeckBoxStill,
+  DEFAULT_APPEARANCE,
+  type BoxAppearance,
+} from "@spellwake/deck-box";
 import type { EventVisibility } from "@spellwake/application-contracts";
 import {
   classifyMtgjsonProductLine,
@@ -29,7 +35,6 @@ import {
   Checkbox,
   CoinAmount,
   ConfirmationDialog,
-  CubesIcon,
   Dialog,
   EmptyState,
   PacksIcon,
@@ -71,10 +76,10 @@ import { SealedProductStill } from "../packs/SealedProductStill";
 import { TableSeatAvatar } from "./TableAvatar";
 import {
   cardSourceLabel,
+  computeCoinPayoutRows,
   lobbyExpiryMs,
   structureLabel,
   tableProfileLabel,
-  totalEntryCoins,
   totalPrizePoolCoins,
   type TableChatMessage,
   type TableLentDeck,
@@ -86,6 +91,10 @@ import * as s from "./table-lobby.css";
 
 const COUNTDOWN_TOTAL_MS = 5000;
 
+const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
+const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
+
 export interface LobbyDeckOption {
   id: string;
   revisionId: string;
@@ -93,6 +102,8 @@ export interface LobbyDeckOption {
   formatId: string | null;
   formatName: string | null;
   showcaseArtUrl?: string | null;
+  appearance?: BoxAppearance;
+  hasIssues?: boolean;
   lentByHost?: boolean;
 }
 
@@ -194,6 +205,57 @@ export function TableLobbyView({
     null,
   );
   const [lendSelection, setLendSelection] = useState<Set<string>>(new Set());
+  const openSealedZoom = (
+    el: HTMLElement,
+    pack: {
+      setCode: string;
+      setName: string;
+      title: string;
+      productLine: SealedProductLine;
+      modelKind: SealedProductModelKind;
+    },
+  ) => {
+    setZoomedSealed({
+      ...pack,
+      origin: computeZoomOrigin(el.getBoundingClientRect(), {
+        aspectRatio: 1,
+        maxWidth: 500,
+      }),
+    });
+  };
+
+  const renderPackTile = (pack: (typeof packBreakdown.guaranteed)[number]) => (
+    <div key={pack.key} className={s.lobbyPackCard}>
+      <span className={s.lobbyPackQtyCorner}>×{pack.quantity}</span>
+      <button
+        type="button"
+        className={s.packStillButton}
+        aria-label={`Inspect ${pack.title}`}
+        onClick={(e) =>
+          openSealedZoom(e.currentTarget, {
+            setCode: pack.setCode,
+            setName: pack.setName,
+            title: pack.title,
+            productLine: pack.productLine,
+            modelKind: pack.modelKind,
+          })
+        }
+      >
+        <SealedProductStill
+          className={s.packStillBox}
+          setCode={pack.setCode}
+          setName={pack.setName}
+          title={pack.title}
+          productLine={pack.productLine}
+          modelKind={pack.modelKind}
+        />
+      </button>
+      <span className={s.packMiniName} title={pack.title}>
+        {pack.title}
+      </span>
+    </div>
+  );
+
   const [zoomedCard, setZoomedCard] = useState<{
     card: CardZoomCard;
     origin: CardZoomOrigin;
@@ -306,40 +368,48 @@ export function TableLobbyView({
 
   const deckOptions = useMemo<SelectOption[]>(
     () =>
-      eligibleDecks.map((d) => ({
-        value: d.revisionId,
-        label: d.name,
-        ...(d.formatName ? { secondary: d.formatName } : {}),
-        ...(d.showcaseArtUrl
-          ? {
-              leading: (
-                <img
-                  src={d.showcaseArtUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className={s.deckOptionArt}
-                />
-              ),
-            }
-          : {}),
-      })),
+      eligibleDecks.map((d) => {
+        const appearance: BoxAppearance = d.appearance ?? {
+          ...DEFAULT_APPEARANCE,
+          faceArt: d.showcaseArtUrl ?? null,
+        };
+        return {
+          value: d.revisionId,
+          label: d.name,
+          disabled: Boolean(d.hasIssues),
+          leading: (
+            <DeckBoxStill
+              appearance={appearance}
+              modelUrl={DECK_BOX_MODEL_URL}
+              artworkUrl={DECK_BOX_ARTWORK_URL}
+              className={s.boxOptionStill}
+            />
+          ),
+          ...(d.hasIssues
+            ? {
+                trailing: <span className={s.deckOptionIssue}>Issues</span>,
+              }
+            : {}),
+        };
+      }),
     [eligibleDecks],
   );
 
   const selectedDeckRevId = selfParticipant?.deckRevisionId ?? "";
 
-  // Auto-select first eligible deck once on mount if seated in Constructed with none selected.
+  // Auto-select first valid eligible deck once on mount if seated in Constructed with none selected.
   const autoPickedDeckRef = useRef(false);
   useEffect(() => {
+    const firstValid = eligibleDecks.find((d) => !d.hasIssues);
     if (
       !autoPickedDeckRef.current &&
       isConstructed &&
       selfParticipant &&
       !selfParticipant.deckRevisionId &&
-      eligibleDecks[0]
+      firstValid
     ) {
       autoPickedDeckRef.current = true;
-      onSelectDeck(eligibleDecks[0].revisionId);
+      onSelectDeck(firstValid.revisionId);
     }
   }, [eligibleDecks, isConstructed, onSelectDeck, selfParticipant]);
 
@@ -381,7 +451,6 @@ export function TableLobbyView({
 
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
-  const entryCoins = totalEntryCoins(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
   const hasPrizes = prizeSlots.length > 0 || prizePoolCoins > 0;
 
@@ -697,10 +766,10 @@ export function TableLobbyView({
           {missingDeck && <span className={s.seatWarningTag}>No deck</span>}
           {!missingDeck && (
             <span
-              className={s.seatReadyIndicator}
+              className={s.statusPill}
               data-ready={seatReady ? "true" : undefined}
             >
-              <span className={s.seatReadyDot} aria-hidden="true" />
+              {seatReady && <Check size={12} aria-hidden="true" />}
               <span>{seatReady ? "Ready" : "Not ready"}</span>
             </span>
           )}
@@ -924,7 +993,6 @@ export function TableLobbyView({
                 <span className={s.boardCount}>
                   {filledCount} / {table.targetSeats}
                 </span>
-                <span className={s.boardSub}>{readyCount} ready</span>
               </div>
               {isLargeTournament && (
                 <div className={s.rosterSearchWrap}>
@@ -1040,9 +1108,11 @@ export function TableLobbyView({
                 </div>
               ) : isCube ? (
                 <div className={s.loadoutLeft}>
-                  <span className={s.deckBoxSlot} aria-hidden="true">
-                    <CubesIcon />
-                  </span>
+                  <CubeBoxStill
+                    faceArt={table.cubeFaceArtUrl ?? null}
+                    modelUrl={CUBE_MODEL_URL}
+                    className={s.cubeDockStill}
+                  />
                   <div className={s.limitedSummaryText}>
                     <span className={s.limitedTitle}>
                       {table.cubeName ?? cardSourceLabel(table.cardSource)}
@@ -1052,7 +1122,9 @@ export function TableLobbyView({
                         table.cubeCardCount
                           ? `${table.cubeCardCount} cards`
                           : null,
-                        table.isCommanderCube ? "Commander Cube" : null,
+                        table.isCommanderCube
+                          ? "Commander Cube · 3×20 packs (pick 2)"
+                          : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -1384,91 +1456,9 @@ export function TableLobbyView({
                         ? "Sealed Pool"
                         : "Draft Packs"}
                   </span>
-                  {packBreakdown.guaranteed.length === 1 ? (
-                    (() => {
-                      const pack = packBreakdown.guaranteed[0]!;
-                      return (
-                        <div className={s.lobbyPackCardWide}>
-                          <button
-                            type="button"
-                            className={s.packStillButton}
-                            aria-label={`Inspect ${pack.title}`}
-                            onClick={(e) => {
-                              setZoomedSealed({
-                                setCode: pack.setCode,
-                                setName: pack.setName,
-                                title: pack.title,
-                                productLine: pack.productLine,
-                                modelKind: pack.modelKind,
-                                origin: computeZoomOrigin(
-                                  e.currentTarget.getBoundingClientRect(),
-                                  { aspectRatio: 1, maxWidth: 500 },
-                                ),
-                              });
-                            }}
-                          >
-                            <SealedProductStill
-                              className={s.packStillBox}
-                              setCode={pack.setCode}
-                              setName={pack.setName}
-                              title={pack.title}
-                              productLine={pack.productLine}
-                              modelKind={pack.modelKind}
-                            />
-                          </button>
-                          <div className={s.lobbyPrizeInfo}>
-                            <span className={s.lobbyPrizeName} title={pack.title}>
-                              {pack.title}
-                            </span>
-                            <span className={s.limitedSub}>
-                              {pack.quantity} per player · {pack.totalQuantity} total
-                            </span>
-                          </div>
-                          <span className={s.lobbyPrizeQty}>×{pack.quantity}</span>
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <div className={s.lobbyPackGrid}>
-                      {packBreakdown.guaranteed.map((pack) => (
-                        <div key={pack.key} className={s.lobbyPackCard}>
-                          <span className={s.lobbyPackQtyCorner}>
-                            ×{pack.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            className={s.packStillButton}
-                            aria-label={`Inspect ${pack.title}`}
-                            onClick={(e) => {
-                              setZoomedSealed({
-                                setCode: pack.setCode,
-                                setName: pack.setName,
-                                title: pack.title,
-                                productLine: pack.productLine,
-                                modelKind: pack.modelKind,
-                                origin: computeZoomOrigin(
-                                  e.currentTarget.getBoundingClientRect(),
-                                  { aspectRatio: 1, maxWidth: 500 },
-                                ),
-                              });
-                            }}
-                          >
-                            <SealedProductStill
-                              className={s.packStillBox}
-                              setCode={pack.setCode}
-                              setName={pack.setName}
-                              title={pack.title}
-                              productLine={pack.productLine}
-                              modelKind={pack.modelKind}
-                            />
-                          </button>
-                          <span className={s.packMiniName} title={pack.title}>
-                            {pack.title}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className={s.lobbyPackGrid}>
+                    {packBreakdown.guaranteed.map(renderPackTile)}
+                  </div>
                 </div>
               )}
 
@@ -1481,43 +1471,7 @@ export function TableLobbyView({
                       : ""}
                   </span>
                   <div className={s.lobbyPackGrid}>
-                    {packBreakdown.randomPool.map((pack) => (
-                      <div key={pack.key} className={s.lobbyPackCard}>
-                        <span className={s.lobbyPackQtyCorner}>
-                          ×{pack.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          className={s.packStillButton}
-                          aria-label={`Inspect ${pack.title}`}
-                          onClick={(e) => {
-                            setZoomedSealed({
-                              setCode: pack.setCode,
-                              setName: pack.setName,
-                              title: pack.title,
-                              productLine: pack.productLine,
-                              modelKind: pack.modelKind,
-                              origin: computeZoomOrigin(
-                                e.currentTarget.getBoundingClientRect(),
-                                { aspectRatio: 1, maxWidth: 500 },
-                              ),
-                            });
-                          }}
-                        >
-                          <SealedProductStill
-                            className={s.packStillBox}
-                            setCode={pack.setCode}
-                            setName={pack.setName}
-                            title={pack.title}
-                            productLine={pack.productLine}
-                            modelKind={pack.modelKind}
-                          />
-                        </button>
-                        <span className={s.packMiniName} title={pack.title}>
-                          {pack.title}
-                        </span>
-                      </div>
-                    ))}
+                    {packBreakdown.randomPool.map(renderPackTile)}
                   </div>
                 </div>
               )}
@@ -1526,9 +1480,11 @@ export function TableLobbyView({
                 <div className={s.rulesSection}>
                   <span className={s.rulesSectionTitle}>Cube</span>
                   <div className={s.cubeShowcaseCard}>
-                    <div className={s.cubeShowcaseArt} aria-hidden="true">
-                      <CubesIcon />
-                    </div>
+                    <CubeBoxStill
+                      faceArt={table.cubeFaceArtUrl ?? null}
+                      modelUrl={CUBE_MODEL_URL}
+                      className={s.cubeShowcaseStill}
+                    />
                     <div className={s.cubeShowcaseInfo}>
                       <span className={s.cubeShowcaseName} title={table.cubeName}>
                         {table.cubeName}
@@ -1543,6 +1499,11 @@ export function TableLobbyView({
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
+                      {table.isCommanderCube && (
+                        <span className={s.limitedSub}>
+                          3×20 · Pick 2 · 60-card · 40 life
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1552,137 +1513,237 @@ export function TableLobbyView({
                 <div className={s.rulesSection}>
                   <span className={s.rulesSectionTitle}>Prizes</span>
                   <div className={s.lobbyPrizeList}>
-                    {prizeSlots.map((slot) => {
-                      const faceUrl = slot.externalPrintingRef
-                        ? scryfallImage(slot.externalPrintingRef, "normal")
-                        : null;
-                      const tags =
-                        slot.assetKind === "card"
-                          ? formatPrintingTreatmentTags({
-                              finish: slot.finish,
-                              promoTypes: slot.promoTypes,
-                              frameEffects: slot.frameEffects,
-                              borderColor: slot.borderColor,
-                              fullArt: slot.fullArt,
-                            })
-                          : [];
-                      const sealedLine =
-                        slot.assetKind === "sealed_product"
-                          ? ((slot.productLine as SealedProductLine | null) ??
-                            classifyMtgjsonProductLine(
-                              undefined,
-                              undefined,
-                              slot.label,
-                            ))
-                          : null;
-                      const sealedModel = sealedLine
-                        ? ((slot.physicalModelKind as SealedProductModelKind | null) ??
-                          productLineToModelKind(sealedLine))
-                        : null;
+                    {(() => {
+                      const isSystemLimited = isSystemFlight && !isConstructed;
+                      const coinRows = computeCoinPayoutRows({
+                        prizePoolCoins,
+                        targetSeats: table.targetSeats,
+                        isSystemLimited,
+                      });
+                      const recordCoinRows = isSystemLimited ? coinRows : [];
+
+                      type RankedPrizeEntry =
+                        | {
+                            kind: "slot";
+                            rank: number;
+                            slot: (typeof prizeSlots)[number];
+                          }
+                        | { kind: "coin_pool"; rank: number; amount: number };
+
+                      const rankedEntries: RankedPrizeEntry[] = prizeSlots.map(
+                        (slot) => ({
+                          kind: "slot" as const,
+                          rank: slot.targetRank,
+                          slot,
+                        }),
+                      );
+
+                      if (!isSystemLimited) {
+                        for (const row of coinRows) {
+                          if (row.rank !== null) {
+                            rankedEntries.push({
+                              kind: "coin_pool",
+                              rank: row.rank,
+                              amount: row.amount,
+                            });
+                          }
+                        }
+                      }
+
+                      rankedEntries.sort((a, b) => {
+                        if (a.rank !== b.rank) return a.rank - b.rank;
+                        const aIsCoin =
+                          a.kind === "coin_pool" || a.slot.assetKind === "coin";
+                        const bIsCoin =
+                          b.kind === "coin_pool" || b.slot.assetKind === "coin";
+                        if (aIsCoin !== bIsCoin) return aIsCoin ? 1 : -1;
+                        return 0;
+                      });
+
                       return (
-                        <div key={slot.id} className={s.lobbyPrizeRow}>
-                          <span
-                            className={s.lobbyPrizeRank}
-                            data-rank={slot.targetRank === 1 ? "1" : undefined}
-                          >
-                            {rankOrdinal(slot.targetRank)}
-                          </span>
-                          {slot.assetKind === "card" && faceUrl ? (
-                            <button
-                              type="button"
-                              className={s.lobbyPrizeThumbBtn}
-                              aria-label={`Inspect ${slot.label}`}
-                              onClick={(e) => {
-                                setZoomedCard({
-                                  card: {
-                                    url: faceUrl,
-                                    name: slot.label,
+                        <>
+                          {rankedEntries.map((entry) => {
+                            if (entry.kind === "coin_pool") {
+                              return (
+                                <div
+                                  key={`pool-rank-${entry.rank}`}
+                                  className={s.lobbyPrizeRow}
+                                >
+                                  <span
+                                    className={s.lobbyPrizeRank}
+                                    data-rank={
+                                      entry.rank === 1 ? "1" : undefined
+                                    }
+                                  >
+                                    {rankOrdinal(entry.rank)}
+                                  </span>
+                                  <CoinAmount
+                                    amount={entry.amount}
+                                    iconSrc={COIN_ICON_SRC}
+                                    className={s.lobbyPrizeCoinValue}
+                                  />
+                                </div>
+                              );
+                            }
+                            const slot = entry.slot;
+                            if (slot.assetKind === "coin") {
+                              return (
+                                <div key={slot.id} className={s.lobbyPrizeRow}>
+                                  <span
+                                    className={s.lobbyPrizeRank}
+                                    data-rank={
+                                      slot.targetRank === 1 ? "1" : undefined
+                                    }
+                                  >
+                                    {rankOrdinal(slot.targetRank)}
+                                  </span>
+                                  <CoinAmount
+                                    amount={slot.quantity}
+                                    iconSrc={COIN_ICON_SRC}
+                                    className={s.lobbyPrizeCoinValue}
+                                  />
+                                </div>
+                              );
+                            }
+                            const faceUrl = slot.externalPrintingRef
+                              ? scryfallImage(
+                                  slot.externalPrintingRef,
+                                  "normal",
+                                )
+                              : null;
+                            const tags =
+                              slot.assetKind === "card"
+                                ? formatPrintingTreatmentTags({
                                     finish: slot.finish,
                                     promoTypes: slot.promoTypes,
-                                    borderColor:
-                                      slot.borderColor as CardZoomCard["borderColor"],
-                                    squareCorners: slot.squareCorners,
-                                  },
-                                  origin: computeCardZoomOrigin(
-                                    e.currentTarget.getBoundingClientRect(),
-                                  ),
-                                });
-                              }}
+                                    frameEffects: slot.frameEffects,
+                                    borderColor: slot.borderColor,
+                                    fullArt: slot.fullArt,
+                                  })
+                                : [];
+                            const sealedLine =
+                              slot.assetKind === "sealed_product"
+                                ? ((slot.productLine as SealedProductLine | null) ??
+                                  classifyMtgjsonProductLine(
+                                    undefined,
+                                    undefined,
+                                    slot.label,
+                                  ))
+                                : null;
+                            const sealedModel = sealedLine
+                              ? ((slot.physicalModelKind as SealedProductModelKind | null) ??
+                                productLineToModelKind(sealedLine))
+                              : null;
+                            return (
+                              <div key={slot.id} className={s.lobbyPrizeRow}>
+                                <span
+                                  className={s.lobbyPrizeRank}
+                                  data-rank={
+                                    slot.targetRank === 1 ? "1" : undefined
+                                  }
+                                >
+                                  {rankOrdinal(slot.targetRank)}
+                                </span>
+                                {slot.assetKind === "card" && faceUrl ? (
+                                  <button
+                                    type="button"
+                                    className={s.lobbyPrizeThumbBtn}
+                                    aria-label={`Inspect ${slot.label}`}
+                                    onClick={(e) => {
+                                      setZoomedCard({
+                                        card: {
+                                          url: faceUrl,
+                                          name: slot.label,
+                                          finish: slot.finish,
+                                          promoTypes: slot.promoTypes,
+                                          borderColor:
+                                            slot.borderColor as CardZoomCard["borderColor"],
+                                          squareCorners: slot.squareCorners,
+                                        },
+                                        origin: computeCardZoomOrigin(
+                                          e.currentTarget.getBoundingClientRect(),
+                                        ),
+                                      });
+                                    }}
+                                  >
+                                    <img
+                                      src={faceUrl}
+                                      alt=""
+                                      className={s.lobbyPrizeThumbImg}
+                                    />
+                                  </button>
+                                ) : slot.assetKind === "sealed_product" &&
+                                  sealedLine &&
+                                  sealedModel &&
+                                  slot.setCode ? (
+                                  <button
+                                    type="button"
+                                    className={s.lobbyPrizeThumbBtn}
+                                    aria-label={`Inspect ${slot.label}`}
+                                    onClick={(e) =>
+                                      openSealedZoom(e.currentTarget, {
+                                        setCode: slot.setCode!,
+                                        setName: slot.setName ?? slot.label,
+                                        title: slot.label,
+                                        productLine: sealedLine,
+                                        modelKind: sealedModel,
+                                      })
+                                    }
+                                  >
+                                    <SealedProductStill
+                                      className={s.packStillBox}
+                                      setCode={slot.setCode}
+                                      setName={slot.setName ?? slot.label}
+                                      title={slot.label}
+                                      productLine={sealedLine}
+                                      modelKind={sealedModel}
+                                    />
+                                  </button>
+                                ) : slot.setCode ? (
+                                  <SetBadge
+                                    setCode={slot.setCode}
+                                    setName={slot.setName ?? slot.label}
+                                    size="sm"
+                                  />
+                                ) : null}
+                                <div className={s.lobbyPrizeInfo}>
+                                  <span
+                                    className={s.lobbyPrizeName}
+                                    title={slot.label}
+                                  >
+                                    {slot.label}
+                                  </span>
+                                  {tags.length > 0 && (
+                                    <TreatmentTagList tags={tags} />
+                                  )}
+                                </div>
+                                <span className={s.lobbyPrizeQty}>
+                                  ×{slot.quantity}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {recordCoinRows.map((row) => (
+                            <div
+                              key={`sys-lim-${row.label}`}
+                              className={s.lobbyPrizeRow}
                             >
-                              <img
-                                src={faceUrl}
-                                alt=""
-                                className={s.lobbyPrizeThumbImg}
+                              <span
+                                className={s.lobbyPrizeRank}
+                                data-rank={row.isFirst ? "1" : undefined}
+                              >
+                                {row.label}
+                              </span>
+                              <CoinAmount
+                                amount={row.amount}
+                                iconSrc={COIN_ICON_SRC}
+                                className={s.lobbyPrizeCoinValue}
                               />
-                            </button>
-                          ) : slot.assetKind === "sealed_product" &&
-                            sealedLine &&
-                            sealedModel &&
-                            slot.setCode ? (
-                            <button
-                              type="button"
-                              className={s.lobbyPrizeThumbBtn}
-                              aria-label={`Inspect ${slot.label}`}
-                              onClick={(e) => {
-                                setZoomedSealed({
-                                  setCode: slot.setCode!,
-                                  setName: slot.setName ?? slot.label,
-                                  title: slot.label,
-                                  productLine: sealedLine,
-                                  modelKind: sealedModel,
-                                  origin: computeZoomOrigin(
-                                    e.currentTarget.getBoundingClientRect(),
-                                    { aspectRatio: 1, maxWidth: 500 },
-                                  ),
-                                });
-                              }}
-                            >
-                              <SealedProductStill
-                                className={s.packStillBox}
-                                setCode={slot.setCode}
-                                setName={slot.setName ?? slot.label}
-                                title={slot.label}
-                                productLine={sealedLine}
-                                modelKind={sealedModel}
-                              />
-                            </button>
-                          ) : slot.setCode ? (
-                            <SetBadge
-                              setCode={slot.setCode}
-                              setName={slot.setName ?? slot.label}
-                              size="sm"
-                            />
-                          ) : null}
-                          <div className={s.lobbyPrizeInfo}>
-                            <span
-                              className={s.lobbyPrizeName}
-                              title={slot.label}
-                            >
-                              {slot.label}
-                            </span>
-                            {tags.length > 0 && (
-                              <TreatmentTagList tags={tags} />
-                            )}
-                          </div>
-                          {slot.quantity > 1 && (
-                            <span className={s.lobbyPrizeQty}>
-                              ×{slot.quantity}
-                            </span>
-                          )}
-                        </div>
+                            </div>
+                          ))}
+                        </>
                       );
-                    })}
-                    {prizePoolCoins > 0 && (
-                      <div className={s.lobbyPrizeRow}>
-                        <span className={s.lobbyPrizeInfo}>
-                          <span className={s.lobbyPrizeName}>Coin pool</span>
-                        </span>
-                        <CoinAmount
-                          amount={prizePoolCoins}
-                          iconSrc={COIN_ICON_SRC}
-                        />
-                      </div>
-                    )}
+                    })()}
                   </div>
                 </div>
               )}
@@ -1690,10 +1751,6 @@ export function TableLobbyView({
               <div className={s.rulesSection}>
                 <span className={s.rulesSectionTitle}>Table Rules</span>
                 <dl className={s.rulesLedger}>
-                  <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Host</dt>
-                    <dd className={s.rulesVal}>{table.hostUsername}</dd>
-                  </div>
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Mode</dt>
                     <dd className={s.rulesVal}>
@@ -1722,38 +1779,17 @@ export function TableLobbyView({
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Structure</dt>
                     <dd className={s.rulesVal}>
-                      {tableProfileLabel(table.tableProfileKey)} ·{" "}
-                      {structureLabel(
-                        table.tournamentStructure,
-                        table.totalRounds,
-                      )}
+                      {[
+                        tableProfileLabel(table.tableProfileKey),
+                        structureLabel(
+                          table.tournamentStructure,
+                          table.totalRounds,
+                        ),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </dd>
                   </div>
-                  <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Seats</dt>
-                    <dd className={s.rulesVal}>
-                      {table.targetSeats} (Min {minSeatsRequired})
-                    </dd>
-                  </div>
-                  {entryCoins > 0 && (
-                    <div className={s.rulesRow}>
-                      <dt className={s.rulesKey}>Entry fee</dt>
-                      <dd className={s.rulesVal}>
-                        <CoinAmount
-                          amount={entryCoins}
-                          iconSrc={COIN_ICON_SRC}
-                        />
-                      </dd>
-                    </div>
-                  )}
-                  {isConstructed && (
-                    <div className={s.rulesRow}>
-                      <dt className={s.rulesKey}>Deck lending</dt>
-                      <dd className={s.rulesVal}>
-                        {table.playMode === "open" ? "Enabled" : "Off"}
-                      </dd>
-                    </div>
-                  )}
                   {(table.planechaseEnabled ||
                     table.rangeOfInfluence !== null ||
                     table.hostIsSpectator) && (

@@ -8,8 +8,6 @@ import {
   CoinAmount,
   Dialog,
   QuantityStepper,
-  SelectMenu,
-  type SelectOption,
 } from "@spellwake/ui";
 import { ArrowRight, CircleAlert, X } from "@spellwake/ui/icons";
 import { SetBadge } from "../../components/SetBadge";
@@ -33,10 +31,10 @@ export interface JoinTableConfirmPayload {
 }
 
 /**
- * Compact confirmation dialog for joining a player-hosted table.
+ * Compact confirmation dialog for joining a player-hosted Collection table.
  * Matches HostTableDialog's entry breakdown and pack presentation, lets players
- * bring owned packs to reduce coin entry, and uses the same searchable deck
- * selector as TableLobbyView for Constructed tables.
+ * bring owned packs to reduce coin entry, and gates Constructed joins when the
+ * player has no valid format-legal deck (deck selection happens inside the lobby).
  */
 export function JoinTableDialog({
   table,
@@ -105,32 +103,21 @@ export function JoinTableDialog({
   const guaranteedPackCoins = showPackSubsidy ? requiredQty * unitPackCoins : 0;
   const nonPackCoins = Math.max(0, baseTotalCoins - guaranteedPackCoins);
 
-  const eligibleDecks = useMemo(() => {
+  const validEligibleDecks = useMemo(() => {
     if (!table || !isConstructed) return [];
-    if (!table.formatId) return ownDecks;
-    return ownDecks.filter((d) => d.formatId === table.formatId);
+    const byFormat = table.formatId
+      ? ownDecks.filter((d) => d.formatId === table.formatId)
+      : ownDecks;
+    return byFormat.filter((d) => !d.hasIssues);
   }, [isConstructed, ownDecks, table]);
 
   const [ownedPacksToUse, setOwnedPacksToUse] = useState(0);
-  const [selectedDeckRevId, setSelectedDeckRevId] = useState<string>("");
 
-  // Reset defaults whenever the target table or owned pack count loads.
+  // Reset to 0 whenever the target table changes so players opt in to bringing owned packs.
   useEffect(() => {
     if (!table) return;
-    setOwnedPacksToUse(maxSubsidizablePacks);
-  }, [table?.id, maxSubsidizablePacks]);
-
-  useEffect(() => {
-    if (!table || !isConstructed) {
-      setSelectedDeckRevId("");
-      return;
-    }
-    setSelectedDeckRevId((prev) =>
-      eligibleDecks.some((d) => d.revisionId === prev)
-        ? prev
-        : (eligibleDecks[0]?.revisionId ?? ""),
-    );
-  }, [eligibleDecks, isConstructed, table?.id]);
+    setOwnedPacksToUse(0);
+  }, [table?.id]);
 
   const clampedOwnedPacks = Math.max(
     0,
@@ -140,34 +127,12 @@ export function JoinTableDialog({
   const netCoinsDue = Math.max(0, baseTotalCoins - packSubsidyCoins);
 
   const missingValidDeck =
-    Boolean(table) && isConstructed && eligibleDecks.length === 0;
+    Boolean(table) && isConstructed && validEligibleDecks.length === 0;
   const insufficientCoins =
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
     coinBalance < netCoinsDue;
   const canConfirm = !missingValidDeck && !insufficientCoins;
-
-  const deckOptions = useMemo<SelectOption[]>(
-    () =>
-      eligibleDecks.map((d) => ({
-        value: d.revisionId,
-        label: d.name,
-        ...(d.formatName ? { secondary: d.formatName } : {}),
-        ...(d.showcaseArtUrl
-          ? {
-              leading: (
-                <img
-                  src={d.showcaseArtUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className={tl.deckOptionArt}
-                />
-              ),
-            }
-          : {}),
-      })),
-    [eligibleDecks],
-  );
 
   const ownership =
     table && !isConstructed
@@ -207,7 +172,7 @@ export function JoinTableDialog({
     if (!table || !canConfirm) return;
     onConfirm(table, {
       ownedPacksToUse: clampedOwnedPacks,
-      deckRevisionId: isConstructed && selectedDeckRevId ? selectedDeckRevId : null,
+      deckRevisionId: null,
       poolId: matchedPack?.poolId ?? null,
     });
   }
@@ -221,23 +186,22 @@ export function JoinTableDialog({
       actions={
         <div className={s.footerBar}>
           <div className={s.dueGroup}>
-            {netCoinsDue > 0 && (
+            {baseTotalCoins > 0 && (
               <>
                 <span className={s.dueLabel}>Due now</span>
                 <div className={s.dueValueRow}>
-                  <CoinAmount
-                    amount={netCoinsDue}
-                    iconSrc={COIN_ICON_SRC}
-                    className={
-                      insufficientCoins
-                        ? `${tl.entryEstimateCoin} ${s.dueCoinInsufficient}`
-                        : tl.entryEstimateCoin
-                    }
-                  />
-                  {packSubsidyCoins > 0 && baseTotalCoins > 0 && (
-                    <span className={s.dueStrike}>
-                      {baseTotalCoins.toLocaleString()}
-                    </span>
+                  {netCoinsDue > 0 ? (
+                    <CoinAmount
+                      amount={netCoinsDue}
+                      iconSrc={COIN_ICON_SRC}
+                      className={
+                        insufficientCoins
+                          ? `${tl.entryEstimateCoin} ${s.dueCoinInsufficient}`
+                          : tl.entryEstimateCoin
+                      }
+                    />
+                  ) : (
+                    <span className={s.freeLabel}>Free</span>
                   )}
                 </div>
               </>
@@ -263,6 +227,7 @@ export function JoinTableDialog({
               emphasis="primary"
               treatment="form"
               pending={joining}
+              pendingPlacement="center"
               disabled={!canConfirm}
               onClick={handleConfirm}
             >
@@ -364,22 +329,6 @@ export function JoinTableDialog({
                     </div>
                   </div>
                   <div className={s.rowRight}>
-                    <span
-                      className={
-                        packSubsidyCoins > 0 ? s.creditPositive : s.creditZero
-                      }
-                    >
-                      <span>
-                        {packSubsidyCoins > 0
-                          ? `-${packSubsidyCoins.toLocaleString()}`
-                          : "0"}
-                      </span>
-                      <img
-                        src={COIN_ICON_SRC}
-                        alt="Spellwake coins"
-                        className={s.inlineCoinIcon}
-                      />
-                    </span>
                     <QuantityStepper
                       treatment="pill"
                       value={clampedOwnedPacks}
@@ -406,42 +355,22 @@ export function JoinTableDialog({
             </>
           )}
 
-          {isConstructed && (
-            <div className={s.deckSection}>
-              <div className={s.deckHeaderRow}>
-                <span className={tl.packTrayTitle}>Deck</span>
-                <span className={s.deckFormatTag}>
-                  {formatName ?? "Constructed"}
-                </span>
+          {missingValidDeck && (
+            <div className={s.deckError} role="alert">
+              <CircleAlert
+                size={16}
+                className={s.deckErrorIcon}
+                aria-hidden="true"
+              />
+              <div>
+                <p className={s.deckErrorTitle}>
+                  No eligible {requiredFormatLabel} deck
+                </p>
+                <p className={s.deckErrorBody}>
+                  You need a valid {requiredFormatLabel} deck before joining
+                  this table.
+                </p>
               </div>
-              {missingValidDeck ? (
-                <div className={s.deckError} role="alert">
-                  <CircleAlert
-                    size={16}
-                    className={s.deckErrorIcon}
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <p className={s.deckErrorTitle}>
-                      No eligible {requiredFormatLabel} deck
-                    </p>
-                    <p className={s.deckErrorBody}>
-                      Make sure you have a valid {requiredFormatLabel} deck
-                      before joining this table.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <SelectMenu
-                  label="Deck"
-                  searchable
-                  searchPlaceholder="Search decks…"
-                  placeholder="Select a deck…"
-                  options={deckOptions}
-                  value={selectedDeckRevId}
-                  onValueChange={setSelectedDeckRevId}
-                />
-              )}
             </div>
           )}
         </div>

@@ -92,6 +92,7 @@ export interface TableSummary {
   cubeRevisionId?: string | null;
   cubeName?: string | null;
   cubeCardCount?: number | null;
+  cubeFaceArtUrl?: string | null;
   isCommanderCube?: boolean;
   requiredProductTitle?: string | null;
   requiredProductLine?: string | null;
@@ -347,6 +348,7 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     cubeRevisionId: nullableStr(raw.cube_revision_id),
     cubeName: nullableStr(raw.cube_name),
     cubeCardCount: raw.cube_card_count != null ? num(raw.cube_card_count) : null,
+    cubeFaceArtUrl: nullableStr(raw.cube_face_art_url),
     isCommanderCube: bool(raw.is_commander_cube, false),
     requiredProductTitle: nullableStr(raw.required_product_title),
     requiredProductLine: nullableStr(raw.required_product_line),
@@ -484,6 +486,85 @@ export function limitedOwnershipLabel(
     default:
       return null;
   }
+}
+
+export interface CoinPayoutRow {
+  /** Numeric rank (1..4) for place-based payouts, or null for record-based payouts. */
+  rank: number | null;
+  /** Display label ("1st", "2nd", "3–0", "2–1", "1–2"). */
+  label: string;
+  /** Coin payout per qualifying player. */
+  amount: number;
+  /** True for the top placement / record tier. */
+  isFirst: boolean;
+}
+
+/**
+ * Computes coin payouts matching `app.settle_collection_event_prizes`:
+ * - System-scheduled Limited 8p pods: record-based (`3–0` 50%+rem, `2–1` 40%/3, `1–2` 10%/3).
+ * - Constructed / player-hosted (4+ seats): top 4 (`50 / 30 / 10 / 10%`).
+ * - 2–3 seats: top 2 (`65 / 35%`).
+ */
+export function computeCoinPayoutRows(opts: {
+  prizePoolCoins: number;
+  targetSeats: number;
+  isSystemLimited: boolean;
+}): CoinPayoutRow[] {
+  const { prizePoolCoins, targetSeats, isSystemLimited } = opts;
+  if (prizePoolCoins <= 0) return [];
+  if (isSystemLimited) {
+    const secondEach = Math.floor((prizePoolCoins * 40) / 100 / 3);
+    const oneTwoEach = Math.floor((prizePoolCoins * 10) / 100 / 3);
+    const firstPrize = prizePoolCoins - secondEach * 3 - oneTwoEach * 3;
+    return [
+      { rank: null, label: "3–0", amount: firstPrize, isFirst: true },
+      { rank: null, label: "2–1", amount: secondEach, isFirst: false },
+      { rank: null, label: "1–2", amount: oneTwoEach, isFirst: false },
+    ].filter((r) => r.amount > 0);
+  }
+  const rows: CoinPayoutRow[] =
+    targetSeats >= 4
+      ? [
+          {
+            rank: 1,
+            label: "1st",
+            amount: Math.floor((prizePoolCoins * 50) / 100),
+            isFirst: true,
+          },
+          {
+            rank: 2,
+            label: "2nd",
+            amount: Math.floor((prizePoolCoins * 30) / 100),
+            isFirst: false,
+          },
+          {
+            rank: 3,
+            label: "3rd",
+            amount: Math.floor((prizePoolCoins * 10) / 100),
+            isFirst: false,
+          },
+          {
+            rank: 4,
+            label: "4th",
+            amount: Math.floor((prizePoolCoins * 10) / 100),
+            isFirst: false,
+          },
+        ]
+      : [
+          {
+            rank: 1,
+            label: "1st",
+            amount: Math.floor((prizePoolCoins * 65) / 100),
+            isFirst: true,
+          },
+          {
+            rank: 2,
+            label: "2nd",
+            amount: prizePoolCoins - Math.floor((prizePoolCoins * 65) / 100),
+            isFirst: false,
+          },
+        ];
+  return rows.filter((r) => r.amount > 0);
 }
 
 export function totalPrizePoolCoins(table: TableSummary): number {

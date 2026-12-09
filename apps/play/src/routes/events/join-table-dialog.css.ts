@@ -28,10 +28,14 @@ export const entrySummaryRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  paddingBlock: "10px",
+  paddingTop: "10px",
+  paddingBottom: "10px",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
   color: t.ink.secondary,
   selectors: {
+    "&:last-child": {
+      paddingBottom: "2px",
+    },
     "&::before": {
       content: '""',
       position: "absolute",
@@ -42,7 +46,7 @@ export const entrySummaryRow = style({
       background: dividerTokens.cutX,
       pointerEvents: "none",
     },
-    "&::after": {
+    "&:not(:last-child)::after": {
       content: '""',
       position: "absolute",
       bottom: 0,
@@ -125,32 +129,8 @@ export const inlineCoinIcon = style({
 
 export const rowRight = style({
   display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "6px",
+  alignItems: "center",
   flexShrink: 0,
-});
-
-export const creditPositive = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.status.liveInk,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  textAlign: "right",
-});
-
-export const creditZero = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.quiet,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  textAlign: "right",
 });
 
 export const remainderRow = style({
@@ -169,24 +149,6 @@ export const remainderCoin = style({
       fontSize: t.type.sm,
     },
   },
-});
-
-export const deckSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const deckHeaderRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-});
-
-export const deckFormatTag = style({
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.muted,
 });
 
 export const deckError = style({
@@ -241,13 +203,6 @@ export const dueValueRow = style({
   display: "inline-flex",
   alignItems: "baseline",
   gap: "6px",
-});
-
-export const dueStrike = style({
-  font: `400 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.quiet,
-  textDecoration: "line-through",
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const dueCoinInsufficient = style({

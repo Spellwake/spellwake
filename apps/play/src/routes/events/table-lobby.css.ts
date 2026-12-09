@@ -49,43 +49,6 @@ export const modalFieldLabel = style({
   color: t.ink.muted,
 });
 
-export const disclosureBox = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-  padding: "12px 14px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const disclosureTrigger = style({
-  appearance: "none",
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  padding: 0,
-  border: "none",
-  backgroundColor: "transparent",
-  color: t.ink.secondary,
-  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { color: t.ink.primary },
-    "&:focus-visible": focus,
-  },
-});
-
-export const switchRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  minHeight: "34px",
-});
-
 export const switchLabel = style({
   font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
   color: t.ink.secondary,
@@ -294,25 +257,6 @@ export const leftColumn = style({
 });
 
 /* Slim Single-Row Loadout Bar (Constructed Deck Picker or Limited Summary) */
-export const loadoutCard = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "14px",
-  minHeight: "64px",
-  padding: "10px 18px",
-  borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: t.shadow.panel,
-  selectors: {
-    [phone]: { padding: "10px 14px", gap: "10px", flexWrap: "wrap" },
-  },
-});
-
 export const loadoutLeft = style({
   display: "flex",
   alignItems: "center",
@@ -332,13 +276,6 @@ export const deckBoxSlot = style({
   justifyContent: "center",
   flexShrink: 0,
   overflow: "hidden",
-});
-
-export const deckBoxLogo = style({
-  width: "18px",
-  height: "18px",
-  objectFit: "contain",
-  opacity: 0.9,
 });
 
 export const loadoutLabel = style({
@@ -376,13 +313,6 @@ export const limitedSub = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-});
-
-export const loadoutRight = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexShrink: 0,
 });
 
 /* Seats Board Card (Mirrors League Standings boardCard with Fixed Grid Cols) */
@@ -433,38 +363,12 @@ export const boardCount = style({
   color: t.ink.secondary,
 });
 
-export const boardSub = style({
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.muted,
-});
-
-export const boardHeading = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-});
-
 export const rosterSearchWrap = style({
   width: "210px",
   flexShrink: 0,
   selectors: {
     [phone]: { width: "148px" },
   },
-});
-
-export const rosterScroll = style({
-  flex: 1,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  scrollbarWidth: "thin",
-  scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
 
 const seatCols = "26px minmax(0, 1fr) 92px 36px";
@@ -504,13 +408,6 @@ export const seatIndex = style({
   fontVariantNumeric: "tabular-nums",
   color: t.ink.quiet,
   textAlign: "right",
-});
-
-export const seatIdentity = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minWidth: 0,
 });
 
 export const seatName = style({
@@ -565,24 +462,16 @@ export const lentTag = style({
   flexShrink: 0,
 });
 
-export const teamCell = style({
-  display: "flex",
-  justifyContent: "center",
-});
-
-export const statusCell = style({
-  display: "flex",
-  justifyContent: "flex-end",
-});
-
 export const statusPill = style({
-  width: "92px",
+  minWidth: "90px",
   height: "28px",
+  padding: "0 12px",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+  gap: "5px",
   borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.divider}`,
+  border: `1px solid ${t.glass.border}`,
   backgroundColor: t.glass.recessed,
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.muted,
@@ -592,14 +481,11 @@ export const statusPill = style({
       color: t.status.successInk,
       backgroundColor: t.status.successFill,
       borderColor: t.status.successBorder,
+      /* token-allow: subtle top specular highlight matching TradeReadinessBadge */
+      boxShadow: "inset 0 1px 0 rgba(212, 245, 219, 0.16)",
     },
-    [phone]: { width: "84px" },
+    [phone]: { minWidth: "82px", padding: "0 10px" },
   },
-});
-
-export const menuCell = style({
-  display: "flex",
-  justifyContent: "flex-end",
 });
 
 export const iconActionButton = style({
@@ -830,12 +716,32 @@ export const lobbyPrizeName = style({
   textOverflow: "ellipsis",
 });
 
-export const lobbyPrizeQty = style({
+export const lobbyPrizeCoinValue = style({
+  marginLeft: "auto",
+  selectors: {
+    "&&": {
+      fontSize: t.type.sm,
+      fontWeight: 600,
+    },
+  },
+});
+
+const qtyBadgeBase = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "3px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: stage.showcaseBg,
   font: `600 ${t.type.xs}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
-  color: t.ink.muted,
+  color: t.ink.ivory,
+  whiteSpace: "nowrap",
   flexShrink: 0,
 });
+
+export const lobbyPrizeQty = qtyBadgeBase;
 
 /* Direction A: Spatial Seat Medallions (2–64 seats) & Team Containers */
 export const medallionStage = style({
@@ -997,14 +903,39 @@ export const seatMedallionOpenStatic = style({
   },
 });
 
-export const deckOptionArt = style({
-  width: "28px",
-  height: "20px",
-  borderRadius: t.radius.sm,
-  objectFit: "cover",
-  border: `1px solid ${t.glass.border}`,
+export const boxOptionStill = style({
+  width: "30px",
+  height: "30px",
+  objectFit: "contain",
   flexShrink: 0,
   display: "block",
+});
+
+export const cubeDockStill = style({
+  width: "46px",
+  height: "46px",
+  objectFit: "contain",
+  flexShrink: 0,
+  display: "block",
+});
+
+export const cubeShowcaseStill = style({
+  width: "66px",
+  height: "66px",
+  objectFit: "contain",
+  display: "block",
+});
+
+export const deckOptionIssue = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 6px",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.status.dangerFill,
+  border: `1px solid ${t.status.dangerBorder}`,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  color: t.status.dangerInk,
+  whiteSpace: "nowrap",
 });
 
 export const seatMedallionMenu = style({
@@ -1054,20 +985,6 @@ export const seatReadyIndicator = style({
   selectors: {
     '&[data-ready="true"]': {
       color: t.status.successInk,
-    },
-  },
-});
-
-export const seatReadyDot = style({
-  width: "6px",
-  height: "6px",
-  borderRadius: t.radius.pill,
-  backgroundColor: t.ink.quiet,
-  flexShrink: 0,
-  selectors: {
-    [`${seatReadyIndicator}[data-ready="true"] &`]: {
-      backgroundColor: t.status.successInk,
-      boxShadow: `0 0 8px ${t.status.successBorder}`,
     },
   },
 });
@@ -1199,19 +1116,16 @@ export const dockPackThumbBtn = style({
   },
 });
 
-export const dockPackQtyBadge = style({
-  position: "absolute",
-  right: "-4px",
-  bottom: "-2px",
-  padding: "1px 5px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: stage.shellBg,
-  font: `600 ${t.type.xs}/1.15 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.goldBright,
-  pointerEvents: "none",
-});
+export const dockPackQtyBadge = style([
+  qtyBadgeBase,
+  {
+    position: "absolute",
+    right: "-4px",
+    bottom: "-2px",
+    padding: "2px 5px",
+    pointerEvents: "none",
+  },
+]);
 
 export const dockPackMoreBadge = style({
   display: "inline-flex",
@@ -1255,59 +1169,19 @@ export const lobbyPackCard = style({
   minWidth: 0,
 });
 
-export const lobbyPackCardWide = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "10px 14px 10px 10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const lobbyPackQtyCorner = style({
-  position: "absolute",
-  top: "6px",
-  right: "6px",
-  padding: "2px 6px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: t.chrome.selected,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.goldBright,
-});
+export const lobbyPackQtyCorner = style([
+  qtyBadgeBase,
+  {
+    position: "absolute",
+    top: "6px",
+    right: "6px",
+  },
+]);
 
 export const seatOpenSub = style({
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: t.ink.quiet,
-});
-
-export const dockPackMeta = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  flexWrap: "wrap",
-  minWidth: 0,
-});
-
-export const dockSubsidyTag = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "2px 7px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.status.successBorder}`,
-  backgroundColor: t.status.successFill,
-  font: `500 ${t.type.xs}/1.1 ${t.font.face}`,
-  color: t.status.successInk,
-  whiteSpace: "nowrap",
-});
-
-export const dockActionReason = style({
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.muted,
-  whiteSpace: "nowrap",
 });
 
 export const rulesLedger = style({
@@ -1353,14 +1227,6 @@ export const rulesVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-});
-
-export const rulesFootnote = style({
-  marginTop: "auto",
-  paddingTop: "16px",
-  font: `400 ${t.type.xs}/1.4 ${t.font.face}`,
-  color: t.ink.quiet,
-  textAlign: "center",
 });
 
 /* Lend Deck & Invite Dialog Lists */
@@ -1431,19 +1297,7 @@ export const packOptionPrice = style({
   whiteSpace: "nowrap",
 });
 
-export const packOwnedTag = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "2px 6px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: stage.showcaseBg,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.ivory,
-  whiteSpace: "nowrap",
-});
+export const packOwnedTag = style([qtyBadgeBase, { padding: "2px 6px" }]);
 
 export const optionCardThumb = style({
   width: "18px",
@@ -1463,13 +1317,6 @@ export const prizeCardArtImg = style({
   display: "block",
   pointerEvents: "none",
   userSelect: "none",
-});
-
-export const packCardHeader = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
 });
 
 export const packCostSummary = style({
@@ -1493,16 +1340,6 @@ export const packCostSummary = style({
       pointerEvents: "none",
     },
   },
-});
-
-export const packCostValue = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  font: `600 ${t.type.xs}/1 ${t.font.mono}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.goldBright,
-  whiteSpace: "nowrap",
 });
 
 export const entryFeePlus = style({
@@ -1602,21 +1439,6 @@ export const sectionTitle = style({
   color: t.ink.secondary,
 });
 
-export const rulesSlitDivider = style({
-  display: "block",
-  width: "100%",
-  height: "1px",
-  border: 0,
-  margin: "2px 0",
-  background: dividerTokens.cutX,
-});
-
-export const readOnlyNote = style({
-  margin: 0,
-  font: `400 ${t.type.xs}/1.35 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
 export const bottomMiscGroup = style({
   display: "flex",
   flexDirection: "column",
@@ -1644,11 +1466,6 @@ export const bottomMiscRow = style({
       pointerEvents: "none",
     },
   },
-});
-
-export const feeLockedHint = style({
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.muted,
 });
 
 export const lockedEntryField = style({
@@ -2078,18 +1895,6 @@ export const cubeOptionCount = style({
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: t.ink.muted,
-});
-
-export const cubeOptionLocked = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "2px 6px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${t.status.warningBorder}`,
-  backgroundColor: t.status.warningFill,
-  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.status.warningInk,
 });
 
 export const cubeShowcaseSlot = style({

@@ -143,6 +143,9 @@ function SearchableSelectMenu({
       .map((entry) => entry.opt);
   }, [options, query]);
 
+  const viewportBoundary =
+    typeof document !== "undefined" ? document.documentElement : undefined;
+
   const { refs, floatingStyles } = useFloating({
     open,
     placement: "bottom-start",
@@ -150,10 +153,11 @@ function SearchableSelectMenu({
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(5),
-      flip({ padding: 10 }),
-      shift({ padding: 10 }),
+      flip({ padding: 10, boundary: viewportBoundary }),
+      shift({ padding: 10, boundary: viewportBoundary }),
       floatingSize({
         padding: 10,
+        boundary: viewportBoundary,
         apply({ rects, availableWidth, availableHeight, elements }) {
           const fixedWidth = Math.min(
             Math.max(rects.reference.width, 320),
@@ -181,6 +185,13 @@ function SearchableSelectMenu({
     (node: HTMLDivElement | null) => {
       popupElRef.current = node;
       refs.setFloating(node);
+      if (node && typeof node.showPopover === "function") {
+        try {
+          if (!node.matches(":popover-open")) node.showPopover();
+        } catch {
+          // Ignore if popover cannot be promoted (e.g., disconnected node).
+        }
+      }
     },
     [refs],
   );
@@ -312,7 +323,8 @@ function SearchableSelectMenu({
               flexShrink: 0,
               display: "inline-flex",
               alignItems: "center",
-              marginLeft: "8px",
+              marginLeft: "auto",
+              paddingLeft: "8px",
             }}
           >
             {selectedOption.trailing}
@@ -331,8 +343,9 @@ function SearchableSelectMenu({
         createPortal(
           <div
             ref={setPopupNode}
+            popover="manual"
             className={s.popup}
-            style={{ ...floatingStyles, width: "auto" }}
+            style={{ ...floatingStyles, margin: 0, width: "auto" }}
           >
             <div className={s.selectSearchRow}>
               <Search
@@ -483,13 +496,20 @@ function SearchableSelectMenu({
                             {option.trailing}
                           </span>
                         )}
-                        {isSelected && (
-                          <Check
-                            size={designPixels(15)}
-                            style={{ flexShrink: 0 }}
-                            aria-hidden="true"
-                          />
-                        )}
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: designPixels(15),
+                            flexShrink: 0,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {isSelected && (
+                            <Check size={designPixels(15)} aria-hidden="true" />
+                          )}
+                        </span>
                       </div>
                     </Fragment>
                   );

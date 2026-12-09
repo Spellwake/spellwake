@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useAtomValue } from "jotai";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ManaColor } from "@spellwake/deck-box";
 import type { EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
 import { LoadingState, toast } from "@spellwake/ui";
 import { StageEmpty } from "../../components/StageEmpty";
+import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { filterFormatsByScope } from "../../data/formats";
-import { scryfallImage } from "../../data/scryfall-images";
+import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import {
   HostTableDialog,
@@ -640,12 +643,16 @@ export function UnifiedEventLobbyRoute({
             name: c.name,
             cardCount: c.cardCount,
             isCommanderCube: c.isCommanderCube,
+            faceArtUrl: c.faceArtUrl
+              ? (toArtCropUrl(c.faceArtUrl) ?? c.faceArtUrl)
+              : null,
           }),
         );
     },
   });
 
   const deckLibraryQuery = useDeckLibrary();
+  const deckIssuesCache = useAtomValue(deckIssuesCacheAtom);
   const { data: accountSummary } = useAccountSummary();
   const tradeRestricted = !isDemo && accountSummary?.tradeRestricted === true;
 
@@ -793,18 +800,28 @@ export function UnifiedEventLobbyRoute({
       page.items
         .filter((d) => d.mode === filterMode && Boolean(d.currentRevisionId))
         .map(
-          (d): LobbyDeckOption => ({
-            id: d.id,
-            revisionId: d.currentRevisionId ?? d.id,
-            name: d.name,
-            formatId: d.format.id,
-            formatName: d.format.name,
-            showcaseArtUrl:
-              d.faceCard?.kind === "official" ? d.faceCard.artUrl : null,
-          }),
+          (d): LobbyDeckOption => {
+            const artUrl =
+              d.faceCard?.kind === "official"
+                ? (toArtCropUrl(d.faceCard.artUrl) ?? d.faceCard.artUrl)
+                : null;
+            return {
+              id: d.id,
+              revisionId: d.currentRevisionId ?? d.id,
+              name: d.name,
+              formatId: d.format.id,
+              formatName: d.format.name,
+              showcaseArtUrl: artUrl,
+              appearance: {
+                colors: (d.colorIdentity ?? []) as readonly ManaColor[],
+                faceArt: artUrl,
+              },
+              hasIssues: (deckIssuesCache[d.id]?.length ?? 0) > 0,
+            };
+          },
         ),
     );
-  }, [activeMode, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId, isDemo]);
+  }, [activeMode, deckIssuesCache, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId, isDemo]);
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services || isDemo) {

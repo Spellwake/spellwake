@@ -10,6 +10,7 @@ import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { computeCoinPayoutRows } from "../events/tables-types";
 import {
   Calendar,
   Check,
@@ -1796,9 +1797,13 @@ export function EventsPage(): ReactElement {
             Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
             selectedEvent.houseBonusCoins;
           const podPool = poolPerPlayer * 8;
-          const secondPrize = Math.floor((podPool * 40) / 100 / 3);
-          const oneTwoEach = Math.floor((podPool * 10) / 100 / 3);
-          const firstPrize = podPool - secondPrize * 3 - oneTwoEach * 3;
+          const [firstRow, secondRow] = computeCoinPayoutRows({
+            prizePoolCoins: podPool,
+            targetSeats: 8,
+            isSystemLimited: true,
+          });
+          const firstPrize = firstRow?.amount ?? 0;
+          const secondPrize = secondRow?.amount ?? 0;
           const canJoinSelected = Boolean(
             selectedEvent.unifiedEventId ||
               (limited

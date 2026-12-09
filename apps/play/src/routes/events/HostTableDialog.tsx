@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/icons";
+import { CubeBoxStill } from "@spellwake/deck-box";
 import {
   classifyMtgjsonProductLine,
   productLineToModelKind,
@@ -71,12 +72,15 @@ export interface LimitedPackOption {
   entryEligibility?: "draft_and_sealed" | "sealed_only" | "prize_only";
 }
 
+const CUBE_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
+
 export interface LimitedCubeOption {
   id: string;
   revisionId: string;
   name: string;
   cardCount: number;
   isCommanderCube: boolean;
+  faceArtUrl?: string | null;
 }
 
 export interface HostPrizeAssetOption {
@@ -817,14 +821,19 @@ export function HostTableDialog({
           return {
             value: c.revisionId,
             label: c.name,
+            leading: (
+              <CubeBoxStill
+                faceArt={c.faceArtUrl ?? null}
+                modelUrl={CUBE_BOX_MODEL_URL}
+                className={s.boxOptionStill}
+              />
+            ),
             keywords: `${c.name} ${c.cardCount} ${c.isCommanderCube ? "commander" : ""}`.trim(),
             disabled: !eligible,
             trailing: eligible ? (
               <span className={s.cubeOptionCount}>{c.cardCount} cards</span>
             ) : (
-              <span className={s.cubeOptionLocked}>
-                {c.cardCount} / {needed}
-              </span>
+              <span className={s.deckOptionIssue}>Issues</span>
             ),
           };
         }),
@@ -1539,34 +1548,11 @@ export function HostTableDialog({
                       <X size={13} aria-hidden="true" />
                     </button>
                     <div className={s.cubeShowcaseArt} aria-hidden="true">
-                      <svg
-                        width={30}
-                        height={30}
-                        viewBox="0 0 28 28"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                      >
-                        <path
-                          d="M14 3.6L23 8.8V19.2L14 24.4L5 19.2V8.8L14 3.6Z"
-                          stroke="currentColor"
-                          strokeWidth="1.45"
-                          strokeLinejoin="round"
-                          fill="currentColor"
-                          fillOpacity="0.1"
-                        />
-                        <path
-                          d="M14 3.6L23 8.8L14 14L5 8.8L14 3.6Z"
-                          fill="currentColor"
-                          fillOpacity="0.12"
-                        />
-                        <path
-                          d="M5 8.8L14 14L23 8.8M14 14V24.4"
-                          stroke="currentColor"
-                          strokeWidth="1.35"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
+                      <CubeBoxStill
+                        faceArt={selectedCube.faceArtUrl ?? null}
+                        modelUrl={CUBE_BOX_MODEL_URL}
+                        className={s.cubeShowcaseStill}
+                      />
                     </div>
                     <div className={s.cubeShowcaseInfo}>
                       <span
