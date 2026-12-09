@@ -20,8 +20,8 @@ RUN --mount=type=cache,id=spellwake-cargo-reg,target=/usr/local/cargo/registry \
       --config 'profile.release.opt-level=2' \
       --config 'profile.release.package."spellwake-oracle-compiler".opt-level=0' \
       --config 'profile.release.package."spellwake-card-programs".opt-level=0' \
-      --config 'profile.release.package."spellwake-application".opt-level=1' \
-      --config 'profile.release.package."spellwake-application".codegen-units=1' \
+      --config 'profile.release.package."spellwake-application".opt-level=0' \
+      --config 'profile.release.package."spellwake-application".codegen-units=16' \
   && install -d /release \
   && install -m 755 /target/release/application_api /release/ \
   && install -m 644 "$(ls -t /target/release/build/spellwake-application-*/out/native-runtime-inputs.json | head -n 1)" /release/native-runtime-inputs.json \
