@@ -687,6 +687,29 @@ fn parse_companion_restriction(ts: &mut TokenStream<'_>) -> Option<StaticAbility
             )));
         }
         ts.restore(c_cp);
+        // `exactly <N> copies of each nonland card` (`Lutri, Second Time's the Charm`)
+        if ts.eat_word("exactly")
+            && let Some(n) = ts.next_number(false)
+            && (ts.eat_word("copies") || ts.eat_word("copy"))
+            && ts.eat_phrase(&["of", "each", "nonland", "card"])
+            && let Ok(count) = u8::try_from(n)
+        {
+            let deck_subj = SubjectRef::All(Box::new(ObjectFilter {
+                forbidden_types: CardTypeMask::LAND,
+                ..Default::default()
+            }));
+            let pred_flt = ObjectFilter {
+                predicates: vec![FilterPredicate::ExactCopyCount(count)],
+                ..Default::default()
+            };
+            return Some(StaticAbility::CompanionRestriction(Box::new(
+                ConditionExpr::SubjectMatches {
+                    subject: Box::new(deck_subj),
+                    filter: Box::new(pred_flt),
+                },
+            )));
+        }
+        ts.restore(c_cp);
         // `only <filter> [and land cards]` (`Keruga, the Macrosage`)
         if ts.eat_word("only")
             && let Ok(flt) = try_parse(ts, parse_object_filter)
