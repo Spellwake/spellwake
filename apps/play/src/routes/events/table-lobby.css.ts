@@ -1027,21 +1027,47 @@ export const seatMedallionMenu = style({
   },
 });
 
-export const seatAvatarRing = style({
+export const seatHostCorner = style({
+  position: "absolute",
+  top: "12px",
+  right: "12px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  padding: "3px 8px",
   borderRadius: t.radius.pill,
-  padding: "3px",
-  border: `2px solid ${t.glass.border}`,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: t.chrome.selected,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.ink.gold,
+  pointerEvents: "none",
+});
+
+export const seatReadyIndicator = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  "@media": {
-    [standardMotion]: {
-      transition: "border-color 160ms ease",
-    },
-  },
+  gap: "6px",
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.muted,
+  whiteSpace: "nowrap",
   selectors: {
     '&[data-ready="true"]': {
-      borderColor: t.status.successBorder,
+      color: t.status.successInk,
+    },
+  },
+});
+
+export const seatReadyDot = style({
+  width: "6px",
+  height: "6px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.ink.quiet,
+  flexShrink: 0,
+  selectors: {
+    [`${seatReadyIndicator}[data-ready="true"] &`]: {
+      backgroundColor: t.status.successInk,
+      boxShadow: `0 0 8px ${t.status.successBorder}`,
     },
   },
 });

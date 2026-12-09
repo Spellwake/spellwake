@@ -13,6 +13,7 @@ import {
   Copy,
   EllipsisVertical,
   Plus,
+  Star,
   UserPlus,
 } from "@spellwake/ui/icons";
 import type { EventVisibility } from "@spellwake/application-contracts";
@@ -650,6 +651,13 @@ export function TableLobbyView({
         data-self={isSelf ? "true" : undefined}
         data-density={seatDensity}
       >
+        {seatIsHost && (
+          <span className={s.seatHostCorner}>
+            <Star size={11} fill="currentColor" aria-hidden="true" />
+            <span>Host</span>
+          </span>
+        )}
+
         {cmds.length > 0 && (
           <div className={s.seatMedallionMenu}>
             <ActionMenu
@@ -672,33 +680,28 @@ export function TableLobbyView({
           </div>
         )}
 
-        <div
-          className={s.seatAvatarRing}
-          data-ready={seatReady ? "true" : undefined}
-        >
-          <TableSeatAvatar
-            accountId={p.accountId}
-            isBot={p.controllerKind === "ai"}
-            diameter={seatAvatarDiameter}
-          />
-        </div>
+        <TableSeatAvatar
+          accountId={p.accountId}
+          isBot={p.controllerKind === "ai"}
+          diameter={seatAvatarDiameter}
+        />
 
         <span className={s.seatMedallionName}>
           {isSelf ? "You" : p.username}
         </span>
 
         <div className={s.seatMedallionBadges}>
-          {seatIsHost && <span className={s.hostTag}>Host</span>}
           {canLend && !isSelf && lentCount > 0 && (
             <span className={s.lentTag}>Lent</span>
           )}
           {missingDeck && <span className={s.seatWarningTag}>No deck</span>}
           {!missingDeck && (
             <span
-              className={s.statusPill}
+              className={s.seatReadyIndicator}
               data-ready={seatReady ? "true" : undefined}
             >
-              {seatReady ? "Ready" : "Not ready"}
+              <span className={s.seatReadyDot} aria-hidden="true" />
+              <span>{seatReady ? "Ready" : "Not ready"}</span>
             </span>
           )}
         </div>
@@ -820,8 +823,14 @@ export function TableLobbyView({
         </div>
 
         <div className={s.headerRight}>
-          {isSystemFlight && startsMs !== null && Number.isFinite(startsMs) ? (
-            <CountdownPill label="Starts in" targetMs={startsMs} nowMs={nowMs} />
+          {isSystemFlight &&
+          (expiresMs !== null ||
+            (startsMs !== null && Number.isFinite(startsMs))) ? (
+            <CountdownPill
+              label="Starts in"
+              targetMs={expiresMs ?? startsMs!}
+              nowMs={nowMs}
+            />
           ) : expiresMs !== null ? (
             <CountdownPill
               label="Closes in"
