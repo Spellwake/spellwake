@@ -190,6 +190,7 @@ jobs:
           $config.bundle | Add-Member -NotePropertyName windows -NotePropertyValue @{signCommand=$command}
           $config | ConvertTo-Json -Depth 8 | Set-Content src-tauri/release.generated.json
       - name: Build platform packages
+        id: package
         env:
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && inputs.signed && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
@@ -201,6 +202,12 @@ jobs:
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
           fi
           bun run app:build --target '${{ matrix.target }}' --bundles '${{ matrix.bundles }}' --config src-tauri/release.generated.json -- --locked
+      - name: Diagnose failed macOS notarization
+        if: failure() && runner.os == 'macOS' && github.ref == 'refs/heads/main' && inputs.signed && steps.package.outcome == 'failure'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: python3 scripts/diagnose-macos-notarization.py 'src-tauri/target/${{ matrix.target }}/release/bundle/macos'
       - name: Notarize and verify the Mac installer
         if: runner.os == 'macOS' && env.SIGNED_RELEASE == 'true'
         env:
