@@ -21,6 +21,37 @@ export interface TableParticipantPreview {
   deckSubmitted?: boolean;
   deckRevisionId?: string | null;
   isReady?: boolean;
+  ownedPacksUsed?: number;
+}
+
+export interface TablePackEntry {
+  sealedProductId: string;
+  setCode: string;
+  setName: string | null;
+  title: string;
+  quantity: number;
+  productLine: string | null;
+  physicalModelKind: string | null;
+}
+
+export interface TablePrizeSlot {
+  id: string;
+  targetRank: number;
+  sourceKind: "host_asset" | "supply_purchase" | "system_coin_pool";
+  quantity: number;
+  assetKind: "card" | "sealed_product" | "coin";
+  label: string;
+  setCode: string | null;
+  setName: string | null;
+  productLine: string | null;
+  physicalModelKind: string | null;
+  externalPrintingRef: string | null;
+  finish: string | null;
+  promoTypes: readonly string[] | null;
+  frameEffects: readonly string[] | null;
+  borderColor: string | null;
+  fullArt: boolean;
+  squareCorners: boolean;
 }
 
 export interface TableLentDeck {
@@ -55,8 +86,18 @@ export interface TableSummary {
   tableProfileKey: string | null;
   formatId: string | null;
   commanderBracket: number | null;
+  setCode?: string | null;
   setName?: string | null;
   packMixLabel?: string | null;
+  cubeRevisionId?: string | null;
+  cubeName?: string | null;
+  cubeCardCount?: number | null;
+  isCommanderCube?: boolean;
+  requiredProductTitle?: string | null;
+  requiredProductLine?: string | null;
+  requiredProductModelKind?: string | null;
+  requiredProductPackEquivalent?: number;
+  packMix?: readonly TablePackEntry[];
   conspiracyEnabled?: boolean;
   limitedOwnership?: EventLimitedOwnership;
   packFundingMode?: EventPackFundingMode;
@@ -72,6 +113,7 @@ export interface TableSummary {
   isTwoHeadedGiant: boolean;
   isRanked: boolean;
   entryProductUnitCoins: number;
+  requiredSealedProductId?: string | null;
   requiredProductQty: number;
   prizeFeePerPlayerCoins: number;
   hostExtraFeeCoins: number;
@@ -141,6 +183,113 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
     deckRevisionId: nullableStr(raw.deck_revision_id),
     isReady:
       controllerKind === "ai" ? true : bool(raw.is_ready, false),
+    ownedPacksUsed: num(raw.owned_packs_used, 0),
+  };
+}
+
+function strArr(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  const out = v.filter((x): x is string => typeof x === "string" && x.length > 0);
+  return out.length > 0 ? out : null;
+}
+
+export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlot {
+  const sourceKind =
+    raw.source_kind === "host_asset"
+      ? "host_asset"
+      : raw.source_kind === "supply_purchase"
+        ? "supply_purchase"
+        : "system_coin_pool";
+  const directSealed =
+    raw.sealed_product && typeof raw.sealed_product === "object"
+      ? (raw.sealed_product as Record<string, unknown>)
+      : null;
+  const assetDef =
+    raw.asset_definition && typeof raw.asset_definition === "object"
+      ? (raw.asset_definition as Record<string, unknown>)
+      : null;
+  const assetSealed =
+    assetDef?.sealed_product && typeof assetDef.sealed_product === "object"
+      ? (assetDef.sealed_product as Record<string, unknown>)
+      : null;
+  const printing =
+    assetDef?.printing && typeof assetDef.printing === "object"
+      ? (assetDef.printing as Record<string, unknown>)
+      : null;
+
+  const sealed = directSealed ?? assetSealed;
+  if (printing) {
+    const defObj =
+      printing.definition && typeof printing.definition === "object"
+        ? (printing.definition as Record<string, unknown>)
+        : null;
+    const setObj =
+      printing.set && typeof printing.set === "object"
+        ? (printing.set as Record<string, unknown>)
+        : null;
+    return {
+      id: str(raw.id),
+      targetRank: Math.max(1, num(raw.target_rank, 1)),
+      sourceKind,
+      quantity: Math.max(1, num(raw.quantity, 1)),
+      assetKind: "card",
+      label: str(defObj?.name, "Card prize"),
+      setCode: nullableStr(setObj?.code)?.toUpperCase() ?? null,
+      setName: nullableStr(setObj?.name),
+      productLine: null,
+      physicalModelKind: null,
+      externalPrintingRef: nullableStr(printing.external_printing_ref),
+      finish: nullableStr(printing.finish),
+      promoTypes: strArr(printing.promo_types),
+      frameEffects: strArr(printing.frame_effects),
+      borderColor: nullableStr(printing.border_color),
+      fullArt: bool(printing.full_art, false),
+      squareCorners: bool(printing.square_corners, false),
+    };
+  }
+  if (sealed) {
+    const setObj =
+      sealed.set && typeof sealed.set === "object"
+        ? (sealed.set as Record<string, unknown>)
+        : null;
+    return {
+      id: str(raw.id),
+      targetRank: Math.max(1, num(raw.target_rank, 1)),
+      sourceKind,
+      quantity: Math.max(1, num(raw.quantity, 1)),
+      assetKind: "sealed_product",
+      label: str(sealed.title, "Sealed prize"),
+      setCode: nullableStr(sealed.set_code)?.toUpperCase() ?? null,
+      setName: nullableStr(setObj?.name),
+      productLine: nullableStr(sealed.product_line),
+      physicalModelKind: nullableStr(sealed.physical_model_kind),
+      externalPrintingRef: null,
+      finish: null,
+      promoTypes: null,
+      frameEffects: null,
+      borderColor: null,
+      fullArt: false,
+      squareCorners: false,
+    };
+  }
+  return {
+    id: str(raw.id),
+    targetRank: Math.max(1, num(raw.target_rank, 1)),
+    sourceKind,
+    quantity: Math.max(1, num(raw.quantity, 1)),
+    assetKind: "coin",
+    label: "Coin prize",
+    setCode: null,
+    setName: null,
+    productLine: null,
+    physicalModelKind: null,
+    externalPrintingRef: null,
+    finish: null,
+    promoTypes: null,
+    frameEffects: null,
+    borderColor: null,
+    fullArt: false,
+    squareCorners: false,
   };
 }
 
@@ -192,8 +341,31 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     tableProfileKey: nullableStr(raw.table_profile_key),
     formatId: nullableStr(raw.format_id),
     commanderBracket: raw.commander_bracket != null ? num(raw.commander_bracket) : null,
+    setCode: nullableStr(raw.set_code)?.toUpperCase() ?? null,
     setName: nullableStr(raw.set_name),
     packMixLabel: nullableStr(raw.pack_mix_label),
+    cubeRevisionId: nullableStr(raw.cube_revision_id),
+    cubeName: nullableStr(raw.cube_name),
+    cubeCardCount: raw.cube_card_count != null ? num(raw.cube_card_count) : null,
+    isCommanderCube: bool(raw.is_commander_cube, false),
+    requiredProductTitle: nullableStr(raw.required_product_title),
+    requiredProductLine: nullableStr(raw.required_product_line),
+    requiredProductModelKind: nullableStr(raw.required_product_model_kind),
+    requiredProductPackEquivalent: num(raw.required_product_pack_equivalent, 1),
+    packMix: Array.isArray(raw.pack_mix)
+      ? (raw.pack_mix as unknown[])
+          .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+          .map((item): TablePackEntry => ({
+            sealedProductId: str(item.sealedProductId ?? item.sealed_product_id, ""),
+            setCode: str(item.setCode ?? item.set_code, "").toUpperCase(),
+            setName: nullableStr(item.setName ?? item.set_name),
+            title: str(item.title, "Booster Pack"),
+            quantity: Math.max(1, num(item.quantity, 1)),
+            productLine: nullableStr(item.productLine ?? item.product_line),
+            physicalModelKind: nullableStr(item.physicalModelKind ?? item.physical_model_kind),
+          }))
+          .filter((item) => Boolean(item.setCode))
+      : [],
     conspiracyEnabled: bool(raw.conspiracy_enabled, false),
     limitedOwnership: (str(raw.limited_ownership, "open_free") as EventLimitedOwnership),
     packFundingMode: (str(raw.pack_funding_mode, "none") as EventPackFundingMode),
@@ -209,6 +381,7 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     isTwoHeadedGiant: bool(raw.is_two_headed_giant, false),
     isRanked: bool(raw.is_ranked, false),
     entryProductUnitCoins: num(raw.entry_product_unit_coins, 0),
+    requiredSealedProductId: nullableStr(raw.required_sealed_product_id),
     requiredProductQty: num(raw.required_product_qty, 0),
     prizeFeePerPlayerCoins: num(raw.prize_fee_per_player_coins, 0),
     hostExtraFeeCoins: num(raw.host_extra_fee_coins, 0),
@@ -293,16 +466,21 @@ export function tableProfileLabel(key: string | null): string {
   }
 }
 
+/**
+ * Single source of truth for Limited card-ownership language across Host Table,
+ * Tables Browser, Join Table, Table Lobby, and League Events.
+ */
 export function limitedOwnershipLabel(
   ownership: EventLimitedOwnership | undefined,
 ): string | null {
   switch (ownership) {
     case "keeper":
-      return "Keeper";
+      return "Keep cards";
     case "host_keeps_all":
-      return "Host keeps all";
+      return "Host keeps cards";
     case "system_phantom":
-      return "Phantom";
+    case "open_free":
+      return "Phantom · Cards not kept";
     default:
       return null;
   }

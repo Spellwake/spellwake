@@ -1,16 +1,14 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
-import { toast } from "@spellwake/ui";
+import { LoadingState, toast } from "@spellwake/ui";
+import { StageEmpty } from "../../components/StageEmpty";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { filterFormatsByScope } from "../../data/formats";
 import { scryfallImage } from "../../data/scryfall-images";
-import {
-  formatPrintingTreatment,
-  visibleFinishLabel,
-} from "../../cosmetics/card-foils";
+import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import {
   HostTableDialog,
   type FormatOption,
@@ -20,16 +18,22 @@ import {
   type LimitedPackOption,
   type TableProfileOption,
 } from "./HostTableDialog";
+import {
+  JoinTableDialog,
+  type JoinTableConfirmPayload,
+} from "./JoinTableDialog";
 import { TableLobbyView, type LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 import {
   parseChatMessage,
   parseLentDeck,
   parseParticipant,
+  parsePrizeSlot,
   parseTableSummary,
   type TableChatMessage,
   type TableLentDeck,
   type TableParticipantPreview,
+  type TablePrizeSlot,
   type TableSummary,
 } from "./tables-types";
 
@@ -424,6 +428,7 @@ export function UnifiedEventLobbyRoute({
   const queryClient = useQueryClient();
 
   const [hostDialogOpen, setHostDialogOpen] = useState(false);
+  const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
@@ -474,7 +479,7 @@ export function UnifiedEventLobbyRoute({
 
   const supplyPacksQuery = useQuery({
     queryKey: ["host-table-packs", owner?.accountId ?? "anon"],
-    enabled: canQueryLive && hostDialogOpen,
+    enabled: canQueryLive && (hostDialogOpen || joinTarget !== null),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) {
@@ -553,52 +558,48 @@ export function UnifiedEventLobbyRoute({
             const name = defNameById.get(p.definitionId);
             if (!name) continue;
             const setCode = p.set.code?.toUpperCase() ?? null;
-            const treatment = visibleFinishLabel(
-              formatPrintingTreatment({
-                finish: p.finish,
-                promoTypes: p.promoTypes ?? null,
-                frameEffects: p.frameEffects ?? null,
-                borderColor: p.borderColor ?? null,
-              }),
-            );
+            const treatmentTags = formatPrintingTreatmentTags({
+              finish: p.finish,
+              promoTypes: p.promoTypes ?? null,
+              frameEffects: p.frameEffects ?? null,
+              borderColor: p.borderColor ?? null,
+              fullArt: p.fullArt ?? null,
+            });
             const faceUrl = p.externalPrintingRef
               ? scryfallImage(p.externalPrintingRef, "normal")
               : null;
             hostAssets.push({
               assetDefinitionId: c.assetDefinitionId,
-              label: treatment ? `${name} (${treatment})` : name,
+              label: name,
+              ...(treatmentTags.length > 0 ? { treatmentTags } : {}),
               availableQuantity: c.availableQuantity,
               setCode,
               assetKind: "card",
               faceUrl,
+              finish: p.finish,
+              promoTypes: p.promoTypes ?? null,
+              borderColor: p.borderColor ?? null,
+              squareCorners: Boolean(p.squareCorners),
             });
           }
         }
       }
-      const NON_DRAFTABLE_PRODUCT_LINES = new Set([
-        "collector_booster",
-        "theme_booster",
-        "promo_pack",
-        "jumpstart_booster",
-      ]);
-      const NON_DRAFTABLE_BOOSTER_TITLE =
-        /\b(six[- ]card|6[- ]card|sample|collector|welcome|promo|theme\s+booster|set\s+of\s+\d+|land\s+pack|showdown|box\s+topper|jumpstart|booster\s+battle|vip\s+edition|set\s+booster|beyond\s+booster|epilogue|value\s+booster|advanced\s+booster|demo\s+(game\s+)?booster|treasure\s+chest|nightmare\s+bundle|booster\s+kit|prerelease|guild\s+kit|sleeved)\b/i;
       const items: LimitedPackOption[] = [];
       for (const pool of shopRes.data.pools) {
         for (const prod of pool.products) {
-          const isPrereleaseKit =
-            /\bprerelease\b/i.test(prod.title) &&
-            !/\b(case|display|promo|booster)\b/i.test(prod.title);
-          const isBoosterPack = prod.physicalModelKind === "booster_pack";
-          if (!isBoosterPack && !isPrereleaseKit) continue;
-          if (
-            isBoosterPack &&
-            (NON_DRAFTABLE_PRODUCT_LINES.has(prod.productLine) ||
-              prod.packEquivalentUnits !== 1 ||
-              NON_DRAFTABLE_BOOSTER_TITLE.test(prod.title))
-          ) {
-            continue;
-          }
+          const isBoosterPack =
+            prod.physicalModelKind === "booster_pack" &&
+            prod.packEquivalentUnits === 1;
+          const isSixPackSealedKit =
+            (prod.productLine === "prerelease_pack" ||
+              prod.productLine === "tournament_pack") &&
+            prod.packEquivalentUnits === 6;
+          const entryEligibility: LimitedPackOption["entryEligibility"] =
+            isBoosterPack
+              ? "draft_and_sealed"
+              : isSixPackSealedKit
+                ? "sealed_only"
+                : "prize_only";
           const unitCoins = Number(prod.unitQuoteCoins ?? prod.basePriceCoins) || 0;
           items.push({
             id: prod.id,
@@ -609,8 +610,8 @@ export function UnifiedEventLobbyRoute({
             unitCoins,
             availableQuantity: prod.availableQuantity,
             ownedQuantity: ownedByProductId.get(prod.id) ?? 0,
-            packEquivalent: isPrereleaseKit ? 6 : 1,
-            sealedOnly: isPrereleaseKit,
+            packEquivalent: isSixPackSealedKit ? 6 : 1,
+            entryEligibility,
           });
         }
       }
@@ -631,7 +632,7 @@ export function UnifiedEventLobbyRoute({
       const res = await services.api.listCubes(token, activeMode, signal);
       if (res.status !== "success") return [];
       return res.data.cubes
-        .filter((c) => Boolean(c.currentRevisionId) && c.cardCount >= 180)
+        .filter((c) => Boolean(c.currentRevisionId))
         .map(
           (c): LimitedCubeOption => ({
             id: c.id,
@@ -798,6 +799,8 @@ export function UnifiedEventLobbyRoute({
             name: d.name,
             formatId: d.format.id,
             formatName: d.format.name,
+            showcaseArtUrl:
+              d.faceCard?.kind === "official" ? d.faceCard.artUrl : null,
           }),
         ),
     );
@@ -873,29 +876,84 @@ export function UnifiedEventLobbyRoute({
     }
   }
 
+  // Auto-navigate guests & hosts out of Table Lobby when the event transitions out of "lobby".
+  const polledEventRaw = eventDetailQuery.data?.event as
+    | Record<string, unknown>
+    | undefined;
+  const polledEventState =
+    typeof polledEventRaw?.state === "string" ? polledEventRaw.state : null;
+  const polledCardSource =
+    typeof polledEventRaw?.card_source === "string"
+      ? polledEventRaw.card_source
+      : null;
+  const polledPlayMode =
+    polledEventRaw?.play_mode === "open" ? "open" : "collection";
+  useEffect(() => {
+    if (!eventId || isDemo || !polledEventState || polledEventState === "lobby") {
+      return;
+    }
+    if (polledEventState === "cancelled") {
+      navigate(
+        polledPlayMode === "open" ? "/open-play/tables" : "/collection/tables",
+        { replace: true },
+      );
+      return;
+    }
+    if (
+      polledEventState === "drafting" ||
+      (polledEventState === "running" &&
+        (polledCardSource === "booster_draft" ||
+          polledCardSource === "cube_draft"))
+    ) {
+      navigate(`/events/${eventId}/draft`, { replace: true });
+    } else if (polledEventState === "deckbuilding") {
+      navigate(`/events/${eventId}/deckbuild`, { replace: true });
+    } else if (polledEventState === "running" || polledEventState === "completed") {
+      navigate(`/events/${eventId}/hub`, { replace: true });
+    }
+  }, [eventId, isDemo, navigate, polledCardSource, polledEventState, polledPlayMode]);
+
   // Live Table Lobby view (`/events/:eventId`)
   if (eventId) {
     const detail = eventDetailQuery.data;
     const rawEvent = detail?.event as Record<string, unknown> | undefined;
+    const resolvedProfileKey =
+      rawEvent?.table_profile_key ??
+      resolvedProfiles.find((p) => p.id === rawEvent?.table_profile_revision_id)
+        ?.key ??
+      null;
+    const participants: TableParticipantPreview[] = isDemo
+      ? []
+      : (detail?.participants ?? []).map(parseParticipant);
+    const isHostUser = Boolean(
+      owner?.accountId && rawEvent?.host_account_id === owner.accountId,
+    );
+    const isSeatedMember = Boolean(
+      owner?.accountId &&
+        participants.some((p) => p.accountId === owner.accountId),
+    );
     const parsedTable: TableSummary | null = isDemo
       ? (demoData.tables.find((t) => t.id === eventId) ?? demoData.tables[0] ?? null)
       : rawEvent
         ? parseTableSummary({
             ...rawEvent,
-            is_host: owner?.accountId
-              ? rawEvent.host_account_id === owner.accountId
-              : false,
-            is_member: true,
+            ...(resolvedProfileKey ? { table_profile_key: resolvedProfileKey } : {}),
+            is_host: isHostUser,
+            is_member: isHostUser || isSeatedMember,
           })
         : null;
 
-    const participants: TableParticipantPreview[] = isDemo
+    const resolvedParticipants: TableParticipantPreview[] = isDemo
       ? (parsedTable?.participantsPreview ?? [])
-      : (detail?.participants ?? []).map(parseParticipant);
+      : participants;
 
     const lentDecks: TableLentDeck[] = isDemo
       ? []
       : (detail?.lentDecks ?? []).map(parseLentDeck);
+
+    const prizeSlots: TablePrizeSlot[] = isDemo
+      ? []
+      : (detail?.prizeSlots ?? []).map(parsePrizeSlot);
 
     const messages: TableChatMessage[] = isDemo
       ? [
@@ -918,19 +976,9 @@ export function UnifiedEventLobbyRoute({
 
     if (!parsedTable) {
       return (
-        <TablesBrowserPage
-          mode={activeMode}
-          tables={[]}
-          formatNameById={formatNameById}
-          activeLobbyId={null}
-          loading={eventDetailQuery.isLoading}
-          joiningId={null}
-          leavingId={null}
-          onOpenHostDialog={() => setHostDialogOpen(true)}
-          onJoinTable={() => undefined}
-          onReturnToLobby={() => undefined}
-          onLeaveLobby={() => undefined}
-        />
+        <StageEmpty>
+          <LoadingState label="Loading table…">{null}</LoadingState>
+        </StageEmpty>
       );
     }
 
@@ -966,8 +1014,9 @@ export function UnifiedEventLobbyRoute({
       <TableLobbyView
         table={parsedTable}
         selfAccountId={isDemo ? "demo-self" : (owner?.accountId ?? null)}
-        participants={participants}
+        participants={resolvedParticipants}
         lentDecks={lentDecks}
+        prizeSlots={prizeSlots}
         messages={messages}
         formatName={
           parsedTable.formatId
@@ -1168,16 +1217,29 @@ export function UnifiedEventLobbyRoute({
       tables.find((t) => t.isMember)?.id ??
       null);
 
-  async function handleJoinTable(table: TableSummary) {
+  async function handleConfirmJoin(
+    table: TableSummary,
+    payload: JoinTableConfirmPayload,
+  ) {
     if (!owner || !services || isDemo) {
+      setJoinTarget(null);
       navigate(`/events/${table.id}${isDemo ? "?preview=demo" : ""}`);
       return;
     }
     setJoiningId(table.id);
     try {
       const token = await ownerBearer(services, owner);
-      const res = await services.api.joinEventLobby(token, table.id, {});
+      const res = await services.api.joinEventLobby(token, table.id, {
+        ...(payload.ownedPacksToUse > 0
+          ? { ownedPacksToUse: payload.ownedPacksToUse }
+          : {}),
+        ...(payload.deckRevisionId
+          ? { deckRevisionId: payload.deckRevisionId }
+          : {}),
+        ...(payload.poolId ? { poolId: payload.poolId } : {}),
+      });
       if (res.status === "success") {
+        setJoinTarget(null);
         invalidateTables();
         navigate(`/events/${table.id}`);
       } else {
@@ -1218,11 +1280,45 @@ export function UnifiedEventLobbyRoute({
         joiningId={joiningId}
         leavingId={leavingId}
         onOpenHostDialog={() => setHostDialogOpen(true)}
-        onJoinTable={handleJoinTable}
+        onJoinTable={(table) => {
+          if (table.playMode === "open") {
+            void handleConfirmJoin(table, {
+              ownedPacksToUse: 0,
+              deckRevisionId: null,
+              poolId: null,
+            });
+            return;
+          }
+          setJoinTarget(table);
+        }}
         onReturnToLobby={(table) =>
           navigate(`/events/${table.id}${isDemo ? "?preview=demo" : ""}`)
         }
         onLeaveLobby={handleLeaveFromBrowser}
+      />
+
+      <JoinTableDialog
+        table={joinTarget}
+        formatName={
+          joinTarget?.formatId
+            ? (formatNameById.get(joinTarget.formatId) ?? null)
+            : null
+        }
+        packs={resolvedPacks}
+        ownDecks={ownDecks}
+        coinBalance={
+          !isDemo && Number.isSafeInteger(Number(accountSummary?.wallet.available))
+            ? Number(accountSummary?.wallet.available)
+            : null
+        }
+        joining={Boolean(joinTarget && joiningId === joinTarget.id)}
+        onClose={() => setJoinTarget(null)}
+        onOpenDecks={(playMode) =>
+          navigate(
+            playMode === "open" ? "/open-play/decks" : "/collection/decks",
+          )
+        }
+        onConfirm={(table, payload) => void handleConfirmJoin(table, payload)}
       />
 
       <HostTableDialog

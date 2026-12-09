@@ -184,8 +184,7 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                 if has_variant_options
                     && let ApiResponse::Success { ref data } = res
                     && let Some(event_id) = data.get("eventId").and_then(Value::as_str)
-                {
-                    let _ = c.authenticated_rpc(
+                    && let Err(err) = c.authenticated_rpc(
                         &token,
                         "set_event_variant_options",
                         &json!({
@@ -194,6 +193,12 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                             "p_pack_mix": pack_mix,
                             "p_pack_mix_label": pack_mix_label,
                         }),
+                    )
+                {
+                    tracing::warn!(
+                        event_id = %event_id,
+                        error = ?err,
+                        "set_event_variant_options failed after event creation"
                     );
                 }
                 Ok(res)
@@ -233,7 +238,7 @@ pub(super) async fn detail(
             let events = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,format_id,commander_bracket,cube_revision_id,limited_ownership,pack_funding_mode,required_sealed_product_id,required_product_qty,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -242,6 +247,52 @@ pub(super) async fn detail(
             let Some(mut event_row) = events.as_array().and_then(|arr| arr.first()).cloned() else {
                 return fail(StatusCode::NOT_FOUND, "event", "unavailable");
             };
+            if let Some(ev_obj) = event_row.as_object_mut() {
+                if let Some(key) = ev_obj
+                    .get("table_profile")
+                    .and_then(|v| v.get("key"))
+                    .cloned()
+                {
+                    ev_obj.insert("table_profile_key".to_owned(), key);
+                }
+                if let Some(req_prod) = ev_obj.get("required_product").cloned() {
+                    if let Some(code) = req_prod.get("set_code").cloned() {
+                        ev_obj.insert("set_code".to_owned(), code);
+                    }
+                    if let Some(name) = req_prod
+                        .get("set")
+                        .and_then(|s| s.get("name"))
+                        .cloned()
+                    {
+                        ev_obj.insert("set_name".to_owned(), name);
+                    }
+                    if let Some(title) = req_prod.get("title").cloned() {
+                        ev_obj.insert("required_product_title".to_owned(), title);
+                    }
+                    if let Some(line) = req_prod.get("product_line").cloned() {
+                        ev_obj.insert("required_product_line".to_owned(), line);
+                    }
+                    if let Some(kind) = req_prod.get("physical_model_kind").cloned() {
+                        ev_obj.insert("required_product_model_kind".to_owned(), kind);
+                    }
+                    if let Some(eq) = req_prod.get("pack_equivalent_units").cloned() {
+                        ev_obj.insert("required_product_pack_equivalent".to_owned(), eq);
+                    }
+                }
+                if let Some(cube_rev) = ev_obj.get("cube_revision").cloned() {
+                    if let Some(cc) = cube_rev.get("card_count").cloned() {
+                        ev_obj.insert("cube_card_count".to_owned(), cc);
+                    }
+                    if let Some(cube) = cube_rev.get("cube") {
+                        if let Some(cname) = cube.get("name").cloned() {
+                            ev_obj.insert("cube_name".to_owned(), cname);
+                        }
+                        if let Some(is_cmdr) = cube.get("is_commander_cube").cloned() {
+                            ev_obj.insert("is_commander_cube".to_owned(), is_cmdr);
+                        }
+                    }
+                }
+            }
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
@@ -303,7 +354,7 @@ pub(super) async fn detail(
             let prize_slots = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at"
+                    "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name)))"
                 ),
             ) {
                 Ok(v) => v,

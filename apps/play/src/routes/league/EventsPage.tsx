@@ -57,6 +57,7 @@ import {
   useFormatShowcaseCard,
   useSetShowcaseArt,
 } from "../packs/pack-assets";
+import { limitedOwnershipLabel } from "../events/tables-types";
 import * as s from "./events.css";
 
 const EMPTY_DECK_VALUE = "__no_eligible_deck__";
@@ -237,23 +238,11 @@ function InlineCoin({ amount }: { amount: number }): ReactElement {
   );
 }
 
-function limitedOwnershipInfo(ev: DisplayEvent): {
-  tag: "Keeper" | "Phantom";
-  detail: string;
-} | null {
+function limitedOwnershipInfo(ev: DisplayEvent): string | null {
   if (!isLimitedEvent(ev)) return null;
-  if (ev.requiredProductQty > 0) {
-    const isSealed =
-      ev.formatKey === "sealed" || ev.eventKind.includes("sealed");
-    return {
-      tag: "Keeper",
-      detail: isSealed ? "Keeper · Keep opened pool" : "Keeper · Keep drafted cards",
-    };
-  }
-  return {
-    tag: "Phantom",
-    detail: "Phantom · Cards not kept",
-  };
+  return limitedOwnershipLabel(
+    ev.requiredProductQty > 0 ? "keeper" : "system_phantom",
+  );
 }
 
 function EventEntryDisplay({
@@ -277,11 +266,11 @@ function EventEntryDisplay({
     : null;
 
   if (!packPrefix && event.entryCoins <= 0) {
-    return <span>{ownership ? `${ownership.tag} · Free` : "Free entry"}</span>;
+    return <span>{ownership ? `${ownership} · Free` : "Free entry"}</span>;
   }
   return (
     <>
-      {compact && ownership && <span>{ownership.tag} ·</span>}
+      {compact && ownership && <span>{ownership} ·</span>}
       {packPrefix && <span>{packPrefix}</span>}
       {packPrefix && event.entryCoins > 0 && <span>+</span>}
       {event.entryCoins > 0 && <InlineCoin amount={event.entryCoins} />}
@@ -1894,7 +1883,7 @@ export function EventsPage(): ReactElement {
                   <div className={s.summaryRow}>
                     <dt>Cards</dt>
                     <dd className={s.summaryVal}>
-                      <span>{ownership.detail}</span>
+                      <span>{ownership}</span>
                     </dd>
                   </div>
                 )}

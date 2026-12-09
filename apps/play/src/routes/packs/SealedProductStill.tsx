@@ -223,26 +223,43 @@ export function SealedProductStill({
             transition: "opacity 180ms ease",
           }}
         />
-      ) : symbol.url ? (
+      ) : (
         <span
           style={{
-            width: "54px",
-            height: "54px",
-            display: "block",
-            backgroundColor: soldOut
-              ? "rgba(246, 242, 232, 0.28)"
-              : "rgba(226, 196, 137, 0.24)",
-            maskImage: `url("${symbol.url}")`,
-            WebkitMaskImage: `url("${symbol.url}")`,
-            maskSize: "contain",
-            WebkitMaskSize: "contain",
-            maskRepeat: "no-repeat",
-            WebkitMaskRepeat: "no-repeat",
-            maskPosition: "center",
-            WebkitMaskPosition: "center",
+            width: modelKind === "booster_pack" ? "64%" : "76%",
+            height: modelKind === "booster_pack" ? "88%" : "68%",
+            maxWidth: "100%",
+            maxHeight: "100%",
+            borderRadius: "4px",
+            background:
+              "linear-gradient(160deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%)",
+            border: "1px solid rgba(255,255,255,0.09)",
+            display: "grid",
+            placeItems: "center",
           }}
-        />
-      ) : null}
+        >
+          {symbol.url ? (
+            <span
+              style={{
+                width: "18px",
+                height: "18px",
+                display: "block",
+                backgroundColor: soldOut
+                  ? "rgba(246, 242, 232, 0.22)"
+                  : "rgba(226, 196, 137, 0.32)",
+                maskImage: `url("${symbol.url}")`,
+                WebkitMaskImage: `url("${symbol.url}")`,
+                maskSize: "contain",
+                WebkitMaskSize: "contain",
+                maskRepeat: "no-repeat",
+                WebkitMaskRepeat: "no-repeat",
+                maskPosition: "center",
+                WebkitMaskPosition: "center",
+              }}
+            />
+          ) : null}
+        </span>
+      )}
     </span>
   );
 }

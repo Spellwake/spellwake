@@ -306,19 +306,22 @@ export function parseBorderColor(
   return null;
 }
 
-/**
- * Canonical human-readable printing treatment label shared across Collection Cards,
- * Market Listings/Buy Orders, Predictions, Pack Opening, Decks, and Cubes.
- * Examples: "Borderless · Galaxy Foil", "Extended Art · Surge Foil", "Mana Foil",
- * "Prerelease · Foil", "Extended Art · Nonfoil", "Nonfoil".
- */
-export function formatPrintingTreatment(options: {
+export type PrintingTreatmentInput = {
   finish: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   frameEffects?: readonly string[] | null | undefined;
   borderColor?: string | null | undefined;
   fullArt?: boolean | null | undefined;
-}): string {
+};
+
+/**
+ * Returns individual collector-meaningful treatment tags for a printing
+ * (art/frame treatment, promo stamp, and foil finish), omitting plain
+ * Nonfoil and mechanical frame effects.
+ */
+export function formatPrintingTreatmentTags(
+  options: PrintingTreatmentInput,
+): string[] {
   const normFinish = options.finish?.trim().toLowerCase() || "nonfoil";
   const promos = new Set(
     (options.promoTypes ?? []).map((p) => p.trim().toLowerCase()),
@@ -327,36 +330,75 @@ export function formatPrintingTreatment(options: {
     (options.frameEffects ?? []).map((e) => e.trim().toLowerCase()),
   );
 
-  const qualifiers: string[] = [];
-  if (effects.has("extendedart")) qualifiers.push("Extended Art");
+  const tags: string[] = [];
+
+  // 1. Art & frame treatments
+  if (effects.has("extendedart")) tags.push("Extended Art");
   else if (options.borderColor?.trim().toLowerCase() === "borderless")
-    qualifiers.push("Borderless");
-  else if (effects.has("showcase")) qualifiers.push("Showcase");
-  else if (options.fullArt) qualifiers.push("Full Art");
+    tags.push("Borderless");
+  else if (promos.has("japanshowcase")) tags.push("Japan Showcase");
+  else if (effects.has("showcase")) tags.push("Showcase");
+  else if (promos.has("poster")) tags.push("Poster");
+  else if (options.fullArt || effects.has("fullart")) tags.push("Full Art");
+  else if (effects.has("shatteredglass")) tags.push("Shattered Glass");
+  else if (effects.has("colorshifted")) tags.push("Colorshifted");
 
-  if (promos.has("serialized")) qualifiers.push("Serialized");
-  if (promos.has("prerelease")) qualifiers.push("Prerelease");
-  else if (promos.has("promopack")) qualifiers.push("Promo Pack");
-  else if (promos.has("buyabox")) qualifiers.push("Buy-a-Box");
+  // 2. Promo & edition stamps
+  if (promos.has("serialized")) tags.push("Serialized");
+  if (promos.has("prerelease")) tags.push("Prerelease");
+  else if (promos.has("promopack")) tags.push("Promo Pack");
+  else if (promos.has("buyabox")) tags.push("Buy-a-Box");
+  else if (promos.has("boxtopper")) tags.push("Box Topper");
+  else if (promos.has("judgegift")) tags.push("Judge Gift");
+  else if (promos.has("fnm")) tags.push("FNM");
 
-  let baseLabel: string;
-  if (normFinish === "nonfoil" || normFinish === "non-foil") {
-    baseLabel = "Nonfoil";
-  } else if (promos.has("manafoil")) {
-    baseLabel = "Mana Foil";
-  } else if (promos.has("stepandcompleat")) {
-    baseLabel = "Step-and-Compleat Foil";
-  } else {
-    const parsed = parseCardTreatment(normFinish, options.promoTypes);
-    baseLabel =
-      parsed.finish === "traditional"
-        ? "Foil"
-        : FOIL_FINISH_SPECS[parsed.finish].label;
+  // 3. Foil / finish (plain Nonfoil is implicit)
+  if (normFinish !== "nonfoil" && normFinish !== "non-foil") {
+    if (promos.has("manafoil")) {
+      tags.push("Mana Foil");
+    } else if (promos.has("stepandcompleat")) {
+      tags.push("Step-and-Compleat Foil");
+    } else {
+      const parsed = parseCardTreatment(normFinish, options.promoTypes);
+      tags.push(
+        parsed.finish === "traditional"
+          ? "Foil"
+          : FOIL_FINISH_SPECS[parsed.finish].label,
+      );
+    }
   }
 
-  return qualifiers.length > 0
-    ? [...qualifiers, baseLabel].join(" · ")
-    : baseLabel;
+  return tags;
+}
+
+/**
+ * Splits a formatted treatment label (e.g. "Full Art · Foil", "Extended Art · Nonfoil")
+ * into individual non-empty treatment tags, omitting plain "Nonfoil".
+ */
+export function parseTreatmentTags(label: string | null | undefined): string[] {
+  const visible = visibleFinishLabel(label);
+  if (!visible) return [];
+  return visible
+    .split("·")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Canonical human-readable printing treatment label shared across Collection Cards,
+ * Market Listings/Buy Orders, Predictions, Pack Opening, Decks, and Cubes.
+ * Examples: "Borderless · Galaxy Foil", "Extended Art · Surge Foil", "Mana Foil",
+ * "Prerelease · Foil", "Extended Art · Nonfoil", "Nonfoil".
+ */
+export function formatPrintingTreatment(
+  options: PrintingTreatmentInput,
+): string {
+  const normFinish = options.finish?.trim().toLowerCase() || "nonfoil";
+  const tags = formatPrintingTreatmentTags(options);
+  if (normFinish === "nonfoil" || normFinish === "non-foil") {
+    return tags.length > 0 ? [...tags, "Nonfoil"].join(" · ") : "Nonfoil";
+  }
+  return tags.length > 0 ? tags.join(" · ") : "Nonfoil";
 }
 
 /**

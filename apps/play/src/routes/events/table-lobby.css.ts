@@ -125,13 +125,18 @@ export const page = style({
   display: "flex",
   flexDirection: "column",
   gap: "18px",
-  padding: "22px 32px 26px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 28px`,
   color: t.ink.primary,
   fontFamily: t.font.face,
   containerName: "table-lobby",
   containerType: "inline-size",
   selectors: {
-    [compact]: { padding: "18px 20px 24px", gap: "14px" },
+    [compact]: {
+      padding: "18px 20px 24px",
+      gap: "14px",
+      height: "auto",
+      overflowY: "auto",
+    },
     [phone]: { padding: "14px 16px 20px", gap: "12px" },
   },
 });
@@ -167,28 +172,101 @@ export const headerTitle = style({
   },
 });
 
+export const headerTitleGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+  minWidth: 0,
+});
+
+export const headerTitleRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+});
+
+export const headerSubtitle = style({
+  font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
+  color: t.ink.muted,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
 export const headerRight = style({
   display: "flex",
   alignItems: "center",
   gap: "10px",
   flexShrink: 0,
+  selectors: {
+    [phone]: { flexWrap: "wrap", gap: "8px" },
+  },
 });
 
-export const visibilitySelectWrap = style({
-  width: "132px",
+export const visibilitySegmentedTrack = style({
+  display: "inline-grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "minmax(0, 1fr)",
+  gap: "2px",
+  padding: "3px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
   flexShrink: 0,
+  selectors: {
+    '&[data-disabled="true"]': {
+      opacity: 0.72,
+    },
+  },
 });
 
-export const visibilityPill = style({
+export const visibilitySegmentedBtn = style({
+  position: "relative",
+  appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  padding: "6px 12px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  justifyContent: "center",
+  height: "30px",
+  padding: "0 12px",
+  border: 0,
+  borderRadius: t.radius.sm,
+  backgroundColor: "transparent",
+  color: t.ink.muted,
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.secondary,
+  cursor: "pointer",
   whiteSpace: "nowrap",
+  "@media": {
+    [standardMotion]: {
+      transition: "color 150ms ease",
+    },
+  },
+  selectors: {
+    "&:hover:not(:disabled):not([aria-checked='true'])": {
+      color: t.ink.primary,
+    },
+    '&[aria-checked="true"]': {
+      color: t.ink.ivory,
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const visibilitySegmentedPill = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: t.radius.sm,
+  backgroundColor: t.chrome.selected,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  pointerEvents: "none",
+});
+
+export const visibilitySegmentedLabel = style({
+  position: "relative",
+  zIndex: 1,
 });
 
 /* Split Grid: Left Stacked Column + Right 416px Utility Card (Trade pattern) */
@@ -335,6 +413,30 @@ export const boardHeader = style({
   selectors: {
     [phone]: { padding: "0 14px", gap: "10px" },
   },
+});
+
+export const boardTitleGroup = style({
+  display: "flex",
+  alignItems: "baseline",
+  gap: "10px",
+  minWidth: 0,
+});
+
+export const boardTitle = style({
+  font: `500 ${t.type.lg}/1.2 ${shellTokens.serif}`,
+  color: t.ink.primary,
+});
+
+export const boardCount = style({
+  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.secondary,
+});
+
+export const boardSub = style({
+  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.muted,
 });
 
 export const boardHeading = style({
@@ -595,6 +697,7 @@ export const sideTabHeader = style({
   flexShrink: 0,
   display: "flex",
   alignItems: "stretch",
+  padding: "0 14px",
   borderBottom: `1px solid ${t.glass.divider}`,
 });
 globalStyle(`${sideTabHeader} > *`, {
@@ -628,6 +731,557 @@ export const rulesBody = style({
   padding: "18px 22px 20px",
   display: "flex",
   flexDirection: "column",
+  gap: "18px",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+});
+
+export const rulesSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const rulesSectionTitle = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.ink.muted,
+});
+
+export const lobbyPrizeList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const lobbyPrizeRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  padding: "8px 10px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+});
+
+export const lobbyPrizeRank = style({
+  minWidth: "34px",
+  padding: "3px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.secondary,
+  textAlign: "center",
+  flexShrink: 0,
+  selectors: {
+    '&[data-rank="1"]': {
+      borderColor: t.chrome.selectedBorder,
+      backgroundColor: t.chrome.selected,
+      color: t.ink.goldBright,
+    },
+  },
+});
+
+export const lobbyPrizeThumbBtn = style({
+  width: "32px",
+  height: "42px",
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  borderRadius: t.radius.sm,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  cursor: "zoom-in",
+  overflow: "hidden",
+  selectors: {
+    "&:focus-visible": {
+      outline: `2px solid ${t.chrome.selectedBorder}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+
+export const lobbyPrizeThumbImg = style({
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  display: "block",
+  borderRadius: t.radius.sm,
+});
+
+export const lobbyPrizeInfo = style({
+  minWidth: 0,
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+});
+
+export const lobbyPrizeName = style({
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+export const lobbyPrizeQty = style({
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.muted,
+  flexShrink: 0,
+});
+
+/* Direction A: Spatial Seat Medallions (2–64 seats) & Team Containers */
+export const medallionStage = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  padding: "24px 26px",
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  gap: "16px",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  selectors: {
+    '&[data-large="true"]': { justifyContent: "flex-start" },
+    [phone]: { padding: "14px", justifyContent: "flex-start" },
+  },
+});
+
+export const medallionGrid = style({
+  width: "100%",
+  flex: 1,
+  minHeight: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  gridAutoRows: "minmax(188px, 1fr)",
+  gap: "16px",
+  selectors: {
+    '&[data-cols="2"]': {
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+      gap: "18px",
+    },
+    '&[data-cols="3"]': {
+      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+      gap: "16px",
+    },
+    [`${medallionStage}[data-large="true"] &`]: {
+      flex: "none",
+      gridAutoRows: "160px",
+    },
+    [compact]: {
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+      gridAutoRows: "minmax(160px, auto)",
+      gap: "12px",
+    },
+  },
+});
+
+export const seatMedallion = style({
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  minHeight: "188px",
+  padding: "22px 16px 18px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+  textAlign: "center",
+  "@media": {
+    [standardMotion]: {
+      transition: "border-color 140ms ease, background-color 140ms ease",
+    },
+  },
+  selectors: {
+    '&[data-density="roomy"]': {
+      minHeight: "224px",
+      padding: "28px 20px 22px",
+      gap: "12px",
+    },
+    '&[data-density="compact"]': {
+      minHeight: "156px",
+      padding: "16px 12px 14px",
+      gap: "8px",
+    },
+    '&[data-self="true"]': {
+      borderColor: t.chrome.selectedBorder,
+      backgroundColor: t.chrome.selected,
+    },
+  },
+});
+
+export const seatMedallionOpen = style({
+  position: "relative",
+  appearance: "none",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  minHeight: "188px",
+  padding: "22px 16px 18px",
+  borderRadius: t.radius.lg,
+  border: `1px dashed ${t.glass.border}`,
+  backgroundColor: "transparent",
+  color: t.ink.muted,
+  textAlign: "center",
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
+    },
+  },
+  selectors: {
+    '&[data-density="roomy"]': {
+      minHeight: "224px",
+      padding: "28px 20px 22px",
+      gap: "12px",
+    },
+    '&[data-density="compact"]': {
+      minHeight: "156px",
+      padding: "16px 12px 14px",
+      gap: "8px",
+    },
+    "&:hover:not(:disabled)": {
+      borderColor: t.chrome.selectedBorder,
+      backgroundColor: t.chrome.hover,
+      color: t.ink.primary,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.chrome.selectedBorder}`,
+      outlineOffset: "2px",
+    },
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
+  },
+});
+
+export const seatMedallionOpenStatic = style({
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  minHeight: "188px",
+  padding: "22px 16px 18px",
+  borderRadius: t.radius.lg,
+  border: `1px dashed ${t.glass.border}`,
+  backgroundColor: "transparent",
+  color: t.ink.muted,
+  textAlign: "center",
+  opacity: 0.72,
+  selectors: {
+    '&[data-density="roomy"]': {
+      minHeight: "224px",
+      padding: "28px 20px 22px",
+      gap: "12px",
+    },
+    '&[data-density="compact"]': {
+      minHeight: "156px",
+      padding: "16px 12px 14px",
+      gap: "8px",
+    },
+  },
+});
+
+export const deckOptionArt = style({
+  width: "28px",
+  height: "20px",
+  borderRadius: t.radius.sm,
+  objectFit: "cover",
+  border: `1px solid ${t.glass.border}`,
+  flexShrink: 0,
+  display: "block",
+});
+
+export const seatMedallionMenu = style({
+  position: "absolute",
+  top: "8px",
+  right: "8px",
+  opacity: 0,
+  "@media": {
+    [standardMotion]: {
+      transition: "opacity 120ms ease",
+    },
+    "(hover: none), (pointer: coarse)": {
+      opacity: 1,
+    },
+  },
+  selectors: {
+    [`${seatMedallion}:hover &`]: { opacity: 1 },
+    [`${seatMedallion}:focus-within &`]: { opacity: 1 },
+    '&:has([aria-expanded="true"])': { opacity: 1 },
+  },
+});
+
+export const seatAvatarRing = style({
+  borderRadius: t.radius.pill,
+  padding: "3px",
+  border: `2px solid ${t.glass.border}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  "@media": {
+    [standardMotion]: {
+      transition: "border-color 160ms ease",
+    },
+  },
+  selectors: {
+    '&[data-ready="true"]': {
+      borderColor: t.status.successBorder,
+    },
+  },
+});
+
+export const seatOpenMedallionIcon = style({
+  width: "64px",
+  height: "64px",
+  borderRadius: t.radius.pill,
+  border: `1px dashed ${t.glass.border}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  color: t.ink.muted,
+});
+
+export const seatMedallionName = style({
+  maxWidth: "100%",
+  font: `500 ${t.type.md}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+export const seatMedallionBadges = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  flexWrap: "wrap",
+});
+
+export const seatWarningTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 7px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.status.warningBorder}`,
+  backgroundColor: t.status.warningFill,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.status.warningInk,
+  flexShrink: 0,
+});
+
+export const teamsGrid = style({
+  width: "100%",
+  flex: 1,
+  minHeight: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "18px",
+  selectors: {
+    [compact]: { gridTemplateColumns: "minmax(0, 1fr)" },
+  },
+});
+
+export const teamContainer = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "14px",
+  padding: "18px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+});
+
+export const teamContainerHeader = style({
+  minHeight: "34px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  flexShrink: 0,
+});
+
+export const teamContainerTitle = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.ink.gold,
+});
+
+export const teamMedallionGrid = style({
+  flex: 1,
+  minHeight: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+  gridAutoRows: "minmax(180px, 1fr)",
+  gap: "12px",
+  selectors: {
+    '&[data-stack="true"]': {
+      gridTemplateColumns: "1fr",
+    },
+  },
+});
+
+/* Limited Pack Strip in Footer Dock + Visual Pack Grid in Rules & Prizes */
+export const dockPackStrip = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  padding: "2px 6px 4px 2px",
+  minWidth: 0,
+  overflowX: "auto",
+  scrollbarWidth: "none",
+});
+
+export const dockPackThumbBtn = style({
+  position: "relative",
+  width: "40px",
+  height: "50px",
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  borderRadius: t.radius.sm,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  cursor: "zoom-in",
+  "@media": {
+    [standardMotion]: {
+      transition: "transform 150ms ease",
+    },
+  },
+  selectors: {
+    "&:hover": { transform: "scale(1.06)" },
+    "&:focus-visible": focus,
+  },
+});
+
+export const dockPackQtyBadge = style({
+  position: "absolute",
+  right: "-4px",
+  bottom: "-2px",
+  padding: "1px 5px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: stage.shellBg,
+  font: `600 ${t.type.xs}/1.15 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.goldBright,
+  pointerEvents: "none",
+});
+
+export const dockPackMoreBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: "28px",
+  padding: "0 8px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.secondary,
+  flexShrink: 0,
+});
+
+export const dockPackDivider = style({
+  width: "1px",
+  height: "28px",
+  backgroundColor: t.glass.divider,
+  flexShrink: 0,
+});
+
+export const lobbyPackGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "8px",
+});
+
+export const lobbyPackCard = style({
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "6px",
+  padding: "12px 8px 10px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+  textAlign: "center",
+  minWidth: 0,
+});
+
+export const lobbyPackCardWide = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  padding: "10px 14px 10px 10px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+});
+
+export const lobbyPackQtyCorner = style({
+  position: "absolute",
+  top: "6px",
+  right: "6px",
+  padding: "2px 6px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: t.chrome.selected,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.goldBright,
+});
+
+export const seatOpenSub = style({
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.quiet,
+});
+
+export const dockPackMeta = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  flexWrap: "wrap",
+  minWidth: 0,
+});
+
+export const dockSubsidyTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 7px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.status.successBorder}`,
+  backgroundColor: t.status.successFill,
+  font: `500 ${t.type.xs}/1.1 ${t.font.face}`,
+  color: t.status.successInk,
+  whiteSpace: "nowrap",
+});
+
+export const dockActionReason = style({
+  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.muted,
+  whiteSpace: "nowrap",
 });
 
 export const rulesLedger = style({
@@ -793,14 +1447,26 @@ export const packCardHeader = style({
 });
 
 export const packCostSummary = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   paddingTop: "12px",
-  borderTop: `1px solid ${t.glass.divider}`,
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.secondary,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const packCostValue = style({
@@ -925,15 +1591,33 @@ export const readOnlyNote = style({
   color: t.ink.muted,
 });
 
+export const bottomMiscGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  borderRadius: t.radius.md,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
+});
+
 export const bottomMiscRow = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   padding: "10px 14px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: t.glass.recessed,
+  selectors: {
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const feeLockedHint = style({
@@ -1191,16 +1875,44 @@ export const packTrayProgressFillDone = style({
   },
 });
 
+const BOOSTER_TRAY_MIN_H = "168px";
+const PRIZE_TRAY_MIN_H = "194px";
+
+export const packTrayEmptyBooster = style({
+  minHeight: BOOSTER_TRAY_MIN_H,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+
+export const packTrayEmptyPrize = style({
+  minHeight: PRIZE_TRAY_MIN_H,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+
 export const packTrayGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: "8px",
+  alignContent: "start",
   "@media": {
     "(max-width: 520px)": {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
     },
   },
 });
+
+export const packTrayGridBooster = style([
+  packTrayGrid,
+  { minHeight: BOOSTER_TRAY_MIN_H },
+]);
+
+export const packTrayGridPrize = style([
+  packTrayGrid,
+  { minHeight: PRIZE_TRAY_MIN_H },
+]);
 
 export const packMiniCard = style({
   position: "relative",
@@ -1246,6 +1958,34 @@ export const packStillFrame = style({
   alignItems: "center",
   justifyContent: "center",
   flexShrink: 0,
+});
+
+export const packStillButton = style({
+  width: "66px",
+  height: "80px",
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  borderRadius: t.radius.sm,
+  cursor: "zoom-in",
+  "@media": {
+    [standardMotion]: {
+      transition: "transform 160ms ease",
+    },
+  },
+  selectors: {
+    "&:hover": {
+      transform: "scale(1.05)",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.chrome.selectedBorder}`,
+      outlineOffset: "2px",
+    },
+  },
 });
 
 export const packStillBox = style({
@@ -1307,3 +2047,70 @@ export const packSourceCornerSupply = style([
     padding: "1px 5px",
   },
 ]);
+
+export const cubeOptionCount = style({
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.muted,
+});
+
+export const cubeOptionLocked = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 6px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.status.warningBorder}`,
+  backgroundColor: t.status.warningFill,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.status.warningInk,
+});
+
+export const cubeShowcaseSlot = style({
+  minHeight: "176px",
+  display: "flex",
+  alignItems: "stretch",
+  paddingTop: "4px",
+});
+
+export const cubeShowcaseCard = style({
+  position: "relative",
+  flex: 1,
+  minWidth: 0,
+  display: "flex",
+  alignItems: "center",
+  gap: "16px",
+  padding: "18px 40px 18px 18px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+});
+
+export const cubeShowcaseArt = style({
+  width: "68px",
+  height: "68px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+  color: t.ink.gold,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+});
+
+export const cubeShowcaseInfo = style({
+  minWidth: 0,
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const cubeShowcaseName = style({
+  font: `600 ${t.type.md}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});

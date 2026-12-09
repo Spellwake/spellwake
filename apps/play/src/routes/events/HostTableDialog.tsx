@@ -4,6 +4,8 @@ import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/ico
 import {
   classifyMtgjsonProductLine,
   productLineToModelKind,
+  type SealedProductLine,
+  type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import type {
   EventCardSource,
@@ -26,7 +28,18 @@ import {
   type SelectOption,
 } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
+import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { SealedProductStill } from "../packs/SealedProductStill";
+import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
+import {
+  CardZoomOverlay,
+  StageZoomOverlay,
+  computeCardZoomOrigin,
+  computeZoomOrigin,
+  type CardZoomCard,
+  type CardZoomOrigin,
+} from "../cards/CardZoomOverlay";
+import type { CardBorderColor } from "../../cosmetics/card-foils";
 import { isCommanderFormatLabel } from "../../data/commander-brackets";
 import { tableProfileLabel } from "./tables-types";
 import * as s from "./table-lobby.css";
@@ -54,8 +67,8 @@ export interface LimitedPackOption {
   ownedQuantity: number;
   /** Number of standard booster packs this product counts as (6 for a Prerelease Pack, 1 for a loose booster). */
   packEquivalent?: number;
-  /** True for Sealed-only products such as Prerelease Packs / Kits. */
-  sealedOnly?: boolean;
+  /** Which Limited entry pools may use this product; all Supply products remain eligible for prizes. */
+  entryEligibility?: "draft_and_sealed" | "sealed_only" | "prize_only";
 }
 
 export interface LimitedCubeOption {
@@ -69,10 +82,15 @@ export interface LimitedCubeOption {
 export interface HostPrizeAssetOption {
   assetDefinitionId: string;
   label: string;
+  treatmentTags?: readonly string[];
   availableQuantity: number;
   setCode?: string | null;
   assetKind?: "card" | "sealed_product";
   faceUrl?: string | null;
+  finish?: string | null;
+  promoTypes?: readonly string[] | null;
+  borderColor?: string | null;
+  squareCorners?: boolean;
 }
 
 export interface HostPrizeSlotPayload {
@@ -100,7 +118,13 @@ export interface HostTablePayload {
   hostOwnedPacksToUse?: number;
   poolId?: string;
   entryProductUnitCoins?: number;
-  packMix?: Array<{ sealedProductId: string; setCode: string; title: string }>;
+  packMix?: Array<{
+    sealedProductId: string;
+    setCode: string;
+    setName?: string | null | undefined;
+    title: string;
+    quantity?: number | undefined;
+  }>;
   packMixLabel?: string;
   prizeSlots?: HostPrizeSlotPayload[];
   targetSeats: number;
@@ -407,7 +431,6 @@ export function HostTableDialog({
   const defaultFormat =
     formats.find((f) => /\bcommander\b/i.test(f.name)) ?? formats[0];
   const defaultPack = packs[0];
-  const defaultCube = cubes[0];
 
   const [topMode, setTopMode] = useState<TopPlayMode>("constructed");
   const [limitedType, setLimitedType] =
@@ -425,17 +448,28 @@ export function HostTableDialog({
       : String(defaultProfile?.minSeats ?? 4),
   );
   const [packTray, setPackTray] = useState<PackTrayEntry[]>([]);
-  const [selectedCubeRevId, setSelectedCubeRevId] = useState(
-    defaultCube?.revisionId ?? "",
-  );
+  const [selectedCubeRevId, setSelectedCubeRevId] = useState("");
   const [prizeFee, setPrizeFee] = useState("0");
   const [prizeSlots, setPrizeSlots] = useState<DraftPrizeSlot[]>([]);
   const [commanderBracket, setCommanderBracket] = useState("none");
   const [planechaseEnabled, setPlanechaseEnabled] = useState(false);
   const [rangeOfInfluence, setRangeOfInfluence] = useState("none");
   const [hostIsSpectator, setHostIsSpectator] = useState(false);
+  const [hostKeepsAll, setHostKeepsAll] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(true);
   const [entryPrizesOpen, setEntryPrizesOpen] = useState(true);
+  const [zoomedCard, setZoomedCard] = useState<{
+    card: CardZoomCard;
+    origin: CardZoomOrigin;
+  } | null>(null);
+  const [zoomedSealed, setZoomedSealed] = useState<{
+    setCode: string;
+    setName: string;
+    title: string;
+    productLine: SealedProductLine;
+    modelKind: SealedProductModelKind;
+    origin: CardZoomOrigin;
+  } | null>(null);
 
   useEffect(() => {
     if (!profileId && defaultProfile) {
@@ -449,23 +483,17 @@ export function HostTableDialog({
     if (!formatId && defaultFormat) {
       setFormatId(defaultFormat.id);
     }
-    if (!selectedCubeRevId && defaultCube) {
-      setSelectedCubeRevId(defaultCube.revisionId);
-    }
   }, [
-    defaultCube,
     defaultFormat,
     defaultProfile,
     formatId,
     profileId,
-    selectedCubeRevId,
   ]);
 
   const selectedProfile =
     selectableProfiles.find((p) => p.id === profileId) ?? defaultProfile;
   const selectedFormat = formats.find((f) => f.id === formatId) ?? defaultFormat;
-  const selectedCube =
-    cubes.find((c) => c.revisionId === selectedCubeRevId) ?? defaultCube;
+  const selectedCube = cubes.find((c) => c.revisionId === selectedCubeRevId);
   const supportsTournament = profileSupportsTournament(selectedProfile?.key);
   const effectiveStructure: StructureChoice = supportsTournament
     ? structure
@@ -496,6 +524,23 @@ export function HostTableDialog({
   const packSlotCount = limitedType === "sealed_deck" ? 6 : 3;
   const seatedCount = Math.max(2, Number(seatsValue) || 4);
   const totalEventPacks = packSlotCount * seatedCount;
+  const cardsPerSeatForCube = (cube: LimitedCubeOption): number =>
+    cube.isCommanderCube ? 60 : 45;
+  const requiredCardsForCube = (cube: LimitedCubeOption): number =>
+    seatedCount * cardsPerSeatForCube(cube);
+  const selectedCubeRequiredCards = selectedCube
+    ? requiredCardsForCube(selectedCube)
+    : seatedCount * 45;
+  const isSelectedCubeEligible = Boolean(
+    selectedCube && selectedCube.cardCount >= selectedCubeRequiredCards,
+  );
+
+  // Clear selected cube if seats increase beyond what the cube can support.
+  useEffect(() => {
+    if (selectedCube && !isSelectedCubeEligible) {
+      setSelectedCubeRevId("");
+    }
+  }, [isSelectedCubeEligible, selectedCube]);
   const packById = useMemo(
     () => new Map(packs.map((p) => [p.id, p])),
     [packs],
@@ -635,7 +680,11 @@ export function HostTableDialog({
       const next: PackTrayEntry[] = [];
       for (const entry of prev) {
         const pack = packById.get(entry.packId);
-        if (limitedType !== "sealed_deck" && pack?.sealedOnly) {
+        const eligibility = pack?.entryEligibility ?? "draft_and_sealed";
+        if (
+          eligibility === "prize_only" ||
+          (limitedType !== "sealed_deck" && eligibility === "sealed_only")
+        ) {
           changed = true;
           continue;
         }
@@ -680,45 +729,61 @@ export function HostTableDialog({
   const eligibleEntryPacks = useMemo(
     () =>
       limitedType === "sealed_deck"
-        ? packs
-        : packs.filter((p) => !p.sealedOnly),
+        ? packs.filter(
+            (p) => (p.entryEligibility ?? "draft_and_sealed") !== "prize_only",
+          )
+        : packs.filter(
+            (p) =>
+              (p.entryEligibility ?? "draft_and_sealed") === "draft_and_sealed",
+          ),
     [limitedType, packs],
+  );
+  const toSupplySelectOption = useMemo(
+    () => (p: LimitedPackOption): SelectOption => ({
+      value: p.id,
+      label: p.title,
+      keywords: `${p.setCode} ${p.setName ?? ""}`.trim(),
+      leading: (
+        <SetBadge
+          setCode={p.setCode}
+          setName={p.setName ?? p.title}
+          size="sm"
+        />
+      ),
+      ...(mode === "collection" && (p.unitCoins > 0 || p.ownedQuantity > 0)
+        ? {
+            trailing: (
+              <span className={s.packOptionPrice}>
+                {p.ownedQuantity > 0 && (
+                  <span className={s.packOwnedTag}>×{p.ownedQuantity}</span>
+                )}
+                {p.unitCoins > 0 && (
+                  <CoinAmount
+                    amount={p.unitCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={s.compactCoinAmount}
+                  />
+                )}
+              </span>
+            ),
+          }
+        : {}),
+    }),
+    [mode],
   );
   const packOptions = useMemo<SelectOption[]>(
     () =>
       eligibleEntryPacks
-        .map((p) => ({
-          value: p.id,
-          label: p.title,
-          keywords: `${p.setCode} ${p.setName ?? ""}`.trim(),
-          leading: (
-            <SetBadge
-              setCode={p.setCode}
-              setName={p.setName ?? p.title}
-              size="sm"
-            />
-          ),
-          ...(mode === "collection" && (p.unitCoins > 0 || p.ownedQuantity > 0)
-            ? {
-                trailing: (
-                  <span className={s.packOptionPrice}>
-                    {p.ownedQuantity > 0 && (
-                      <span className={s.packOwnedTag}>×{p.ownedQuantity}</span>
-                    )}
-                    {p.unitCoins > 0 && (
-                      <CoinAmount
-                        amount={p.unitCoins}
-                        iconSrc={COIN_ICON_SRC}
-                        className={s.compactCoinAmount}
-                      />
-                    )}
-                  </span>
-                ),
-              }
-            : {}),
-        }))
+        .map(toSupplySelectOption)
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [eligibleEntryPacks, mode],
+    [eligibleEntryPacks, toSupplySelectOption],
+  );
+  const prizeSupplyOptions = useMemo<SelectOption[]>(
+    () =>
+      packs
+        .map(toSupplySelectOption)
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [packs, toSupplySelectOption],
   );
   const collectionPackOptions = useMemo<SelectOption[]>(
     () =>
@@ -744,13 +809,26 @@ export function HostTableDialog({
   );
   const cubeOptions = useMemo<SelectOption[]>(
     () =>
-      cubes
-        .map((c) => ({
-          value: c.revisionId,
-          label: `${c.name} · ${c.cardCount} cards`,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [cubes],
+      [...cubes]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((c) => {
+          const needed = seatedCount * (c.isCommanderCube ? 60 : 45);
+          const eligible = c.cardCount >= needed;
+          return {
+            value: c.revisionId,
+            label: c.name,
+            keywords: `${c.name} ${c.cardCount} ${c.isCommanderCube ? "commander" : ""}`.trim(),
+            disabled: !eligible,
+            trailing: eligible ? (
+              <span className={s.cubeOptionCount}>{c.cardCount} cards</span>
+            ) : (
+              <span className={s.cubeOptionLocked}>
+                {c.cardCount} / {needed}
+              </span>
+            ),
+          };
+        }),
+    [cubes, seatedCount],
   );
 
   const hostAssetById = useMemo(
@@ -764,7 +842,11 @@ export function HostTableDialog({
         .map((a) => ({
           value: a.assetDefinitionId,
           label: a.label,
-          keywords: `${a.setCode ?? ""} ${a.label}`.trim(),
+          keywords:
+            `${a.setCode ?? ""} ${a.label} ${a.treatmentTags?.join(" ") ?? ""}`.trim(),
+          ...(a.treatmentTags && a.treatmentTags.length > 0
+            ? { secondary: <TreatmentTagList tags={a.treatmentTags} /> }
+            : {}),
           ...(a.assetKind === "card" && a.faceUrl
             ? {
                 leading: (
@@ -1004,9 +1086,13 @@ export function HostTableDialog({
     );
     const isPackLimited = topMode === "limited" && limitedType !== "cube_draft";
     const isCubeLimited = topMode === "limited" && limitedType === "cube_draft";
-    const resolvedQty = limitedType === "sealed_deck" ? 6 : 3;
     const primaryTrayPack =
       (packTray[0] ? packById.get(packTray[0].packId) : undefined) ?? defaultPack;
+    const basePackSlots = limitedType === "sealed_deck" ? 6 : 3;
+    const resolvedQty = Math.max(
+      1,
+      Math.round(basePackSlots / Math.max(1, primaryTrayPack?.packEquivalent ?? 1)),
+    );
     const ownedTrayTotal = packTray
       .filter((e) => e.source === "collection")
       .reduce((sum, e) => sum + e.quantity, 0);
@@ -1020,13 +1106,29 @@ export function HostTableDialog({
           : "player_funded"
         : "none";
     const resolvedOwnership: EventLimitedOwnership =
-      mode === "collection" ? "keeper" : "open_free";
-    const distinctTrayPacks = packTray
-      .map((e) => packById.get(e.packId))
-      .filter((p): p is LimitedPackOption => Boolean(p));
+      mode === "collection"
+        ? resolvedFundingMode === "host_funded" && hostKeepsAll
+          ? "host_keeps_all"
+          : "keeper"
+        : "open_free";
+    const aggregatedTrayMap = new Map<
+      string,
+      { pack: LimitedPackOption; quantity: number }
+    >();
+    for (const entry of packTray) {
+      const pack = packById.get(entry.packId);
+      if (!pack) continue;
+      const existing = aggregatedTrayMap.get(pack.id);
+      if (existing) {
+        existing.quantity += entry.quantity;
+      } else {
+        aggregatedTrayMap.set(pack.id, { pack, quantity: entry.quantity });
+      }
+    }
+    const distinctTrayPacks = Array.from(aggregatedTrayMap.values());
     const mixLabel =
       distinctTrayPacks.length > 1
-        ? Array.from(new Set(distinctTrayPacks.map((p) => p.setCode))).join(" / ")
+        ? Array.from(new Set(distinctTrayPacks.map((e) => e.pack.setCode))).join(" / ")
         : primaryTrayPack?.title;
 
     onCreate({
@@ -1056,12 +1158,14 @@ export function HostTableDialog({
                   poolId: primaryTrayPack.poolId,
                   entryProductUnitCoins:
                     mode === "collection" ? primaryTrayPack.unitCoins : 0,
-                  ...(distinctTrayPacks.length > 1
+                  ...(distinctTrayPacks.length > 0
                     ? {
-                        packMix: distinctTrayPacks.map((p) => ({
-                          sealedProductId: p.id,
-                          setCode: p.setCode,
-                          title: p.title,
+                        packMix: distinctTrayPacks.map(({ pack, quantity }) => ({
+                          sealedProductId: pack.id,
+                          setCode: pack.setCode,
+                          setName: pack.setName ?? null,
+                          title: pack.title,
+                          quantity,
                         })),
                       }
                     : {}),
@@ -1123,6 +1227,17 @@ export function HostTableDialog({
   }, [packById, packTray, seatedCount]);
   const isPackLimitedMode =
     topMode === "limited" && limitedType !== "cube_draft";
+  const ownedTrayPackCount = packTray
+    .filter((e) => e.source === "collection")
+    .reduce((sum, e) => sum + e.quantity, 0);
+  const supplyTrayPackCount = packTray
+    .filter((e) => e.source === "supply")
+    .reduce((sum, e) => sum + e.quantity, 0);
+  const canHostKeepAllCards =
+    mode === "collection" &&
+    isPackLimitedMode &&
+    ownedTrayPackCount > 0 &&
+    supplyTrayPackCount === 0;
   const pooledSupplyCoins =
     (isPackLimitedMode ? supplyEntryBreakdown.remainderCoins : 0) +
     supplyPrizeCost;
@@ -1141,7 +1256,9 @@ export function HostTableDialog({
   const isQuotaComplete = totalTrayPacks >= totalEventPacks;
 
   const missingCube =
-    topMode === "limited" && limitedType === "cube_draft" && !selectedCube;
+    topMode === "limited" &&
+    limitedType === "cube_draft" &&
+    !isSelectedCubeEligible;
   const missingPack =
     topMode === "limited" &&
     limitedType !== "cube_draft" &&
@@ -1389,21 +1506,99 @@ export function HostTableDialog({
 
           {/* Booster packs or Cube picker lives in Entry & prizes for Limited */}
           {topMode === "limited" && limitedType === "cube_draft" && (
-            <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>Cube</span>
-              {cubeOptions.length > 0 ? (
-                <SelectMenu
-                  label="Cube"
-                  searchable
-                  searchPlaceholder="Search cubes…"
-                  value={selectedCube?.revisionId ?? ""}
-                  options={cubeOptions}
-                  onValueChange={setSelectedCubeRevId}
-                />
+            <div className={s.packTrayWell}>
+              <div className={s.packTrayHeader}>
+                <span className={s.packTrayTitle}>Cube</span>
+                <span className={s.packTrayQuota}>
+                  <span className={s.packTrayMuted}>
+                    {selectedCubeRequiredCards}+ cards required for{" "}
+                    {seatedCount} seats
+                  </span>
+                </span>
+              </div>
+
+              <SelectMenu
+                label="Cube"
+                searchable
+                placeholder="Select a cube…"
+                searchPlaceholder="Search cubes…"
+                value={selectedCube?.revisionId ?? ""}
+                options={cubeOptions}
+                onValueChange={setSelectedCubeRevId}
+              />
+
+              {selectedCube ? (
+                <div className={s.cubeShowcaseSlot}>
+                  <div className={s.cubeShowcaseCard}>
+                    <button
+                      type="button"
+                      className={s.packMiniRemove}
+                      aria-label={`Remove ${selectedCube.name}`}
+                      onClick={() => setSelectedCubeRevId("")}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                    <div className={s.cubeShowcaseArt} aria-hidden="true">
+                      <svg
+                        width={30}
+                        height={30}
+                        viewBox="0 0 28 28"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="M14 3.6L23 8.8V19.2L14 24.4L5 19.2V8.8L14 3.6Z"
+                          stroke="currentColor"
+                          strokeWidth="1.45"
+                          strokeLinejoin="round"
+                          fill="currentColor"
+                          fillOpacity="0.1"
+                        />
+                        <path
+                          d="M14 3.6L23 8.8L14 14L5 8.8L14 3.6Z"
+                          fill="currentColor"
+                          fillOpacity="0.12"
+                        />
+                        <path
+                          d="M5 8.8L14 14L23 8.8M14 14V24.4"
+                          stroke="currentColor"
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                    <div className={s.cubeShowcaseInfo}>
+                      <span
+                        className={s.cubeShowcaseName}
+                        title={selectedCube.name}
+                      >
+                        {selectedCube.name}
+                      </span>
+                      <TreatmentTagList
+                        tags={[
+                          `${selectedCube.cardCount} cards`,
+                          `Up to ${Math.floor(selectedCube.cardCount / cardsPerSeatForCube(selectedCube))} seats`,
+                          ...(selectedCube.isCommanderCube
+                            ? ["Commander Cube"]
+                            : []),
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </div>
               ) : (
-                <p className={s.modalHint}>
-                  No sealed cubes in this mode yet (180+ cards required).
-                </p>
+                <div className={s.packTrayEmptyBooster}>
+                  <EmptyState
+                    size="compact"
+                    illustration="cube"
+                    title={
+                      cubes.length === 0
+                        ? "No cubes built yet"
+                        : "Select a cube"
+                    }
+                  />
+                </div>
               )}
             </div>
           )}
@@ -1448,9 +1643,7 @@ export function HostTableDialog({
                     placeholder="+ Collection"
                     value=""
                     options={collectionPackOptions}
-                    disabled={
-                      remainingPacks <= 0 || collectionPackOptions.length === 0
-                    }
+                    disabled={remainingPacks <= 0}
                     onValueChange={(id) => addPackToTray(id, "collection")}
                   />
                   <SelectMenu
@@ -1478,13 +1671,15 @@ export function HostTableDialog({
               )}
 
               {packTray.length === 0 ? (
-                <EmptyState
-                  size="compact"
-                  illustration="packs"
-                  title={`Add ${totalEventPacks} booster packs`}
-                />
+                <div className={s.packTrayEmptyBooster}>
+                  <EmptyState
+                    size="compact"
+                    illustration="packs"
+                    title={`Add ${totalEventPacks} booster packs`}
+                  />
+                </div>
               ) : (
-                <div className={s.packTrayGrid}>
+                <div className={s.packTrayGridBooster}>
                   {packTray.map((entry) => {
                     const pack = packById.get(entry.packId);
                     if (!pack) return null;
@@ -1518,7 +1713,24 @@ export function HostTableDialog({
                         >
                           <X size={12} aria-hidden="true" />
                         </button>
-                        <div className={s.packStillFrame}>
+                        <button
+                          type="button"
+                          className={s.packStillButton}
+                          aria-label={`Inspect ${pack.title}`}
+                          onClick={(e) => {
+                            setZoomedSealed({
+                              setCode: pack.setCode,
+                              setName: pack.setName ?? pack.title,
+                              title: pack.title,
+                              productLine,
+                              modelKind,
+                              origin: computeZoomOrigin(
+                                e.currentTarget.getBoundingClientRect(),
+                                { aspectRatio: 1, maxWidth: 500 },
+                              ),
+                            });
+                          }}
+                        >
                           <SealedProductStill
                             className={s.packStillBox}
                             setCode={pack.setCode}
@@ -1527,7 +1739,7 @@ export function HostTableDialog({
                             productLine={productLine}
                             modelKind={modelKind}
                           />
-                        </div>
+                        </button>
                         <span className={s.packMiniName} title={pack.title}>
                           {pack.setName ?? pack.title}
                         </span>
@@ -1575,19 +1787,19 @@ export function HostTableDialog({
                   placeholder="+ Collection"
                   value=""
                   options={hostAssetOptions}
-                  disabled={
-                    prizeSlots.length >= 6 || hostAssetOptions.length === 0
-                  }
+                  disabled={prizeSlots.length >= 6}
                   onValueChange={(id) => addPrizeItem("host_asset", id)}
                 />
                 <SelectMenu
                   label="Add prize from Supply"
                   searchable
-                  searchPlaceholder="Search Supply packs…"
+                  searchPlaceholder="Search Supply…"
                   placeholder="+ Supply"
                   value=""
-                  options={packOptions}
-                  disabled={prizeSlots.length >= 6 || packOptions.length === 0}
+                  options={prizeSupplyOptions}
+                  disabled={
+                    prizeSlots.length >= 6 || prizeSupplyOptions.length === 0
+                  }
                   onValueChange={(id) => addPrizeItem("supply_purchase", id)}
                 />
               </div>
@@ -1599,25 +1811,25 @@ export function HostTableDialog({
                 placeholder="+ Collection"
                 value=""
                 options={hostAssetOptions}
-                disabled={
-                  prizeSlots.length >= 6 || hostAssetOptions.length === 0
-                }
+                disabled={prizeSlots.length >= 6}
                 onValueChange={(id) => addPrizeItem("host_asset", id)}
               />
             )}
 
             {prizeSlots.length === 0 ? (
-              <EmptyState
-                size="compact"
-                illustration="prizes"
-                title={
-                  mode === "collection" || hostAssetOptions.length > 0
-                    ? "No prizes added yet"
-                    : "No collection items available"
-                }
-              />
+              <div className={s.packTrayEmptyPrize}>
+                <EmptyState
+                  size="compact"
+                  illustration="prizes"
+                  title={
+                    mode === "collection" || hostAssetOptions.length > 0
+                      ? "No prizes added yet"
+                      : "No collection items available"
+                  }
+                />
+              </div>
             ) : (
-              <div className={s.packTrayGrid}>
+              <div className={s.packTrayGridPrize}>
                 {prizeSlots.map((slot) => {
                   const isSupply = slot.sourceKind === "supply_purchase";
                   const pack = isSupply ? packById.get(slot.itemId) : undefined;
@@ -1671,16 +1883,48 @@ export function HostTableDialog({
                         <X size={12} aria-hidden="true" />
                       </button>
 
-                      <div className={s.packStillFrame}>
-                        {isCard ? (
-                          asset?.faceUrl ? (
-                            <img
-                              src={asset.faceUrl}
-                              alt={itemName}
-                              className={s.prizeCardArtImg}
-                              draggable={false}
-                            />
-                          ) : setCode ? (
+                      {isCard && asset?.faceUrl ? (
+                        <button
+                          type="button"
+                          className={s.packStillButton}
+                          aria-label={`Inspect ${itemName}`}
+                          onClick={(e) => {
+                            const normalizedBorder = asset.borderColor
+                              ?.trim()
+                              .toLowerCase();
+                            const validBorder: CardBorderColor | null =
+                              normalizedBorder === "black" ||
+                              normalizedBorder === "white" ||
+                              normalizedBorder === "borderless" ||
+                              normalizedBorder === "silver" ||
+                              normalizedBorder === "gold"
+                                ? normalizedBorder
+                                : null;
+                            setZoomedCard({
+                              card: {
+                                url: asset.faceUrl ?? null,
+                                name: itemName,
+                                finish: asset.finish ?? null,
+                                promoTypes: asset.promoTypes ?? null,
+                                borderColor: validBorder,
+                                squareCorners: Boolean(asset.squareCorners),
+                              },
+                              origin: computeCardZoomOrigin(
+                                e.currentTarget.getBoundingClientRect(),
+                              ),
+                            });
+                          }}
+                        >
+                          <img
+                            src={asset.faceUrl}
+                            alt={itemName}
+                            className={s.prizeCardArtImg}
+                            draggable={false}
+                          />
+                        </button>
+                      ) : isCard ? (
+                        <div className={s.packStillFrame}>
+                          {setCode ? (
                             <SetBadge
                               setCode={setCode}
                               setName={itemName}
@@ -1688,27 +1932,47 @@ export function HostTableDialog({
                             />
                           ) : (
                             <span className={s.packTrayMuted}>CARD</span>
-                          )
-                        ) : (
-                          (() => {
-                            const pLine = classifyMtgjsonProductLine(
-                              undefined,
-                              undefined,
-                              itemName,
-                            );
-                            return (
+                          )}
+                        </div>
+                      ) : (
+                        (() => {
+                          const pLine = classifyMtgjsonProductLine(
+                            undefined,
+                            undefined,
+                            itemName,
+                          );
+                          const mKind = productLineToModelKind(pLine);
+                          return (
+                            <button
+                              type="button"
+                              className={s.packStillButton}
+                              aria-label={`Inspect ${itemName}`}
+                              onClick={(e) => {
+                                setZoomedSealed({
+                                  setCode: setCode ?? "MTG",
+                                  setName: pack?.setName ?? itemName,
+                                  title: itemName,
+                                  productLine: pLine,
+                                  modelKind: mKind,
+                                  origin: computeZoomOrigin(
+                                    e.currentTarget.getBoundingClientRect(),
+                                    { aspectRatio: 1, maxWidth: 500 },
+                                  ),
+                                });
+                              }}
+                            >
                               <SealedProductStill
                                 className={s.packStillBox}
                                 setCode={setCode ?? "MTG"}
                                 setName={pack?.setName ?? itemName}
                                 title={itemName}
                                 productLine={pLine}
-                                modelKind={productLineToModelKind(pLine)}
+                                modelKind={mKind}
                               />
-                            );
-                          })()
-                        )}
-                      </div>
+                            </button>
+                          );
+                        })()
+                      )}
 
                       <span className={s.packMiniName} title={itemName}>
                         {isSupply ? (pack?.setName ?? itemName) : itemName}
@@ -1846,16 +2110,55 @@ export function HostTableDialog({
           </AnimatePresence>
         </section>
 
-        {/* Very bottom: Host as spectator */}
-        <div className={s.bottomMiscRow}>
-          <span className={s.switchLabel}>Host as spectator</span>
-          <SettingSwitch
-            label="Host as spectator"
-            checked={hostIsSpectator}
-            onCheckedChange={setHostIsSpectator}
-          />
+        {/* Very bottom: Host keeps cards (when host funds all packs) & Host as spectator */}
+        <div className={s.bottomMiscGroup}>
+          {canHostKeepAllCards && (
+            <div className={s.bottomMiscRow}>
+              <span className={s.switchLabel}>Host keeps cards</span>
+              <SettingSwitch
+                label="Host keeps cards"
+                checked={hostKeepsAll}
+                onCheckedChange={setHostKeepsAll}
+              />
+            </div>
+          )}
+          <div className={s.bottomMiscRow}>
+            <span className={s.switchLabel}>Host as spectator</span>
+            <SettingSwitch
+              label="Host as spectator"
+              checked={hostIsSpectator}
+              onCheckedChange={setHostIsSpectator}
+            />
+          </div>
         </div>
       </div>
+      <CardZoomOverlay
+        card={zoomedCard?.card ?? null}
+        origin={zoomedCard?.origin ?? null}
+        onClose={() => setZoomedCard(null)}
+        portalTarget={typeof document !== "undefined" ? document.body : null}
+      />
+      <StageZoomOverlay
+        isOpen={zoomedSealed !== null}
+        ariaLabel={zoomedSealed?.title ?? ""}
+        origin={zoomedSealed?.origin ?? null}
+        onClose={() => setZoomedSealed(null)}
+        portalTarget={typeof document !== "undefined" ? document.body : null}
+      >
+        {zoomedSealed && (
+          <SealedPreviewStage
+            setCode={zoomedSealed.setCode}
+            setName={zoomedSealed.setName}
+            title={zoomedSealed.title}
+            productLine={zoomedSealed.productLine}
+            modelKind={zoomedSealed.modelKind}
+            size={460}
+            interactive
+            zoomable={false}
+            framed={false}
+          />
+        )}
+      </StageZoomOverlay>
     </Dialog>
   );
 }
