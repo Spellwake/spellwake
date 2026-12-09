@@ -89,6 +89,66 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  verify-google-play:
+    name: Verify Google Play internal track
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed && !inputs.publish
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Read internal track releases
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+        shell: node {0}
+        run: |
+          const { sign } = require('node:crypto');
+
+          async function verifyInternalTrack() {
+            const account = JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT);
+            const endpoint = 'https://oauth2.googleapis.com/token';
+            const now = Math.floor(Date.now() / 1000);
+            const encode = object => Buffer.from(JSON.stringify(object)).toString('base64url');
+            const header = encode({ alg: 'RS256', typ: 'JWT', kid: account.private_key_id });
+            const claims = encode({
+              iss: account.client_email,
+              scope: 'https://www.googleapis.com/auth/androidpublisher',
+              aud: endpoint,
+              iat: now,
+              exp: now + 300
+            });
+            const payload = header + '.' + claims;
+            const signature = sign('sha256', Buffer.from(payload), account.private_key).toString('base64url');
+            const auth = await fetch(endpoint, {
+              method: 'POST',
+              body: new URLSearchParams({
+                grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                assertion: payload + '.' + signature
+              }),
+              redirect: 'error',
+              signal: AbortSignal.timeout(30000)
+            });
+            console.log('Google OAuth HTTP', auth.status);
+            if (!auth.ok) return false;
+            const { access_token } = await auth.json();
+            if (typeof access_token !== 'string' || !access_token) return false;
+
+            const track = await fetch(
+              'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/com.spellwake.client/tracks/internal/releases',
+              {
+                headers: { Authorization: 'Bearer ' + access_token },
+                redirect: 'error',
+                signal: AbortSignal.timeout(30000)
+              }
+            );
+            console.log('Google Play internal track HTTP', track.status);
+            return track.ok;
+          }
+
+          verifyInternalTrack().then(ok => { process.exitCode = ok ? 0 : 1; }).catch(() => {
+            console.error('Unable to authenticate or read the Google Play internal track.');
+            process.exitCode = 1;
+          });
+
   desktop:
     name: Desktop ${{ matrix.name }}
     needs: validate
