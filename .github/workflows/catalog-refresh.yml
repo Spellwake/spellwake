@@ -190,21 +190,61 @@ jobs:
           exit 1
 
   reconcile-prod-catalogue:
-    name: Auto-recheck prod card support after main push
+    name: Sync Scryfall catalog support to production DB
     needs: catalog-refresh
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
+    concurrency:
+      group: spellwake-prod-scryfall-sync
+      cancel-in-progress: false
     steps:
-      - name: Trigger prod scryfall_catalog reconcile if secrets are configured
+      - name: Determine prod sync mode
+        id: mode
+        env:
+          SUPABASE_URL: ${{ secrets.SPELLWAKE_SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SPELLWAKE_SUPABASE_SECRET_KEY }}
+          API_URL: ${{ secrets.SPELLWAKE_APPLICATION_API_URL }}
+          RECONCILE_SECRET: ${{ secrets.SPELLWAKE_RECONCILE_SECRET }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SECRET_KEY" ]; then
+            echo "mode=direct" >> "$GITHUB_OUTPUT"
+          elif [ -n "$API_URL" ] && [ -n "$RECONCILE_SECRET" ]; then
+            echo "mode=reconcile" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "No prod Supabase or reconcile secrets configured; skipping prod catalog sync."
+          fi
+      - name: Checkout repository
+        if: steps.mode.outputs.mode == 'direct'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        if: steps.mode.outputs.mode == 'direct'
+        run: rustup show
+      - name: Prepare pinned CI creature vocabulary
+        if: steps.mode.outputs.mode == 'direct'
+        run: |
+          vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
+          python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
+          echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
+      - name: Run streaming Scryfall catalog sync directly from GitHub Actions
+        if: steps.mode.outputs.mode == 'direct'
+        env:
+          SPELLWAKE_SUPABASE_URL: ${{ secrets.SPELLWAKE_SUPABASE_URL }}
+          SPELLWAKE_SUPABASE_SECRET_KEY: ${{ secrets.SPELLWAKE_SUPABASE_SECRET_KEY }}
+          SPELLWAKE_SYNC_OWNER: github-actions-catalog-sync-${{ github.run_id }}
+        run: |
+          cargo run --locked --release \
+            --manifest-path services/application/Cargo.toml \
+            --bin recheck_card_support -- --sync-catalog
+      - name: Fallback to Fly reconcile endpoint if direct DB secrets are absent
+        if: steps.mode.outputs.mode == 'reconcile'
         env:
           API_URL: ${{ secrets.SPELLWAKE_APPLICATION_API_URL }}
           RECONCILE_SECRET: ${{ secrets.SPELLWAKE_RECONCILE_SECRET }}
         run: |
-          if [ -z "$API_URL" ] || [ -z "$RECONCILE_SECRET" ]; then
-            echo "Prod reconcile secrets not configured; skipping automatic prod card recheck."
-            exit 0
-          fi
           curl --fail-with-body --silent --show-error \
             -X POST "${API_URL%/}/v1/internal/reconcile" \
             -H "content-type: application/json" \

@@ -1,0 +1,18 @@
+# Exclude everything by default so Fly.io / BuildKit never uploads local
+# target/ (50+ GB), node_modules/, work/, or .git/ during remote builds.
+*
+!Cargo.toml
+!rust-toolchain.toml
+!crates/
+!crates/contracts/**
+!crates/engine/**
+!crates/oracle_compiler/**
+!crates/card_programs/**
+!crates/content/**
+!services/
+!services/application/
+!services/application/Cargo.toml
+!services/application/Cargo.lock
+!services/application/build.rs
+!services/application/build_support/**
+!services/application/src/**
