@@ -96,11 +96,12 @@ WHERE enabled = true;
 
 -- Sync existing scheduled/open occurrences to the updated schedule terms.
 UPDATE app.collection_scheduled_occurrence o
-SET burn_coins = s.burn_coins,
+SET burn_coins = least(s.burn_coins, o.entry_coins),
     house_bonus_coins = s.house_bonus_coins,
     house_bonus_max_players = s.house_bonus_max_players
 FROM app.collection_event_schedule s
 WHERE o.schedule_id = s.id
+  AND s.enabled = true
   AND o.state IN ('scheduled', 'open');
 
 -- ---------------------------------------------------------------------------
