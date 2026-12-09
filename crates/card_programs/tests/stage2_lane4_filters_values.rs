@@ -1183,7 +1183,10 @@ fn creepy_crawler_afraid_of_condition_and_cr603_4_intervening_if_preserved() {
 #[test]
 fn physical_art_and_bystander_cards_remain_fail_closed() {
     let vocab = test_vocab();
-    let fail_closed_cards = [
+
+    // Tabletop Honor System cards MUST remain fail-closed on black-border base formats
+    // (`required_by_base_formats = true`), while compiling and validating cleanly for Un-set cards.
+    let honor_system_cards = [
         (
             "Ladies' Knight",
             "Creature — Human Knight",
@@ -1199,20 +1202,6 @@ fn physical_art_and_bystander_cards_remain_fail_closed() {
             "As long as you're standing, this creature has vigilance.",
         ),
         (
-            "Tainted Monkey",
-            "Creature — Monkey",
-            Some("{1}{B}"),
-            Some(("1", "1")),
-            "{T}: Choose a word. Target player mills a card. If a card with the chosen word in its text box was milled this way, they lose 3 life.",
-        ),
-        (
-            "Duh",
-            "Instant",
-            Some("{B}"),
-            None,
-            "Destroy target creature with reminder text.",
-        ),
-        (
             "Bar Entry",
             "Instant",
             Some("{2}{B}"),
@@ -1220,14 +1209,71 @@ fn physical_art_and_bystander_cards_remain_fail_closed() {
             "Choose one —\n• Destroy target creature with power 4 or greater.\n• Destroy target creature with any part of its head higher than the bar.",
         ),
     ];
-    for (name, ty, mc, pt, text) in fail_closed_cards {
-        let res = compile_v2_with_reason(
-            &make_card("normal", name, vec![face(name, ty, mc, pt, text)]),
-            &vocab,
+    for (name, ty, mc, pt, text) in honor_system_cards {
+        let base_card = make_card("normal", name, vec![face(name, ty, mc, pt, text)]);
+        let err = compile_v2_with_reason(&base_card, &vocab)
+            .expect_err(&format!("{name} must fail closed on black-border formats"));
+        assert_eq!(
+            err.reason_code(),
+            "v2:honor-system:black-border-forbidden",
+            "{name} must reject with black-border-forbidden on base formats"
         );
-        assert!(
-            res.is_err(),
-            "{name} must remain fail-closed rather than lowering via a semantic proxy"
-        );
+
+        let mut un_card = base_card;
+        un_card.required_by_base_formats = false;
+        let prog = compile_v2_with_reason(&un_card, &vocab)
+            .unwrap_or_else(|e| panic!("{name} must compile as an Un-set card, got {e:?}"));
+        prog.validate(&vocab)
+            .unwrap_or_else(|e| panic!("{name} must validate as an Un-set card, got {e:?}"));
     }
+
+    // Deterministic text-box and printing-metadata Un-set mechanics compile cleanly without
+    // honor-system prompts.
+    let tainted_monkey = make_card(
+        "normal",
+        "Tainted Monkey",
+        vec![face(
+            "Tainted Monkey",
+            "Creature — Monkey",
+            Some("{1}{B}"),
+            Some(("1", "1")),
+            "{T}: Choose a word. Target player mills a card. If a card with the chosen word in its text box was milled this way, they lose 3 life.",
+        )],
+    );
+    let tm_prog =
+        compile_v2_with_reason(&tainted_monkey, &vocab).expect("Tainted Monkey must compile");
+    tm_prog.validate(&vocab).expect("Tainted Monkey validates");
+    assert_eq!(
+        tm_prog.activated.len(),
+        1,
+        "Tainted Monkey must emit its tap activated ability"
+    );
+
+    let duh = make_card(
+        "normal",
+        "Duh",
+        vec![face(
+            "Duh",
+            "Instant",
+            Some("{B}"),
+            None,
+            "Destroy target creature with reminder text.",
+        )],
+    );
+    let duh_prog = compile_v2_with_reason(&duh, &vocab).expect("Duh must compile");
+    duh_prog.validate(&vocab).expect("Duh validates");
+    let spellwake_engine::program::ProgramKind::Spell(spell) = &duh_prog.kind else {
+        panic!("Duh must compile as a spell");
+    };
+    assert!(
+        matches!(
+            &spell.body.target,
+            spellwake_engine::program::BodyTarget::Object {
+                filter: ObjectFilter::Clause(clause),
+                ..
+            } if clause.printing == Some(spellwake_engine::program::PrintingFilter::HasReminderText(true))
+        ),
+        "Duh must target a creature with PrintingFilter::HasReminderText(true), got {:?}",
+        spell.body.target
+    );
 }

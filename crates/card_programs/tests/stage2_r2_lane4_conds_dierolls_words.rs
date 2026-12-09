@@ -394,43 +394,132 @@ fn honor_system_conditions_and_values_fail_closed_for_base_format_cards() {
 #[test]
 fn fractional_half_units_and_pi_remain_fail_closed() {
     let vocab = test_vocab();
-    let fractional_cards = [
-        (
-            "Sauté",
-            "Instant",
-            Some("{3}{R}"),
-            None,
-            "Sauté deals 3½ damage to any target.",
-        ),
-        (
-            "Wet Willie of the Damned",
-            "Sorcery",
-            Some("{2}{B}"),
-            None,
-            "Wet Willie of the Damned deals 2½ damage to any target and you gain 2½ life.",
-        ),
-        (
-            "Just Desserts",
-            "Instant",
-            Some("{1}{R}"),
-            None,
-            "Just Desserts deals π damage to target creature.",
-        ),
-        (
-            "City of Ass",
-            "Land",
-            None,
-            None,
-            "This land enters tapped.\n{T}: Add one and one-half mana of any one color.",
-        ),
-    ];
-    for (name, ty, mc, pt, text) in fractional_cards {
-        let card = make_card(name, ty, mc, pt, text, false);
-        assert!(
-            compile_v2_with_reason(&card, &vocab).is_err(),
-            "{name} must remain fail-closed rather than approximating fractional quantities"
-        );
-    }
+
+    // Exact fractional ½-unit and π primitives now compile cleanly without integer truncation.
+    let saute = make_card(
+        "Sauté",
+        "Instant",
+        Some("{3}{R}"),
+        None,
+        "Sauté deals 3½ damage to any target.",
+        false,
+    );
+    let saute_prog = compile_v2_with_reason(&saute, &vocab).expect("Sauté must compile");
+    saute_prog.validate(&vocab).expect("Sauté validates");
+    let ProgramKind::Spell(saute_spell) = &saute_prog.kind else {
+        panic!("Sauté must compile as a spell");
+    };
+    assert!(
+        saute_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            spellwake_engine::program::Instruction::DealDamage(spec)
+                if spec.amount
+                    == spellwake_engine::program::DamageAmountSpec::HalfUnits(
+                        spellwake_engine::program::ValueExpr::literal(7)
+                    )
+        )),
+        "Sauté must emit exact DamageAmountSpec::HalfUnits(7)"
+    );
+
+    let wet_willie = make_card(
+        "Wet Willie of the Damned",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Wet Willie of the Damned deals 2½ damage to any target and you gain 2½ life.",
+        false,
+    );
+    let ww_prog =
+        compile_v2_with_reason(&wet_willie, &vocab).expect("Wet Willie of the Damned must compile");
+    ww_prog
+        .validate(&vocab)
+        .expect("Wet Willie of the Damned validates");
+    let ProgramKind::Spell(ww_spell) = &ww_prog.kind else {
+        panic!("Wet Willie of the Damned must compile as a spell");
+    };
+    assert!(
+        ww_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            spellwake_engine::program::Instruction::DealDamage(spec)
+                if spec.amount
+                    == spellwake_engine::program::DamageAmountSpec::HalfUnits(
+                        spellwake_engine::program::ValueExpr::literal(5)
+                    )
+        )),
+        "Wet Willie must emit exact DamageAmountSpec::HalfUnits(5)"
+    );
+    assert!(
+        ww_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            spellwake_engine::program::Instruction::AdjustLife(spec)
+                if spec.op
+                    == spellwake_engine::toolbox::LifeOp::GainHalfUnits(
+                        spellwake_engine::program::ValueExpr::literal(5)
+                    )
+        )),
+        "Wet Willie must emit exact LifeOp::GainHalfUnits(5)"
+    );
+
+    let just_desserts = make_card(
+        "Just Desserts",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Just Desserts deals π damage to target creature.",
+        false,
+    );
+    let jd_prog =
+        compile_v2_with_reason(&just_desserts, &vocab).expect("Just Desserts must compile");
+    jd_prog.validate(&vocab).expect("Just Desserts validates");
+    let ProgramKind::Spell(jd_spell) = &jd_prog.kind else {
+        panic!("Just Desserts must compile as a spell");
+    };
+    assert!(
+        jd_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            spellwake_engine::program::Instruction::DealDamage(spec)
+                if spec.amount
+                    == spellwake_engine::program::DamageAmountSpec::PiUnits(
+                        spellwake_engine::program::ValueExpr::literal(1)
+                    )
+        )),
+        "Just Desserts must emit exact DamageAmountSpec::PiUnits"
+    );
+
+    let city_of_ass = make_card(
+        "City of Ass",
+        "Land",
+        None,
+        None,
+        "This land enters tapped.\n{T}: Add one and one-half mana of any one color.",
+        false,
+    );
+    let coa_prog = compile_v2_with_reason(&city_of_ass, &vocab).expect("City of Ass must compile");
+    coa_prog.validate(&vocab).expect("City of Ass validates");
+    assert!(
+        coa_prog.mana.iter().any(|ab| {
+            matches!(
+                &ab.output,
+                spellwake_engine::mana::ManaOutput::ChooseColorHalf { half_amount, .. }
+                    if *half_amount == RulesInteger::from(3)
+            )
+        }),
+        "City of Ass must emit exact ManaOutput::ChooseColorHalf(3)"
+    );
+
+    // Fractional quantities in non-fractional integer consumers must still fail closed.
+    let invalid_fractional = make_card(
+        "Fractional Draw",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Draw ½ cards.",
+        false,
+    );
+    assert!(
+        compile_v2_with_reason(&invalid_fractional, &vocab).is_err(),
+        "fractional quantities in non-fractional consumers must remain fail-closed"
+    );
 }
 
 #[test]

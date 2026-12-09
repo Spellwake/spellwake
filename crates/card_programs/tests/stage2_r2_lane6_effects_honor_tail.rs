@@ -794,7 +794,7 @@ fn deterministic_wave5_cards_compile_validate_and_unimplemented_stay_fail_closed
             .unwrap_or_else(|e| panic!("`{name}` should validate, got {e:?}"));
     }
 
-    // Proxy-prohibited / unimplemented wave5 variants must stay fail-closed.
+    // Do-Over and Frogkin Kidnapper now compile cleanly via native engine primitives.
     let do_over = make_card(
         "Do-Over",
         "{2}{U}{U}",
@@ -803,9 +803,23 @@ fn deterministic_wave5_cards_compile_validate_and_unimplemented_stay_fail_closed
         None,
         false,
     );
-    assert_eq!(
-        compile_v2_with_reason(&do_over, &vocab),
-        Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
+    let do_over_prog = compile_v2_with_reason(&do_over, &vocab).expect("Do-Over should compile");
+    do_over_prog
+        .validate(&vocab)
+        .expect("Do-Over should validate");
+    let ProgramKind::Spell(do_over_spell) = &do_over_prog.kind else {
+        panic!("Do-Over must compile as a spell");
+    };
+    assert!(
+        do_over_spell.body.instructions.iter().any(|i| matches!(
+            i,
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    PlayerMutation::TurnFlow(spellwake_engine::toolbox::TurnFlowOp::RestartTurn)
+                )
+        )),
+        "Do-Over must emit TurnFlowOp::RestartTurn"
     );
 
     let frogkin = make_card(
@@ -816,8 +830,27 @@ fn deterministic_wave5_cards_compile_validate_and_unimplemented_stay_fail_closed
         Some(("2", "1")),
         false,
     );
-    assert_eq!(
-        compile_v2_with_reason(&frogkin, &vocab),
-        Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
+    let frogkin_prog =
+        compile_v2_with_reason(&frogkin, &vocab).expect("Frogkin Kidnapper should compile");
+    frogkin_prog
+        .validate(&vocab)
+        .expect("Frogkin Kidnapper should validate");
+    assert!(
+        !frogkin_prog.triggered.is_empty(),
+        "Frogkin Kidnapper must emit its ETB ransom trigger"
+    );
+
+    // Genuinely unrecognized / malformed oracle text must stay fail-closed.
+    let malformed = make_card(
+        "Unrecognized Wave5 Test",
+        "{1}{U}",
+        "Instant",
+        "Flibbertigibbet target permanent.",
+        None,
+        false,
+    );
+    assert!(
+        compile_v2_with_reason(&malformed, &vocab).is_err(),
+        "malformed oracle text must remain fail-closed"
     );
 }
