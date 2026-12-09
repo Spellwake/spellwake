@@ -18,7 +18,7 @@ use spellwake_contracts::{
 use spellwake_engine::{
     activated::PowerAbility,
     characteristics::{CardType, Color, EvaluatedCharacteristics, KeywordAbility, ResolvedPart},
-    damage::{DamageKind, DamageOrigin, DamageRecipient, DamageSource},
+    damage::{DamageKind, DamageOrigin, DamageRecipient, DamageSource, DamageSourceId},
     day_night::DayNight,
     effects::CounterKind,
     emblem::EmblemId,
@@ -28,11 +28,13 @@ use spellwake_engine::{
     mana::ManaType,
     object_identity::{CardId, ObjectId, ObjectZone},
     occurrence::{
-        EventCause, RulesJournal, RulesOccurrence, RulesRecord, StatusReason, ZoneReason,
+        DrawOrigin, EntryCompletion, EventCause, RulesJournal, RulesOccurrence, RulesRecord,
+        StatusReason, ZoneReason,
     },
     priority::SeatId,
     program::{ArtifactSubtype, EnchantmentSubtype, Supertype, TriggeredAbilityCause},
     stack_window::{StackEntryId, StackKind},
+    targets::TargetRef,
     turn::Step,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -192,6 +194,83 @@ pub struct MilestoneGameTracker {
     urza_lha_free_casts_game: BTreeMap<SeatId, u64>,
     blind_seer_changes_game: BTreeMap<SeatId, u64>,
     legacy_weapon_exiles_game: BTreeMap<SeatId, u64>,
+    // Sorin Markov (Lord of Innistrad) per-game state.
+    sorin_markov_set_10_game: BTreeSet<SeatId>,
+    avacyn_purifier_transformed_game: BTreeSet<ObjectId>,
+    sorin_grim_plus1_5_game: BTreeSet<SeatId>,
+    sorin_grim_killed_nahiri_game: BTreeSet<SeatId>,
+    sorin_single_combat_kept_game: BTreeSet<SeatId>,
+    sorin_vengeful_reanimated_game: BTreeSet<SeatId>,
+    sorin_mirthless_ult_wedding_game: BTreeSet<SeatId>,
+    // Karn (The Silver Golem) per-game state.
+    karn_silver_golem_blocked_game: BTreeSet<SeatId>,
+    karn_silver_golem_animated_game: BTreeSet<SeatId>,
+    karn_mirari_copies_game: BTreeMap<SeatId, u64>,
+    memnarch_artifactized_by_seat: BTreeMap<ObjectId, SeatId>,
+    karn_oil_or_conscience_attachments: BTreeMap<ObjectId, ObjectId>,
+    karn_oil_poison_game: BTreeMap<SeatId, u64>,
+    karn_liberated_restarted_put_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    karn_living_legacy_powerstones_game: BTreeMap<SeatId, u64>,
+    karn_living_legacy_emblem_owners_game: BTreeMap<EmblemId, SeatId>,
+    karn_living_legacy_emblem_damage_game: BTreeMap<SeatId, u64>,
+    karn_legacy_reforged_mana_8_game: BTreeSet<SeatId>,
+    karn_legacy_reforged_hit_8_game: BTreeSet<SeatId>,
+    // Yawgmoth (The Father of Machines) per-game state.
+    phyrexian_scriptures_artifacts_game: BTreeMap<SeatId, BTreeSet<ObjectId>>,
+    cruelty_of_gix_reanimated_game: BTreeMap<ObjectId, SeatId>,
+    phyrexian_processor_paid_8_game: BTreeSet<SeatId>,
+    sleeper_agent_giver_game: BTreeMap<ObjectId, SeatId>,
+    sleeper_agent_damage_game: BTreeMap<SeatId, u64>,
+    tsabo_tavoc_killed_legend_game: BTreeSet<SeatId>,
+    tsabo_tavoc_combat_damage_game: BTreeMap<SeatId, u64>,
+    yawgmoth_death_cloud_finale_game: BTreeSet<SeatId>,
+    gix_praetor_draws_game: BTreeMap<SeatId, u64>,
+    volrath_stronghold_recurs_game: BTreeMap<SeatId, u64>,
+    ertai_corrupted_counters_game: BTreeMap<SeatId, u64>,
+    // Eldrazi Titans (Titans of the Blind Eternities) per-game state.
+    eldrazi_wastes_played_game: BTreeMap<SeatId, u64>,
+    eldrazi_cast_any_game: BTreeSet<SeatId>,
+    seats_with_eldrazi_monument: BTreeSet<SeatId>,
+    eye_of_ugin_tutored_eldrazi_game: BTreeMap<SeatId, BTreeSet<String>>,
+    roe_titans_cast_game: BTreeMap<SeatId, BTreeSet<String>>,
+    bane_of_bala_ged_exiles_game: BTreeMap<SeatId, u64>,
+    kalitas_zombies_with_eldrazi_game: BTreeMap<SeatId, u64>,
+    kozilek_distortion_cast_game: BTreeSet<SeatId>,
+    emrakul_promised_end_cast_game: BTreeSet<SeatId>,
+    rise_of_the_eldrazi_resolved_turn: BTreeMap<SeatId, u64>,
+    // New Phyrexia & Five Praetors (All Will Be One) per-game state.
+    ichor_rats_cast_game: BTreeSet<SeatId>,
+    proliferate_events_game: BTreeMap<SeatId, u64>,
+    glissa_traitor_returns_game: BTreeMap<SeatId, u64>,
+    ezuri_claw_counters_game: BTreeMap<SeatId, u64>,
+    phyrexian_obliterator_sacs_game: BTreeMap<SeatId, u64>,
+    blightsteel_skithiryx_poison_game: BTreeMap<SeatId, u64>,
+    jin_core_augur_draws_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    sheoldred_whispering_reanimates_game: BTreeMap<SeatId, u64>,
+    elesh_norn_gc_kills_game: BTreeMap<SeatId, u64>,
+    elesh_norn_gc_boost_damage_game: BTreeMap<SeatId, u64>,
+    atraxa_pv_proliferated_game: BTreeMap<SeatId, u64>,
+    jin_progress_copies_game: BTreeMap<SeatId, u64>,
+    reality_chip_lib_casts_game: BTreeMap<SeatId, u64>,
+    urabrask_heretic_exiled_objects: BTreeMap<SeatId, BTreeSet<ObjectId>>,
+    urabrask_heretic_played_game: BTreeMap<SeatId, u64>,
+    ajani_sleeper_emblem_owners_game: BTreeMap<EmblemId, SeatId>,
+    ajani_sleeper_emblem_poison_game: BTreeMap<SeatId, u64>,
+    sheoldred_apocalypse_drain_game: BTreeMap<SeatId, u64>,
+    vraska_betrayal_poison_game: BTreeMap<SeatId, u64>,
+    realmbreaker_praetors_put_game: BTreeMap<SeatId, u64>,
+    // Dack Fayden (The Greatest Thief in the Multiverse) per-game state.
+    dack_plus1_activations_game: BTreeMap<SeatId, u64>,
+    dack_plus1_artifact_discards_game: BTreeMap<SeatId, u64>,
+    dack_looting_hand_game: BTreeSet<SeatId>,
+    dack_looting_gy_game: BTreeSet<SeatId>,
+    dack_artifacts_stolen_game: BTreeMap<SeatId, u64>,
+    dack_became_monarch_game: BTreeSet<SeatId>,
+    dack_monarch_draws_game: BTreeMap<SeatId, u64>,
+    dack_ashiok_exiled_game: BTreeMap<SeatId, u64>,
+    dack_spark_harvest_pw_game: BTreeSet<SeatId>,
+    dack_emblem_owners_game: BTreeMap<EmblemId, SeatId>,
+    dack_emblem_steals_game: BTreeMap<SeatId, u64>,
 
     current_turn: u64,
     spells_cast_this_turn: BTreeMap<SeatId, u64>,
@@ -295,6 +374,57 @@ pub struct MilestoneGameTracker {
     ruinous_blast_exiled_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
     yawgmoth_minus1_targets_this_turn: BTreeMap<ObjectId, SeatId>,
     gerrard_combat_targets_this_turn: BTreeMap<ObjectId, SeatId>,
+    // Sorin Markov (Lord of Innistrad) per-turn state.
+    sorin_lord_innistrad_returned_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    sorin_grim_damaged_nahiri_this_turn: BTreeMap<ObjectId, SeatId>,
+    sorin_single_combat_sacs_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    // Karn (The Silver Golem) per-turn state.
+    venser_died_this_turn: BTreeSet<SeatId>,
+    karn_sylex_destroyed_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    karn_damaged_elesh_norn_this_turn: BTreeMap<ObjectId, SeatId>,
+    karn_legacy_reforged_mana_this_turn: BTreeMap<SeatId, u64>,
+    // Yawgmoth (The Father of Machines) per-turn state.
+    yawgmoth_minus1_placed_this_turn: BTreeMap<SeatId, u64>,
+    phyrexian_scriptures_destroyed_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    volrath_or_crovax_died_this_turn: bool,
+    planar_overlay_cast_with_both_entries: BTreeSet<(SeatId, StackEntryId)>,
+    planar_overlay_lands_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    vile_offering_hanna_by_entry: BTreeSet<(SeatId, StackEntryId)>,
+    vile_offering_urza_by_entry: BTreeSet<(SeatId, StackEntryId)>,
+    yawgmoth_will_active_this_turn: BTreeSet<SeatId>,
+    yawgmoth_will_gy_casts_this_turn: BTreeMap<SeatId, u64>,
+    toxic_deluge_x5_entries: BTreeSet<StackEntryId>,
+    yawgmoth_death_cloud_affected_this_turn: BTreeMap<ObjectId, SeatId>,
+    yawgmoth_death_cloud_kills_this_turn: BTreeMap<SeatId, u64>,
+    fall_of_the_thran_lands_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    priest_of_gix_cast_this_turn: BTreeSet<SeatId>,
+    gix_praetor_cast_this_turn: BTreeSet<SeatId>,
+    volrath_fallen_pump_this_turn: BTreeMap<SeatId, u64>,
+    yawgmoth_plague_tower_sacs_this_turn: BTreeMap<SeatId, u64>,
+    yawgmoth_non_sac_creature_deaths_this_turn: u64,
+    // Eldrazi Titans per-turn state.
+    eldrazi_spawn_scion_sacs_this_turn: BTreeMap<SeatId, u64>,
+    eldrazi_cast_this_turn: BTreeSet<SeatId>,
+    all_is_dust_colored_sacs_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    ulamog_ceaseless_exiled_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    kozileks_return_gy_exiled_this_turn: BTreeSet<SeatId>,
+    kozileks_return_damaged_this_turn: BTreeMap<ObjectId, SeatId>,
+    kozileks_return_kills_this_turn: BTreeMap<SeatId, u64>,
+    // New Phyrexia & Five Praetors per-turn state.
+    black_sun_zenith_x3_cast_this_turn: BTreeSet<SeatId>,
+    black_sun_zenith_affected_this_turn: BTreeMap<ObjectId, SeatId>,
+    black_sun_zenith_kills_this_turn: BTreeMap<SeatId, u64>,
+    vorinclex_voh_triggers_this_turn: BTreeMap<SeatId, u64>,
+    vorinclex_mr_counters_this_turn: BTreeMap<SeatId, u64>,
+    all_will_be_one_damage_this_turn: BTreeMap<SeatId, u64>,
+    mondrak_tokens_this_turn: BTreeMap<SeatId, u64>,
+    elesh_norn_mom_etbs_this_turn: BTreeMap<SeatId, u64>,
+    atraxa_gu_hand_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    breach_multiverse_mv_by_entry: BTreeMap<(SeatId, StackEntryId), u64>,
+    // Dack Fayden per-turn state.
+    dack_notion_thief_draws_this_turn: BTreeMap<SeatId, u64>,
+    dack_notion_thief_discards_this_turn: BTreeMap<SeatId, u64>,
+    dack_breach_casts_this_turn: BTreeMap<SeatId, u64>,
     // Per-combat / per-turn accumulators (survive Double Strike two-step combat & multi-attacker overwrites).
     single_creature_combat_this_turn: BTreeMap<(SeatId, ObjectId), u64>,
     single_knight_combat_this_turn: BTreeMap<(SeatId, ObjectId), u64>,
@@ -510,6 +640,51 @@ impl MilestoneGameTracker {
             self.ruinous_blast_exiled_by_entry.clear();
             self.yawgmoth_minus1_targets_this_turn.clear();
             self.gerrard_combat_targets_this_turn.clear();
+            self.sorin_lord_innistrad_returned_by_entry.clear();
+            self.sorin_grim_damaged_nahiri_this_turn.clear();
+            self.sorin_single_combat_sacs_by_entry.clear();
+            self.venser_died_this_turn.clear();
+            self.karn_sylex_destroyed_by_entry.clear();
+            self.karn_damaged_elesh_norn_this_turn.clear();
+            self.karn_legacy_reforged_mana_this_turn.clear();
+            self.yawgmoth_minus1_placed_this_turn.clear();
+            self.phyrexian_scriptures_destroyed_by_entry.clear();
+            self.volrath_or_crovax_died_this_turn = false;
+            self.planar_overlay_cast_with_both_entries.clear();
+            self.planar_overlay_lands_by_entry.clear();
+            self.vile_offering_hanna_by_entry.clear();
+            self.vile_offering_urza_by_entry.clear();
+            self.yawgmoth_will_active_this_turn.clear();
+            self.yawgmoth_will_gy_casts_this_turn.clear();
+            self.toxic_deluge_x5_entries.clear();
+            self.yawgmoth_death_cloud_affected_this_turn.clear();
+            self.yawgmoth_death_cloud_kills_this_turn.clear();
+            self.fall_of_the_thran_lands_by_entry.clear();
+            self.priest_of_gix_cast_this_turn.clear();
+            self.gix_praetor_cast_this_turn.clear();
+            self.volrath_fallen_pump_this_turn.clear();
+            self.yawgmoth_plague_tower_sacs_this_turn.clear();
+            self.yawgmoth_non_sac_creature_deaths_this_turn = 0;
+            self.eldrazi_spawn_scion_sacs_this_turn.clear();
+            self.eldrazi_cast_this_turn.clear();
+            self.all_is_dust_colored_sacs_by_entry.clear();
+            self.ulamog_ceaseless_exiled_by_entry.clear();
+            self.kozileks_return_gy_exiled_this_turn.clear();
+            self.kozileks_return_damaged_this_turn.clear();
+            self.kozileks_return_kills_this_turn.clear();
+            self.black_sun_zenith_x3_cast_this_turn.clear();
+            self.black_sun_zenith_affected_this_turn.clear();
+            self.black_sun_zenith_kills_this_turn.clear();
+            self.vorinclex_voh_triggers_this_turn.clear();
+            self.vorinclex_mr_counters_this_turn.clear();
+            self.all_will_be_one_damage_this_turn.clear();
+            self.mondrak_tokens_this_turn.clear();
+            self.elesh_norn_mom_etbs_this_turn.clear();
+            self.atraxa_gu_hand_by_entry.clear();
+            self.breach_multiverse_mv_by_entry.clear();
+            self.dack_notion_thief_draws_this_turn.clear();
+            self.dack_notion_thief_discards_this_turn.clear();
+            self.dack_breach_casts_this_turn.clear();
             self.single_creature_combat_this_turn.clear();
             self.single_knight_combat_this_turn.clear();
             self.single_equipped_combat_this_turn.clear();
@@ -2773,6 +2948,69 @@ impl MilestoneGameTracker {
             })
         };
 
+        // Eldrazi Ch. 3: Snapshot which seats currently control Eldrazi Monument on the battlefield.
+        if let Some(eval) = evaluated {
+            self.seats_with_eldrazi_monument = eval
+                .objects
+                .values()
+                .filter(|c| {
+                    c.zone == ObjectZone::Battlefield
+                        && c.current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Eldrazi Monument")
+                })
+                .filter_map(|c| c.controller)
+                .collect();
+        }
+        // Dack Ch. 6: Track becoming the Monarch while controlling Dack Fayden.
+        if let Some(monarch_seat) = state.execution().monarch()
+            && controls_exact_name(monarch_seat, "Dack Fayden")
+        {
+            self.dack_became_monarch_game.insert(monarch_seat);
+        }
+
+        // Yawgmoth Ch. 19 (Bug #7): Yawgmoth's Will registers temporary graveyard-cast rules on resolution (no ContinuousEffectCreated).
+        if matches!(
+            event.cause,
+            EventCause::ResolutionCompleted {
+                completion: EntryCompletion::Resolved,
+                ..
+            }
+        ) && let Some(actor) = event_actor
+        {
+            if resolving_str == Some("Yawgmoth's Will") {
+                self.yawgmoth_will_active_this_turn.insert(actor);
+            }
+            if resolving_str == Some("Emrakul, the Promised End")
+                && self.emrakul_promised_end_cast_game.contains(&actor)
+            {
+                self.credit_once_per_game(out, actor, "native:story:eldrazi-emrakul-promised-end");
+            }
+        }
+
+        // Eldrazi Ch. 19 (Bug #4): Aura spell resolution attaches via characteristics.attach without emitting AttachmentChanged.
+        if let Some(eval) = evaluated {
+            let mut moon_credits = Vec::new();
+            for c in eval.objects.values() {
+                if c.zone == ObjectZone::Battlefield
+                    && c.current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Imprisoned in the Moon")
+                    && let Some(seat) = c.controller
+                    && controls_name_contains(seat, "Tamiyo")
+                    && let Some(TargetRef::Object(target_id)) = c.attached_to
+                    && self
+                        .resolve_object_snapshot(target_id, Some(eval))
+                        .is_some_and(|t| t.names.iter().any(|n| n == "Emrakul, the Promised End"))
+                {
+                    moon_credits.push(seat);
+                }
+            }
+            for seat in moon_credits {
+                self.credit_once_per_game(out, seat, "native:story:eldrazi-imprisoned-in-the-moon");
+            }
+        }
+
         for occurrence in &event.occurrences {
             match &occurrence.value {
                 RulesOccurrence::CastCompleted(cast) => {
@@ -3003,11 +3241,258 @@ impl MilestoneGameTracker {
                             );
                         }
                     }
+
+                    // Karn Ch. 5: Cast Karn Liberated the turn Venser, the Sojourner died.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Karn Liberated")
+                        && self.venser_died_this_turn.contains(&seat)
+                    {
+                        self.credit_once_per_game(out, seat, "native:story:karn-venser-sacrifice");
+                    }
+
+                    // Yawgmoth Ch. 5: Cast Priest of Gix and Gix, Yawgmoth Praetor in the same turn.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Priest of Gix")
+                    {
+                        self.priest_of_gix_cast_this_turn.insert(seat);
+                        if self.gix_praetor_cast_this_turn.contains(&seat) {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:yawgmoth-gix-praetor-cult",
+                            );
+                        }
+                    }
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Gix, Yawgmoth Praetor")
+                    {
+                        self.gix_praetor_cast_this_turn.insert(seat);
+                        if self.priest_of_gix_cast_this_turn.contains(&seat) {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:yawgmoth-gix-praetor-cult",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 12: Cast Ascendant Evincar the turn Volrath the Fallen or Crovax the Cursed dies.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Ascendant Evincar")
+                        && self.volrath_or_crovax_died_this_turn
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:yawgmoth-usurpation-of-rath",
+                        );
+                    }
+
+                    // Yawgmoth Ch. 10: Track Planar Overlay cast while controlling both Urborg, Tomb of Yawgmoth and Volrath's Stronghold.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Planar Overlay")
+                        && controls_exact_name(seat, "Urborg, Tomb of Yawgmoth")
+                        && controls_exact_name(seat, "Volrath's Stronghold")
+                    {
+                        self.planar_overlay_cast_with_both_entries
+                            .insert((seat, cast.entry()));
+                    }
+
+                    // Eldrazi Ch. 1 & Ch. 5: Track casting any Eldrazi spell (per-game + per-turn).
+                    if has_subtype(vocab, &spell.creature_subtypes, "Eldrazi") {
+                        self.eldrazi_cast_any_game.insert(seat);
+                        if self
+                            .eldrazi_wastes_played_game
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0)
+                            >= 3
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:eldrazi-wastes-pre-zendikar",
+                            );
+                        }
+                        self.eldrazi_cast_this_turn.insert(seat);
+                        if self
+                            .eldrazi_spawn_scion_sacs_this_turn
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0)
+                            >= 3
+                            && controls_exact_name(seat, "Awakening Zone")
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:eldrazi-awakening-zone-brood",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 4: Cast an Eldrazi creature tutored with Eye of Ugin.
+                    if self
+                        .eye_of_ugin_tutored_eldrazi_game
+                        .get(&seat)
+                        .is_some_and(|names| {
+                            spell
+                                .current_names
+                                .iter()
+                                .any(|n| names.contains(n.as_str()))
+                        })
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:eldrazi-eye-of-ugin-release",
+                        );
+                    }
+
+                    // Eldrazi Ch. 7: Track casting original ROE Titans (Ulamog, the Infinite Gyre / Kozilek, Butcher of Truth).
+                    for name in spell.current_names.iter() {
+                        if matches!(
+                            name.as_str(),
+                            "Ulamog, the Infinite Gyre" | "Kozilek, Butcher of Truth"
+                        ) {
+                            self.roe_titans_cast_game
+                                .entry(seat)
+                                .or_default()
+                                .insert(name.as_str().to_string());
+                        }
+                    }
+
+                    // Eldrazi Ch. 13: Track casting Kozilek, the Great Distortion.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Kozilek, the Great Distortion")
+                    {
+                        self.kozilek_distortion_cast_game.insert(seat);
+                    }
+
+                    // Eldrazi Ch. 18: Track casting Emrakul, the Promised End.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Emrakul, the Promised End")
+                    {
+                        self.emrakul_promised_end_cast_game.insert(seat);
+                    }
+
+                    // Phyrexia Ch. 1: Cast Ichor Rats (+ proliferate 2+ times in same game).
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Ichor Rats")
+                    {
+                        self.ichor_rats_cast_game.insert(seat);
+                        if self
+                            .proliferate_events_game
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0)
+                            >= 2
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:phyrexia-ichor-rats-spread",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 3: Track casting Black Sun's Zenith with X >= 3.
+                    if spell
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Black Sun's Zenith")
+                        && chosen_x >= 3
+                    {
+                        self.black_sun_zenith_x3_cast_this_turn.insert(seat);
+                    }
+
+                    // Phyrexia Ch. 12: Play 3+ cards exiled by Urabrask, Heretic Praetor in one game.
+                    if self
+                        .urabrask_heretic_exiled_objects
+                        .get(&seat)
+                        .is_some_and(|set| set.contains(&spell.object.id()))
+                    {
+                        let played = {
+                            let entry = self.urabrask_heretic_played_game.entry(seat).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if played >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:phyrexia-capenna-urabrask",
+                            );
+                        }
+                    }
                 }
 
                 RulesOccurrence::TriggeredAbilityPlaced {
-                    ability_controller, ..
+                    ability_controller,
+                    ability_source,
+                    cause,
+                    ..
                 } => {
+                    // Phyrexia Ch. 5: Trigger Vorinclex, Voice of Hunger 3+ times in one turn.
+                    if self
+                        .resolve_object_snapshot(*ability_source, evaluated)
+                        .is_some_and(|s| s.names.iter().any(|n| n == "Vorinclex, Voice of Hunger"))
+                    {
+                        let count = {
+                            let entry = self
+                                .vorinclex_voh_triggers_this_turn
+                                .entry(*ability_controller)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                *ability_controller,
+                                "native:story:phyrexia-vorinclex-urabrask",
+                            );
+                        }
+                    }
+                    // Phyrexia Ch. 16: Trigger 6+ enters abilities in one turn while controlling Elesh Norn, Mother of Machines.
+                    if *cause == TriggeredAbilityCause::Entering
+                        && controls_exact_name(
+                            *ability_controller,
+                            "Elesh Norn, Mother of Machines",
+                        )
+                    {
+                        let count = {
+                            let entry = self
+                                .elesh_norn_mom_etbs_this_turn
+                                .entry(*ability_controller)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 6 {
+                            self.credit_once_per_game(
+                                out,
+                                *ability_controller,
+                                "native:story:phyrexia-mother-of-machines",
+                            );
+                        }
+                    }
                     if resolving_str == Some("Demonic Pact") {
                         *self
                             .demonic_pact_triggers_game
@@ -3044,6 +3529,16 @@ impl MilestoneGameTracker {
                                             out,
                                             seat,
                                             "native:story:jace-eye-of-ugin-jtms",
+                                        );
+                                    }
+                                    if controls_name_contains(seat, "Sorin")
+                                        && controls_name_contains(seat, "Nahiri")
+                                        && controls_name_contains(seat, "Ugin")
+                                    {
+                                        self.credit_once_per_game(
+                                            out,
+                                            seat,
+                                            "native:story:sorin-eye-of-ugin-the-three",
                                         );
                                     }
                                 }
@@ -3213,9 +3708,70 @@ impl MilestoneGameTracker {
                             );
                         }
                     }
+                    // Karn Ch. 9: Track Karn, Living Legacy's -7 emblem.
+                    if resolving_str == Some("Karn, Living Legacy") {
+                        self.karn_living_legacy_emblem_owners_game
+                            .insert(emblem.id, emblem.controller);
+                    }
+                    // Phyrexia Ch. 13: Track Ajani, Sleeper Agent's -6 emblem.
+                    if resolving_str == Some("Ajani, Sleeper Agent") {
+                        self.ajani_sleeper_emblem_owners_game
+                            .insert(emblem.id, emblem.controller);
+                    }
+                    // Dack Ch. 10: Track Dack Fayden's -6 emblem.
+                    if resolving_str == Some("Dack Fayden") {
+                        self.dack_emblem_owners_game
+                            .insert(emblem.id, emblem.controller);
+                    }
                 }
 
-                RulesOccurrence::CopyCreated { controller, .. } => {
+                RulesOccurrence::CopyCreated {
+                    controller,
+                    copiable_card_types,
+                    ..
+                } => {
+                    // Phyrexia Ch. 10: Copy 2+ artifact, instant, or sorcery spells in one game with Jin-Gitaxias, Progress Tyrant.
+                    if resolving_str == Some("Jin-Gitaxias, Progress Tyrant")
+                        && (copiable_card_types.contains(&CardType::Artifact)
+                            || copiable_card_types.contains(&CardType::Instant)
+                            || copiable_card_types.contains(&CardType::Sorcery))
+                    {
+                        let count = {
+                            let entry = self
+                                .jin_progress_copies_game
+                                .entry(*controller)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                *controller,
+                                "native:story:phyrexia-kamigawa-jin-gitaxias",
+                            );
+                        }
+                    }
+                    // Karn Ch. 2: Copy 2+ instant or sorcery spells with Mirari in one game while controlling a Karn.
+                    if resolving_str == Some("Mirari")
+                        && (copiable_card_types.contains(&CardType::Instant)
+                            || copiable_card_types.contains(&CardType::Sorcery))
+                        && controls_name_contains(*controller, "Karn")
+                    {
+                        let count = {
+                            let entry =
+                                self.karn_mirari_copies_game.entry(*controller).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                *controller,
+                                "native:story:karn-mirari-copy-spells",
+                            );
+                        }
+                    }
                     // Chandra Ch. 9: Copy an instant or sorcery spell with Chandra, Hope's Beacon while controlling a Nissa.
                     if resolving_str == Some("Chandra, Hope's Beacon")
                         && controls_name_contains(*controller, "Nissa")
@@ -3260,6 +3816,107 @@ impl MilestoneGameTracker {
                             .or_default()
                             .insert(after.object.id());
                     }
+                    // Karn Ch. 9: Create 4+ Powerstones with Karn, Living Legacy (+ 5+ emblem damage in one game).
+                    if resolving_str == Some("Karn, Living Legacy")
+                        && after
+                            .artifact_subtypes
+                            .contains(&ArtifactSubtype::Powerstone)
+                    {
+                        let count = {
+                            let entry = self
+                                .karn_living_legacy_powerstones_game
+                                .entry(*creator)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 4
+                            && self
+                                .karn_living_legacy_emblem_damage_game
+                                .get(creator)
+                                .copied()
+                                .unwrap_or(0)
+                                >= 5
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                *creator,
+                                "native:story:karn-living-legacy-powerstones",
+                            );
+                        }
+                    }
+                    // Yawgmoth Ch. 6: Create a Phyrexian Minion token from Phyrexian Processor (8+ life paid) controlling K'rrik.
+                    if resolving_str == Some("Phyrexian Processor")
+                        && self.phyrexian_processor_paid_8_game.contains(creator)
+                        && controls_exact_name(*creator, "K'rrik, Son of Yawgmoth")
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            *creator,
+                            "native:story:yawgmoth-krrik-breeding-vats",
+                        );
+                    }
+                    // Eldrazi Ch. 9: Create 2+ Zombie tokens with Kalitas, Traitor of Ghet while controlling an Eldrazi.
+                    if has_subtype(vocab, &after.creature_subtypes, "Zombie")
+                        && controls_exact_name(*creator, "Kalitas, Traitor of Ghet")
+                        && evaluated.is_some_and(|eval| {
+                            count_controlled_subtype(eval, vocab, *creator, "Eldrazi") >= 1
+                        })
+                    {
+                        let opponent_creature_exiled_in_event =
+                            event.occurrences.iter().any(|occ| {
+                                matches!(
+                                    &occ.value,
+                                    RulesOccurrence::ZoneChange(z)
+                                        if z.before.object.zone() == ObjectZone::Battlefield
+                                            && z.after.object.zone() == ObjectZone::Exile
+                                            && z.before.types.contains(&CardType::Creature)
+                                            && z.before.object.controller() != Some(*creator)
+                                )
+                            });
+                        if resolving_str == Some("Kalitas, Traitor of Ghet")
+                            || opponent_creature_exiled_in_event
+                        {
+                            let count = {
+                                let entry = self
+                                    .kalitas_zombies_with_eldrazi_game
+                                    .entry(*creator)
+                                    .or_insert(0);
+                                *entry += 1;
+                                *entry
+                            };
+                            if count >= 2 {
+                                self.credit_once_per_game(
+                                    out,
+                                    *creator,
+                                    "native:story:eldrazi-kalitas-betrayal",
+                                );
+                            }
+                        }
+                    }
+                    // Phyrexia Ch. 11: Copy a permanent with Tamiyo, Compleated Sage's -X.
+                    if resolving_str == Some("Tamiyo, Compleated Sage") {
+                        self.credit_once_per_game(
+                            out,
+                            *creator,
+                            "native:story:phyrexia-reality-chip-tamiyo",
+                        );
+                    }
+                    // Phyrexia Ch. 15: Create 6+ tokens in one turn while controlling Mondrak, Glory Dominus.
+                    if controls_exact_name(*creator, "Mondrak, Glory Dominus") {
+                        let count = {
+                            let entry = self.mondrak_tokens_this_turn.entry(*creator).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 6 {
+                            self.credit_once_per_game(
+                                out,
+                                *creator,
+                                "native:story:phyrexia-all-will-be-one-mondrak",
+                            );
+                        }
+                    }
                 }
 
                 RulesOccurrence::LoyaltyCountersChanged {
@@ -3273,6 +3930,28 @@ impl MilestoneGameTracker {
                         && let Some(seat) = snap.controller
                     {
                         for name in &snap.names {
+                            if name.as_str() == "Dack Fayden" && a > b {
+                                let acts = {
+                                    let entry =
+                                        self.dack_plus1_activations_game.entry(seat).or_insert(0);
+                                    *entry += 1;
+                                    *entry
+                                };
+                                if acts >= 2
+                                    && self
+                                        .dack_plus1_artifact_discards_game
+                                        .get(&seat)
+                                        .copied()
+                                        .unwrap_or(0)
+                                        >= 2
+                                {
+                                    self.credit_once_per_game(
+                                        out,
+                                        seat,
+                                        "native:story:dack-psychometry-loot",
+                                    );
+                                }
+                            }
                             if name.as_str() == "Nissa Revane" && b - a >= 7 {
                                 self.nissa_revane_ult_this_turn.entry(seat).or_insert(0);
                             }
@@ -3517,7 +4196,7 @@ impl MilestoneGameTracker {
                             }
                         }
 
-                        // Urza Ch. 10: Karn, Silver Golem animating a noncreature artifact.
+                        // Urza Ch. 10 & Karn Ch. 1: Karn, Silver Golem animating a noncreature artifact.
                         if resolving_str == Some("Karn, Silver Golem") {
                             for change in appearances {
                                 if !change.before.types.contains(&CardType::Creature)
@@ -3525,7 +4204,57 @@ impl MilestoneGameTracker {
                                 {
                                     self.karn_animated_mv5_this_turn
                                         .insert((actor, change.object));
+                                    self.karn_silver_golem_animated_game.insert(actor);
+                                    if self.karn_silver_golem_blocked_game.contains(&actor) {
+                                        self.credit_once_per_game(
+                                            out,
+                                            actor,
+                                            "native:story:karn-silver-golem-pacifist",
+                                        );
+                                    }
                                 }
+                            }
+                        }
+
+                        // Karn Ch. 3: Track opponent nonartifact permanents turned into artifacts for Memnarch theft.
+                        for change in appearances {
+                            if !change.before.types.contains(&CardType::Artifact)
+                                && change.after.types.contains(&CardType::Artifact)
+                                && change.before.object.controller() != Some(actor)
+                            {
+                                self.memnarch_artifactized_by_seat
+                                    .insert(change.object, actor);
+                            }
+                        }
+
+                        // Yawgmoth Ch. 3: Track creature turned into an artifact by Phyrexian Scriptures Ch. I.
+                        if resolving_str == Some("Phyrexian Scriptures") {
+                            for change in appearances {
+                                if change.after.types.contains(&CardType::Artifact) {
+                                    self.phyrexian_scriptures_artifacts_game
+                                        .entry(actor)
+                                        .or_default()
+                                        .insert(change.object);
+                                }
+                            }
+                        }
+
+                        // Yawgmoth Ch. 12: Mark Yawgmoth's Will active this turn when its continuous effect starts.
+                        if resolving_str == Some("Yawgmoth's Will") {
+                            self.yawgmoth_will_active_this_turn.insert(actor);
+                        }
+
+                        // Yawgmoth Ch. 13: Track creatures affected by Toxic Deluge (X >= 5) or Planar Despair with Yawgmoth + Urborg out.
+                        if (resolving_str == Some("Planar Despair")
+                            || (resolving_str == Some("Toxic Deluge")
+                                && event_entry_id
+                                    .is_some_and(|e| self.toxic_deluge_x5_entries.contains(&e))))
+                            && controls_name_contains(actor, "Yawgmoth")
+                            && controls_exact_name(actor, "Urborg, Tomb of Yawgmoth")
+                        {
+                            for &obj_id in &effect.affected {
+                                self.yawgmoth_death_cloud_affected_this_turn
+                                    .insert(obj_id, actor);
                             }
                         }
 
@@ -3579,13 +4308,81 @@ impl MilestoneGameTracker {
                 }
 
                 RulesOccurrence::CountersPlaced { object, added, .. } => {
-                    // Urza Ch. 15: Yawgmoth, Thran Physician placing -1/-1 counters on an Urza permanent.
+                    // Urza Ch. 15 & Yawgmoth Ch. 1: Yawgmoth, Thran Physician placing -1/-1 counters.
                     if resolving_str == Some("Yawgmoth, Thran Physician")
-                        && rules_int_to_u64(&added.minus_one).unwrap_or(0) > 0
+                        && let Some(minus1) = rules_int_to_u64(&added.minus_one)
+                        && minus1 > 0
                         && let Some(actor) = event_actor
                     {
                         self.yawgmoth_minus1_targets_this_turn
                             .insert(*object, actor);
+                        let placed = {
+                            let entry = self
+                                .yawgmoth_minus1_placed_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry = entry.saturating_add(minus1);
+                            *entry
+                        };
+                        if placed >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-phthisis-halcyon",
+                            );
+                        }
+                    }
+                    // Phyrexia Ch. 2: Put 4+ +1/+1 counters with Ezuri, Claw of Progress in one game.
+                    if resolving_str == Some("Ezuri, Claw of Progress")
+                        && let Some(plus1) = rules_int_to_u64(&added.plus_one)
+                        && plus1 > 0
+                        && let Some(actor) = event_actor
+                    {
+                        let total = {
+                            let entry = self.ezuri_claw_counters_game.entry(actor).or_insert(0);
+                            *entry = entry.saturating_add(plus1);
+                            *entry
+                        };
+                        if total >= 4 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-fallen-champions",
+                            );
+                        }
+                    }
+                    // Phyrexia Ch. 3: Track creatures receiving -1/-1 counters from Black Sun's Zenith (X >= 3).
+                    if resolving_str == Some("Black Sun's Zenith")
+                        && rules_int_to_u64(&added.minus_one).unwrap_or(0) > 0
+                        && let Some(actor) = event_actor
+                        && self.black_sun_zenith_x3_cast_this_turn.contains(&actor)
+                    {
+                        self.black_sun_zenith_affected_this_turn
+                            .insert(*object, actor);
+                    }
+                    // Phyrexia Ch. 9: Place 6+ counters in one turn while controlling Vorinclex, Monstrous Raider.
+                    if let Some(actor) = event_actor
+                        && controls_exact_name(actor, "Vorinclex, Monstrous Raider")
+                    {
+                        let added_total = rules_int_to_u64(&added.plus_one).unwrap_or(0)
+                            + rules_int_to_u64(&added.minus_one).unwrap_or(0);
+                        if added_total > 0 {
+                            let total = {
+                                let entry = self
+                                    .vorinclex_mr_counters_this_turn
+                                    .entry(actor)
+                                    .or_insert(0);
+                                *entry = entry.saturating_add(added_total);
+                                *entry
+                            };
+                            if total >= 6 {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:phyrexia-kaldheim-vorinclex",
+                                );
+                            }
+                        }
                     }
                 }
 
@@ -3693,6 +4490,28 @@ impl MilestoneGameTracker {
                                 }
                             }
                         }
+
+                        // Karn Ch. 12: Add 8+ {C} from Karn, Legacy Reforged's upkeep trigger in one turn.
+                        if snap.names.iter().any(|n| n == "Karn, Legacy Reforged") {
+                            let colourless = production
+                                .produced
+                                .get(&ManaType::Colourless)
+                                .and_then(rules_int_to_u64)
+                                .unwrap_or(0);
+                            if colourless > 0 {
+                                let sum = {
+                                    let entry = self
+                                        .karn_legacy_reforged_mana_this_turn
+                                        .entry(actor)
+                                        .or_insert(0);
+                                    *entry = entry.saturating_add(colourless);
+                                    *entry
+                                };
+                                if sum >= 8 {
+                                    self.karn_legacy_reforged_mana_8_game.insert(actor);
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -3718,6 +4537,128 @@ impl MilestoneGameTracker {
                                 actor,
                                 "native:story:teferi-celestus-slow-sunset",
                             );
+                        }
+                    }
+                }
+
+                RulesOccurrence::Transformed { after, .. } => {
+                    // Sorin Ch. 9: Track Archangel Avacyn transforming in-place into Avacyn, the Purifier.
+                    if after
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Avacyn, the Purifier")
+                    {
+                        self.avacyn_purifier_transformed_game
+                            .insert(after.object.id());
+                    }
+                    // Eldrazi Ch. 15: Transform Cryptolith Fragment into Aurora of Emrakul.
+                    if after
+                        .current_names
+                        .iter()
+                        .any(|n| n.as_str() == "Aurora of Emrakul")
+                        && let Some(seat) = after.object.controller()
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:eldrazi-cryptolith-aurora",
+                        );
+                    }
+                }
+
+                RulesOccurrence::LifeChanged(change) => {
+                    if change.kind == LifeChangeKind::Loss {
+                        let amount = rules_int_to_u64(&change.amount).unwrap_or(0);
+                        let after_life_check = rules_int_to_i64(&change.after).unwrap_or(1);
+
+                        // Phyrexia Ch. 3: Survive at 0 or less life while controlling Phyrexian Unlife.
+                        if after_life_check <= 0
+                            && controls_exact_name(change.player, "Phyrexian Unlife")
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                change.player,
+                                "native:story:phyrexia-unlife-black-sun",
+                            );
+                        }
+
+                        // Phyrexia Ch. 14: Drain opponents for 12+ life with Sheoldred, the Apocalypse in one game.
+                        if resolving_str == Some("Sheoldred, the Apocalypse")
+                            && let Some(actor) = event_actor
+                            && actor != change.player
+                            && amount > 0
+                        {
+                            let total = {
+                                let entry = self
+                                    .sheoldred_apocalypse_drain_game
+                                    .entry(actor)
+                                    .or_insert(0);
+                                *entry = entry.saturating_add(amount);
+                                *entry
+                            };
+                            if total >= 12 {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:phyrexia-sheoldred-apocalypse",
+                                );
+                            }
+                        }
+
+                        // Yawgmoth Ch. 6: Pay 8+ life into Phyrexian Processor.
+                        if resolving_str == Some("Phyrexian Processor") && amount >= 8 {
+                            self.phyrexian_processor_paid_8_game.insert(change.player);
+                        }
+
+                        // Yawgmoth Ch. 13: Pay 5+ life as Toxic Deluge's additional cost (X = 5+).
+                        if let EventCause::CastLifePayment { entry } = event.cause
+                            && amount >= 5
+                            && self
+                                .stack_entry_sources
+                                .get(&entry)
+                                .and_then(|s| s.card_name.as_deref())
+                                == Some("Toxic Deluge")
+                        {
+                            self.toxic_deluge_x5_entries.insert(entry);
+                        }
+
+                        if let Some(actor) = event_actor
+                            && actor != change.player
+                        {
+                            let before_life = rules_int_to_i64(&change.before).unwrap_or(0);
+                            let after_life = rules_int_to_i64(&change.after).unwrap_or(0);
+
+                            // Sorin Ch. 6: Drop an opponent from 11+ to 10 life with Sorin Markov's -3.
+                            if resolving_str == Some("Sorin Markov")
+                                && before_life > 10
+                                && after_life == 10
+                            {
+                                self.sorin_markov_set_10_game.insert(actor);
+                            }
+
+                            // Sorin Ch. 6 (Bug #5): Sorin's Vengeance causes 10 life loss (not damage); credit immediately on <= 0 life too.
+                            if resolving_str == Some("Sorin's Vengeance")
+                                && after_life <= 0
+                                && self.sorin_markov_set_10_game.contains(&actor)
+                            {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:sorin-markov-ten-vengeance",
+                                );
+                            }
+
+                            // Sorin Ch. 10: Drain 5+ life with Sorin, Grim Nemesis's +1.
+                            if resolving_str == Some("Sorin, Grim Nemesis") && amount >= 5 {
+                                self.sorin_grim_plus1_5_game.insert(actor);
+                                if self.sorin_grim_killed_nahiri_game.contains(&actor) {
+                                    self.credit_once_per_game(
+                                        out,
+                                        actor,
+                                        "native:story:sorin-grim-nemesis-duel",
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -4288,6 +5229,1501 @@ impl MilestoneGameTracker {
                             || controls_name_contains(actor, "Gerrard"))
                     {
                         *self.legacy_weapon_exiles_game.entry(actor).or_insert(0) += 1;
+                    }
+
+                    // Sorin Ch. 1: Transform Sorin of House Markov into Sorin, Ravenous Neonate while controlling Edgar Markov or Shilgengar.
+                    if entered_bf
+                        && zone.before.object.zone() == ObjectZone::Exile
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Sorin, Ravenous Neonate")
+                        && let Some(seat) = zone.after.object.controller()
+                        && (controls_exact_name(seat, "Edgar Markov")
+                            || controls_exact_name(seat, "Shilgengar, Sire of Famine"))
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:sorin-transform-ravenous-neonate",
+                        );
+                    }
+
+                    // Sorin Ch. 2: Put a Vampire with MV 5+ from hand onto the battlefield with Sorin, Imperious Bloodlord's -3.
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Hand(_))
+                        && resolving_str == Some("Sorin, Imperious Bloodlord")
+                        && has_subtype(vocab, &zone.after.creature_subtypes, "Vampire")
+                        && evaluated
+                            .and_then(|e| e.objects.get(&zone.after.object.id()))
+                            .and_then(|c| rules_int_to_u64(&c.defined.mana_value))
+                            .unwrap_or(0)
+                            >= 5
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:sorin-imperious-bloodlord-cheat-5",
+                        );
+                    }
+
+                    // Sorin Ch. 4: Put an Avacyn creature onto the battlefield with The Creation of Avacyn Ch. III.
+                    if entered_bf
+                        && zone.before.object.zone() == ObjectZone::Exile
+                        && resolving_str == Some("The Creation of Avacyn")
+                        && zone.after.types.contains(&CardType::Creature)
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str().contains("Avacyn"))
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:sorin-creation-of-avacyn",
+                        );
+                    }
+
+                    // Sorin Ch. 5: Exile a Nahiri creature with Helvault.
+                    if exiled_from_bf
+                        && resolving_str == Some("Helvault")
+                        && zone
+                            .before
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str().contains("Nahiri"))
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:sorin-helvault-seal-nahiri",
+                        );
+                    }
+
+                    // Sorin Ch. 7: Return 2+ creatures or planeswalkers under your control with Sorin, Lord of Innistrad's -6.
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && resolving_str == Some("Sorin, Lord of Innistrad")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                        && zone.after.object.controller() == Some(actor)
+                        && (zone.after.types.contains(&CardType::Creature)
+                            || zone.after.types.contains(&CardType::Planeswalker))
+                    {
+                        let count = {
+                            let entry = self
+                                .sorin_lord_innistrad_returned_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:sorin-lord-of-innistrad-ult",
+                            );
+                        }
+                    }
+
+                    // Sorin Ch. 8: Return an Ugin from graveyard with Haven of the Spirit Dragon.
+                    if matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && resolving_str == Some("Haven of the Spirit Dragon")
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str().contains("Ugin"))
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:sorin-tarkir-haven-ugin",
+                        );
+                    }
+
+                    // Sorin Ch. 9: Exile transformed Avacyn, the Purifier with Anguished Unmaking.
+                    if exiled_from_bf
+                        && resolving_str == Some("Anguished Unmaking")
+                        && zone
+                            .before
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Avacyn, the Purifier")
+                        && self
+                            .avacyn_purifier_transformed_game
+                            .contains(&zone.before.object.id())
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:sorin-anguished-unmaking-avacyn",
+                        );
+                    }
+
+                    // Sorin Ch. 10: Nahiri planeswalker dies after Sorin, Grim Nemesis's -X damage.
+                    if died
+                        && let Some(actor) = self
+                            .sorin_grim_damaged_nahiri_this_turn
+                            .remove(&zone.before.object.id())
+                    {
+                        self.sorin_grim_killed_nahiri_game.insert(actor);
+                        if self.sorin_grim_plus1_5_game.contains(&actor) {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:sorin-grim-nemesis-duel",
+                            );
+                        }
+                    }
+
+                    // Sorin Ch. 11: Single Combat sacrifices 3+ keeping Sorin, Vengeful Bloodlord + reanimate with his -X.
+                    if left_bf
+                        && resolving_str == Some("Single Combat")
+                        && matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .sorin_single_combat_sacs_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 3 && controls_exact_name(actor, "Sorin, Vengeful Bloodlord") {
+                            self.sorin_single_combat_kept_game.insert(actor);
+                            if self.sorin_vengeful_reanimated_game.contains(&actor) {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:sorin-single-combat-vengeful",
+                                );
+                            }
+                        }
+                    }
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && resolving_str == Some("Sorin, Vengeful Bloodlord")
+                        && zone.after.types.contains(&CardType::Creature)
+                        && let Some(actor) = event_actor
+                    {
+                        self.sorin_vengeful_reanimated_game.insert(actor);
+                        if self.sorin_single_combat_kept_game.contains(&actor) {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:sorin-single-combat-vengeful",
+                            );
+                        }
+                    }
+
+                    // Karn Ch. 5: Venser, the Sojourner dies while controlling Melira and a Karn (or sets up same-turn Karn Liberated).
+                    if died
+                        && zone
+                            .before
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Venser, the Sojourner")
+                        && let Some(seat) = zone.before.object.controller()
+                    {
+                        self.venser_died_this_turn.insert(seat);
+                        if controls_name_contains(seat, "Melira")
+                            && controls_name_contains(seat, "Karn")
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:karn-venser-sacrifice",
+                            );
+                        }
+                    }
+
+                    // Karn Ch. 6: Restart the game with Karn Liberated's -14, putting 2+ exiled permanents onto the battlefield.
+                    if entered_bf
+                        && zone.before.object.zone() == ObjectZone::Exile
+                        && resolving_str == Some("Karn Liberated")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .karn_liberated_restarted_put_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:karn-liberated-restart",
+                            );
+                        }
+                    }
+
+                    // Karn Ch. 10: Destroy 7+ nonland permanents at once with Karn's Sylex.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && !zone.before.types.contains(&CardType::Land)
+                        && resolving_str == Some("Karn's Sylex")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .karn_sylex_destroyed_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 7 {
+                            self.credit_once_per_game(out, actor, "native:story:karn-sylex-wipe");
+                        }
+                    }
+
+                    // Karn Ch. 11: Destroy or exile any Elesh Norn using a Karn permanent, Karn emblem, Karn's Sylex, or Mirrodin Avenged.
+                    if (died
+                        || (exiled_from_bf
+                            && !matches!(zone.reason, ZoneReason::ExileToBattlefield)))
+                        && zone
+                            .before
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str().contains("Elesh Norn"))
+                    {
+                        if resolving_str
+                            .is_some_and(|s| s.contains("Karn") || s == "Mirrodin Avenged")
+                            && let Some(actor) = event_actor
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:karn-mirrodin-avenged-norn",
+                            );
+                        }
+                        if let Some(emblem) = resolving_emblem
+                            && let Some(&emblem_owner) =
+                                self.karn_living_legacy_emblem_owners_game.get(&emblem)
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                emblem_owner,
+                                "native:story:karn-mirrodin-avenged-norn",
+                            );
+                        }
+                        if died
+                            && let Some(actor) = self
+                                .karn_damaged_elesh_norn_this_turn
+                                .remove(&zone.before.object.id())
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:karn-mirrodin-avenged-norn",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 1: Kill a creature with Phthisis.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && zone.before.types.contains(&CardType::Creature)
+                        && resolving_str == Some("Phthisis")
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:yawgmoth-phthisis-halcyon",
+                        );
+                    }
+
+                    // Yawgmoth Ch. 2: Tutor a card with Planar Portal while controlling Yawgmoth, Thran Physician.
+                    if matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && resolving_str == Some("Planar Portal")
+                        && let Some(actor) = event_actor
+                        && controls_exact_name(actor, "Yawgmoth, Thran Physician")
+                    {
+                        self.credit_once_per_game(out, actor, "native:story:yawgmoth-dyfed-portal");
+                    }
+
+                    // Yawgmoth Ch. 3: Destroy 3+ nonartifact creatures with Phyrexian Scriptures Ch. II while controlling the Ch. I artifact.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && zone.before.types.contains(&CardType::Creature)
+                        && !zone.before.types.contains(&CardType::Artifact)
+                        && resolving_str == Some("Phyrexian Scriptures")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .phyrexian_scriptures_destroyed_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        let controls_ch1_artifact = count >= 3
+                            && self
+                                .phyrexian_scriptures_artifacts_game
+                                .get(&actor)
+                                .is_some_and(|ids| {
+                                    evaluated.is_some_and(|eval| {
+                                        ids.iter().any(|id| {
+                                            eval.objects.get(id).is_some_and(|c| {
+                                                c.zone == ObjectZone::Battlefield
+                                                    && c.controller == Some(actor)
+                                            })
+                                        })
+                                    })
+                                });
+                        if controls_ch1_artifact {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-phyrexian-scriptures",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 4: Track creature reanimated by The Cruelty of Gix Ch. III.
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && resolving_str == Some("The Cruelty of Gix")
+                        && zone.after.types.contains(&CardType::Creature)
+                        && let Some(actor) = event_actor
+                    {
+                        self.cruelty_of_gix_reanimated_game
+                            .insert(zone.after.object.id(), actor);
+                    }
+
+                    // Yawgmoth Ch. 5: Meld Mishra, Claimed by Gix and Phyrexian Dragon Engine into Mishra, Lost to Phyrexia.
+                    if entered_bf
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Mishra, Lost to Phyrexia")
+                        && let Some(seat) = zone.after.object.controller()
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:yawgmoth-mishra-lost-to-phyrexia",
+                        );
+                    }
+
+                    // Yawgmoth Ch. 8: Track Volrath the Fallen or Crovax the Cursed dying for same-turn Ascendant Evincar.
+                    if died
+                        && zone.before.current_names.iter().any(|n| {
+                            matches!(n.as_str(), "Volrath the Fallen" | "Crovax the Cursed")
+                        })
+                    {
+                        self.volrath_or_crovax_died_this_turn = true;
+                    }
+
+                    // Yawgmoth Ch. 9: Destroy a legendary creature with Tsabo Tavoc's {B}{B} ability.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && resolving_str == Some("Tsabo Tavoc")
+                        && zone.before.types.contains(&CardType::Creature)
+                        && zone
+                            .before
+                            .current_supertypes
+                            .contains(&Supertype::Legendary)
+                        && let Some(actor) = event_actor
+                    {
+                        self.tsabo_tavoc_killed_legend_game.insert(actor);
+                        if self
+                            .tsabo_tavoc_combat_damage_game
+                            .get(&actor)
+                            .copied()
+                            .unwrap_or(0)
+                            >= 7
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-tsabo-tavoc-hunt",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 10: Return 3+ lands with Planar Overlay while controlling Urborg, Tomb of Yawgmoth and Volrath's Stronghold.
+                    if left_bf
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && zone.before.types.contains(&CardType::Land)
+                        && resolving_str == Some("Planar Overlay")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .planar_overlay_lands_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 3
+                            && (self
+                                .planar_overlay_cast_with_both_entries
+                                .contains(&(actor, entry_id))
+                                || (controls_exact_name(actor, "Urborg, Tomb of Yawgmoth")
+                                    && controls_exact_name(actor, "Volrath's Stronghold")))
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-rathi-overlay",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 11: Use Yawgmoth's Vile Offering to reanimate Hanna, Ship's Navigator and destroy any Urza.
+                    if resolving_str == Some("Yawgmoth's Vile Offering")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        if entered_bf
+                            && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                            && zone
+                                .after
+                                .current_names
+                                .iter()
+                                .any(|n| n.as_str() == "Hanna, Ship's Navigator")
+                        {
+                            self.vile_offering_hanna_by_entry.insert((actor, entry_id));
+                        }
+                        if left_bf
+                            && matches!(zone.reason, ZoneReason::Destroyed)
+                            && zone
+                                .before
+                                .current_names
+                                .iter()
+                                .any(|n| n.as_str().contains("Urza"))
+                        {
+                            self.vile_offering_urza_by_entry.insert((actor, entry_id));
+                        }
+                        if self
+                            .vile_offering_hanna_by_entry
+                            .contains(&(actor, entry_id))
+                            && self
+                                .vile_offering_urza_by_entry
+                                .contains(&(actor, entry_id))
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-vile-offering",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 12: Cast 5+ spells from your graveyard in the same turn after resolving Yawgmoth's Will.
+                    if matches!(zone.reason, ZoneReason::CastAnnouncement)
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && let Some(seat) = zone.after.object.controller()
+                        && self.yawgmoth_will_active_this_turn.contains(&seat)
+                    {
+                        let count = {
+                            let entry = self
+                                .yawgmoth_will_gy_casts_this_turn
+                                .entry(seat)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 5 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:yawgmoth-will-graveyard",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 13: Count creatures dying to Toxic Deluge (X = 5+) or Planar Despair with Yawgmoth + Urborg out.
+                    if died
+                        && zone.before.types.contains(&CardType::Creature)
+                        && let Some(actor) = self
+                            .yawgmoth_death_cloud_affected_this_turn
+                            .remove(&zone.before.object.id())
+                    {
+                        let kills = {
+                            let entry = self
+                                .yawgmoth_death_cloud_kills_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if kills >= 5 {
+                            self.yawgmoth_death_cloud_finale_game.insert(actor);
+                        }
+                    }
+
+                    // Yawgmoth Ch. 4: Destroy 6+ lands with Fall of the Thran Ch. I while controlling an artifact or Rebbec.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && zone.before.types.contains(&CardType::Land)
+                        && resolving_str == Some("Fall of the Thran")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let lands = {
+                            let entry = self
+                                .fall_of_the_thran_lands_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        let has_rebbec_or_artifact =
+                            controls_exact_name(actor, "Rebbec, Architect of Ascension")
+                                || evaluated.is_some_and(|eval| {
+                                    eval.objects.values().any(|c| {
+                                        c.zone == ObjectZone::Battlefield
+                                            && c.controller == Some(actor)
+                                            && c.current_types.contains(&CardType::Artifact)
+                                    })
+                                });
+                        if lands >= 6 && has_rebbec_or_artifact {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-fall-of-the-thran",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 5: Draw 3+ cards in a game with Gix, Yawgmoth Praetor.
+                    if let ZoneReason::Draw { player } = zone.reason
+                        && resolving_str == Some("Gix, Yawgmoth Praetor")
+                    {
+                        let draws = {
+                            let entry = self.gix_praetor_draws_game.entry(player).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if draws >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                player,
+                                "native:story:yawgmoth-gix-praetor-cult",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 11: Pump Volrath the Fallen for +6/+6 in one turn, or recur 2+ creatures with Volrath's Stronghold.
+                    if matches!(zone.before.object.zone(), ObjectZone::Hand(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Graveyard(_))
+                        && zone.before.types.contains(&CardType::Creature)
+                        && resolving_str == Some("Volrath the Fallen")
+                        && let Some(actor) = event_actor
+                    {
+                        let mv = evaluated
+                            .and_then(|e| e.objects.get(&zone.after.object.id()))
+                            .and_then(|c| rules_int_to_u64(&c.defined.mana_value))
+                            .unwrap_or(0);
+                        if mv > 0 {
+                            let pump = {
+                                let entry =
+                                    self.volrath_fallen_pump_this_turn.entry(actor).or_insert(0);
+                                *entry = entry.saturating_add(mv);
+                                *entry
+                            };
+                            if pump >= 6 {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:yawgmoth-volrath-stronghold",
+                                );
+                            }
+                        }
+                    }
+                    if matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Library(_))
+                        && zone.before.types.contains(&CardType::Creature)
+                        && resolving_str == Some("Volrath's Stronghold")
+                        && let Some(actor) = event_actor
+                    {
+                        let recurs = {
+                            let entry = self
+                                .volrath_stronghold_recurs_game
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if recurs >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-volrath-stronghold",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 13: Counter 2+ spells in one game with Ertai, the Corrupted.
+                    if matches!(zone.reason, ZoneReason::Countered)
+                        && resolving_str == Some("Ertai, the Corrupted")
+                        && let Some(actor) = event_actor
+                    {
+                        let count = {
+                            let entry =
+                                self.ertai_corrupted_counters_game.entry(actor).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-ertai-corrupted",
+                            );
+                        }
+                    }
+
+                    // Yawgmoth Ch. 14: Sacrifice 3+ creatures in one turn to Phyrexian Plaguelord or Phyrexian Tower and kill 2+ creatures.
+                    if left_bf
+                        && matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                        && zone.before.types.contains(&CardType::Creature)
+                        && matches!(
+                            resolving_str,
+                            Some("Phyrexian Plaguelord" | "Phyrexian Tower")
+                        )
+                        && let Some(actor) = event_actor
+                    {
+                        let sacs = {
+                            let entry = self
+                                .yawgmoth_plague_tower_sacs_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if sacs >= 3 && self.yawgmoth_non_sac_creature_deaths_this_turn >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:yawgmoth-phyrexian-tower-plague",
+                            );
+                        }
+                    }
+                    if died
+                        && zone.before.types.contains(&CardType::Creature)
+                        && !matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                    {
+                        self.yawgmoth_non_sac_creature_deaths_this_turn += 1;
+                        if self.yawgmoth_non_sac_creature_deaths_this_turn >= 2 {
+                            let qualified: Vec<SeatId> = self
+                                .yawgmoth_plague_tower_sacs_this_turn
+                                .iter()
+                                .filter_map(|(&seat, &sacs)| (sacs >= 3).then_some(seat))
+                                .collect();
+                            for seat in qualified {
+                                self.credit_once_per_game(
+                                    out,
+                                    seat,
+                                    "native:story:yawgmoth-phyrexian-tower-plague",
+                                );
+                            }
+                        }
+                    }
+
+                    // Yawgmoth Ch. 15: Reanimate a creature with mana value 6+ using Phyrexian Delver's enter trigger.
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && resolving_str == Some("Phyrexian Delver")
+                        && zone.after.types.contains(&CardType::Creature)
+                        && evaluated
+                            .and_then(|e| e.objects.get(&zone.after.object.id()))
+                            .and_then(|c| rules_int_to_u64(&c.defined.mana_value))
+                            .unwrap_or(0)
+                            >= 6
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:yawgmoth-phyrexian-delver",
+                        );
+                    }
+
+                    // Eldrazi Ch. 1: Play 3+ Wastes and cast an Eldrazi spell in the same game.
+                    if entered_bf
+                        && matches!(zone.reason, ZoneReason::LandPlay)
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| matches!(n.as_str(), "Wastes" | "Snow-Covered Wastes"))
+                        && let Some(seat) = zone.after.object.controller()
+                    {
+                        let played = {
+                            let entry = self.eldrazi_wastes_played_game.entry(seat).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if played >= 3 && self.eldrazi_cast_any_game.contains(&seat) {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:eldrazi-wastes-pre-zendikar",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 2: Exile an Eldrazi creature with Aligned Hedron Network.
+                    if exiled_from_bf
+                        && resolving_str == Some("Aligned Hedron Network")
+                        && zone.before.types.contains(&CardType::Creature)
+                        && has_subtype(vocab, &zone.before.creature_subtypes, "Eldrazi")
+                        && let Some(actor) = event_actor
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:eldrazi-hedron-network-trap",
+                        );
+                    }
+
+                    // Eldrazi Ch. 4: Search for an Eldrazi creature with Eye of Ugin.
+                    if matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && resolving_str == Some("Eye of Ugin")
+                        && zone.after.types.contains(&CardType::Creature)
+                        && has_subtype(vocab, &zone.after.creature_subtypes, "Eldrazi")
+                        && let Some(actor) = event_actor
+                    {
+                        let names = self
+                            .eye_of_ugin_tutored_eldrazi_game
+                            .entry(actor)
+                            .or_default();
+                        for n in zone.after.current_names.iter() {
+                            names.insert(n.as_str().to_string());
+                        }
+                    }
+
+                    // Eldrazi Ch. 5: Sacrifice 3+ Eldrazi Spawn or Scions in one turn with Awakening Zone + cast an Eldrazi.
+                    if left_bf
+                        && matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                        && has_subtype(vocab, &zone.before.creature_subtypes, "Eldrazi")
+                        && (has_subtype(vocab, &zone.before.creature_subtypes, "Spawn")
+                            || has_subtype(vocab, &zone.before.creature_subtypes, "Scion"))
+                        && let Some(seat) = zone.before.object.controller()
+                    {
+                        let sacs = {
+                            let entry = self
+                                .eldrazi_spawn_scion_sacs_this_turn
+                                .entry(seat)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if sacs >= 3
+                            && self.eldrazi_cast_this_turn.contains(&seat)
+                            && controls_exact_name(seat, "Awakening Zone")
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:eldrazi-awakening-zone-brood",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 6: Resolve All Is Dust forcing 4+ colored permanents to be sacrificed while controlling an Eldrazi.
+                    if left_bf
+                        && matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                        && !zone.before.colors.is_empty()
+                        && resolving_str == Some("All Is Dust")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let sacs = {
+                            let entry = self
+                                .all_is_dust_colored_sacs_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if sacs >= 4
+                            && evaluated.is_some_and(|eval| {
+                                count_controlled_subtype(eval, vocab, actor, "Eldrazi") >= 1
+                            })
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:eldrazi-all-is-dust-sea-gate",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 8: Exile 4+ opponent permanents with Bane of Bala Ged in a single game.
+                    if exiled_from_bf
+                        && resolving_str == Some("Bane of Bala Ged")
+                        && let Some(actor) = event_actor
+                        && zone.before.object.controller() != Some(actor)
+                    {
+                        let count = {
+                            let entry = self.bane_of_bala_ged_exiles_game.entry(actor).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 4 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:eldrazi-bane-of-bala-ged",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 10: Attack with Ulamog, the Ceaseless Hunger and exile 20 cards from an opponent's library.
+                    if matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                        && zone.after.object.zone() == ObjectZone::Exile
+                        && resolving_str == Some("Ulamog, the Ceaseless Hunger")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                        && zone.before.object.owner() != actor
+                    {
+                        let count = {
+                            let entry = self
+                                .ulamog_ceaseless_exiled_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 20 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:eldrazi-ulamog-ceaseless-hunger",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 11: Destroy a creature with Ob Nixilis Reignited's -3 while controlling any Ulamog.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && zone.before.types.contains(&CardType::Creature)
+                        && resolving_str == Some("Ob Nixilis Reignited")
+                        && let Some(actor) = event_actor
+                        && controls_name_contains(actor, "Ulamog")
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:eldrazi-ob-nixilis-break-ring",
+                        );
+                    }
+
+                    // Eldrazi Ch. 12: Exile Kozilek's Return from graveyard and kill 2+ creatures with its damage.
+                    if matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && zone.after.object.zone() == ObjectZone::Exile
+                        && zone
+                            .before
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Kozilek's Return")
+                        && resolving_str == Some("Kozilek's Return")
+                        && let Some(actor) = event_actor
+                    {
+                        self.kozileks_return_gy_exiled_this_turn.insert(actor);
+                    }
+                    if died
+                        && zone.before.types.contains(&CardType::Creature)
+                        && let Some(actor) = self
+                            .kozileks_return_damaged_this_turn
+                            .remove(&zone.before.object.id())
+                        && self.kozileks_return_gy_exiled_this_turn.contains(&actor)
+                    {
+                        let kills = {
+                            let entry = self
+                                .kozileks_return_kills_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if kills >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:eldrazi-kozileks-return-erupt",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 13: Counter a spell with Kozilek, the Great Distortion's discard ability.
+                    if matches!(zone.reason, ZoneReason::Countered)
+                        && resolving_str == Some("Kozilek, the Great Distortion")
+                        && let Some(actor) = event_actor
+                        && self.kozilek_distortion_cast_game.contains(&actor)
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:eldrazi-kozilek-great-distortion",
+                        );
+                    }
+
+                    // Eldrazi Ch. 16: Meld Hanweir Garrison and Hanweir Battlements into Hanweir, the Writhing Township.
+                    if entered_bf
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Hanweir, the Writhing Township")
+                        && let Some(seat) = zone.after.object.controller()
+                    {
+                        self.credit_once_per_game(out, seat, "native:story:eldrazi-hanweir-meld");
+                    }
+
+                    // Eldrazi Ch. 17: Meld Bruna, the Fading Light and Gisela, the Broken Blade into Brisela, Voice of Nightmares.
+                    if entered_bf
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Brisela, Voice of Nightmares")
+                        && let Some(seat) = zone.after.object.controller()
+                    {
+                        self.credit_once_per_game(out, seat, "native:story:eldrazi-brisela-meld");
+                    }
+
+                    // Phyrexia Ch. 2: Return 2+ artifacts with Glissa, the Traitor in one game.
+                    if matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && zone.after.types.contains(&CardType::Artifact)
+                        && resolving_str == Some("Glissa, the Traitor")
+                        && let Some(actor) = event_actor
+                    {
+                        let count = {
+                            let entry = self.glissa_traitor_returns_game.entry(actor).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-fallen-champions",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 3: Kill 4+ creatures with Black Sun's Zenith (X = 3+).
+                    if died
+                        && zone.before.types.contains(&CardType::Creature)
+                        && let Some(actor) = self
+                            .black_sun_zenith_affected_this_turn
+                            .remove(&zone.before.object.id())
+                    {
+                        let kills = {
+                            let entry = self
+                                .black_sun_zenith_kills_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if kills >= 4 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-unlife-black-sun",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 4: Force 3+ opponent sacrifices with Phyrexian Obliterator.
+                    if left_bf
+                        && matches!(
+                            zone.reason,
+                            ZoneReason::Sacrifice { .. } | ZoneReason::SacrificeCost
+                        )
+                        && resolving_str == Some("Phyrexian Obliterator")
+                        && let Some(actor) = event_actor
+                        && zone.before.object.controller() != Some(actor)
+                    {
+                        let count = {
+                            let entry = self
+                                .phyrexian_obliterator_sacs_game
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-core-horrors",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 6: Draw 7 cards with Jin-Gitaxias, Core Augur, or reanimate 2+ creatures with Sheoldred, Whispering One.
+                    if let ZoneReason::Draw { player } = zone.reason
+                        && resolving_str == Some("Jin-Gitaxias, Core Augur")
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let draws = {
+                            let entry = self
+                                .jin_core_augur_draws_by_entry
+                                .entry((player, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if draws >= 7 {
+                            self.credit_once_per_game(
+                                out,
+                                player,
+                                "native:story:phyrexia-jin-sheoldred",
+                            );
+                        }
+                    }
+                    if entered_bf
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && zone.after.types.contains(&CardType::Creature)
+                        && resolving_str == Some("Sheoldred, Whispering One")
+                        && let Some(actor) = event_actor
+                    {
+                        let count = {
+                            let entry = self
+                                .sheoldred_whispering_reanimates_game
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-jin-sheoldred",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 7: Kill 2+ opponent creatures with Elesh Norn, Grand Cenobite's -2/-2.
+                    if died
+                        && matches!(zone.reason, ZoneReason::StateBased(_))
+                        && zone.before.types.contains(&CardType::Creature)
+                        && let Some(eval) = evaluated
+                    {
+                        let norn_controllers: BTreeSet<SeatId> = eval
+                            .objects
+                            .values()
+                            .filter(|c| {
+                                c.zone == ObjectZone::Battlefield
+                                    && c.current_names
+                                        .iter()
+                                        .any(|n| n.as_str() == "Elesh Norn, Grand Cenobite")
+                            })
+                            .filter_map(|c| c.controller)
+                            .collect();
+                        for seat in norn_controllers {
+                            if zone.before.object.controller() != Some(seat) {
+                                let kills = {
+                                    let entry =
+                                        self.elesh_norn_gc_kills_game.entry(seat).or_insert(0);
+                                    *entry += 1;
+                                    *entry
+                                };
+                                if kills >= 2 {
+                                    self.credit_once_per_game(
+                                        out,
+                                        seat,
+                                        "native:story:phyrexia-grand-cenobite",
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // Phyrexia Ch. 9: Draw with Cosmos Elixir while controlling Vorinclex, Monstrous Raider.
+                    if let ZoneReason::Draw { player } = zone.reason
+                        && resolving_str == Some("Cosmos Elixir")
+                        && controls_exact_name(player, "Vorinclex, Monstrous Raider")
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            player,
+                            "native:story:phyrexia-kaldheim-vorinclex",
+                        );
+                    }
+
+                    // Phyrexia Ch. 11: Cast 2+ spells from your library via The Reality Chip.
+                    if matches!(zone.reason, ZoneReason::CastAnnouncement)
+                        && matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                        && let Some(seat) = zone.after.object.controller()
+                        && controls_exact_name(seat, "The Reality Chip")
+                    {
+                        let count = {
+                            let entry = self.reality_chip_lib_casts_game.entry(seat).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:phyrexia-reality-chip-tamiyo",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 12 (Bug #8): Track cards exiled by Urabrask, Heretic Praetor + spells/lands played from exile via before.object.id().
+                    if zone.after.object.zone() == ObjectZone::Exile
+                        && resolving_str == Some("Urabrask, Heretic Praetor")
+                        && let Some(actor) = event_actor
+                    {
+                        self.urabrask_heretic_exiled_objects
+                            .entry(actor)
+                            .or_default()
+                            .insert(zone.after.object.id());
+                    }
+                    if zone.before.object.zone() == ObjectZone::Exile
+                        && ((entered_bf && zone.after.types.contains(&CardType::Land))
+                            || matches!(zone.reason, ZoneReason::CastAnnouncement))
+                        && let Some(seat) = zone.after.object.controller()
+                        && self
+                            .urabrask_heretic_exiled_objects
+                            .get(&seat)
+                            .is_some_and(|set| set.contains(&zone.before.object.id()))
+                    {
+                        let played = {
+                            let entry = self.urabrask_heretic_played_game.entry(seat).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if played >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:phyrexia-capenna-urabrask",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 17: Put 4+ cards into your hand with Atraxa, Grand Unifier.
+                    if matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                        && matches!(zone.after.object.zone(), ObjectZone::Hand(_))
+                        && resolving_str == Some("Atraxa, Grand Unifier")
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                    {
+                        let count = {
+                            let entry = self
+                                .atraxa_gu_hand_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 4 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-grand-unifier-vraska",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 18: Resolve Breach the Multiverse and put creatures or planeswalkers with total MV 10+ into play.
+                    if entered_bf
+                        && resolving_str == Some("Breach the Multiverse")
+                        && (zone.after.types.contains(&CardType::Creature)
+                            || zone.after.types.contains(&CardType::Planeswalker))
+                        && let Some(actor) = event_actor
+                        && let Some(entry_id) = event_entry_id
+                        && zone.after.object.controller() == Some(actor)
+                    {
+                        let mv = evaluated
+                            .and_then(|e| e.objects.get(&zone.after.object.id()))
+                            .and_then(|c| rules_int_to_u64(&c.defined.mana_value))
+                            .unwrap_or(0);
+                        let total = {
+                            let entry = self
+                                .breach_multiverse_mv_by_entry
+                                .entry((actor, entry_id))
+                                .or_insert(0);
+                            *entry = entry.saturating_add(mv);
+                            *entry
+                        };
+                        if total >= 10 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-breach-the-multiverse",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 20: Put 3+ Praetors onto the battlefield with Realmbreaker, the Invasion Tree.
+                    if entered_bf
+                        && resolving_str == Some("Realmbreaker, the Invasion Tree")
+                        && has_subtype(vocab, &zone.after.creature_subtypes, "Praetor")
+                        && let Some(actor) = event_actor
+                    {
+                        *self
+                            .realmbreaker_praetors_put_game
+                            .entry(actor)
+                            .or_insert(0) += 1;
+                    }
+
+                    // Dack Ch. 1: Discard 2+ artifacts to Dack Fayden's +1 (+ 2 activations in one game).
+                    if let ZoneReason::Discard { player } = zone.reason
+                        && resolving_str == Some("Dack Fayden")
+                        && zone.before.types.contains(&CardType::Artifact)
+                        && event_actor == Some(player)
+                    {
+                        let discards = {
+                            let entry = self
+                                .dack_plus1_artifact_discards_game
+                                .entry(player)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if discards >= 2
+                            && self
+                                .dack_plus1_activations_game
+                                .get(&player)
+                                .copied()
+                                .unwrap_or(0)
+                                >= 2
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                player,
+                                "native:story:dack-psychometry-loot",
+                            );
+                        }
+                    }
+
+                    // Dack Ch. 3: Cast Faithless Looting from hand and for Flashback while controlling Dack Fayden.
+                    if matches!(zone.reason, ZoneReason::CastAnnouncement)
+                        && zone
+                            .after
+                            .current_names
+                            .iter()
+                            .any(|n| n.as_str() == "Faithless Looting")
+                        && let Some(seat) = zone.after.object.controller()
+                        && controls_exact_name(seat, "Dack Fayden")
+                    {
+                        if matches!(zone.before.object.zone(), ObjectZone::Hand(_)) {
+                            self.dack_looting_hand_game.insert(seat);
+                        }
+                        if matches!(zone.before.object.zone(), ObjectZone::Graveyard(_)) {
+                            self.dack_looting_gy_game.insert(seat);
+                        }
+                        if self.dack_looting_hand_game.contains(&seat)
+                            && self.dack_looting_gy_game.contains(&seat)
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:dack-faithless-looting-flashback",
+                            );
+                        }
+                    }
+
+                    // Dack Ch. 4 (Bug #2): Dack Fayden +1 + Notion Thief stealing 2+ draws (synthetic replacement entry) and forcing 2 opponent discards.
+                    if let ZoneReason::Draw { player } = zone.reason
+                        && controls_exact_name(player, "Notion Thief")
+                        && (resolving_str == Some("Dack Fayden")
+                            || controls_exact_name(player, "Dack Fayden"))
+                        && matches!(
+                            event.cause,
+                            EventCause::Draw {
+                                origin: DrawOrigin::Instruction { .. },
+                                ..
+                            }
+                        )
+                    {
+                        let draws = {
+                            let entry = self
+                                .dack_notion_thief_draws_this_turn
+                                .entry(player)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if draws >= 2
+                            && self
+                                .dack_notion_thief_discards_this_turn
+                                .get(&player)
+                                .copied()
+                                .unwrap_or(0)
+                                >= 2
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                player,
+                                "native:story:dack-notion-thief-heist",
+                            );
+                        }
+                    }
+                    if resolving_str == Some("Dack Fayden")
+                        && let Some(actor) = event_actor
+                        && controls_exact_name(actor, "Notion Thief")
+                        && let ZoneReason::Discard { player } = zone.reason
+                        && player != actor
+                    {
+                        let discards = {
+                            let entry = self
+                                .dack_notion_thief_discards_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if discards >= 2
+                            && self
+                                .dack_notion_thief_draws_this_turn
+                                .get(&actor)
+                                .copied()
+                                .unwrap_or(0)
+                                >= 2
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:dack-notion-thief-heist",
+                            );
+                        }
+                    }
+
+                    // Dack Ch. 6: Draw 2+ Monarch end-step cards in one game after becoming Monarch with Dack Fayden.
+                    if let ZoneReason::Draw { player } = zone.reason
+                        && state.turn().is_some_and(|t| t.position().step == Step::End)
+                        && state.execution().monarch() == Some(player)
+                        && self.dack_became_monarch_game.contains(&player)
+                    {
+                        let draws = {
+                            let entry = self.dack_monarch_draws_game.entry(player).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if draws >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                player,
+                                "native:story:dack-take-the-crown",
+                            );
+                        }
+                    }
+
+                    // Dack Ch. 7: Control Dack Fayden + Ashiok, Nightmare Weaver, steal a creature or exile 9+ cards with Ashiok.
+                    if resolving_str == Some("Ashiok, Nightmare Weaver")
+                        && let Some(actor) = event_actor
+                        && controls_exact_name(actor, "Dack Fayden")
+                        && controls_exact_name(actor, "Ashiok, Nightmare Weaver")
+                    {
+                        if entered_bf
+                            && zone.before.object.zone() == ObjectZone::Exile
+                            && zone.after.types.contains(&CardType::Creature)
+                            && zone.after.object.controller() == Some(actor)
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:dack-ashiok-nightmare-heist",
+                            );
+                        }
+                        if matches!(zone.before.object.zone(), ObjectZone::Library(_))
+                            && zone.after.object.zone() == ObjectZone::Exile
+                        {
+                            let exiled = {
+                                let entry = self.dack_ashiok_exiled_game.entry(actor).or_insert(0);
+                                *entry += 1;
+                                *entry
+                            };
+                            if exiled >= 9 {
+                                self.credit_once_per_game(
+                                    out,
+                                    actor,
+                                    "native:story:dack-ashiok-nightmare-heist",
+                                );
+                            }
+                        }
+                    }
+
+                    // Dack Ch. 8: Cast 3+ spells from graveyard with Underworld Breach in one turn while controlling Dack Fayden.
+                    if matches!(zone.reason, ZoneReason::CastAnnouncement)
+                        && matches!(zone.before.object.zone(), ObjectZone::Graveyard(_))
+                        && let Some(seat) = zone.after.object.controller()
+                        && controls_exact_name(seat, "Underworld Breach")
+                        && controls_exact_name(seat, "Dack Fayden")
+                    {
+                        let count = {
+                            let entry = self.dack_breach_casts_this_turn.entry(seat).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if count >= 3 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:dack-underworld-breach-escape",
+                            );
+                        }
+                    }
+
+                    // Dack Ch. 9: Resolve Spark Harvest destroying a planeswalker while controlling Dack Fayden (or Dack himself), then win.
+                    if left_bf
+                        && matches!(zone.reason, ZoneReason::Destroyed)
+                        && zone.before.types.contains(&CardType::Planeswalker)
+                        && resolving_str == Some("Spark Harvest")
+                        && let Some(actor) = event_actor
+                        && (controls_exact_name(actor, "Dack Fayden")
+                            || (zone
+                                .before
+                                .current_names
+                                .iter()
+                                .any(|n| n.as_str() == "Dack Fayden")
+                                && zone.before.object.controller() == Some(actor)))
+                    {
+                        self.dack_spark_harvest_pw_game.insert(actor);
                     }
 
                     // Teferi Ch. 8: Teferi, Hero of Dominaria's -8 emblem exiles 5+ opponent permanents.
@@ -5119,6 +7555,213 @@ impl MilestoneGameTracker {
                         }
                     }
 
+                    // Sorin Ch. 10: Sorin, Grim Nemesis -X damaging a Nahiri planeswalker.
+                    if dmg_resolving_str == Some("Sorin, Grim Nemesis")
+                        && let DamageRecipient::Planeswalker(victim_id) = damage.target
+                        && self
+                            .resolve_object_snapshot(victim_id, evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n.contains("Nahiri")))
+                    {
+                        self.sorin_grim_damaged_nahiri_this_turn
+                            .insert(victim_id, seat);
+                    }
+
+                    // Sorin Ch. 12: Sorin the Mirthless -7 dealing 13 damage controlling Edgar, Olivia, or Wedding Announcement.
+                    if dmg_resolving_str == Some("Sorin the Mirthless")
+                        && amount >= 13
+                        && (controls_name_contains(seat, "Edgar")
+                            || controls_name_contains(seat, "Olivia")
+                            || controls_exact_name(seat, "Wedding Announcement")
+                            || controls_exact_name(seat, "Wedding Festivity"))
+                    {
+                        self.sorin_mirthless_ult_wedding_game.insert(seat);
+                    }
+
+                    // Karn Ch. 11: Track damage from a Karn permanent or Karn emblem to any Elesh Norn creature.
+                    if let DamageRecipient::Creature(victim_id) = damage.target
+                        && self
+                            .resolve_object_snapshot(victim_id, evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n.contains("Elesh Norn")))
+                    {
+                        let from_karn_object = match &damage.source {
+                            DamageSource::Object { object, .. } => self
+                                .resolve_object_snapshot(object.id(), evaluated)
+                                .is_some_and(|s| s.names.iter().any(|n| n.contains("Karn"))),
+                            DamageSource::Emblem { emblem, .. } => self
+                                .karn_living_legacy_emblem_owners_game
+                                .contains_key(emblem),
+                            _ => false,
+                        };
+                        if from_karn_object || dmg_resolving_str.is_some_and(|s| s.contains("Karn"))
+                        {
+                            self.karn_damaged_elesh_norn_this_turn
+                                .insert(victim_id, seat);
+                        }
+                    }
+
+                    // Karn Ch. 12: Karn, Legacy Reforged deals 8+ combat damage to an opponent.
+                    if *kind == DamageKind::Combat
+                        && targets_opponent
+                        && amount >= 8
+                        && let DamageSource::Object { object, .. } = &damage.source
+                        && self
+                            .resolve_object_snapshot(object.id(), evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n == "Karn, Legacy Reforged"))
+                    {
+                        self.karn_legacy_reforged_hit_8_game.insert(seat);
+                    }
+
+                    // Yawgmoth Ch. 4: Creature reanimated by The Cruelty of Gix Ch. III deals combat damage to an opponent.
+                    if *kind == DamageKind::Combat
+                        && targets_opponent
+                        && let DamageSource::Object { object, .. } = &damage.source
+                        && self.cruelty_of_gix_reanimated_game.get(&object.id()) == Some(&seat)
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:yawgmoth-cruelty-of-gix",
+                        );
+                    }
+
+                    // Yawgmoth Ch. 7: Sleeper Agent deals 4+ upkeep damage to an opponent while giver controls a Phyrexian.
+                    if let DamageSource::Object { object, .. } = &damage.source
+                        && let DamageRecipient::Player(damaged_seat) = damage.target
+                        && self
+                            .resolve_object_snapshot(object.id(), evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n == "Sleeper Agent"))
+                    {
+                        let giver = self
+                            .sleeper_agent_giver_game
+                            .get(&object.id())
+                            .copied()
+                            .or_else(|| (object.owner() != damaged_seat).then_some(object.owner()));
+                        if let Some(giver) = giver
+                            && giver != damaged_seat
+                        {
+                            let total = {
+                                let entry =
+                                    self.sleeper_agent_damage_game.entry(giver).or_insert(0);
+                                *entry = entry.saturating_add(amount);
+                                *entry
+                            };
+                            if total >= 4
+                                && evaluated.is_some_and(|eval| {
+                                    count_controlled_subtype(eval, vocab, giver, "Phyrexian") >= 1
+                                })
+                            {
+                                self.credit_once_per_game(
+                                    out,
+                                    giver,
+                                    "native:story:yawgmoth-sleeper-infiltration",
+                                );
+                            }
+                        }
+                    }
+
+                    // Yawgmoth Ch. 9: Deal 5+ combat damage to an opponent with Phyrexian Negator or Phyrexian Dreadnought.
+                    if *kind == DamageKind::Combat
+                        && targets_opponent
+                        && amount >= 5
+                        && let DamageSource::Object { object, .. } = &damage.source
+                        && self
+                            .resolve_object_snapshot(object.id(), evaluated)
+                            .is_some_and(|s| {
+                                s.names.iter().any(|n| {
+                                    matches!(
+                                        n.as_str(),
+                                        "Phyrexian Negator" | "Phyrexian Dreadnought"
+                                    )
+                                })
+                            })
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            seat,
+                            "native:story:yawgmoth-negator-dreadnought",
+                        );
+                    }
+
+                    // Yawgmoth Ch. 16: Tsabo Tavoc deals 7+ combat damage (+ legendary creature kill in one game).
+                    if *kind == DamageKind::Combat
+                        && let DamageSource::Object { object, .. } = &damage.source
+                        && self
+                            .resolve_object_snapshot(object.id(), evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n == "Tsabo Tavoc"))
+                    {
+                        let total = {
+                            let entry =
+                                self.tsabo_tavoc_combat_damage_game.entry(seat).or_insert(0);
+                            *entry = entry.saturating_add(amount);
+                            *entry
+                        };
+                        if total >= 7 && self.tsabo_tavoc_killed_legend_game.contains(&seat) {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:yawgmoth-tsabo-tavoc-hunt",
+                            );
+                        }
+                    }
+
+                    // Eldrazi Ch. 12: Track creatures damaged by Kozilek's Return after exiling it from graveyard.
+                    if dmg_resolving_str == Some("Kozilek's Return")
+                        && let DamageRecipient::Creature(victim_id) = damage.target
+                        && let Some(actor) = dmg_actor
+                        && self.kozileks_return_gy_exiled_this_turn.contains(&actor)
+                    {
+                        self.kozileks_return_damaged_this_turn
+                            .insert(victim_id, actor);
+                    }
+
+                    // Phyrexia Ch. 7: Deal 12+ combat damage in one game with other creatures boosted by Elesh Norn, Grand Cenobite.
+                    if *kind == DamageKind::Combat
+                        && controls_exact_name(seat, "Elesh Norn, Grand Cenobite")
+                        && let DamageSource::Object { object, .. } = &damage.source
+                        && !self
+                            .resolve_object_snapshot(object.id(), evaluated)
+                            .is_some_and(|s| {
+                                s.names.iter().any(|n| n == "Elesh Norn, Grand Cenobite")
+                            })
+                    {
+                        let total = {
+                            let entry = self
+                                .elesh_norn_gc_boost_damage_game
+                                .entry(seat)
+                                .or_insert(0);
+                            *entry = entry.saturating_add(amount);
+                            *entry
+                        };
+                        if total >= 12 {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:phyrexia-grand-cenobite",
+                            );
+                        }
+                    }
+
+                    // Phyrexia Ch. 15: Deal 10+ damage in one turn with All Will Be One.
+                    if dmg_resolving_str == Some("All Will Be One")
+                        && let Some(actor) = dmg_actor
+                    {
+                        let total = {
+                            let entry = self
+                                .all_will_be_one_damage_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *entry = entry.saturating_add(amount);
+                            *entry
+                        };
+                        if total >= 10 {
+                            self.credit_once_per_game(
+                                out,
+                                actor,
+                                "native:story:phyrexia-all-will-be-one-mondrak",
+                            );
+                        }
+                    }
+
                     // Liliana Ch. 6 & 7: Zombie -> Razaketh, Blackblade Reforged -> Belzenlok.
                     if *kind == DamageKind::Combat
                         && let DamageSource::Object { object, .. } = &damage.source
@@ -5256,6 +7899,33 @@ impl MilestoneGameTracker {
                                 }
                             }
                         }
+                        // Karn Ch. 9: Karn, Living Legacy's -7 emblem deals 5+ damage (+ 4+ Powerstones in one game).
+                        if let Some(&owner) =
+                            self.karn_living_legacy_emblem_owners_game.get(&emblem)
+                        {
+                            let total = {
+                                let entry = self
+                                    .karn_living_legacy_emblem_damage_game
+                                    .entry(owner)
+                                    .or_insert(0);
+                                *entry = entry.saturating_add(amount);
+                                *entry
+                            };
+                            if total >= 5
+                                && self
+                                    .karn_living_legacy_powerstones_game
+                                    .get(&owner)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    >= 4
+                            {
+                                self.credit_once_per_game(
+                                    out,
+                                    owner,
+                                    "native:story:karn-living-legacy-powerstones",
+                                );
+                            }
+                        }
                     }
 
                     if targets_opponent {
@@ -5341,6 +8011,409 @@ impl MilestoneGameTracker {
                                 );
                             }
                         }
+                    }
+                    // Eldrazi Ch. 7 & Ch. 14: Attack with cast ROE Titans or Twin Titans (Ulamog + Kozilek).
+                    for atk in membership {
+                        if let Some(snap) =
+                            self.resolve_object_snapshot(atk.combatant().object(), evaluated)
+                        {
+                            if self
+                                .roe_titans_cast_game
+                                .get(&active_seat)
+                                .is_some_and(|cast_set| {
+                                    snap.names.iter().any(|n| cast_set.contains(n.as_str()))
+                                })
+                            {
+                                self.credit_once_per_game(
+                                    out,
+                                    active_seat,
+                                    "native:story:eldrazi-original-titans-attack",
+                                );
+                            }
+                            if snap
+                                .names
+                                .iter()
+                                .any(|n| n.contains("Ulamog") || n.contains("Kozilek"))
+                                && controls_name_contains(active_seat, "Ulamog")
+                                && controls_name_contains(active_seat, "Kozilek")
+                            {
+                                self.credit_once_per_game(
+                                    out,
+                                    active_seat,
+                                    "native:story:eldrazi-twin-titans-attack",
+                                );
+                            }
+                        }
+                    }
+                    // Phyrexia Ch. 5: Attack with 3+ creatures while controlling Urabrask the Hidden.
+                    if membership.len() >= 3
+                        && controls_exact_name(active_seat, "Urabrask the Hidden")
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            active_seat,
+                            "native:story:phyrexia-vorinclex-urabrask",
+                        );
+                    }
+                }
+
+                RulesOccurrence::BlockersDeclared { membership, .. } => {
+                    // Karn Ch. 1: Block a creature with Karn, Silver Golem (+ animate an artifact with his {1}).
+                    for blk in membership {
+                        if let Some(snap) =
+                            self.resolve_object_snapshot(blk.combatant().object(), evaluated)
+                            && snap.names.iter().any(|n| n == "Karn, Silver Golem")
+                            && let Some(seat) = snap.controller
+                        {
+                            self.karn_silver_golem_blocked_game.insert(seat);
+                            if self.karn_silver_golem_animated_game.contains(&seat) {
+                                self.credit_once_per_game(
+                                    out,
+                                    seat,
+                                    "native:story:karn-silver-golem-pacifist",
+                                );
+                            }
+                        }
+                    }
+                }
+
+                RulesOccurrence::ControllerChanged(change) => {
+                    // Karn Ch. 3: Steal an opponent's nonartifact permanent turned into an artifact with Memnarch.
+                    if resolving_str == Some("Memnarch")
+                        && let Some(new_ctrl) = change.after.controller()
+                        && change.before.controller() != Some(new_ctrl)
+                        && self.memnarch_artifactized_by_seat.get(&change.after.id())
+                            == Some(&new_ctrl)
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            new_ctrl,
+                            "native:story:karn-memnarch-steal",
+                        );
+                    }
+                    // Yawgmoth Ch. 7: Track who gave Sleeper Agent to an opponent.
+                    if let Some(old_ctrl) = change.before.controller()
+                        && let Some(new_ctrl) = change.after.controller()
+                        && old_ctrl != new_ctrl
+                        && self
+                            .resolve_object_snapshot(change.after.id(), evaluated)
+                            .is_some_and(|s| s.names.iter().any(|n| n == "Sleeper Agent"))
+                    {
+                        self.sleeper_agent_giver_game
+                            .insert(change.after.id(), old_ctrl);
+                    }
+                    // Dack Ch. 2 & Ch. 5: Steal opponent artifact(s) with Dack Fayden's -2.
+                    if resolving_str == Some("Dack Fayden")
+                        && let Some(new_ctrl) = change.after.controller()
+                        && change.before.controller() != Some(new_ctrl)
+                        && self
+                            .resolve_object_snapshot(change.after.id(), evaluated)
+                            .is_some_and(|s| s.types.contains(&CardType::Artifact))
+                    {
+                        self.credit_once_per_game(out, new_ctrl, "native:story:dack-paliano-heist");
+                        let stolen = {
+                            let entry =
+                                self.dack_artifacts_stolen_game.entry(new_ctrl).or_insert(0);
+                            *entry += 1;
+                            *entry
+                        };
+                        if stolen >= 2 {
+                            self.credit_once_per_game(
+                                out,
+                                new_ctrl,
+                                "native:story:dack-double-artifact-heist",
+                            );
+                        }
+                    }
+                    // Dack Ch. 10: Steal 2+ opponent permanents with Dack Fayden's -6 emblem trigger (+ win).
+                    if let Some(emblem) = resolving_emblem
+                        && let Some(&owner) = self.dack_emblem_owners_game.get(&emblem)
+                        && change.before.controller() != Some(owner)
+                        && change.after.controller() == Some(owner)
+                    {
+                        *self.dack_emblem_steals_game.entry(owner).or_insert(0) += 1;
+                    }
+                }
+
+                RulesOccurrence::AttachmentChanged { source, after, .. } => {
+                    // Karn Ch. 4: Track Glistening Oil / Corrupted Conscience attachments.
+                    if let Some(snap) = self.resolve_object_snapshot(*source, evaluated) {
+                        if snap
+                            .names
+                            .iter()
+                            .any(|n| n == "Glistening Oil" || n == "Corrupted Conscience")
+                        {
+                            match after {
+                                Some(TargetRef::Object(target_id)) => {
+                                    self.karn_oil_or_conscience_attachments
+                                        .insert(*source, *target_id);
+                                }
+                                _ => {
+                                    self.karn_oil_or_conscience_attachments.remove(source);
+                                }
+                            }
+                        }
+                        // Eldrazi Ch. 19: Enchant Emrakul, the Promised End with Imprisoned in the Moon while controlling any Tamiyo.
+                        if snap.names.iter().any(|n| n == "Imprisoned in the Moon")
+                            && let Some(TargetRef::Object(target_id)) = after
+                            && let Some(seat) = snap.controller
+                            && controls_name_contains(seat, "Tamiyo")
+                            && self
+                                .resolve_object_snapshot(*target_id, evaluated)
+                                .is_some_and(|t| {
+                                    t.names.iter().any(|n| n == "Emrakul, the Promised End")
+                                })
+                        {
+                            self.credit_once_per_game(
+                                out,
+                                seat,
+                                "native:story:eldrazi-imprisoned-in-the-moon",
+                            );
+                        }
+                    }
+                }
+
+                RulesOccurrence::PlayerPoisoned {
+                    player,
+                    contributions,
+                    ..
+                } => {
+                    // Karn Ch. 4 (Bug #4): Check both AttachmentChanged cache AND live evaluated Aura attachments for Glistening Oil / Corrupted Conscience.
+                    for c in contributions {
+                        if c.controller == *player {
+                            continue;
+                        }
+                        if let DamageSourceId::Object(src_id) = c.source {
+                            let has_oil_or_conscience = self
+                                .karn_oil_or_conscience_attachments
+                                .values()
+                                .any(|&attached_to| attached_to == src_id)
+                                || evaluated.is_some_and(|eval| {
+                                    eval.objects.values().any(|aura| {
+                                        aura.zone == ObjectZone::Battlefield
+                                            && aura.attached_to == Some(TargetRef::Object(src_id))
+                                            && aura.current_names.iter().any(|n| {
+                                                matches!(
+                                                    n.as_str(),
+                                                    "Glistening Oil" | "Corrupted Conscience"
+                                                )
+                                            })
+                                    })
+                                });
+                            if has_oil_or_conscience {
+                                let added = rules_int_to_u64(&c.amount).unwrap_or(0);
+                                if added > 0 {
+                                    let total = {
+                                        let entry = self
+                                            .karn_oil_poison_game
+                                            .entry(c.controller)
+                                            .or_insert(0);
+                                        *entry = entry.saturating_add(added);
+                                        *entry
+                                    };
+                                    if total >= 6 {
+                                        self.credit_once_per_game(
+                                            out,
+                                            c.controller,
+                                            "native:story:karn-glistening-oil-poison",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        // Phyrexia Ch. 4: Deal 4+ poison with Blightsteel Colossus or Skithiryx, the Blight Dragon.
+                        if let DamageSourceId::Object(src_id) = c.source
+                            && self
+                                .resolve_object_snapshot(src_id, evaluated)
+                                .is_some_and(|s| {
+                                    s.names.iter().any(|n| {
+                                        matches!(
+                                            n.as_str(),
+                                            "Blightsteel Colossus" | "Skithiryx, the Blight Dragon"
+                                        )
+                                    })
+                                })
+                        {
+                            let added = rules_int_to_u64(&c.amount).unwrap_or(0);
+                            if added > 0 {
+                                let total = {
+                                    let entry = self
+                                        .blightsteel_skithiryx_poison_game
+                                        .entry(c.controller)
+                                        .or_insert(0);
+                                    *entry = entry.saturating_add(added);
+                                    *entry
+                                };
+                                if total >= 4 {
+                                    self.credit_once_per_game(
+                                        out,
+                                        c.controller,
+                                        "native:story:phyrexia-core-horrors",
+                                    );
+                                }
+                            }
+                        }
+                        // Phyrexia Ch. 13: Give opponents 4+ poison counters with Ajani, Sleeper Agent's -6 emblem.
+                        let is_ajani_emblem = match c.source {
+                            DamageSourceId::Emblem(emblem) => {
+                                self.ajani_sleeper_emblem_owners_game.get(&emblem).copied()
+                            }
+                            _ => resolving_emblem.and_then(|e| {
+                                self.ajani_sleeper_emblem_owners_game.get(&e).copied()
+                            }),
+                        };
+                        if let Some(owner) = is_ajani_emblem
+                            && owner != *player
+                        {
+                            let added = rules_int_to_u64(&c.amount).unwrap_or(0);
+                            if added > 0 {
+                                let total = {
+                                    let entry = self
+                                        .ajani_sleeper_emblem_poison_game
+                                        .entry(owner)
+                                        .or_insert(0);
+                                    *entry = entry.saturating_add(added);
+                                    *entry
+                                };
+                                if total >= 4 {
+                                    self.credit_once_per_game(
+                                        out,
+                                        owner,
+                                        "native:story:phyrexia-ajani-sleeper-agent",
+                                    );
+                                }
+                            }
+                        }
+                        // Phyrexia Ch. 17: Give 9+ poison via Vraska, Betrayal's Sting's -9.
+                        if resolving_str == Some("Vraska, Betrayal's Sting") {
+                            let added = rules_int_to_u64(&c.amount).unwrap_or(0);
+                            if added > 0 {
+                                let total = {
+                                    let entry = self
+                                        .vraska_betrayal_poison_game
+                                        .entry(c.controller)
+                                        .or_insert(0);
+                                    *entry = entry.saturating_add(added);
+                                    *entry
+                                };
+                                if total >= 9 {
+                                    self.credit_once_per_game(
+                                        out,
+                                        c.controller,
+                                        "native:story:phyrexia-grand-unifier-vraska",
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+
+                RulesOccurrence::ExtraTurnCreated { player, .. } => {
+                    // Karn Ch. 7: Take an extra turn with Karn's Temporal Sundering while controlling a Karn alongside Teferi or Jhoira.
+                    if resolving_str == Some("Karn's Temporal Sundering")
+                        && controls_name_contains(*player, "Karn")
+                        && (controls_name_contains(*player, "Teferi")
+                            || controls_name_contains(*player, "Jhoira"))
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            *player,
+                            "native:story:karn-temporal-sundering",
+                        );
+                    }
+                    // Eldrazi Ch. 18: Emrakul, the Promised End's cast trigger resolves (controlling opponent's turn + granting extra turn).
+                    if resolving_str == Some("Emrakul, the Promised End")
+                        && let Some(actor) = event_actor
+                        && self.emrakul_promised_end_cast_game.contains(&actor)
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            actor,
+                            "native:story:eldrazi-emrakul-promised-end",
+                        );
+                    }
+                    // Eldrazi Ch. 20: Track Rise of the Eldrazi resolving so winning on its extra turn (current_turn + 1) credits.
+                    if resolving_str == Some("Rise of the Eldrazi") {
+                        self.rise_of_the_eldrazi_resolved_turn
+                            .insert(*player, self.current_turn);
+                    }
+                }
+
+                RulesOccurrence::Proliferated { player, selected } => {
+                    // Phyrexia Ch. 1: Track proliferate events for Ichor Rats (+ 2+ proliferates in same game).
+                    let pro_count = {
+                        let entry = self.proliferate_events_game.entry(*player).or_insert(0);
+                        *entry += 1;
+                        *entry
+                    };
+                    if pro_count >= 2 && self.ichor_rats_cast_game.contains(player) {
+                        self.credit_once_per_game(
+                            out,
+                            *player,
+                            "native:story:phyrexia-ichor-rats-spread",
+                        );
+                    }
+                    // Karn Ch. 8: Proliferate 5+ counters in one activation of Karn's Bastion while controlling a Karn planeswalker.
+                    let total_counters: usize = selected.values().map(BTreeSet::len).sum();
+                    if resolving_str == Some("Karn's Bastion")
+                        && total_counters >= 5
+                        && evaluated.is_some_and(|eval| {
+                            eval.objects.values().any(|c| {
+                                c.zone == ObjectZone::Battlefield
+                                    && c.controller == Some(*player)
+                                    && c.current_types.contains(&CardType::Planeswalker)
+                                    && c.current_names.iter().any(|n| n.as_str().contains("Karn"))
+                            })
+                        })
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            *player,
+                            "native:story:karn-bastion-proliferate",
+                        );
+                    }
+                    // Phyrexia Ch. 8: Proliferate 6+ counters total in one game with Atraxa, Praetors' Voice.
+                    if resolving_str == Some("Atraxa, Praetors' Voice") && total_counters > 0 {
+                        let total = {
+                            let entry =
+                                self.atraxa_pv_proliferated_game.entry(*player).or_insert(0);
+                            *entry = entry.saturating_add(total_counters as u64);
+                            *entry
+                        };
+                        if total >= 6 {
+                            self.credit_once_per_game(
+                                out,
+                                *player,
+                                "native:story:phyrexia-atraxa-praetors-voice",
+                            );
+                        }
+                    }
+                }
+
+                RulesOccurrence::FinalSagaChapterCompleted {
+                    saga, controller, ..
+                } => {
+                    // Phyrexia Ch. 19: Complete Chapter III of any March of the Machine Praetor Saga.
+                    if self
+                        .resolve_object_snapshot(*saga, evaluated)
+                        .is_some_and(|s| {
+                            s.names.iter().any(|n| {
+                                matches!(
+                                    n.as_str(),
+                                    "The Argent Etchings"
+                                        | "The Great Synthesis"
+                                        | "The True Scriptures"
+                                        | "The Great Work"
+                                        | "The Grand Evolution"
+                                )
+                            })
+                        })
+                    {
+                        self.credit_once_per_game(
+                            out,
+                            *controller,
+                            "native:story:phyrexia-praetor-saga-ch3",
+                        );
                     }
                 }
 
@@ -6040,6 +9113,58 @@ impl MilestoneGameTracker {
         {
             Self::credit(out, winner, "native:story:urza-legacy-weapon-win", 1);
         }
+        if self.sorin_mirthless_ult_wedding_game.contains(&winner) {
+            Self::credit(out, winner, "native:story:sorin-crimson-vow-finale-win", 1);
+        }
+        if self.karn_legacy_reforged_mana_8_game.contains(&winner)
+            && self.karn_legacy_reforged_hit_8_game.contains(&winner)
+        {
+            Self::credit(out, winner, "native:story:karn-legacy-reforged-win", 1);
+        }
+        if self.yawgmoth_death_cloud_finale_game.contains(&winner) {
+            Self::credit(
+                out,
+                winner,
+                "native:story:yawgmoth-death-cloud-finale-win",
+                1,
+            );
+        }
+        if self.seats_with_eldrazi_monument.contains(&winner) {
+            Self::credit(out, winner, "native:story:eldrazi-monument-slumber-win", 1);
+        }
+        if self
+            .rise_of_the_eldrazi_resolved_turn
+            .get(&winner)
+            .is_some_and(|&t| self.current_turn == t + 1)
+        {
+            Self::credit(out, winner, "native:story:eldrazi-rise-extra-turn-win", 1);
+        }
+        if self
+            .realmbreaker_praetors_put_game
+            .get(&winner)
+            .copied()
+            .unwrap_or(0)
+            >= 3
+        {
+            Self::credit(
+                out,
+                winner,
+                "native:story:phyrexia-realmbreaker-finale-win",
+                1,
+            );
+        }
+        if self.dack_spark_harvest_pw_game.contains(&winner) {
+            Self::credit(out, winner, "native:story:dack-war-spark-harvest", 1);
+        }
+        if self
+            .dack_emblem_steals_game
+            .get(&winner)
+            .copied()
+            .unwrap_or(0)
+            >= 2
+        {
+            Self::credit(out, winner, "native:story:dack-emblem-grand-heist-win", 1);
+        }
 
         // -------------------------------------------------------------------
         // Tier 1: Strict Exact Win-Cause facts (concessions NEVER count)
@@ -6285,6 +9410,12 @@ impl MilestoneGameTracker {
                     && last_loss_name.is_some_and(|n| n.eq_ignore_ascii_case("Torment of Hailfire"))
                 {
                     Self::credit(out, winner, "native:story:bolas-god-pharaoh-torment-10", 1);
+                }
+                if self.sorin_markov_set_10_game.contains(&winner)
+                    && (last_loss_name.is_some_and(|n| n.eq_ignore_ascii_case("Sorin's Vengeance"))
+                        || recent_dmg_has("Sorin's Vengeance"))
+                {
+                    Self::credit(out, winner, "native:story:sorin-markov-ten-vengeance", 1);
                 }
             }
             WinCause::Poison => {
@@ -6543,6 +9674,19 @@ impl MilestoneGameTracker {
             && let Some(cached) = self.stack_entry_sources.get(&entry_id)
         {
             return Some(cached.clone());
+        }
+        // Bug #6: Resolve mana-ability sources (e.g. Phyrexian Tower sacrifice cost) that bypass the stack.
+        if let EventCause::ManaAbilityCost { source, .. }
+        | EventCause::ManaAbilityActivated { source, .. }
+        | EventCause::ManaProduced { source, .. } = cause
+            && let Some(snap) = self.resolve_object_snapshot(*source, evaluated)
+            && let Some(controller) = snap.controller
+        {
+            return Some(StackEntrySource {
+                card_name: snap.names.into_iter().next(),
+                controller,
+                emblem_id: None,
+            });
         }
         let resolving = state.execution().window().resolving()?;
         let (card_name, emblem_id) = match resolving.kind() {
@@ -6988,6 +10132,10 @@ fn cause_stack_entry_id(cause: &EventCause) -> Option<StackEntryId> {
         | EventCause::ActivatedAbilityCompleted { entry, .. }
         | EventCause::ManaDebited { entry }
         | EventCause::Instruction { entry, .. }
+        | EventCause::Draw {
+            origin: DrawOrigin::Instruction { entry, .. },
+            ..
+        }
         | EventCause::CounterSpell { entry, .. }
         | EventCause::ResolutionCompleted { entry, .. } => Some(*entry),
         _ => None,

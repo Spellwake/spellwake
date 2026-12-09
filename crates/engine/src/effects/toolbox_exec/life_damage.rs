@@ -1917,40 +1917,54 @@ impl EffectWindow {
                     matches!(op, TurnFlowOp::TakeExtraTurnNoSchemes);
                 let before = self.rules_snapshot(None)?;
                 let current = &before.view().evaluated;
+                let mut created_occs = Vec::new();
                 for player in seats {
                     let skip_extra_turn = current.objects.values().any(|perm| {
-                        let Some(ctrl) = perm.controller else {
-                            return false;
-                        };
-                        perm.zone == ObjectZone::Battlefield
-                            && perm.has_battlefield_rule(|ab| {
-                                matches!(
-                                    ab,
-                                    crate::characteristics::StaticContinuousAbility::EventReplacement {
-                                        event: crate::characteristics::ReplaceableEvent::ExtraTurn {
-                                            player: rel
-                                        },
-                                        action: crate::characteristics::StaticReplacementAction::Skip,
-                                        ..
-                                    } if match rel {
-                                        AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
-                                        AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
-                                        AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
-            AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
-                                        AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
-                                        AffectedPlayers::EachPlayer
-                                        | AffectedPlayers::One(_)
-                                        | AffectedPlayers::BoundSlot(_) => true,
-                                    }
-                                )
-                            })
-                    });
+                            let Some(ctrl) = perm.controller else {
+                                return false;
+                            };
+                            perm.zone == ObjectZone::Battlefield
+                                && perm.has_battlefield_rule(|ab| {
+                                    matches!(
+                                        ab,
+                                        crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                            event: crate::characteristics::ReplaceableEvent::ExtraTurn {
+                                                player: rel
+                                            },
+                                            action: crate::characteristics::StaticReplacementAction::Skip,
+                                            ..
+                                        } if match rel {
+                                            AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
+                                            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                            AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
+                                            AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
+                                            AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
+                                            AffectedPlayers::EachPlayer
+                                            | AffectedPlayers::One(_)
+                                            | AffectedPlayers::BoundSlot(_) => true,
+                                        }
+                                    )
+                                })
+                        });
                     if !skip_extra_turn {
                         self.extra_turns.push(crate::effects::QueuedExtraTurn {
                             seat: player,
                             schemes_cant_be_set_in_motion,
                         });
+                        created_occs.push(RulesOccurrence::ExtraTurnCreated { player });
                     }
+                }
+                if !created_occs.is_empty() {
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| Ok(created_occs),
+                    )?;
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::EndTurn) => {
