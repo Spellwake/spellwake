@@ -1061,7 +1061,7 @@ mod tests {
             1_979
         );
 
-        // Vintage / Alpha tier (0.03x ratio): (1/0.03)^0.65 = 9.7704x -> 9,771 coins/pack on Day 1,
+        // Vintage / Alpha tier (0.03x ratio): (1/0.03)^0.65 = 9.7698x -> 9,770 coins/pack on Day 1,
         // scaling up via Smooth V2 as packs sell (and unchanged at 5x MAU).
         let alpha_fresh =
             quote_sealed_product_coins_with_ratio(&booster, 1, 105, 105, 105, Some(300))
@@ -1072,7 +1072,7 @@ mod tests {
         let alpha_scarce =
             quote_sealed_product_coins_with_ratio(&booster, 1, 105, 10, 105, Some(300))
                 .expect("alpha scarce");
-        assert_eq!(alpha_fresh, 9_771);
+        assert_eq!(alpha_fresh, 9_770);
         assert_eq!(alpha_5x_mau, alpha_fresh);
         assert!(alpha_scarce > alpha_fresh * 2);
 

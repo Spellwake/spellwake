@@ -1852,8 +1852,8 @@ mod tests {
             assert!(ev.unix_day >= target_monday && ev.unix_day < target_monday + 7);
         }
 
-        // 38 recurring baseline + 3..=5 bonus wildcards = 41..=43 events.
-        assert!((41..=43).contains(&week.len()));
+        // 40 recurring baseline + 3..=5 bonus wildcards = 43..=45 events.
+        assert!((43..=45).contains(&week.len()));
 
         // Every Limited event has a concrete set code stamped.
         for ev in &week {
