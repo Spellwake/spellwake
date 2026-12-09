@@ -296,7 +296,7 @@ impl LandType {
         Self::Urzas,
     ];
 
-    /// Bitmask bit for this land subtype (17 variants fit within `u32`).
+    /// Bitmask bit for this land subtype (18 variants fit within `u32`).
     #[must_use]
     pub const fn bit(self) -> u32 {
         1u32 << (self as u8)
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn complete_land_domain_has_strict_distinct_contract_and_source_spellings() {
-        assert_eq!(LandType::ALL.into_iter().collect::<BTreeSet<_>>().len(), 17);
+        assert_eq!(LandType::ALL.into_iter().collect::<BTreeSet<_>>().len(), 18);
         for value in LandType::ALL {
             assert_eq!(LandType::from_wire_label(value.wire_label()), Some(value));
         }
