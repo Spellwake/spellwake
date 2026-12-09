@@ -185,6 +185,21 @@ export function TableLobbyView({
   const isConstructed = table.cardSource === "constructed";
   const isCube =
     table.cardSource === "cube_draft" || table.cardSource === "cube_sealed";
+  const cubePackCount = table.cubePackCount ?? 3;
+  const cubePackSize = table.cubePackSize ?? (table.isCommanderCube ? 20 : 15);
+  const cubePicksPerPass =
+    table.cubePicksPerPass ?? (table.isCommanderCube ? 2 : 1);
+  const cubeMinDeckSize =
+    table.cubeMinDeckSize ?? (table.isCommanderCube ? 60 : 40);
+  const cubeStartingLife =
+    table.cubeStartingLife ?? (table.isCommanderCube ? 40 : 20);
+  const cubeTypeLabel = table.isCommanderCube
+    ? "Commander Cube"
+    : "Standard Cube";
+  const cubeRulesSummary =
+    table.cardSource === "cube_sealed"
+      ? `${cubePackCount}×${cubePackSize} · ${cubeMinDeckSize}-card · ${cubeStartingLife} life`
+      : `${cubePackCount}×${cubePackSize} · Pick ${cubePicksPerPass} · ${cubeMinDeckSize}-card · ${cubeStartingLife} life`;
   const canLend = isHost && table.playMode === "open" && isConstructed;
   const isArchenemy = table.tableProfileKey === "archenemy";
   const isTeamMode =
@@ -1122,9 +1137,10 @@ export function TableLobbyView({
                         table.cubeCardCount
                           ? `${table.cubeCardCount} cards`
                           : null,
-                        table.isCommanderCube
-                          ? "Commander Cube · 3×20 packs (pick 2)"
-                          : null,
+                        cubeTypeLabel,
+                        table.cardSource === "cube_sealed"
+                          ? `${cubePackCount}×${cubePackSize} sealed`
+                          : `${cubePackCount}×${cubePackSize} (pick ${cubePicksPerPass})`,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -1494,16 +1510,12 @@ export function TableLobbyView({
                           table.cubeCardCount
                             ? `${table.cubeCardCount} cards`
                             : null,
-                          table.isCommanderCube ? "Commander Cube" : null,
+                          cubeTypeLabel,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
-                      {table.isCommanderCube && (
-                        <span className={s.limitedSub}>
-                          3×20 · Pick 2 · 60-card · 40 life
-                        </span>
-                      )}
+                      <span className={s.limitedSub}>{cubeRulesSummary}</span>
                     </div>
                   </div>
                 </div>

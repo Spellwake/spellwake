@@ -94,6 +94,11 @@ export interface TableSummary {
   cubeCardCount?: number | null;
   cubeFaceArtUrl?: string | null;
   isCommanderCube?: boolean;
+  cubePackCount?: number | null;
+  cubePackSize?: number | null;
+  cubePicksPerPass?: number | null;
+  cubeMinDeckSize?: number | null;
+  cubeStartingLife?: number | null;
   requiredProductTitle?: string | null;
   requiredProductLine?: string | null;
   requiredProductModelKind?: string | null;
@@ -350,6 +355,15 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     cubeCardCount: raw.cube_card_count != null ? num(raw.cube_card_count) : null,
     cubeFaceArtUrl: nullableStr(raw.cube_face_art_url),
     isCommanderCube: bool(raw.is_commander_cube, false),
+    cubePackCount:
+      raw.cube_pack_count != null ? num(raw.cube_pack_count) : null,
+    cubePackSize: raw.cube_pack_size != null ? num(raw.cube_pack_size) : null,
+    cubePicksPerPass:
+      raw.cube_picks_per_pass != null ? num(raw.cube_picks_per_pass) : null,
+    cubeMinDeckSize:
+      raw.cube_min_deck_size != null ? num(raw.cube_min_deck_size) : null,
+    cubeStartingLife:
+      raw.cube_starting_life != null ? num(raw.cube_starting_life) : null,
     requiredProductTitle: nullableStr(raw.required_product_title),
     requiredProductLine: nullableStr(raw.required_product_line),
     requiredProductModelKind: nullableStr(raw.required_product_model_kind),

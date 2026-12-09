@@ -238,7 +238,7 @@ pub(super) async fn detail(
             let events = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -289,6 +289,21 @@ pub(super) async fn detail(
                         }
                         if let Some(is_cmdr) = cube.get("is_commander_cube").cloned() {
                             ev_obj.insert("is_commander_cube".to_owned(), is_cmdr);
+                        }
+                        if let Some(pack_count) = cube.get("default_pack_count").cloned() {
+                            ev_obj.insert("cube_pack_count".to_owned(), pack_count);
+                        }
+                        if let Some(pack_size) = cube.get("default_pack_size").cloned() {
+                            ev_obj.insert("cube_pack_size".to_owned(), pack_size);
+                        }
+                        if let Some(picks) = cube.get("default_picks_per_pass").cloned() {
+                            ev_obj.insert("cube_picks_per_pass".to_owned(), picks);
+                        }
+                        if let Some(min_deck) = cube.get("min_deck_size").cloned() {
+                            ev_obj.insert("cube_min_deck_size".to_owned(), min_deck);
+                        }
+                        if let Some(life) = cube.get("starting_life").cloned() {
+                            ev_obj.insert("cube_starting_life".to_owned(), life);
                         }
                     }
                 }
