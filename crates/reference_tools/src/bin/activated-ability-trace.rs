@@ -283,6 +283,7 @@ fn zone(value: ObjectZone) -> String {
         ObjectZone::Command => "command".into(),
         ObjectZone::OutsideTheGame(_) => "outside-the-game".into(),
         ObjectZone::Ante => "ante".into(),
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "absolutely-removed".into(),
     }
 }
 fn physical(object: &GameObject) -> PhysicalView {

@@ -59,6 +59,7 @@ fn zone(z: ObjectZone) -> &'static str {
         ObjectZone::Command => "Command",
         ObjectZone::OutsideTheGame(_) => "OutsideTheGame",
         ObjectZone::Ante => "Ante",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "AbsolutelyRemoved",
     }
 }
 fn color(name: &str) -> ManaType {
