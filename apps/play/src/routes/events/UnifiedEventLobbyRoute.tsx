@@ -816,7 +816,7 @@ export function UnifiedEventLobbyRoute({
                 colors: (d.colorIdentity ?? []) as readonly ManaColor[],
                 faceArt: artUrl,
               },
-              hasIssues: (deckIssuesCache[d.id]?.length ?? 0) > 0,
+              hasIssues: (deckIssuesCache[d.id]?.issues.length ?? 0) > 0,
             };
           },
         ),
