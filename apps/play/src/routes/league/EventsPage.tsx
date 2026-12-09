@@ -43,6 +43,7 @@ import {
   SYSTEM_EVENT_OPEN_WINDOW_MS,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
+import { StageEmpty } from "../../components/StageEmpty";
 import { SealedPreviewStage, stageStyles } from "../../components/stage";
 import { CardFace } from "../cards/CardFace";
 import {
@@ -1657,7 +1658,9 @@ export function EventsPage(): ReactElement {
           <LoadingShape width={280} height={40} />
         </LoadingState>
       ) : !isDemo && calendarQuery.isError ? (
-        <EmptyState title="Schedule unavailable" />
+        <StageEmpty>
+          <EmptyState title="Schedule unavailable" />
+        </StageEmpty>
       ) : (
         <div
           className={s.calendarShell}

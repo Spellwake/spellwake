@@ -24,9 +24,15 @@ export const root = style({
   backgroundImage:
     "radial-gradient(ellipse 60% 55% at 78% 18%,#27345c59,transparent 70%),radial-gradient(ellipse 55% 50% at 16% 82%,#5a3a1c40,transparent 72%),linear-gradient(160deg,#0a111b,#070c13 55%,#0b0f18)",
 });
+const ART_BLUR = "blur(4px)";
+
 const reveal = keyframes({
   from: { opacity: 0, filter: "blur(6px)" },
   to: { opacity: 1, filter: "blur(0px)" },
+});
+const artReveal = keyframes({
+  from: { opacity: 0, filter: "blur(10px)" },
+  to: { opacity: 1, filter: ART_BLUR },
 });
 /**
  * Gentle Ken Burns drift: stays zoomed in slightly (>= 1.06) so the edges
@@ -49,6 +55,7 @@ export const art = style({
   height: "100%",
   objectFit: "cover",
   objectPosition: `${focusX} ${focusY}`,
+  filter: ART_BLUR,
   opacity: 0,
   userSelect: "none",
   willChange: "transform",
@@ -62,7 +69,7 @@ export const art = style({
     [standardMotion]: {
       selectors: {
         "&[data-ready=true]": {
-          animation: `${reveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
+          animation: `${artReveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
         },
         [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
       },
@@ -80,6 +87,7 @@ export const previousArt = style({
   width: "100%",
   height: "100%",
   objectFit: "cover",
+  filter: ART_BLUR,
   transform: "scale(1.06)",
   opacity: 1,
   userSelect: "none",
