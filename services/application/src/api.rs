@@ -1771,6 +1771,12 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
                         Some((field @ ("username" | "account"), "unavailable")) => {
                             fail(StatusCode::CONFLICT, field, "unavailable")
                         }
+                        Some(("email", "unavailable")) => {
+                            fail(StatusCode::CONFLICT, "email", "unavailable")
+                        }
+                        Some(("email", "disposable")) => {
+                            fail(StatusCode::BAD_REQUEST, "email", "disposable")
+                        }
                         _ => unavailable(),
                     }
                 }

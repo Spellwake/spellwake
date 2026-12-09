@@ -170,5 +170,9 @@ export function registrationProblem(
     return { field: "Please choose a different username." };
   if (errors["username"] === "invalid")
     return { field: "Use 3–24 letters, numbers or underscores." };
+  if (errors["email"] === "unavailable")
+    return { notice: "An account already exists for this email address." };
+  if (errors["email"] === "disposable")
+    return { notice: "Please use a permanent email address." };
   return { notice: "Couldn’t create account." };
 }
