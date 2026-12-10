@@ -110,13 +110,13 @@ const SCREENS = [
   {
     name: "market-listings",
     path: "/market/listings",
-    readyText: "Create listing",
+    readyText: "New listing",
     dialogName: null,
   },
   {
     name: "market-supply",
     path: "/market/supply",
-    readyText: "420 remaining",
+    readyText: "420 / 420",
     dialogName: null,
   },
   {
@@ -128,8 +128,8 @@ const SCREENS = [
   {
     name: "account-settings-dialog",
     path: "/collection/decks?account=profile",
-    readyText: "Account settings",
-    dialogName: "Account settings",
+    readyText: "Manage billing",
+    dialogName: "Account",
   },
 ] as const;
 
@@ -265,6 +265,32 @@ const answer = (
   }
   if (method === "GET" && path === "/v1/market/listings") {
     return apiSuccess({ accountId: ACCOUNT, items: [], nextCursor: null });
+  }
+  if (method === "GET" && path === "/v1/supply/shop") {
+    return apiSuccess({
+      pools: [{
+        poolId: makeUuid(161),
+        setCode: "FDN",
+        setName: "Foundations",
+        origin: "quarterly",
+        startingPackUnits: 420,
+        remainingPackUnits: 420,
+        unlockedPackUnits: 420,
+        relativeSupplyRatioBps: 10000,
+        products: [{
+          id: makeUuid(73),
+          skuKey: "fdn-play",
+          title: "Foundations Play Booster",
+          productLine: "play_booster",
+          physicalModelKind: "booster_pack",
+          msrpUsdCents: 549,
+          basePriceCoins: "1000",
+          packEquivalentUnits: 1,
+          availableQuantity: 420,
+          unitQuoteCoins: "1000",
+        }],
+      }],
+    });
   }
   if (method === "GET" && path === "/v1/packs/products") {
     return apiSuccess({

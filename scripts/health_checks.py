@@ -223,6 +223,7 @@ def run_command_spec(spec: CommandSpec) -> dict[str, Any]:
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "services" / "application" / "target"))
     env.update(spec.env_extra)
+    print(f"Running {spec.label}", file=sys.stderr, flush=True)
     started = time.monotonic()
     proc = subprocess.run(
         list(spec.args),
@@ -242,6 +243,7 @@ def run_command_spec(spec: CommandSpec) -> dict[str, Any]:
         status = "unknown"
     else:
         status = "passing"
+    print(f"{spec.label}: {status} ({elapsed_ms / 1000:.1f}s)", file=sys.stderr, flush=True)
     tail_lines = [line for line in combined.splitlines() if line.strip()][-8:]
     return {
         "kind": spec.kind,

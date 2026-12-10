@@ -15,6 +15,10 @@ async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> T
         )
         .await?
         .get(0);
+    c.execute(
+        "INSERT INTO app.asset_definition(kind,currency_key) VALUES('coin','coin') ON CONFLICT(currency_key) DO NOTHING",
+        &[],
+    ).await?;
     let coin: Uuid = c
         .query_one(
             "SELECT id FROM app.asset_definition WHERE kind='coin' AND currency_key='coin'",
@@ -29,7 +33,7 @@ async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> T
     let op = operation(c, actor).await?;
     c.execute(
         "INSERT INTO app.ledger_posting(operation_id,inventory_asset_id,direction,quantity,source_kind,source_ref) \
-         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::text)",
+         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::uuid::text)",
         &[&op, &inv, &amount],
     )
     .await?;
@@ -70,15 +74,25 @@ async fn create_deck_revision(
         .get(0);
     let deck_id = Uuid::new_v4();
     let rev_id = Uuid::new_v4();
+    let [back, sleeve, dice] = super::auth_admission::slots(c).await?;
     let name = format!("Test Deck {}", &deck_id.simple().to_string()[..8]);
+    let in_transaction = super::in_open_transaction(c).await?;
+    if !in_transaction {
+        c.batch_execute("BEGIN").await?;
+    }
     c.execute(
-        "INSERT INTO app.deck(id,account_id,format_id,mode,name) VALUES($1,$2,$3,'collection',$4)",
-        &[&deck_id, &actor, &format_id, &name],
+        "INSERT INTO app.deck(id,account_id,source_kind,format_id,mode,name,back_id,sleeve_id,dice_id) VALUES($1,$2,'account',$3,'collection',$4,$5,$6,$7)",
+        &[&deck_id, &actor, &format_id, &name, &back, &sleeve, &dice],
     )
     .await?;
     c.execute(
-        "INSERT INTO app.deck_revision(id,deck_id,revision_number) VALUES($1,$2,1)",
+        "INSERT INTO app.deck_revision(id,deck_id,revision_number,created_at) VALUES($1,$2,1,clock_timestamp())",
         &[&rev_id, &deck_id],
+    )
+    .await?;
+    c.execute(
+        "UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=$1",
+        &[&rev_id],
     )
     .await?;
     c.execute(
@@ -86,6 +100,9 @@ async fn create_deck_revision(
         &[&rev_id, &deck_id],
     )
     .await?;
+    if !in_transaction {
+        c.batch_execute("COMMIT").await?;
+    }
     Ok(rev_id)
 }
 
@@ -167,12 +184,12 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
     let p2_rev = create_deck_revision(&c, p2, "commander").await?;
 
     c.query_one(
-        "SELECT app.upsert_deck_bracket_assessment($1,$2,NULL,3,3,'floor_only',1,false,'{}'::text[],NULL,'test-v1')",
+        "SELECT app.upsert_deck_bracket_assessment($1,$2,NULL,3::smallint,3::smallint,'floor_only',1,false,'{}'::text[],NULL,'test-v1')",
         &[&p1_rev, &p1],
     )
     .await?;
     c.query_one(
-        "SELECT app.upsert_deck_bracket_assessment($1,$2,NULL,5,5,'floor_only',6,false,'{}'::text[],NULL,'test-v1')",
+        "SELECT app.upsert_deck_bracket_assessment($1,$2,NULL,5::smallint,5::smallint,'floor_only',6,false,'{}'::text[],NULL,'test-v1')",
         &[&p2_rev, &p2],
     )
     .await?;

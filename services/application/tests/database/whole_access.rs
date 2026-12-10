@@ -18,7 +18,10 @@ async fn subject(c: &Client, actor: Uuid) -> Result<Uuid, tokio_postgres::Error>
 async fn every_relation_preserves_rls_invoker_views_and_closed_runtime_mutations() -> TestResult {
     let c = connection().await?;
     let relations=c.query("SELECT c.oid,c.relname,c.relkind::text,c.relrowsecurity,c.relforcerowsecurity,coalesce(c.reloptions,'{}'), (SELECT quote_ident(a.attname) FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attgenerated='' ORDER BY a.attnum LIMIT 1) FROM pg_class c WHERE c.relnamespace='app'::regnamespace AND c.relkind IN('r','v') ORDER BY c.relname",&[]).await?;
-    assert_eq!(relations.len(), 170);
+    assert_eq!(
+        relations.len(),
+        (super::APPLICATION_TABLE_COUNT + super::APPLICATION_VIEW_COUNT) as usize
+    );
     for row in &relations {
         let name: String = row.get(1);
         let kind: String = row.get(2);
@@ -638,7 +641,21 @@ async fn every_selectable_column_matches_the_reviewed_whole_relation_capability_
     let c = connection().await?;
     let approved: Value =
         serde_json::from_str(include_str!("../fixtures/rls-relation-capabilities.json"))?;
-    assert_eq!(approved.as_array().unwrap().len(), 170);
+    let names: Vec<String> = c.query(
+        "SELECT relname FROM pg_class WHERE relnamespace='app'::regnamespace AND relkind IN ('r','v') ORDER BY relname COLLATE \"C\"",
+        &[],
+    ).await?.iter().map(|row| row.get(0)).collect();
+    let mut reviewed: Vec<&str> = approved
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["relation"].as_str().unwrap())
+        .collect();
+    reviewed.sort_unstable();
+    assert_eq!(
+        names, reviewed,
+        "every application table and view has a reviewed access matrix"
+    );
     for relation in approved.as_array().unwrap() {
         let name = relation["relation"].as_str().unwrap();
         for role in [
@@ -761,5 +778,44 @@ async fn admitted_ai_sponsor_reads_through_its_human_seat_and_cannot_reassign_th
             .is_empty()
     );
     c.batch_execute("RESET ROLE").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn bug_report_accepts_only_the_callers_account_or_a_verified_service_actor() -> TestResult {
+    let c = connection().await?;
+    let (owner, subject) = account(&c).await?;
+    let (other, _) = account(&c).await?;
+    let submit = "SELECT app.create_bug_report($1,'other','Access test',NULL,'{}','[]')";
+    c.batch_execute("SET ROLE authenticated").await?;
+    let denied: Value = c.query_one(submit, &[&other]).await?.get(0);
+    assert_eq!(denied["status"], "fail");
+    set_auth_claims(&c, subject).await?;
+    let submitted: Value = c.query_one(submit, &[&other]).await?.get(0);
+    assert_eq!(submitted["status"], "success");
+    let report: Uuid = submitted["data"]["bugReportId"].as_str().unwrap().parse()?;
+    c.batch_execute("RESET ROLE").await?;
+    let stored: Uuid = c
+        .query_one(
+            "SELECT account_id FROM app.bug_reports WHERE id=$1",
+            &[&report],
+        )
+        .await?
+        .get(0);
+    assert_eq!(stored, owner);
+    c.batch_execute("SET ROLE service_role").await?;
+    let submitted: Value = c.query_one(submit, &[&other]).await?.get(0);
+    assert_eq!(submitted["status"], "success");
+    let report: Uuid = submitted["data"]["bugReportId"].as_str().unwrap().parse()?;
+    c.batch_execute("RESET ROLE").await?;
+    let stored: Uuid = c
+        .query_one(
+            "SELECT account_id FROM app.bug_reports WHERE id=$1",
+            &[&report],
+        )
+        .await?
+        .get(0);
+    assert_eq!(stored, other);
     Ok(())
 }

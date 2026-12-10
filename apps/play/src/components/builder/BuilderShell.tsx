@@ -160,10 +160,15 @@ export function BuilderShell({
   }, [dialog, onModalOpenChange]);
 
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      isDirty &&
-      !isLeaving.current &&
-      currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation, historyAction }) => {
+      if (!isDirty || isLeaving.current || currentLocation.pathname === nextLocation.pathname)
+        return false;
+      // Creating a deck replaces its draft route from inside the successful save.
+      const savedId = nextLocation.state?.savedDraftDeckId;
+      const opensSavedDeck = kind === "deck" && isNew && historyAction === "REPLACE"
+        && typeof savedId === "string" && nextLocation.pathname === `/decks/${savedId}`;
+      return !opensSavedDeck;
+    },
   );
 
   useEffect(() => {

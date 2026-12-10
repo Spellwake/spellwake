@@ -306,21 +306,19 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
-async fn restricted_gifts_fail_but_mature_sender_can_give_to_a_new_recipient() -> TestResult {
+async fn unbalanced_gifts_require_maturity_at_settlement() -> TestResult {
     let client = connection().await?;
     let (left, _) = super::pricing::buyer_with_age(&client, 8 * 86400).await?;
     let (right, _) = new_buyer(&client).await?;
     friend(&client, left, right).await?;
-    // Tier 2 hardening: direct trades require both accounts to reach maturity (7d + 25 matchmade PvP games).
+    // New friends may propose a direct trade. Fairness is enforced when they accept.
+    let proposal = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     assert_eq!(
-        offer(&client, left, right, 100, 0, Uuid::new_v4()).await?["status"],
+        respond(&client, right, proposal, "accept", Uuid::new_v4()).await?["status"],
         "fail"
     );
+    resource(respond(&client, left, proposal, "cancel", Uuid::new_v4()).await?);
     super::mature_account(&client, left).await?;
-    assert_eq!(
-        offer(&client, left, right, 100, 0, Uuid::new_v4()).await?["status"],
-        "fail"
-    );
     assert_eq!(balance(&client, left).await?, "14500");
     super::mature_account(&client, right).await?;
     let gift = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
@@ -375,6 +373,12 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
             .await?
             .get(0),
     );
+    // Blocking ended the friendship. Both accounts must consent again after unblocking.
+    assert_eq!(
+        offer(&client, left, right, 100, 0, Uuid::new_v4()).await?["status"],
+        "fail"
+    );
+    friend(&client, left, right).await?;
     let second = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     let other = connection().await?;
     let (a, b) = tokio::join!(
@@ -627,11 +631,7 @@ async fn invalid_live_trade_replacement_preserves_the_confirmed_terms() -> TestR
     let (actor, subject) = account(&client).await?;
     let (peer, _) = account(&client).await?;
     let session: Uuid = client.query_one("INSERT INTO app.trade_session(initiator_id,counterparty_id,initiator_ready,counterparty_ready,counterparty_confirmed) VALUES($1,$2,true,true,true) RETURNING id", &[&actor,&peer]).await?.get(0);
-    let original = Uuid::new_v4();
-    let replacement = Uuid::new_v4();
-    for asset in [original, replacement] {
-        client.execute("INSERT INTO app.asset_definition(id,kind,currency_key) VALUES($1,'coin',$1::uuid::text)", &[&asset]).await?;
-    }
+    let [original, replacement] = super::pricing::product(&client, false).await?.cards;
     client.execute("INSERT INTO app.trade_session_item(session_id,owner_id,asset_definition_id,quantity) VALUES($1,$2,$3,1)", &[&session,&actor,&original]).await?;
     super::set_auth_claims(&client, subject).await?;
     let read = "SELECT app.read_my_trade_session($1)";
@@ -650,7 +650,18 @@ async fn invalid_live_trade_replacement_preserves_the_confirmed_terms() -> TestR
         .get(0);
     assert_eq!(
         rejected,
-        json!({"status":"fail","data":{"assets":"unavailable"}})
+        json!({"status":"fail","data":{"offer":"invalid"}})
+    );
+    let insufficient: Value = client
+        .query_one(
+            "SELECT app.update_trade_session_offer($1,1,0,$2)",
+            &[&session, &json!([{"assetId":replacement,"quantity":"2"}])],
+        )
+        .await?
+        .get(0);
+    assert_eq!(
+        insufficient,
+        json!({"status":"fail","data":{"assets":"not enough available offered assets"}})
     );
     let after: Value = client.query_one(read, &[&session]).await?.get(0);
     assert_eq!(after, before);

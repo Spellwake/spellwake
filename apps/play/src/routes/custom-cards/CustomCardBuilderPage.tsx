@@ -470,6 +470,8 @@ export function CustomCardBuilderPage({
     [layout, rarity, faces, activeSetPlugin],
   );
   const compileKey = JSON.stringify(compileInput);
+  const latestFaces = useRef(faces);
+  latestFaces.current = faces;
   const compileKeyRef = useRef(compileKey);
   compileKeyRef.current = compileKey;
 
@@ -738,23 +740,17 @@ export function CustomCardBuilderPage({
         toast.info("Rules phrasing is already standardized.");
         return;
       }
-      let appliedAny = false;
-      setFaces((prev) =>
-        prev.map((face, idx) => {
-          const updated = data.faces[idx];
-          if (!updated) return face;
-          // Preserve newer edits if the user typed while standardize was in flight.
-          if (face.oracleText !== sentOracleTexts[idx]) return face;
-          if (updated.oracleText === face.oracleText) return face;
-          appliedAny = true;
-          return {
-            ...face,
-            oracleText: updated.oracleText,
-          };
-        }),
-      );
-      if (appliedAny) {
-        if (data.compileReport) {
+      // Apply the response only to faces whose rules still match what we sent.
+      const current = latestFaces.current;
+      const next = current.map((face, idx) => {
+        const updated = data.faces[idx];
+        if (!updated || face.oracleText !== sentOracleTexts[idx] ||
+            updated.oracleText === face.oracleText) return face;
+        return { ...face, oracleText: updated.oracleText };
+      });
+      if (next.some((face, idx) => face !== current[idx])) {
+        setFaces(next);
+        if (data.compileReport && compileKeyRef.current === sentCompileKey) {
           setCompileReport(data.compileReport);
         }
         setIsDirty(true);

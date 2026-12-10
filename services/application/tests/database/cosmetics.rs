@@ -262,7 +262,7 @@ async fn paid_patreon_grants_survive_cancellation_but_not_all_payment_reversals(
             .await?
             .get::<_, bool>(0)
     );
-    assert_eq!(client.query_one("SELECT count(*) FROM app.cosmetic_grant WHERE account_id=$1 AND source_kind='patreon_payment' AND state='active'", &[&actor]).await?.get::<_,i64>(0),4);
+    assert_eq!(client.query_one("SELECT count(*) FROM app.cosmetic_grant WHERE account_id=$1 AND source_kind='patreon_payment' AND state='active' AND cosmetic_id IN ($2,$3)", &[&actor,&back,&dice]).await?.get::<_,i64>(0),4);
     let refund = super::patreon_financial_integrity::proof(
         membership,
         tier,

@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { atom, useAtomValue, useStore } from "jotai";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { economyCommandSchema } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import {
   createEconomyJournal,
   economyIntentSlot,
+  journalIntentSchema,
   type EconomySlot,
 } from "./economy-journal";
 import { recoverEconomyIntent, type EconomyJournal } from "./economy-recovery";
@@ -67,7 +67,7 @@ export function useEconomyCommand(slot: EconomySlot | null) {
     journal,
     run.isPending,
     run.error,
-    economyCommandSchema,
+    journalIntentSchema,
     economyIntentSlot,
   );
   return { journal, run: { mutate: run.mutate, ...feedback } };

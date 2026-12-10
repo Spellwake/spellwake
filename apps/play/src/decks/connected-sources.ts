@@ -1255,7 +1255,10 @@ export function useConnectedDeckBuilder(
           await queries.invalidateQueries({
             queryKey: ["deck-library", owner.accountId],
           });
-          void navigate(`/decks/${newDeckId}`, { replace: true });
+          void navigate(`/decks/${newDeckId}`, {
+            replace: true,
+            state: { savedDraftDeckId: newDeckId },
+          });
           return succeeded(undefined);
         } catch {
           return failed("Couldn’t save deck.");

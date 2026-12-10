@@ -202,17 +202,23 @@ impl Recorder {
     }
 
     /// Validate references only after the generated witness has its final place.
-    pub(super) fn validate_caller_record_pointers(&self, record: &Value) -> Result<(), String> {
+    pub(super) fn validate_caller_record_pointers(
+        &self,
+        record: &Value,
+        witness: &Value,
+    ) -> Result<(), String> {
         for (id, delivery) in &self.caller_delivery {
             if let Some(CallerCompletion::Installed {
                 accepted_record_pointer,
                 accepted_append_pointer,
             }) = &delivery.completion
             {
-                if record.pointer(accepted_record_pointer).is_none() {
+                if emitted_pointer(record, witness, accepted_record_pointer).is_none() {
                     return Err("installed caller record pointer is not emitted".into());
                 }
-                if record.pointer(accepted_append_pointer) != Some(&self.calls[id]["append"]) {
+                if emitted_pointer(record, witness, accepted_append_pointer)
+                    != Some(&self.calls[id]["append"])
+                {
                     return Err(
                         "installed caller append pointer differs from its emitted native append"
                             .into(),

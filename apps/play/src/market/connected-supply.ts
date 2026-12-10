@@ -7,11 +7,11 @@ import {
 import {
   ballotPageSchema,
   type BallotPage,
-  type EconomyCommand,
+
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
-import { refreshEconomyQueries } from "../data/economy-cache";
+import { journalIntentSchema, type JournalIntent } from "../data/economy-journal";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import {
@@ -94,19 +94,19 @@ function rejection(journal: EconomyJournal): string {
 function unresolvedPurchases(
   origin: string,
   accountId: string,
-): EconomyCommand[] {
-  const prefix = `spellwake.economy-command.v1:${origin}:${accountId}:pack_buy:`;
-  const found: EconomyCommand[] = [];
+): JournalIntent[] {
+  const prefix = `spellwake.economy-command.v1:${origin}:${accountId}:`;
+  const found: JournalIntent[] = [];
   try {
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (!key?.startsWith(prefix)) continue;
+      if (!key?.startsWith(prefix + "pack_buy:") && !key?.startsWith(prefix + "sealed_buy:")) continue;
       const value = JSON.parse(window.localStorage.getItem(key) ?? "null") as {
         state?: string;
-        command?: { intent?: EconomyCommand };
+        command?: { intent?: unknown };
       } | null;
-      if (value?.state === "unresolved" && value.command?.intent)
-        found.push(value.command.intent);
+      const intent = journalIntentSchema.safeParse(value?.command?.intent);
+      if (value?.state === "unresolved" && intent.success) found.push(intent.data);
     }
   } catch {
     // Unreadable storage restores nothing; the journal still guards any new send.
@@ -377,11 +377,11 @@ export function useConnectedSupply(): SupplySource {
 
   // One purchase at a time, held open until its outcome is known.
   const [purchase, setPurchase] = useState<Purchase | null>(null);
-  const [wantsSubmit, setWantsSubmit] = useState<EconomyCommand | null>(null);
+  const [wantsSubmit, setWantsSubmit] = useState<JournalIntent | null>(null);
   const [completed, setCompleted] = useState<Completed | null>(null);
   const [isFailureDismissed, setIsFailureDismissed] = useState(false);
   const command = useEconomyCommand(
-    purchase ? { kind: "pack_buy", targetId: purchase.tileId } : null,
+    purchase ? { kind: purchase.kind ?? "pack_buy", targetId: purchase.tileId } : null,
   );
   const { journal, run } = command;
   const withStage = (current: Purchase, stage: PurchaseStage): Purchase => ({
@@ -393,10 +393,10 @@ export function useConnectedSupply(): SupplySource {
       setPurchase((current) => {
         if (!current) return current;
         if (result?.state === "accepted") {
-          const item = productList.find((entry) => entry.id === current.tileId);
+          const item = tiles.find((entry) => entry.kind === "product" && entry.id === current.tileId);
           setCompleted({
             kind: "bought",
-            setName: item?.setName ?? "sealed",
+            setName: item?.kind === "product" ? item.setName : (productList.find((entry) => entry.id === current.tileId)?.setName ?? "sealed"),
             quantity: current.quantity,
           });
           return null;
@@ -408,7 +408,7 @@ export function useConnectedSupply(): SupplySource {
           });
         return withStage(current, { kind: "unconfirmed", isChecking: false });
       }),
-    [productList],
+    [tiles, productList],
   );
   useEffect(() => {
     if (!wantsSubmit || !purchase) return;
@@ -438,6 +438,13 @@ export function useConnectedSupply(): SupplySource {
   useEffect(() => {
     if (!origin || !accountId || purchase) return;
     for (const intent of unresolvedPurchases(origin, accountId)) {
+      if (intent.kind === "sealed_buy") {
+        const { sealedProductId, quantity, maxTotalCoins, poolId } = intent.command;
+        setPurchase({ kind: "sealed_buy", tileId: sealedProductId, quantity,
+          terms: { quantity, total: exact(maxTotalCoins), totalText: maxTotalCoins, policyId: poolId, remaining: quantity, revision: "" },
+          stage: { kind: "unconfirmed", isChecking: false } });
+        return;
+      }
       if (intent.kind !== "pack_buy") continue;
       const {
         recipeId,
@@ -705,107 +712,11 @@ export function useConnectedSupply(): SupplySource {
       );
       if (!tile) return;
       if (tile.recipeId === null) {
-        if (!session || !services) return;
-        const maxTotalCoins = terms.totalText;
-        const poolId = terms.policyId;
-        setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
-        void (async () => {
-          try {
-            const bearer = await ownerBearer(services, session);
-            const res = await services.api.buySealedProduct(bearer, {
-              requestId: crypto.randomUUID(),
-              poolId,
-              sealedProductId: tileId,
-              quantity,
-              maxTotalCoins,
-            });
-            if (res.status === "success") {
-              setCompleted({
-                kind: "bought",
-                setName: tile.setName,
-                quantity,
-              });
-              setPurchase(null);
-              await Promise.all([
-                refreshEconomyQueries(
-                  queries,
-                  session.accountId,
-                  services.api.origin,
-                ),
-                queries.invalidateQueries({
-                  queryKey: ["sealed-product-quote", session.accountId],
-                }),
-              ]);
-              return;
-            }
-            if (res.status === "fail") {
-              const errors = res.data as Record<string, unknown>;
-              const message =
-                "coins" in errors
-                  ? NO_COINS
-                  : "price" in errors || "quote" in errors
-                    ? CHANGED
-                    : "stock" in errors
-                      ? "Not enough stock available right now."
-                      : "account" in errors
-                        ? CLOSED
-                        : "pool" in errors || "product" in errors
-                          ? GONE
-                          : "Couldn’t complete purchase. Try again.";
-              setPurchase((current) =>
-                current
-                  ? withStage(current, { kind: "rejected", message })
-                  : current,
-              );
-              await Promise.all([
-                queries.invalidateQueries({
-                  queryKey: ["set-supply-shop", session.accountId],
-                }),
-                queries.invalidateQueries({
-                  queryKey: ["sealed-product-quote", session.accountId],
-                }),
-              ]);
-              return;
-            }
-            setPurchase((current) =>
-              current
-                ? withStage(current, {
-                    kind: "rejected",
-                    message: "Couldn’t complete purchase. Try again.",
-                  })
-                : current,
-            );
-            void Promise.allSettled([
-              refreshEconomyQueries(
-                queries,
-                session.accountId,
-                services.api.origin,
-              ),
-              queries.invalidateQueries({
-                queryKey: ["sealed-product-quote", session.accountId],
-              }),
-            ]);
-          } catch {
-            setPurchase((current) =>
-              current
-                ? withStage(current, {
-                    kind: "rejected",
-                    message: "Couldn’t complete purchase. Try again.",
-                  })
-                : current,
-            );
-            void Promise.allSettled([
-              refreshEconomyQueries(
-                queries,
-                session.accountId,
-                services.api.origin,
-              ),
-              queries.invalidateQueries({
-                queryKey: ["sealed-product-quote", session.accountId],
-              }),
-            ]);
-          }
-        })();
+        setPurchase({ kind: "sealed_buy", tileId, quantity, terms, stage: { kind: "pending" } });
+        setWantsSubmit({ kind: "sealed_buy", command: {
+          requestId: crypto.randomUUID(), poolId: terms.policyId, sealedProductId: tileId, quantity,
+          maxTotalCoins: terms.totalText,
+        } });
         return;
       }
       setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });

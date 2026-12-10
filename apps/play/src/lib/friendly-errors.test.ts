@@ -23,10 +23,10 @@ describe("friendlyErrorMessage", () => {
     ).toBe("This listing changed. Refresh and try again.");
     expect(
       friendlyErrorMessage(
-        "new accounts may list up to 2,500 coins per UTC day",
+        "price is outside the fair-market band for new accounts",
         "Couldn’t list.",
       ),
-    ).toBe("Trade restricted: up to 2,500 ¤ listed per day.");
+    ).toBe("Price must be within 60%–140% of fair value for new accounts.");
   });
 
   test("falls back on unrecognized raw snake_case or token codes", () => {

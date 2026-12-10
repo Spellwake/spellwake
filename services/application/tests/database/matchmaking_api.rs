@@ -128,11 +128,11 @@ async fn published_profile_and_configuration_reads_are_bounded_and_hide_private_
     let f = queue::fixture(&c).await?;
     let (subject, _) = identity(&c, f.room.source.actor).await?;
     let unqualified = Uuid::new_v4();
-    c.execute("INSERT INTO app.table_profile_revision(id,key,revision_ref,rules_ref) VALUES($1,$1::uuid::text,'fixture','fixture')",&[&unqualified]).await?;
+    c.execute("INSERT INTO app.table_profile_revision(id,key,revision_ref,rules_ref,engine_supported) VALUES($1,$1::uuid::text,'fixture','fixture',false)",&[&unqualified]).await?;
     set_auth_claims(&c, subject).await?;
     // The whole suite publishes more than one page of independent profiles.
     // Follow the real bounded cursor rather than assuming this random UUID is
-    // among the first100 rows. Validate every actual page and retain the privacy check.
+    // among the first 100 rows. Validate every actual page and retain the privacy check.
     let mut after = None;
     let mut found = false;
     loop {
