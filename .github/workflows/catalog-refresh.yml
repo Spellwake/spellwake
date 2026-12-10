@@ -2,6 +2,11 @@ name: Scryfall catalog refresh and card support audit
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - ".github/workflows/catalog-refresh.yml"
+      - "scripts/catalog_refresh.py"
+      - "tests/catalogue/test_catalog_refresh_and_health.py"
   schedule:
     # Daily incremental check at 06:17 UTC (after Scryfall's nightly bulk export).
     - cron: "17 6 * * *"
