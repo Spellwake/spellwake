@@ -107,7 +107,7 @@ await withPlayE2eRuntime(
   { authPort: 59989, apiPort: 59990 },
   async (runtime) => {
     const withMarketScenario = async (
-      options: { viewport?: { width: number; height: number } },
+      options: { viewport?: { width: number; height: number }; exhaustPool?: boolean },
       fn: (harness: {
         page: Awaited<ReturnType<typeof runtime.browser.newPage>>;
         sent: (path: string) => Record<string, unknown>[];
@@ -249,6 +249,7 @@ await withPlayE2eRuntime(
           });
         }
         if (method === "GET" && path === "/v1/supply/shop") {
+          if (options.exhaustPool && packsSold > 0) return apiSuccess({ pools: [] });
           return apiSuccess({
             pools: [{
               poolId: makeUuid(161),
@@ -530,6 +531,25 @@ await withPlayE2eRuntime(
             buys.length === 1 && buys[0]?.["maxTotalCoins"] === "2003",
             "Expected exactly one purchase at the quoted total of 2003 coins",
           );
+        });
+      },
+    );
+
+    await runtime.runCheck(
+      "Reload recovers a purchase when the product has left the shop",
+      async () => {
+        await withMarketScenario({ exhaustPool: true }, async ({ page, sent, setFault }) => {
+          await page.goto(`${runtime.origin}/market/supply`);
+          const product = page.getByRole("complementary", { name: "Selected product" });
+          await product.getByRole("button", { name: "Increase quantity" }).click();
+          setFault({ loseNext: true, holdDisposition: true });
+          await product.getByRole("button", { name: "Buy 2 for 2,003" }).click();
+          await page.getByText("Purchase not confirmed.").waitFor();
+          await page.reload();
+          setFault({ holdDisposition: false });
+          await page.getByRole("button", { name: "Check status" }).click();
+          await page.getByText(/Purchased 2x .+ packs\./).waitFor();
+          assertCondition(sent("/v1/supply/shop/buy").length === 1, "Reload sent a second purchase");
         });
       },
     );
