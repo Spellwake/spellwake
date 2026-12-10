@@ -22,16 +22,13 @@ export const subtitle = style({
   color: t.ink.muted,
 });
 
-export const entrySummaryRow = style({
+export const summaryGroup = style({
   position: "relative",
   display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
+  flexDirection: "column",
+  gap: "8px",
   paddingTop: "10px",
   paddingBottom: "10px",
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.secondary,
   selectors: {
     "&:last-child": {
       paddingBottom: "2px",
@@ -57,6 +54,15 @@ export const entrySummaryRow = style({
       pointerEvents: "none",
     },
   },
+});
+
+export const entrySummaryRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.secondary,
 });
 
 export const freeLabel = style({

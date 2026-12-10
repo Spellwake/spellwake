@@ -240,59 +240,61 @@ export function JoinTableDialog({
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
 
-          <div className={s.entrySummaryRow}>
-            <span>Entry fee</span>
-            <span className={tl.entryFeeValueGroup}>
-              {baseTotalCoins > 0 ? (
-                <CoinAmount
-                  amount={baseTotalCoins}
-                  iconSrc={COIN_ICON_SRC}
-                  className={tl.entryEstimateCoin}
-                />
-              ) : (
-                <span className={s.freeLabel}>Free</span>
-              )}
-              {showPackSubsidy && (
-                <span className={tl.entryBreakdownInline}>
-                  <span>(</span>
-                  <span className={tl.entryBreakdownPart}>
-                    <span>{requiredQty}</span>
-                    <X size={9} aria-hidden="true" />
-                    {resolvedSetCode ? (
-                      <span className={tl.entryBreakdownSetWrap}>
-                        <SetBadge
-                          setCode={resolvedSetCode}
-                          setName={matchedPack?.setName ?? resolvedPackName}
-                          size="md"
-                        />
-                      </span>
-                    ) : (
-                      <span>packs</span>
-                    )}
-                  </span>
-                  {nonPackCoins > 0 && (
-                    <span className={tl.entryBreakdownPart}>
-                      <span className={tl.entryBreakdownOp}>+</span>
-                      <img
-                        src={COIN_ICON_SRC}
-                        alt="Spellwake coins"
-                        className={tl.entryBreakdownCoinIcon}
-                      />
-                      <span>{nonPackCoins.toLocaleString()}</span>
-                    </span>
-                  )}
-                  <span>)</span>
-                </span>
-              )}
-            </span>
-          </div>
-
-          {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
+          <div className={s.summaryGroup}>
             <div className={s.entrySummaryRow}>
-              <span>Prizes</span>
-              <PrizeSummaryInline table={table} />
+              <span>Entry fee</span>
+              <span className={tl.entryFeeValueGroup}>
+                {baseTotalCoins > 0 ? (
+                  <CoinAmount
+                    amount={baseTotalCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={tl.entryEstimateCoin}
+                  />
+                ) : (
+                  <span className={s.freeLabel}>Free</span>
+                )}
+                {showPackSubsidy && (
+                  <span className={tl.entryBreakdownInline}>
+                    <span>(</span>
+                    <span className={tl.entryBreakdownPart}>
+                      <span>{requiredQty}</span>
+                      <X size={9} aria-hidden="true" />
+                      {resolvedSetCode ? (
+                        <span className={tl.entryBreakdownSetWrap}>
+                          <SetBadge
+                            setCode={resolvedSetCode}
+                            setName={matchedPack?.setName ?? resolvedPackName}
+                            size="md"
+                          />
+                        </span>
+                      ) : (
+                        <span>packs</span>
+                      )}
+                    </span>
+                    {nonPackCoins > 0 && (
+                      <span className={tl.entryBreakdownPart}>
+                        <span className={tl.entryBreakdownOp}>+</span>
+                        <img
+                          src={COIN_ICON_SRC}
+                          alt="Spellwake coins"
+                          className={tl.entryBreakdownCoinIcon}
+                        />
+                        <span>{nonPackCoins.toLocaleString()}</span>
+                      </span>
+                    )}
+                    <span>)</span>
+                  </span>
+                )}
+              </span>
             </div>
-          )}
+
+            {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
+              <div className={s.entrySummaryRow}>
+                <span>Prizes</span>
+                <PrizeSummaryInline table={table} />
+              </div>
+            )}
+          </div>
 
           {showPackSubsidy && (
             <>
