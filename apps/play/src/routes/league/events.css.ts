@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
@@ -217,10 +217,12 @@ export const bannerRight = style({
 export const countdownPill = style({
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: "12px",
+  minWidth: "232px",
   height: "44px",
-  padding: "0 18px",
-  borderRadius: "999px",
+  padding: "0 20px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${edge}`,
   backgroundColor: t.glass.control,
   backdropFilter: t.glass.blurControl,
@@ -701,54 +703,9 @@ export const modalSubtitle = style({
   color: muted,
 });
 
-export const packControlCard = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "12px 14px",
-  borderRadius: "14px",
-  backgroundColor: t.glass.recessed,
-  border: `1px solid ${rule}`,
-});
-
-export const packControlCopy = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "2px",
-  minWidth: 0,
-});
-
-export const packControlTitle = style({
-  fontSize: "14px",
-  fontWeight: 500,
-  color: ink,
-});
-
-export const packControlHint = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "4px",
-  minWidth: 0,
-  fontSize: t.type.xs,
-  color: muted,
-});
-
-export const packControlHintName = style({
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-
-export const packControlHintOwned = style({
-  flexShrink: 0,
-  whiteSpace: "nowrap",
-});
-
 export const summaryCard = style({
   padding: "14px 16px",
-  borderRadius: "14px",
+  borderRadius: t.radius.lg,
   backgroundColor: t.glass.recessed,
   border: `1px solid ${rule}`,
   display: "flex",
@@ -800,35 +757,6 @@ export const modalSectionLabel = style({
   color: muted,
 });
 
-export const rosterList = style({
-  listStyle: "none",
-  margin: 0,
-  padding: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  maxHeight: "140px",
-  overflowY: "auto",
-});
-
-export const rosterRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  padding: "7px 10px",
-  borderRadius: "8px",
-  backgroundColor: t.glass.recessed,
-  border: `1px solid ${rule}`,
-  fontSize: "12px",
-  color: ink,
-});
-
-export const rosterSelf = style({
-  color: champagne,
-  fontWeight: 600,
-});
-
 export const modalFooter = style({
   flexShrink: 0,
   marginTop: "auto",
@@ -839,41 +767,26 @@ export const modalFooter = style({
   gap: "10px",
 });
 
-export const modalFooterRow = style({
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "10px",
-});
-
-globalStyle(`${modalFooterRow} > *`, {
-  whiteSpace: "nowrap",
-  flexShrink: 0,
-});
-
-globalStyle(`${modalFooterRow} > button:first-child`, {
-  flex: "1 1 auto",
-});
-
 export const modalPrimaryBtn = style({
   appearance: "none",
-  width: "100%",
-  height: "46px",
-  borderRadius: "999px",
+  minWidth: "232px",
+  height: "44px",
+  padding: "0 20px",
+  borderRadius: t.radius.pill,
   border: 0,
-  backgroundColor: "#ebe4d5",
-  color: "#14171f",
-  font: `600 14px/1 ${t.font.face}`,
+  backgroundColor: t.ink.ivory,
+  color: t.ink.inverse,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "7px",
+  whiteSpace: "nowrap",
   cursor: "pointer",
   transition: "background-color 140ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
-      backgroundColor: "#f6f0e4",
+      backgroundColor: t.ink.ivoryHover,
     },
     "&:disabled": {
       opacity: 0.45,
