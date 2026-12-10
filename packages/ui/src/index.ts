@@ -37,7 +37,11 @@ export {
   type UseHoldRepeatOptions,
   type HoldRepeatButtonProps,
 } from "./amounts/useHoldRepeat";
-export { CoinAmount, type CoinAmountProps } from "./amounts/CoinAmount";
+export {
+  CoinAmount,
+  type CoinAmountProps,
+  type CoinAmountTone,
+} from "./amounts/CoinAmount";
 export { EmptyState, type EmptyStateProps } from "./feedback/EmptyState";
 export {
   FeedbackMessages,

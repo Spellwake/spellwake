@@ -14,11 +14,13 @@ import { SetBadge } from "../../components/SetBadge";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
+import { PrizeSummaryInline } from "./PrizeBreakdown";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import {
   cardSourceLabel,
   limitedOwnershipLabel,
   totalEntryCoins,
+  totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
 import * as tl from "./table-lobby.css";
@@ -194,11 +196,7 @@ export function JoinTableDialog({
                     <CoinAmount
                       amount={netCoinsDue}
                       iconSrc={COIN_ICON_SRC}
-                      className={
-                        insufficientCoins
-                          ? `${tl.entryEstimateCoin} ${s.dueCoinInsufficient}`
-                          : tl.entryEstimateCoin
-                      }
+                      className={tl.entryEstimateCoin}
                     />
                   ) : (
                     <span className={s.freeLabel}>Free</span>
@@ -254,7 +252,14 @@ export function JoinTableDialog({
               ) : (
                 <span className={s.freeLabel}>Free</span>
               )}
-              {showPackSubsidy && (
+              {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
+            <div className={s.entrySummaryRow}>
+              <span>Prizes</span>
+              <PrizeSummaryInline table={table} />
+            </div>
+          )}
+
+          {showPackSubsidy && (
                 <span className={tl.entryBreakdownInline}>
                   <span>(</span>
                   <span className={tl.entryBreakdownPart}>
@@ -275,12 +280,12 @@ export function JoinTableDialog({
                   {nonPackCoins > 0 && (
                     <span className={tl.entryBreakdownPart}>
                       <span className={tl.entryBreakdownOp}>+</span>
-                      <span>{nonPackCoins.toLocaleString()}</span>
                       <img
                         src={COIN_ICON_SRC}
                         alt="Spellwake coins"
                         className={tl.entryBreakdownCoinIcon}
                       />
+                      <span>{nonPackCoins.toLocaleString()}</span>
                     </span>
                   )}
                   <span>)</span>
@@ -288,6 +293,13 @@ export function JoinTableDialog({
               )}
             </span>
           </div>
+
+          {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
+            <div className={s.entrySummaryRow}>
+              <span>Prizes</span>
+              <PrizeSummaryInline table={table} />
+            </div>
+          )}
 
           {showPackSubsidy && (
             <>
@@ -316,12 +328,12 @@ export function JoinTableDialog({
                         {unitPackCoins > 0 && (
                           <>
                             <span>·</span>
-                            <span>{unitPackCoins.toLocaleString()}</span>
                             <img
                               src={COIN_ICON_SRC}
                               alt="Spellwake coins"
                               className={s.inlineCoinIcon}
                             />
+                            <span>{unitPackCoins.toLocaleString()}</span>
                             <span>each</span>
                           </>
                         )}

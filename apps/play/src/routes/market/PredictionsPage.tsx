@@ -277,8 +277,8 @@ function PredictionInspector({
                 >
                   <span>Yes ·</span>
                   <span className={s.sideCost}>
-                    <span>{yesCost.toLocaleString()}</span>
                     <img className={m.inlineCoin} src={COIN} alt="" />
+                    <span>{yesCost.toLocaleString()}</span>
                   </span>
                 </button>
                 <button
@@ -291,8 +291,8 @@ function PredictionInspector({
                 >
                   <span>No ·</span>
                   <span className={s.sideCost}>
-                    <span>{noCost.toLocaleString()}</span>
                     <img className={m.inlineCoin} src={COIN} alt="" />
+                    <span>{noCost.toLocaleString()}</span>
                   </span>
                 </button>
               </div>
@@ -334,15 +334,16 @@ function PredictionInspector({
                     {`If ${SIDE_NAME[selectedSide]} wins`}
                   </span>
                   <span className={s.payoutTotal}>
-                    <span>{payout.toLocaleString()}</span>
                     <img className={s.payoutCoin} src={COIN} alt="coins" />
+                    <span>{payout.toLocaleString()}</span>
                   </span>
                 </div>
                 <div className={s.payoutRow}>
                   <span className={s.payoutLabel}>Your profit</span>
                   <span className={s.payoutProfitVal}>
-                    <span>{`+${profit.toLocaleString()}`}</span>
+                    <span>+</span>
                     <img className={s.payoutCoin} src={COIN} alt="coins" />
+                    <span>{profit.toLocaleString()}</span>
                     <span className={s.payoutPct}>{`(+${profitPct}%)`}</span>
                   </span>
                 </div>
@@ -386,8 +387,8 @@ function PredictionInspector({
                 <div className={s.payoutRow}>
                   <span className={s.payoutLabel}>Wagered</span>
                   <span className={s.payoutAmountVal}>
-                    <span>{prediction.mine.cost.toLocaleString()}</span>
                     <img className={s.payoutCoin} src={COIN} alt="coins" />
+                    <span>{prediction.mine.cost.toLocaleString()}</span>
                   </span>
                 </div>
                 {phase !== "awaiting" && (
@@ -396,13 +397,13 @@ function PredictionInspector({
                       {phase === "betting" ? "If you win" : "Returned"}
                     </span>
                     <span className={s.payoutTotal}>
+                      <img className={s.payoutCoin} src={COIN} alt="coins" />
                       <span>
                         {(phase === "betting" || !prediction.outcome
                           ? prediction.mine.win
                           : returnedOf(prediction.mine, prediction.outcome)
                         ).toLocaleString()}
                       </span>
-                      <img className={s.payoutCoin} src={COIN} alt="coins" />
                     </span>
                   </div>
                 )}

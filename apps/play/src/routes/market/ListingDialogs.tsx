@@ -376,8 +376,8 @@ export function SellToBuyOrderDialog({
         <div className={s.splitLedgerRow}>
           <span>Offer</span>
           <span className={s.splitLedgerVal}>
-            {gross.toLocaleString("en-US")}
             <img className={s.inlineCoin} src={COIN} alt="" />
+            {gross.toLocaleString("en-US")}
           </span>
         </div>
         {fee > 0 && (
@@ -390,8 +390,8 @@ export function SellToBuyOrderDialog({
         <div className={s.splitTotalRow}>
           <span>You receive</span>
           <span className={s.splitTotalVal}>
-            {netPayout.toLocaleString("en-US")}
             <img className={s.inlineCoin} src={COIN} alt="" />
+            {netPayout.toLocaleString("en-US")}
           </span>
         </div>
       </div>

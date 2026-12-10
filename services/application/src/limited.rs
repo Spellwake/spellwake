@@ -717,6 +717,80 @@ pub fn compute_8p_draft_pod_payouts(
     })
 }
 
+/// Dynamic record-bucket payout breakdown for any 3-round Limited pod size (6 to 11 players).
+/// Tier buckets use 50% (`3-0`), 40% (`2-1`), and 10% (`1-2`) renormalized over non-empty buckets,
+/// with integer-division dust awarded to the top non-empty tier's first seat (`top_tier_dust`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitedRecordBucketPayouts {
+    pub prize_pool_coins: u64,
+    pub payout_3_0_each: u64,
+    pub payout_2_1_each: u64,
+    pub payout_1_2_each: u64,
+    /// Remainder coins awarded to the 1st-ranked player in the highest non-empty paid tier.
+    pub top_tier_dust: u64,
+}
+
+/// Compute exact coin-conserving record-bucket payouts for a 3-round Limited pod of any size.
+///
+/// For an exact 8-player pod (`1` at 3-0, `3` at 2-1, `3` at 1-2), `payout_3_0_each + top_tier_dust`
+/// matches [`compute_8p_draft_pod_payouts`] to the exact coin.
+pub fn compute_record_pod_payouts(
+    prize_pool_coins: u64,
+    count_3_0: usize,
+    count_2_1: usize,
+    count_1_2: usize,
+) -> Result<LimitedRecordBucketPayouts, LimitedError> {
+    if prize_pool_coins == 0 || (count_3_0 == 0 && count_2_1 == 0 && count_1_2 == 0) {
+        return Ok(LimitedRecordBucketPayouts {
+            prize_pool_coins: 0,
+            payout_3_0_each: 0,
+            payout_2_1_each: 0,
+            payout_1_2_each: 0,
+            top_tier_dust: 0,
+        });
+    }
+
+    let w_3_0: u128 = if count_3_0 > 0 { 5_000 } else { 0 };
+    let w_2_1: u128 = if count_2_1 > 0 { 4_000 } else { 0 };
+    let w_1_2: u128 = if count_1_2 > 0 { 1_000 } else { 0 };
+    let total_w = w_3_0 + w_2_1 + w_1_2;
+    let pool = u128::from(prize_pool_coins);
+
+    let payout_3_0_each = if count_3_0 > 0 {
+        ((pool * w_3_0 / total_w) / (count_3_0 as u128)) as u64
+    } else {
+        0
+    };
+    let payout_2_1_each = if count_2_1 > 0 {
+        ((pool * w_2_1 / total_w) / (count_2_1 as u128)) as u64
+    } else {
+        0
+    };
+    let payout_1_2_each = if count_1_2 > 0 {
+        ((pool * w_1_2 / total_w) / (count_1_2 as u128)) as u64
+    } else {
+        0
+    };
+
+    let distributed = payout_3_0_each.saturating_mul(count_3_0 as u64)
+        + payout_2_1_each.saturating_mul(count_2_1 as u64)
+        + payout_1_2_each.saturating_mul(count_1_2 as u64);
+    let top_tier_dust = prize_pool_coins.saturating_sub(distributed);
+
+    if distributed + top_tier_dust != prize_pool_coins {
+        return Err(LimitedError::InvalidPayoutConservation);
+    }
+
+    Ok(LimitedRecordBucketPayouts {
+        prize_pool_coins,
+        payout_3_0_each,
+        payout_2_1_each,
+        payout_1_2_each,
+        top_tier_dust,
+    })
+}
+
 /// Lifecycle state of a Limited event (`app.limited_event.state`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1166,5 +1240,33 @@ mod tests {
             collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 901, now - 30]),
             0
         );
+    }
+
+    #[test]
+    fn record_pod_payouts_match_8p_and_scale_to_any_pod_size() {
+        let p8_fixed = compute_8p_draft_pod_payouts(LimitedEconomyMode::KeeperDraft).unwrap();
+        let p8_dyn = compute_record_pod_payouts(p8_fixed.prize_pool_coins, 1, 3, 3).unwrap();
+        assert_eq!(
+            p8_dyn.payout_3_0_each + p8_dyn.top_tier_dust,
+            p8_fixed.payout_3_0
+        );
+        assert_eq!(p8_dyn.payout_2_1_each, p8_fixed.payout_2_1_each);
+        assert_eq!(p8_dyn.payout_1_2_each, p8_fixed.payout_1_2_each);
+
+        // Non-8-player pods (6, 7, 9, 10) and draw-affected pods (0 players at 3-0) conserve coins.
+        for (pool, c30, c21, c12) in [
+            (4_800, 1, 2, 2),
+            (5_600, 1, 2, 3),
+            (7_200, 1, 3, 4),
+            (8_000, 1, 4, 4),
+            (6_400, 0, 4, 3),
+        ] {
+            let p = compute_record_pod_payouts(pool, c30, c21, c12).unwrap();
+            let total = p.payout_3_0_each * (c30 as u64)
+                + p.payout_2_1_each * (c21 as u64)
+                + p.payout_1_2_each * (c12 as u64)
+                + p.top_tier_dust;
+            assert_eq!(total, pool);
+        }
     }
 }

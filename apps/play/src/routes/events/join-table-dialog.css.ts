@@ -122,9 +122,8 @@ export const inlineCoinIcon = style({
   width: "13px",
   height: "13px",
   objectFit: "contain",
-  display: "inline-block",
+  display: "block",
   flexShrink: 0,
-  verticalAlign: "middle",
 });
 
 export const rowRight = style({
@@ -203,14 +202,6 @@ export const dueValueRow = style({
   display: "inline-flex",
   alignItems: "baseline",
   gap: "6px",
-});
-
-export const dueCoinInsufficient = style({
-  selectors: {
-    "&&": {
-      color: t.status.dangerInk,
-    },
-  },
 });
 
 export const footerActions = style({

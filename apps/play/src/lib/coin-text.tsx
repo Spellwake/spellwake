@@ -30,11 +30,11 @@ export function formatCoinText(text: string): ReactNode {
           display: "inline-flex",
           alignItems: "center",
           gap: "0.24em",
+          lineHeight: 1,
           fontVariantNumeric: "lining-nums tabular-nums",
-          verticalAlign: "-0.12em",
+          verticalAlign: "middle",
         }}
       >
-        {amount && <span>{amount}</span>}
         <img
           src={COIN_ICON_SRC}
           alt=""
@@ -42,11 +42,12 @@ export function formatCoinText(text: string): ReactNode {
           style={{
             width: "1.05em",
             height: "1.05em",
-            display: "inline-block",
+            display: "block",
             objectFit: "contain",
             flexShrink: 0,
           }}
         />
+        {amount && <span>{amount}</span>}
       </span>,
     );
     lastIndex = start + match[0].length;

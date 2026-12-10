@@ -229,6 +229,19 @@ A warm conversation panel pairs one active thread with a vertical portrait rail.
 
 Trade invitations contain an exchange icon, title, Trade and Decline. Game invitations contain a group icon, title, format and arrangement, Join and Decline. These cards do not preview items, occupancy or decks. Inbox action controls retain shared Button behavior with scoped reference typography, radii and trim. Portraits remain host supplied; the local demo's three portraits and request emblem are in-progress crops from the approved reference atlas, not production asset approval. The optional host-owned `requestBadgeFraming` is presentation data; connected people keep the existing vector fallback. Panel, text and action controls remain real DOM.
 
+### Coin Amounts (`CoinAmount`)
+
+Every coin value in the application follows two strict rules:
+
+1. **Position & Alignment (Always Vertically Centered):**
+   - **Standalone numbers, table columns, balances, and ledger rows:** Place the approved `coin.svg` icon to the **left** of the number (`[coin] 500`, `Entries + [coin] 150 / player`).
+   - **Sentence-style CTA buttons:** Place `coin.svg` to the **right** of the number so it reads naturally as the word "coins" (`Buy 1 for 55 [coin]`, `Sell 1 for 48 [coin]`, `Join for 500 [coin]`).
+   - In both positions, the coin icon is **always vertically centered** with its adjacent text (`display: inline-flex; align-items: center; line-height: 1`, `display: block` on `<img>`).
+2. **Semantic Color (`tone` prop on `<CoinAmount>` — never green or red on coin amounts):**
+   - `gold` (`t.ink.gold`, default): balances, prizes, rewards, yields/profit, and marketplace prices.
+   - `primary` / `muted` (`t.ink.primary` / `t.ink.muted`): entry costs, fees, and secondary metadata/breakdowns so costs stay calm beside gold yields.
+   - `inverse` (`t.ink.inverse`): dark ink inside light/ivory primary CTA buttons (`Buy 1 for 55 [coin]`).
+
 ## Do's and Don'ts
 
 ### Do:

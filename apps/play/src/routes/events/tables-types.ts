@@ -124,6 +124,10 @@ export interface TableSummary {
   prizeFeePerPlayerCoins: number;
   hostExtraFeeCoins: number;
   systemEntryCoins: number;
+  systemBurnCoins?: number;
+  systemHouseBonusCoins?: number;
+  systemHouseBonusMaxPlayers?: number;
+  prizeSlotCount?: number;
   prizePoolCoins?: number;
   state: EventState;
   startsAt: string | null;
@@ -402,6 +406,10 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     prizeFeePerPlayerCoins: num(raw.prize_fee_per_player_coins, 0),
     hostExtraFeeCoins: num(raw.host_extra_fee_coins, 0),
     systemEntryCoins: num(raw.system_entry_coins, 0),
+    systemBurnCoins: num(raw.system_burn_coins, 0),
+    systemHouseBonusCoins: num(raw.system_house_bonus_coins, 0),
+    systemHouseBonusMaxPlayers: num(raw.system_house_bonus_max_players, 64),
+    prizeSlotCount: num(raw.prize_slot_count, 0),
     ...(raw.prize_pool_coins != null
       ? { prizePoolCoins: num(raw.prize_pool_coins, 0) }
       : {}),
@@ -502,83 +510,288 @@ export function limitedOwnershipLabel(
   }
 }
 
+export type PayoutModelKind =
+  | "record_pod"
+  | "swiss_place"
+  | "pod_winner"
+  | "team_winner";
+
 export interface CoinPayoutRow {
-  /** Numeric rank (1..4) for place-based payouts, or null for record-based payouts. */
+  /** Numeric rank (1..32) for place-based payouts, or null for record/pod-winner payouts. */
   rank: number | null;
-  /** Display label ("1st", "2nd", "3–0", "2–1", "1–2"). */
+  /** Display label ("1st", "2nd", "3rd", "4th", "5th–8th", "3–0", "2–1", "1–2", "Pod winner", "Winning team"). */
   label: string;
+  /** Share of the prize pool in basis points (10_000 = 100%) per qualifying player. */
+  shareBps: number;
+  /** Total bucket share in basis points for split record tiers (e.g. 4000 for 2–1). */
+  bucketShareBps?: number;
+  /** Number of players receiving this tier (e.g. 2 for 3rd–4th, 3 for 2–1, 2 for 2HG team). */
+  recipientCount: number;
   /** Coin payout per qualifying player. */
   amount: number;
+  /** Visual medal tier matching Host Table rank badges (gold / silver / bronze / neutral). */
+  medal: "gold" | "silver" | "bronze" | "neutral";
   /** True for the top placement / record tier. */
   isFirst: boolean;
 }
 
+const SWISS_TOP_1_BPS = [10_000] as const;
+const SWISS_TOP_2_BPS = [6_500, 3_500] as const;
+const SWISS_TOP_4_BPS = [5_000, 2_500, 1_250, 1_250] as const;
+const SWISS_TOP_8_BPS = [3_500, 2_000, 1_100, 1_100, 575, 575, 575, 575] as const;
+const SWISS_TOP_16_BPS = [
+  2_500, 1_500, 900, 900, 550, 550, 550, 550, 250, 250, 250, 250, 250, 250, 250, 250,
+] as const;
+const SWISS_TOP_32_BPS = [
+  1_800, 1_200, 700, 700, 450, 450, 450, 450, 225, 225, 225, 225, 225, 225, 225, 225, 125,
+  125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+] as const;
+
 /**
- * Computes coin payouts matching `app.settle_collection_event_prizes`:
- * - System-scheduled Limited 8p pods: record-based (`3–0` 50%+rem, `2–1` 40%/3, `1–2` 10%/3).
- * - Constructed / player-hosted (4+ seats): top 4 (`50 / 30 / 10 / 10%`).
- * - 2–3 seats: top 2 (`65 / 35%`).
+ * Canonical place-based Swiss payout weights in basis points (out of 10,000),
+ * matching `swiss.rs` (`swiss_payout_weights_bps`) and Postgres (`app.swiss_payout_weights_bps`).
+ */
+export function swissPayoutWeightsBps(playerCount: number): readonly number[] {
+  if (playerCount <= 1) return SWISS_TOP_1_BPS;
+  if (playerCount < 4) return SWISS_TOP_2_BPS;
+  if (playerCount < 16) return SWISS_TOP_4_BPS;
+  if (playerCount <= 32) return SWISS_TOP_8_BPS;
+  if (playerCount <= 64) return SWISS_TOP_16_BPS;
+  return SWISS_TOP_32_BPS;
+}
+
+function rankLabel(rank: number): string {
+  const mod100 = rank % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${rank}th`;
+  switch (rank % 10) {
+    case 1:
+      return `${rank}st`;
+    case 2:
+      return `${rank}nd`;
+    case 3:
+      return `${rank}rd`;
+    default:
+      return `${rank}th`;
+  }
+}
+
+/**
+ * Determine which canonical payout model applies to a table/event.
+ */
+export function resolveTablePayoutModel(table: Pick<
+  TableSummary,
+  "origin" | "cardSource" | "tournamentStructure" | "isTwoHeadedGiant" | "tableProfileKey"
+>): PayoutModelKind {
+  if (table.isTwoHeadedGiant || table.tableProfileKey === "two_headed_giant") {
+    return "team_winner";
+  }
+  if (
+    table.tournamentStructure === "multiplayer_pods" ||
+    table.tableProfileKey === "commander_ffa" ||
+    table.tableProfileKey === "kingdoms" ||
+    table.tableProfileKey === "kingdom" ||
+    table.tableProfileKey === "free_for_all"
+  ) {
+    return "pod_winner";
+  }
+  if (
+    table.origin !== "player" &&
+    (table.cardSource === "booster_draft" || table.cardSource === "cube_draft")
+  ) {
+    return "record_pod";
+  }
+  if (
+    table.origin !== "player" &&
+    (table.cardSource === "sealed_deck" ||
+      table.cardSource === "prerelease_sealed" ||
+      table.cardSource === "cube_sealed")
+  ) {
+    return "record_pod";
+  }
+  return "swiss_place";
+}
+
+/**
+ * Computes canonical coin payout rows matching `swiss.rs`, `limited.rs`, and Postgres:
+ * - `record_pod` (System Limited 8p pods): `3–0` 50%+dust, `2–1` 40%/3, `1–2` 10%/3.
+ * - `pod_winner` (Commander FFA / Kingdoms pods): 100% to pod winner.
+ * - `team_winner` (2HG 2v2 pods): 50% each to the 2 winning teammates.
+ * - `swiss_place`: scales by field size (`2–3` Top 2, `4–15` Top 4, `16–32` Top 8, `33–64` Top 16, `65+` Top 32).
  */
 export function computeCoinPayoutRows(opts: {
   prizePoolCoins: number;
   targetSeats: number;
-  isSystemLimited: boolean;
+  isSystemLimited?: boolean;
+  payoutModel?: PayoutModelKind;
+  groupTiedRanks?: boolean;
 }): CoinPayoutRow[] {
-  const { prizePoolCoins, targetSeats, isSystemLimited } = opts;
+  const {
+    prizePoolCoins,
+    targetSeats,
+    isSystemLimited = false,
+    groupTiedRanks = false,
+  } = opts;
+  const model: PayoutModelKind =
+    opts.payoutModel ?? (isSystemLimited ? "record_pod" : "swiss_place");
+
   if (prizePoolCoins <= 0) return [];
-  if (isSystemLimited) {
+
+  if (model === "pod_winner") {
+    return [
+      {
+        rank: null,
+        label: "Pod winner",
+        shareBps: 10_000,
+        recipientCount: 1,
+        amount: prizePoolCoins,
+        medal: "gold",
+        isFirst: true,
+      },
+    ];
+  }
+
+  if (model === "team_winner") {
+    const each = Math.floor(prizePoolCoins / 2);
+    return each > 0
+      ? [
+          {
+            rank: null,
+            label: "Winning team",
+            shareBps: 5_000,
+            recipientCount: 2,
+            amount: each,
+            medal: "gold",
+            isFirst: true,
+          },
+        ]
+      : [];
+  }
+
+  if (model === "record_pod") {
     const secondEach = Math.floor((prizePoolCoins * 40) / 100 / 3);
     const oneTwoEach = Math.floor((prizePoolCoins * 10) / 100 / 3);
     const firstPrize = prizePoolCoins - secondEach * 3 - oneTwoEach * 3;
-    return [
-      { rank: null, label: "3–0", amount: firstPrize, isFirst: true },
-      { rank: null, label: "2–1", amount: secondEach, isFirst: false },
-      { rank: null, label: "1–2", amount: oneTwoEach, isFirst: false },
-    ].filter((r) => r.amount > 0);
+    const recordRows: CoinPayoutRow[] = [
+      {
+        rank: null,
+        label: "3–0",
+        shareBps: 5_000,
+        bucketShareBps: 5_000,
+        recipientCount: 1,
+        amount: firstPrize,
+        medal: "gold",
+        isFirst: true,
+      },
+      {
+        rank: null,
+        label: "2–1",
+        shareBps: 1_333,
+        bucketShareBps: 4_000,
+        recipientCount: 3,
+        amount: secondEach,
+        medal: "silver",
+        isFirst: false,
+      },
+      {
+        rank: null,
+        label: "1–2",
+        shareBps: 333,
+        bucketShareBps: 1_000,
+        recipientCount: 3,
+        amount: oneTwoEach,
+        medal: "bronze",
+        isFirst: false,
+      },
+    ];
+    return recordRows.filter((r) => r.amount > 0);
   }
-  const rows: CoinPayoutRow[] =
-    targetSeats >= 4
-      ? [
-          {
-            rank: 1,
-            label: "1st",
-            amount: Math.floor((prizePoolCoins * 50) / 100),
-            isFirst: true,
-          },
-          {
-            rank: 2,
-            label: "2nd",
-            amount: Math.floor((prizePoolCoins * 30) / 100),
-            isFirst: false,
-          },
-          {
-            rank: 3,
-            label: "3rd",
-            amount: Math.floor((prizePoolCoins * 10) / 100),
-            isFirst: false,
-          },
-          {
-            rank: 4,
-            label: "4th",
-            amount: Math.floor((prizePoolCoins * 10) / 100),
-            isFirst: false,
-          },
-        ]
-      : [
-          {
-            rank: 1,
-            label: "1st",
-            amount: Math.floor((prizePoolCoins * 65) / 100),
-            isFirst: true,
-          },
-          {
-            rank: 2,
-            label: "2nd",
-            amount: prizePoolCoins - Math.floor((prizePoolCoins * 65) / 100),
-            isFirst: false,
-          },
-        ];
-  return rows.filter((r) => r.amount > 0);
+
+  const weights = swissPayoutWeightsBps(Math.max(1, targetSeats));
+  const rawAmounts = weights.map((bps) =>
+    Math.floor((prizePoolCoins * bps) / 10_000),
+  );
+  const distributed = rawAmounts.reduce((acc, v) => acc + v, 0);
+  if (rawAmounts.length > 0) {
+    rawAmounts[0] = (rawAmounts[0] ?? 0) + Math.max(0, prizePoolCoins - distributed);
+  }
+
+  const medalForRank = (rank: number): CoinPayoutRow["medal"] =>
+    rank === 1 ? "gold" : rank === 2 ? "silver" : rank === 3 ? "bronze" : "neutral";
+
+  // Keep Top 2 and Top 4 ungrouped (1st / 2nd / 3rd / 4th) so every place is explicit;
+  // only collapse tied bands when Top 8+ (16+ players).
+  if (!groupTiedRanks || weights.length <= 4) {
+    return weights
+      .map((bps, idx): CoinPayoutRow => ({
+        rank: idx + 1,
+        label: rankLabel(idx + 1),
+        shareBps: bps,
+        recipientCount: 1,
+        amount: rawAmounts[idx] ?? 0,
+        medal: medalForRank(idx + 1),
+        isFirst: idx === 0,
+      }))
+      .filter((r) => r.amount > 0);
+  }
+
+  const grouped: CoinPayoutRow[] = [];
+  let i = 0;
+  while (i < weights.length) {
+    const bps = weights[i]!;
+    const amount = rawAmounts[i] ?? 0;
+    let j = i + 1;
+    // Never merge 1st place (which carries rounding dust) with lower ranks.
+    if (i > 0) {
+      while (j < weights.length && weights[j] === bps) {
+        j += 1;
+      }
+    }
+    const startRank = i + 1;
+    const endRank = j;
+    const count = endRank - startRank + 1;
+    if (amount > 0) {
+      grouped.push({
+        rank: startRank,
+        label:
+          count === 1
+            ? rankLabel(startRank)
+            : `${rankLabel(startRank)}–${rankLabel(endRank)}`,
+        shareBps: bps,
+        recipientCount: count,
+        amount,
+        medal: medalForRank(startRank),
+        isFirst: i === 0,
+      });
+    }
+    i = j;
+  }
+  return grouped;
+}
+
+/**
+ * Effective player/pod count used to project coin prize pools for a table:
+ * - System Limited pods: 8-player standard pod (or seated count if 6..11).
+ * - System Multiplayer pods (Commander / 2HG): 4-player standard pod.
+ * - System open-field Swiss: `max(filledSeats, minSeats)` so lobbies reflect live attendance
+ *   rather than theoretical max capacity (64/128).
+ * - Hosted tables: `targetSeats`.
+ */
+export function effectivePrizePoolSeats(table: TableSummary): number {
+  if (table.origin === "player") {
+    return Math.max(1, table.targetSeats);
+  }
+  const model = resolveTablePayoutModel(table);
+  if (model === "pod_winner" || model === "team_winner") {
+    return 4;
+  }
+  if (model === "record_pod") {
+    // 6-11 seated players play in a single pod of that exact size; 12+ split into ~8-player pods.
+    if (table.filledSeats >= 6 && table.filledSeats <= 11) {
+      return table.filledSeats;
+    }
+    return 8;
+  }
+  return Math.max(table.minSeats, table.filledSeats, 2);
 }
 
 export function totalPrizePoolCoins(table: TableSummary): number {
@@ -586,9 +799,18 @@ export function totalPrizePoolCoins(table: TableSummary): number {
     return table.prizePoolCoins;
   }
   if (table.playMode === "open") return 0;
+  const seats = effectivePrizePoolSeats(table);
+  const netSystemEntry = Math.max(
+    0,
+    table.systemEntryCoins - (table.systemBurnCoins ?? 0),
+  );
+  const houseBonusPerPlayer =
+    table.origin === "system_scheduled" ? (table.systemHouseBonusCoins ?? 0) : 0;
+  const houseBonusCap = table.systemHouseBonusMaxPlayers ?? 64;
+  const bonusEligibleSeats = Math.min(seats, Math.max(0, houseBonusCap));
   return (
-    (table.prizeFeePerPlayerCoins + table.systemEntryCoins) *
-      Math.max(1, table.targetSeats) +
+    (table.prizeFeePerPlayerCoins + netSystemEntry) * seats +
+    houseBonusPerPlayer * bonusEligibleSeats +
     table.hostExtraFeeCoins
   );
 }

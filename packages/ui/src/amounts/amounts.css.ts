@@ -121,8 +121,13 @@ export const coin = style({
   fontWeight: 600,
   lineHeight: 1,
   letterSpacing: "-0.01em",
-  color: t.color.gold,
+  color: t.ink.gold,
   fontVariantNumeric: "lining-nums tabular-nums",
+  selectors: {
+    '&[data-tone="primary"]': { color: t.ink.primary },
+    '&[data-tone="muted"]': { color: t.ink.muted },
+    '&[data-tone="inverse"]': { color: t.ink.inverse },
+  },
 });
 export const coinText = style({
   display: "inline-flex",

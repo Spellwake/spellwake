@@ -22,6 +22,7 @@ import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
 import { TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
+import { PrizeSummaryInline } from "./PrizeBreakdown";
 import { useTableBackdropArt } from "./table-backdrop";
 import {
   cardSourceLabel,
@@ -312,7 +313,9 @@ function TableInspectorContent({
 
   const showEntryRow =
     table.playMode === "collection" || entryCoins > 0 || packRequirement !== null;
-  const showPrizeRow = table.playMode === "collection" || prizePoolCoins > 0;
+  const hasPrizeSlots = (table.prizeSlotCount ?? 0) > 0;
+  const showPrizeRow =
+    table.playMode === "collection" || prizePoolCoins > 0 || hasPrizeSlots;
 
   const eyebrow = isOwnActiveLobby
     ? "Active Lobby"
@@ -416,10 +419,10 @@ function TableInspectorContent({
         )}
         {showPrizeRow && (
           <div className={s.ledgerRow}>
-            <dt className={s.ledgerKey}>Prize pool</dt>
+            <dt className={s.ledgerKey}>Prizes</dt>
             <dd className={s.ledgerVal}>
-              {prizePoolCoins > 0 ? (
-                <InlineCoin amount={prizePoolCoins} />
+              {prizePoolCoins > 0 || hasPrizeSlots ? (
+                <PrizeSummaryInline table={table} />
               ) : (
                 "None"
               )}

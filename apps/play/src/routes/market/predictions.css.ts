@@ -753,13 +753,13 @@ export const payoutProfitVal = style({
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
-  color: "#8ed4aa",
+  color: t.ink.gold,
 });
 
 export const payoutPct = style({
   fontWeight: 500,
   lineHeight: 1,
-  color: "rgba(142, 212, 170, 0.82)",
+  color: t.ink.muted,
 });
 
 export const payoutCoin = style({

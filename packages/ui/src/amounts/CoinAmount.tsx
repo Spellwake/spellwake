@@ -2,9 +2,13 @@ import type { ReactNode } from "react";
 import { AmountDigits } from "./AmountDigits";
 import * as s from "./amounts.css";
 
+export type CoinAmountTone = "gold" | "primary" | "muted" | "inverse";
+
 export type CoinAmountProps = {
   amount: number | null;
   iconSrc: string;
+  /** Semantic ink tone: gold (default: balances/prices/rewards/yields), primary/muted (costs/meta), inverse (ivory buttons). */
+  tone?: CoinAmountTone | undefined;
   /** Optional unit suffix rendered on the baseline beside the amount (e.g. `"/ ea"`). */
   unit?: string | undefined;
   unavailableLabel?: string;
@@ -16,6 +20,7 @@ export type CoinAmountProps = {
 export function CoinAmount({
   amount,
   iconSrc,
+  tone = "gold",
   unit,
   unavailableLabel = "Coin amount unavailable",
   renderDigits,
@@ -25,7 +30,10 @@ export function CoinAmount({
   const formatted = known ? amount.toLocaleString() : "–";
   const unitLabel = unit === "/ ea" ? "each" : unit;
   return (
-    <span className={className ? `${s.coin} ${className}` : s.coin}>
+    <span
+      className={className ? `${s.coin} ${className}` : s.coin}
+      data-tone={tone}
+    >
       {known && <img src={iconSrc} alt="" className={s.icon} />}
       <span className={s.coinText} aria-hidden="true">
         <span className={s.coinValue}>

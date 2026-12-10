@@ -2076,12 +2076,12 @@ export function HostTableDialog({
                       {nonPackCoinsPerPlayer > 0 && (
                         <span className={s.entryBreakdownPart}>
                           <span className={s.entryBreakdownOp}>+</span>
-                          <span>{nonPackCoinsPerPlayer.toLocaleString()}</span>
                           <img
                             src={COIN_ICON_SRC}
                             alt="Spellwake coins"
                             className={s.entryBreakdownCoinIcon}
                           />
+                          <span>{nonPackCoinsPerPlayer.toLocaleString()}</span>
                         </span>
                       )}
                       <span>)</span>

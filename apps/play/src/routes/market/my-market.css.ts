@@ -371,7 +371,7 @@ export const statusMuted = style({
 export const inlineCoin = style({
   display: "inline-flex",
   alignItems: "center",
-  verticalAlign: "-0.22em",
+  verticalAlign: "middle",
   lineHeight: 1,
 });
 

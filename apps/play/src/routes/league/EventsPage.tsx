@@ -10,7 +10,12 @@ import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { computeCoinPayoutRows } from "../events/tables-types";
+import { CoinPayoutRowsView } from "../events/PrizeBreakdown";
+import * as prizeCss from "../events/prize-breakdown.css";
+import {
+  computeCoinPayoutRows,
+  type PayoutModelKind,
+} from "../events/tables-types";
 import {
   Calendar,
   Check,
@@ -1796,14 +1801,87 @@ export function EventsPage(): ReactElement {
           const poolPerPlayer =
             Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
             selectedEvent.houseBonusCoins;
-          const podPool = poolPerPlayer * 8;
-          const [firstRow, secondRow] = computeCoinPayoutRows({
-            prizePoolCoins: podPool,
-            targetSeats: 8,
-            isSystemLimited: true,
+          const isTwoHeadedGiant =
+            selectedEvent.eventKind.includes("two_headed_giant") ||
+            selectedEvent.formatKey.includes("two_headed") ||
+            selectedEvent.title.toLowerCase().includes("two-headed");
+          const isMultiplayerPod =
+            !isTwoHeadedGiant &&
+            (selectedEvent.eventKind === "commander_bracket_showcase" ||
+              selectedEvent.commanderBracket !== null ||
+              selectedEvent.formatKey === "commander" ||
+              selectedEvent.formatKey === "paupercommander" ||
+              selectedEvent.formatKey === "predh" ||
+              selectedEvent.title.toLowerCase().includes("kingdoms"));
+          const eventPayoutModel: PayoutModelKind = isTwoHeadedGiant
+            ? "team_winner"
+            : isMultiplayerPod
+              ? "pod_winner"
+              : limited
+                ? "record_pod"
+                : "swiss_place";
+          const isLiveOpenWithPlayers =
+            selectedPhase === "open" && selectedEvent.participantCount > 0;
+          const projectedSeats = Math.max(
+            selectedEvent.participantCount,
+            eventPayoutModel === "record_pod" ? 8 : 4,
+          );
+          const netEntry = Math.max(
+            0,
+            selectedEvent.entryCoins - selectedEvent.burnCoins,
+          );
+          const livePodSeats =
+            eventPayoutModel === "record_pod"
+              ? Math.min(Math.max(selectedEvent.participantCount, 6), 10)
+              : eventPayoutModel === "pod_winner" ||
+                  eventPayoutModel === "team_winner"
+                ? Math.min(Math.max(selectedEvent.participantCount, 3), 4)
+                : projectedSeats;
+          const livePool =
+            netEntry * livePodSeats +
+            selectedEvent.houseBonusCoins * Math.min(livePodSeats, 64);
+          const effectivePool = isLiveOpenWithPlayers
+            ? livePool
+            : poolPerPlayer > 0
+              ? 10_000
+              : 0;
+          const modalCoinRows = computeCoinPayoutRows({
+            prizePoolCoins: effectivePool,
+            targetSeats: livePodSeats,
+            payoutModel: eventPayoutModel,
+            groupTiedRanks: true,
           });
-          const firstPrize = firstRow?.amount ?? 0;
-          const secondPrize = secondRow?.amount ?? 0;
+          const prizeHeaderMeta = isLiveOpenWithPlayers ? (
+            selectedEvent.houseBonusCoins > 0 ? (
+              <>
+                <span>{livePodSeats} players · +</span>
+                <img
+                  src={COIN}
+                  alt="Coins"
+                  className={prizeCss.prizeMetaCoinIcon}
+                />
+                <span>
+                  {selectedEvent.houseBonusCoins.toLocaleString()} / player
+                </span>
+              </>
+            ) : (
+              <span>{livePodSeats} players</span>
+            )
+          ) : selectedEvent.houseBonusCoins > 0 ? (
+            <>
+              <span>Entries +</span>
+              <img
+                src={COIN}
+                alt="Coins"
+                className={prizeCss.prizeMetaCoinIcon}
+              />
+              <span>
+                {selectedEvent.houseBonusCoins.toLocaleString()} / player
+              </span>
+            </>
+          ) : selectedEvent.entryCoins > 0 ? (
+            <span>100% of entries</span>
+          ) : null;
           const canJoinSelected = Boolean(
             selectedEvent.unifiedEventId ||
               (limited
@@ -1908,11 +1986,11 @@ export function EventsPage(): ReactElement {
                         <>
                           <InlineCoin amount={selectedEvent.entryCoins} />
                           <span>
-                            + {supplyPacksNeeded}× packs{" "}
+                            + {supplyPacksNeeded}× packs
                             {selectedPhase === "open" &&
                             liveSupplyPackQuoteQuery.isPending
-                              ? "(quoting Supply…)"
-                              : "(live Supply at join)"}
+                              ? " (quoting…)"
+                              : ""}
                           </span>
                         </>
                       )
@@ -1939,42 +2017,26 @@ export function EventsPage(): ReactElement {
                 )}
               </dl>
 
-              <dl className={s.summaryCard}>
-                <div className={s.summaryRow}>
-                  <dt>{limited ? "Prizes (3–0 / 2–1)" : "Prizes"}</dt>
-                  <dd className={s.summaryVal}>
-                    {limited && podPool > 0 ? (
-                      <>
-                        <InlineCoin amount={firstPrize} />
-                        <span>/</span>
-                        <span>{secondPrize.toLocaleString()}</span>
-                      </>
-                    ) : selectedEvent.entryCoins > 0 &&
-                      selectedEvent.houseBonusCoins > 0 ? (
-                      <>
-                        <span>Entries +</span>
-                        <InlineCoin amount={selectedEvent.houseBonusCoins} />
-                        <span>
-                          / player (
-                          {Math.round(
-                            (poolPerPlayer / selectedEvent.entryCoins) * 100,
-                          )}
-                          %)
-                        </span>
-                      </>
-                    ) : selectedEvent.entryCoins > 0 ? (
-                      <span>
-                        {Math.round(
-                          (poolPerPlayer / selectedEvent.entryCoins) * 100,
-                        )}
-                        % of entry pool
+              {modalCoinRows.length > 0 && (
+                <div className={s.modalSection}>
+                  <div className={prizeCss.prizeHeader}>
+                    <span className={prizeCss.prizeTitle}>Prizes</span>
+                    {prizeHeaderMeta && (
+                      <span className={prizeCss.prizeMeta}>
+                        {prizeHeaderMeta}
                       </span>
-                    ) : (
-                      <span>Standard payout</span>
                     )}
-                  </dd>
+                  </div>
+                  <CoinPayoutRowsView
+                    rows={modalCoinRows}
+                    showCoins={isLiveOpenWithPlayers}
+                    showSharePercent={
+                      isLiveOpenWithPlayers &&
+                      eventPayoutModel === "swiss_place"
+                    }
+                  />
                 </div>
-              </dl>
+              )}
 
               {(selectedPhase === "open" || selectedPhase === "full") &&
                 limited &&
