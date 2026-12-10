@@ -1172,7 +1172,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     ],
   },
 
-  // 19. gift_bundle (collector_vault_box)
+  // 19. gift_bundle (bundle_box with collector_foil finish)
   {
     skuKey: "dsk_gift_bundle",
     setCode: "DSK",
@@ -1181,7 +1181,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2024,
     era: "Play Booster Era",
     productLine: "gift_bundle",
-    physicalModelKind: "collector_vault_box",
+    physicalModelKind: "bundle_box",
     legalityScope: "tournament_legal",
     packCount: 10,
     cardCount: 172,
