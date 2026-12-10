@@ -34242,7 +34242,7 @@ fn try_fuse_temp_cast_permission_riders(
         }) = effects.get(i + 1)
         && matches!(
             replacement.as_ref(),
-            v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+            v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead)
         )
     {
         let extra_mana = cost::lower_v2_fixed_mana_cost(extra_mc)?;
@@ -42522,9 +42522,10 @@ fn lower_for_each_color_among(
                 (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
                     spellwake_engine::program::TargetZone::OwnGraveyard
                 }
-                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any) => {
+                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::SinglePlayer) => {
                     spellwake_engine::program::TargetZone::AnyGraveyard {
                         opponents_only: false,
+                        single_graveyard: zone_ref.owner == v2::ZoneOwner::SinglePlayer,
                     }
                 }
                 (v2::ZoneKind::Battlefield, _) => {

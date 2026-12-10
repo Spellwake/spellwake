@@ -2695,12 +2695,16 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     &["its", "owner's", "graveyard"],
                     &["their", "owners'", "graveyards"],
                 ])
+                && {
+                    let _ = ts.eat_phrase(&["this", "turn"]);
+                    true
+                }
                 && ts.eat_comma()
                 && ts.eat_any_phrase(&[&["exile", "it", "instead"], &["exile", "them", "instead"]])
                 && ts.is_eof()
             {
                 return Ok(vec![apply_replacement(
-                    Replacement::Rule(ReplacementRuleKind::LeaveBattlefieldExileInstead),
+                    Replacement::Rule(ReplacementRuleKind::CastSpellGraveyardExileInstead),
                     Duration::UntilEndOfTurn,
                 )]);
             }

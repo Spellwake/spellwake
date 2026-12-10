@@ -11661,7 +11661,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
                     }
                 }
-                TargetZone::AnyGraveyard { opponents_only } => {
+                TargetZone::AnyGraveyard { opponents_only, .. } => {
                     if !opponents_only && filter == ObjectFilter::any() {
                         json!({"tag":"AnyGraveyardCard"})
                     } else if !opponents_only && filter == ObjectFilter::creature() {

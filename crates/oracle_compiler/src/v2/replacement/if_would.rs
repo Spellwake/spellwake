@@ -3786,7 +3786,9 @@ fn graveyard_zone_owner_relation(
     owner: crate::v2::ir::ZoneOwner,
 ) -> Option<Option<crate::ast::ControllerRelation>> {
     match owner {
-        crate::v2::ir::ZoneOwner::Opponent | crate::v2::ir::ZoneOwner::Opponents => {
+        crate::v2::ir::ZoneOwner::Opponent
+        | crate::v2::ir::ZoneOwner::Opponents
+        | crate::v2::ir::ZoneOwner::SingleOpponent => {
             Some(Some(crate::ast::ControllerRelation::OwnerOpponent))
         }
         crate::v2::ir::ZoneOwner::You => Some(Some(crate::ast::ControllerRelation::OwnerYou)),
@@ -3794,6 +3796,7 @@ fn graveyard_zone_owner_relation(
             Some(Some(crate::ast::ControllerRelation::OwnerThatPlayer))
         }
         crate::v2::ir::ZoneOwner::Any
+        | crate::v2::ir::ZoneOwner::SinglePlayer
         | crate::v2::ir::ZoneOwner::All
         | crate::v2::ir::ZoneOwner::Default
         | crate::v2::ir::ZoneOwner::ItsOwner

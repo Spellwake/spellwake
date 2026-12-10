@@ -4186,12 +4186,13 @@ fn lower_distinct_mana_values_count(
             let zone_ctrl = match zone.owner {
                 v2::ZoneOwner::Default
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All
                 | v2::ZoneOwner::EachPlayer => None,
                 v2::ZoneOwner::You => Some(ast::ControllerRelation::You),
-                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
-                    Some(ast::ControllerRelation::Opponent)
-                }
+                v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent => Some(ast::ControllerRelation::Opponent),
                 v2::ZoneOwner::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
                 v2::ZoneOwner::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
                 v2::ZoneOwner::DefendingPlayer => Some(ast::ControllerRelation::DefendingPlayer),
@@ -4946,6 +4947,7 @@ fn lower_count_expr(
             let scope = match zone.owner {
                 v2::ZoneOwner::Default
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All
                 | v2::ZoneOwner::EachPlayer => None,
                 v2::ZoneOwner::You => Some(ResolvingPlayer::Controller),
@@ -4957,7 +4959,9 @@ fn lower_count_expr(
                     v2::PlayerRef::ThatPlayer,
                     ctx,
                 )?),
-                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent => {
                     if let Some(existing) = cleaned.controller
                         && !matches!(
                             existing,
@@ -6092,12 +6096,13 @@ fn lower_distinct_card_types_among(
             let zone_ctrl = match zone.owner {
                 v2::ZoneOwner::Default
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All
                 | v2::ZoneOwner::EachPlayer => None,
                 v2::ZoneOwner::You => Some(ast::ControllerRelation::You),
-                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
-                    Some(ast::ControllerRelation::Opponent)
-                }
+                v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent => Some(ast::ControllerRelation::Opponent),
                 v2::ZoneOwner::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
                 v2::ZoneOwner::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
                 v2::ZoneOwner::DefendingPlayer => Some(ast::ControllerRelation::DefendingPlayer),

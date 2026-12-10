@@ -1219,6 +1219,7 @@ struct CardPlayPermission {
     cast_only: bool,
     one_shot_group: Option<u64>,
     alt_cost: Option<crate::mana::ManaCost>,
+    exile_if_would_go_to_graveyard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5745,7 +5746,7 @@ impl EffectWindow {
     }
 
     /// Check active `CardPlayPermission` (non-exile) and `TemporaryRuleKind::ZoneCastPermission`
-    /// grants for casting `object`. Returns `(zone_allowed, free, any_color, consumed_rule_idx)`.
+    /// grants for casting `object`. Returns `(zone_allowed, free, any_color, exile_on_gy, consumed_rule_idx)`.
     pub(super) fn temporary_zone_cast_grant(
         &self,
         object: ObjectId,
@@ -5753,14 +5754,15 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         face: Option<&Program>,
         turn: Option<&TurnScheduler>,
-    ) -> (bool, bool, bool, Option<usize>) {
+    ) -> (bool, bool, bool, bool, Option<usize>) {
         let Some(card) = self.window.cards().get(object) else {
-            return (false, false, false, None);
+            return (false, false, false, false, None);
         };
         let is_land = face.is_some_and(|p| p.has_type(CardType::Land));
         let mut zone_allowed = false;
         let mut free = false;
         let mut any_color = false;
+        let mut exile_on_gy = false;
         for grant in &self.card_play_permissions {
             if self.card_play_permission_active(grant)
                 && grant.object == object
@@ -5771,6 +5773,7 @@ impl EffectWindow {
                 zone_allowed = true;
                 free |= grant.free && !is_land;
                 any_color |= grant.any_color;
+                exile_on_gy |= grant.exile_if_would_go_to_graveyard && !is_land;
             }
         }
         let mut consumed_idx = None;
@@ -5787,6 +5790,7 @@ impl EffectWindow {
                     any_color: rule_any_color,
                     once,
                     sorcery_only,
+                    exile_if_would_go_to_graveyard: rule_exile_on_gy,
                     ..
                 } = &active.rule
                 else {
@@ -5894,12 +5898,13 @@ impl EffectWindow {
                 zone_allowed = true;
                 free |= *rule_free && !is_land;
                 any_color |= *rule_any_color;
+                exile_on_gy |= *rule_exile_on_gy && !is_land;
                 if *once && consumed_idx.is_none() {
                     consumed_idx = Some(idx);
                 }
             }
         }
-        (zone_allowed, free, any_color, consumed_idx)
+        (zone_allowed, free, any_color, exile_on_gy, consumed_idx)
     }
 
     /// An unexpired free-cast permission constrained by its granting effect.
@@ -11523,7 +11528,7 @@ impl EffectWindow {
             checks
         };
         if let Some(body) = self.payloads.get(&entry.id()).and_then(StackPayload::body)
-            && (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
+            && body.has_multi_target_constraints()
         {
             let chosen: Vec<TargetRef> = entry
                 .targets()
@@ -19755,7 +19760,7 @@ impl EffectWindow {
                     };
                     self.matches_graveyard_card(filter, p)
                 }
-                TargetZone::AnyGraveyard { opponents_only } => {
+                TargetZone::AnyGraveyard { opponents_only, .. } => {
                     let TargetRef::Object(id) = target else {
                         return false;
                     };
@@ -20754,11 +20759,29 @@ impl EffectWindow {
         targets: &[TargetRef],
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
-        if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
+        if !body.has_multi_target_constraints() {
             return Ok(());
         }
         if targets.len() < 2 {
             return Ok(());
+        }
+        if body.targets_must_share_graveyard() {
+            let mut required_owner: Option<SeatId> = None;
+            for target in targets {
+                let TargetRef::Object(id) = target else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let Some(ObjectZone::Graveyard(owner)) =
+                    self.window.cards().get(*id).map(GameObject::zone)
+                else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                match required_owner {
+                    None => required_owner = Some(owner),
+                    Some(prev) if prev == owner => {}
+                    Some(_) => return Err(EffectError::IllegalTarget),
+                }
+            }
         }
         if body.targets_must_differ_in_controller {
             let mut seen_controllers = BTreeSet::new();

@@ -1636,6 +1636,7 @@ impl EffectWindow {
                                 cast_only: true,
                                 one_shot_group: None,
                                 alt_cost: Some(grant.owner_alt_cost.clone()),
+                                exile_if_would_go_to_graveyard: false,
                             });
                         }
                     }

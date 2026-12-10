@@ -4633,6 +4633,7 @@ impl EffectWindow {
                                 cast_only: true,
                                 one_shot_group: None,
                                 alt_cost: None,
+                                exile_if_would_go_to_graveyard: false,
                             });
                             granted_ids.push(new_id);
                         }

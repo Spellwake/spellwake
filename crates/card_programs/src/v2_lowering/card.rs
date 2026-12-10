@@ -3380,7 +3380,9 @@ fn lower_face_v2_inner(
                 v2::Effect::ApplyReplacement { replacement, .. }
                     if matches!(
                         replacement.as_ref(),
-                        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+                        v2::Replacement::Rule(
+                            v2::ReplacementRuleKind::CastSpellGraveyardExileInstead,
+                        )
                     ) || matches!(
                         replacement.as_ref(),
                         v2::Replacement::EventInstead {

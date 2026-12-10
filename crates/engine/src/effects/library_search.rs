@@ -1191,6 +1191,7 @@ impl EffectWindow {
                     cast_only: false,
                     one_shot_group: None,
                     alt_cost: None,
+                    exile_if_would_go_to_graveyard: false,
                 });
             }
             next.emit_from(

@@ -54,6 +54,7 @@ pub enum ContinuousPayload {
         free: bool,
         any_color: bool,
         impulse_duration: Option<crate::program::ImpulsePlayDuration>,
+        exile_if_would_go_to_graveyard: bool,
     },
     /// Generalized damage-prevention shield for this turn.
     PreventDamage(Box<TurnPreventionSpec>),
@@ -484,6 +485,7 @@ impl ApplyContinuousSpec {
                 free,
                 any_color,
                 impulse_duration: None,
+                exile_if_would_go_to_graveyard: false,
             },
             duration,
             condition: None,
@@ -512,6 +514,7 @@ impl ApplyContinuousSpec {
                 free,
                 any_color,
                 impulse_duration: Some(duration),
+                exile_if_would_go_to_graveyard: false,
             },
             duration: ResolvedDuration::UntilEndOfTurn,
             condition: None,

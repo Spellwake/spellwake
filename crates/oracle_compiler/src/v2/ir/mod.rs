@@ -4715,6 +4715,8 @@ pub enum PlayerReplacementKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplacementRuleKind {
     LeaveBattlefieldExileInstead,
+    /// `"If (that spell | a spell cast this way | ...) would be put into a graveyard, exile it instead."`
+    CastSpellGraveyardExileInstead,
     OpeningHandOnBattlefield,
     BecomesDayOnEnter,
     EntersWithChoiceCounter {

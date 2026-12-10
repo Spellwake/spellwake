@@ -1524,12 +1524,17 @@ impl EffectWindow {
             (Some(chosen), available) if available.contains(&chosen) => Some(chosen),
             _ => return Err(EffectError::InvalidCastResource),
         };
-        let (temp_zone_allowed, temp_zone_free, temp_zone_any_color, temp_zone_consumed_idx) =
-            if turn.is_some() {
-                self.temporary_zone_cast_grant(spell, actor, &current, Some(program), turn)
-            } else {
-                (false, false, false, None)
-            };
+        let (
+            temp_zone_allowed,
+            temp_zone_free,
+            temp_zone_any_color,
+            temp_zone_exile_on_gy,
+            temp_zone_consumed_idx,
+        ) = if turn.is_some() {
+            self.temporary_zone_cast_grant(spell, actor, &current, Some(program), turn)
+        } else {
+            (false, false, false, false, None)
+        };
         let from_free_exile = turn.is_some()
             && (self.may_cast_free_face(spell, actor, Some(program))
                 || temp_zone_free
@@ -6375,6 +6380,7 @@ impl EffectWindow {
         if (resolving_cast
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
+            || temp_zone_exile_on_gy
             || graveyard_permission.is_some_and(|(_, _, _, exile_on_gy, _, _)| exile_on_gy)
             || via_granted_beam_me_up
             || (via_gy_alt_cost.is_some()

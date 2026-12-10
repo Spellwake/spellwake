@@ -848,7 +848,7 @@ impl EffectWindow {
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
-                if body.targets_must_differ_in_controller || body.targets_must_share_card_type {
+                if body.has_multi_target_constraints() {
                     let evaluated = self.evaluated_characteristics()?;
                     self.validate_multi_target_constraints(body, &selections, &evaluated)?;
                 }
@@ -1014,9 +1014,7 @@ impl EffectWindow {
                 if chosen_targets.is_empty() {
                     continue;
                 }
-                if bound_clause.targets_must_differ_in_controller
-                    || bound_clause.targets_must_share_card_type
-                {
+                if bound_clause.has_multi_target_constraints() {
                     let evaluated = self.evaluated_characteristics()?;
                     self.validate_multi_target_constraints(
                         &bound_clause,

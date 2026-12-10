@@ -113,6 +113,9 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead) => Err(
+            LoweringError::Unsupported("v2:temp-replacement-cast-spell-gy-exile-without-cast"),
+        ),
         v2::Replacement::Rule(v2::ReplacementRuleKind::LifeFloor(floor)) => {
             if *floor <= 0 {
                 return Err(LoweringError::Unsupported(
@@ -8642,6 +8645,9 @@ fn lower_replacement_rule_kind(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule_kind {
+        v2::ReplacementRuleKind::CastSpellGraveyardExileInstead => Err(LoweringError::Unsupported(
+            "v2:replacement-cast-spell-gy-exile-static",
+        )),
         v2::ReplacementRuleKind::LeaveBattlefieldExileInstead => {
             if condition.is_some() {
                 return Err(LoweringError::Unsupported(

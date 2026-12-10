@@ -2161,6 +2161,7 @@ pub enum TemporaryRuleKind {
         any_color: bool,
         once: bool,
         sorcery_only: bool,
+        exile_if_would_go_to_graveyard: bool,
     },
     /// Duration-scoped non-layer static ability installed by a resolving spell or ability (CR 611.2a),
     /// optionally gated by `condition` or consumed on first application when `one_shot` is true.
@@ -4538,6 +4539,7 @@ pub enum TargetZone {
     OwnGraveyard,
     AnyGraveyard {
         opponents_only: bool,
+        single_graveyard: bool,
     },
     Exile {
         owned_flashback_only: bool,
@@ -4638,18 +4640,21 @@ impl BodyTarget {
     pub const ANY_GRAVEYARD_CARD: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::any(),
     };
     pub const ANY_GRAVEYARD_CREATURE: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::creature(),
     };
     pub const ANY_GRAVEYARD_CREATURE_OR_PLANESWALKER: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::creature_or_planeswalker(),
     };
@@ -4700,7 +4705,21 @@ impl BodyTarget {
     #[must_use]
     pub const fn filtered_any_graveyard(filter: ObjectFilter, opponents_only: bool) -> Self {
         Self::Object {
-            zone: TargetZone::AnyGraveyard { opponents_only },
+            zone: TargetZone::AnyGraveyard {
+                opponents_only,
+                single_graveyard: false,
+            },
+            filter,
+        }
+    }
+
+    #[must_use]
+    pub const fn filtered_single_graveyard(filter: ObjectFilter, opponents_only: bool) -> Self {
+        Self::Object {
+            zone: TargetZone::AnyGraveyard {
+                opponents_only,
+                single_graveyard: true,
+            },
             filter,
         }
     }
@@ -5883,6 +5902,30 @@ impl ExecutableBody {
     pub fn with_targets_must_share_card_type(mut self) -> Self {
         self.targets_must_share_card_type = true;
         self
+    }
+
+    /// True when this body targets cards from a single graveyard (all chosen targets must share
+    /// the same graveyard owner).
+    #[must_use]
+    pub const fn targets_must_share_graveyard(&self) -> bool {
+        matches!(
+            self.target,
+            BodyTarget::Object {
+                zone: TargetZone::AnyGraveyard {
+                    single_graveyard: true,
+                    ..
+                },
+                ..
+            }
+        )
+    }
+
+    /// True when this body enforces any relational constraint across multiple chosen targets.
+    #[must_use]
+    pub const fn has_multi_target_constraints(&self) -> bool {
+        self.targets_must_differ_in_controller
+            || self.targets_must_share_card_type
+            || self.targets_must_share_graveyard()
     }
 
     /// Set explicit `(minimum, maximum)` bounds for multi-permanent target clauses.

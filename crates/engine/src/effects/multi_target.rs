@@ -1868,9 +1868,33 @@ impl EffectWindow {
             }
             let mut seen_in_clause = BTreeSet::new();
             let mut clause_ids = Vec::with_capacity(effective_picked.len());
+            let single_graveyard = matches!(
+                clause.kind,
+                SingleTargetKind::Object {
+                    zone: TargetZone::AnyGraveyard {
+                        single_graveyard: true,
+                        ..
+                    },
+                    ..
+                }
+            );
+            let mut required_graveyard_owner: Option<SeatId> = None;
             for &cand in &effective_picked {
                 if !seen_in_clause.insert(cand) {
                     return Err(EffectError::IllegalTarget);
+                }
+                if single_graveyard {
+                    let Some(ObjectZone::Graveyard(owner)) = (match cand {
+                        TargetRef::Object(id) => self.window.cards().get(id).map(GameObject::zone),
+                        _ => None,
+                    }) else {
+                        return Err(EffectError::IllegalTarget);
+                    };
+                    match required_graveyard_owner {
+                        None => required_graveyard_owner = Some(owner),
+                        Some(prev) if prev == owner => {}
+                        Some(_) => return Err(EffectError::IllegalTarget),
+                    }
                 }
                 if let Some(excluded) = excluding_stack_entry
                     && cand == TargetRef::Stack(excluded)

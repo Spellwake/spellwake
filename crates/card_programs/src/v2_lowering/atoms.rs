@@ -3771,12 +3771,13 @@ fn lower_zone_owner_selector(
         v2::ZoneOwner::Default | v2::ZoneOwner::You => {
             Ok(PlayerSelector::Resolving(ResolvingPlayer::Controller))
         }
-        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent))
         }
-        v2::ZoneOwner::EachPlayer | v2::ZoneOwner::Any | v2::ZoneOwner::All => {
-            Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer))
-        }
+        v2::ZoneOwner::EachPlayer
+        | v2::ZoneOwner::Any
+        | v2::ZoneOwner::SinglePlayer
+        | v2::ZoneOwner::All => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
         v2::ZoneOwner::TargetOpponent => {
             acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
             Ok(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
@@ -3858,11 +3859,13 @@ pub(crate) fn lower_zone_ref(
         v2::ZoneKind::Stack => match zone.owner {
             v2::ZoneOwner::Default
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
             v2::ZoneOwner::You
             | v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -3890,10 +3893,12 @@ pub(crate) fn lower_zone_ref(
             v2::ZoneOwner::Default
             | v2::ZoneOwner::You
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -3941,12 +3946,13 @@ pub(crate) fn lower_world_query_zone(
             v2::ZoneOwner::Default | v2::ZoneOwner::You => {
                 Ok(PlayerSelector::Resolving(ResolvingPlayer::Controller))
             }
-            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
                 Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent))
             }
-            v2::ZoneOwner::EachPlayer | v2::ZoneOwner::Any | v2::ZoneOwner::All => {
-                Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer))
-            }
+            v2::ZoneOwner::EachPlayer
+            | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
+            | v2::ZoneOwner::All => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
             v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::UpToOneTargetOpponent => {
@@ -4010,11 +4016,13 @@ pub(crate) fn lower_world_query_zone(
         v2::ZoneKind::Stack => match zone.owner {
             v2::ZoneOwner::Default
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
             v2::ZoneOwner::You
             | v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -4042,10 +4050,12 @@ pub(crate) fn lower_world_query_zone(
             v2::ZoneOwner::Default
             | v2::ZoneOwner::You
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -4106,8 +4116,10 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             }
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::EachPlayer
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All => {
                 Err(LoweringError::Unsupported("v2:value-zone:ambiguous-owner"))
             }
@@ -4332,8 +4344,10 @@ pub(crate) fn lower_zone_dest(
                     )))
                 }
                 v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:zone-dest:ambiguous-bf-controller",
@@ -5445,6 +5459,12 @@ fn lower_target_object_filter(
                     v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, true))
                     }
+                    v2::ZoneOwner::SinglePlayer => {
+                        Ok(BodyTarget::filtered_single_graveyard(obj, false))
+                    }
+                    v2::ZoneOwner::SingleOpponent => {
+                        Ok(BodyTarget::filtered_single_graveyard(obj, true))
+                    }
                     v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, false))
                     }
@@ -5505,12 +5525,15 @@ fn lower_target_object_filter(
                 match zone.owner {
                     v2::ZoneOwner::Default
                     | v2::ZoneOwner::Any
+                    | v2::ZoneOwner::SinglePlayer
                     | v2::ZoneOwner::All
                     | v2::ZoneOwner::EachPlayer => {}
                     v2::ZoneOwner::You => {
                         obj = obj.with_owner(ControllerFilter::OwnerYou);
                     }
-                    v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                    v2::ZoneOwner::Opponent
+                    | v2::ZoneOwner::Opponents
+                    | v2::ZoneOwner::SingleOpponent => {
                         obj = obj.with_owner(ControllerFilter::OwnerOpponent);
                     }
                     v2::ZoneOwner::EnchantedPlayer => {
@@ -5623,10 +5646,13 @@ fn apply_zone_owner_to_bf_filter(
     let rel = match owner {
         v2::ZoneOwner::Default
         | v2::ZoneOwner::Any
+        | v2::ZoneOwner::SinglePlayer
         | v2::ZoneOwner::All
         | v2::ZoneOwner::EachPlayer => return Ok(()),
         v2::ZoneOwner::You => ast::ControllerRelation::You,
-        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ast::ControllerRelation::Opponent,
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
+            ast::ControllerRelation::Opponent
+        }
         v2::ZoneOwner::TargetOpponent => ast::ControllerRelation::TargetOpponent,
         v2::ZoneOwner::TargetPlayer => ast::ControllerRelation::TargetPlayer,
         v2::ZoneOwner::DefendingPlayer => ast::ControllerRelation::DefendingPlayer,
@@ -5823,7 +5849,8 @@ pub(crate) fn lower_compound_target(
                     if matches!(
                         zone,
                         TargetZone::AnyGraveyard {
-                            opponents_only: false
+                            opponents_only: false,
+                            ..
                         }
                     ) && t == tc =>
                 {
@@ -5832,6 +5859,7 @@ pub(crate) fn lower_compound_target(
                 (
                     Some(TargetZone::AnyGraveyard {
                         opponents_only: false,
+                        ..
                     }),
                     Some(t),
                 ) if zone == TargetZone::Battlefield && t == tc => {
@@ -5842,7 +5870,8 @@ pub(crate) fn lower_compound_target(
                         || matches!(
                             zone,
                             TargetZone::AnyGraveyard {
-                                opponents_only: false
+                                opponents_only: false,
+                                ..
                             }
                         ))
                         && t == tc => {}

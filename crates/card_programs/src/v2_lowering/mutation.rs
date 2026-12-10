@@ -16356,7 +16356,7 @@ pub(super) fn is_graveyard_to_exile_replacement(repl: &v2::Replacement) -> bool 
                     }]
                 )
         }
-        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead) => true,
+        v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead) => true,
         _ => false,
     }
 }
@@ -16364,10 +16364,64 @@ pub(super) fn is_graveyard_to_exile_replacement(repl: &v2::Replacement) -> bool 
 pub(super) fn set_last_immediate_cast_exile_on_graveyard(instructions: &mut [Instruction]) -> bool {
     let mut updated = false;
     for ins in instructions.iter_mut().rev() {
-        if let Instruction::StackOp(spec) = ins
-            && let StackOpKind::ImmediateCast(imm) = &mut spec.op
-        {
-            imm.exile_if_would_go_to_graveyard = true;
+        let hit = match ins {
+            Instruction::StackOp(spec) => {
+                if let StackOpKind::ImmediateCast(imm) = &mut spec.op {
+                    imm.exile_if_would_go_to_graveyard = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::ApplyContinuous(spec) => match &mut spec.payload {
+                ContinuousPayload::PlayPermission {
+                    exile_if_would_go_to_graveyard,
+                    ..
+                } => {
+                    *exile_if_would_go_to_graveyard = true;
+                    true
+                }
+                ContinuousPayload::TemporaryRule(rule) => match rule.as_mut() {
+                    TemporaryRuleKind::ZoneCastPermission {
+                        exile_if_would_go_to_graveyard,
+                        ..
+                    } => {
+                        *exile_if_would_go_to_graveyard = true;
+                        true
+                    }
+                    TemporaryRuleKind::TemporaryStatic { ability, .. } => {
+                        if let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                    zspec,
+                                ),
+                            ..
+                        } = ability.as_mut()
+                        {
+                            zspec.exile_on_gy = true;
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                },
+                _ => false,
+            },
+            Instruction::EmitReflexiveTrigger { body }
+            | Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::FixedTargetClause(body)
+            | Instruction::ScheduleDelayedEventTrigger { body, .. }
+            | Instruction::ScheduleDelayedStepTrigger { body, .. } => {
+                set_last_immediate_cast_exile_on_graveyard(&mut body.instructions)
+            }
+            Instruction::RepeatLoop(loop_spec) => {
+                set_last_immediate_cast_exile_on_graveyard(&mut loop_spec.body.instructions)
+            }
+            _ => false,
+        };
+        if hit {
             updated = true;
         } else if updated {
             break;

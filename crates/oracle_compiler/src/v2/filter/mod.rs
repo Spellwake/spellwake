@@ -1093,6 +1093,7 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         ),
         (&[&["enchanted", "player's"]], ZoneOwner::EnchantedPlayer),
         (&[&["defending", "player's"]], ZoneOwner::DefendingPlayer),
+        (&[&["a", "single", "opponent's"]], ZoneOwner::SingleOpponent),
         (
             &[
                 &["an", "opponent's"],
@@ -1105,12 +1106,14 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         (&[&["your", "team's"], &["your"]], ZoneOwner::You),
         (&[&["all"]], ZoneOwner::All),
         (
+            &[&["a", "single", "player's"], &["a", "single"]],
+            ZoneOwner::SinglePlayer,
+        ),
+        (
             &[
-                &["a", "single", "player's"],
                 &["a", "player's"],
                 &["any", "player's"],
                 &["another", "player's"],
-                &["a", "single"],
                 &["any"],
                 &["a"],
                 &["that"],

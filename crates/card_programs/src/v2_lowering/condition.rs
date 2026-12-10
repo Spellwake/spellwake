@@ -3823,8 +3823,10 @@ pub(crate) fn lower_resolution_condition(
                 }
                 v2::ZoneOwner::Opponent
                 | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:cond:top-card-ambiguous-owner",

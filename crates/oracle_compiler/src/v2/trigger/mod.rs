@@ -1657,13 +1657,16 @@ fn parse_trigger_event_list_with_cond(
                     let dest_owner_ok = if z.zone == ZoneKind::Graveyard {
                         let req_owner = match z.owner {
                             ZoneOwner::You => Some(Some(ControllerRelation::OwnerYou)),
-                            ZoneOwner::Opponent | ZoneOwner::Opponents => {
+                            ZoneOwner::Opponent
+                            | ZoneOwner::Opponents
+                            | ZoneOwner::SingleOpponent => {
                                 Some(Some(ControllerRelation::OwnerOpponent))
                             }
                             ZoneOwner::ThatPlayer => {
                                 Some(Some(ControllerRelation::OwnerThatPlayer))
                             }
                             ZoneOwner::Any
+                            | ZoneOwner::SinglePlayer
                             | ZoneOwner::All
                             | ZoneOwner::Default
                             | ZoneOwner::ItsOwner

@@ -776,6 +776,10 @@ pub enum ZoneOwner {
     ThatPlayer,
     EachPlayer,
     Any,
+    /// A single player's zone (e.g. `from a single graveyard`, `from a single player's graveyard`).
+    SinglePlayer,
+    /// A single opponent's zone (e.g. `from a single opponent's graveyard`).
+    SingleOpponent,
     All,
     ItsOwner,
     TheirOwners,

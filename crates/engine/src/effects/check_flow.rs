@@ -1267,9 +1267,7 @@ impl EffectWindow {
         {
             return Ok(None);
         }
-        if (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
-            && per_clause.len() == 2
-        {
+        if body.has_multi_target_constraints() && per_clause.len() == 2 {
             let evaluated = self.evaluated_characteristics()?;
             let mut found_pair = false;
             'pair_check: for &a in &per_clause[0] {
@@ -1394,7 +1392,7 @@ impl EffectWindow {
             let min_targets = bounds.map_or(1, |(minimum, _)| minimum);
             let pair_ok = !target_required
                 || min_targets < 2
-                || self.has_legal_multi_target_pair(body, &targets)?;
+                || self.has_legal_multi_target_subset(body, &targets, min_targets)?;
             if (!target_required || targets.len() >= min_targets) && pair_ok {
                 modes.push(crate::occurrence::TriggerModeOption {
                     index: mode_idx,
@@ -1585,11 +1583,29 @@ impl EffectWindow {
             .or_else(|| body.is_up_to_one_target().then_some((0, 1)))
     }
 
-    fn has_legal_multi_target_pair(
+    fn has_legal_multi_target_subset(
         &self,
         body: &ExecutableBody,
         domain: &[TargetRef],
+        min_targets: usize,
     ) -> Result<bool, EffectError> {
+        if !body.has_multi_target_constraints() || min_targets < 2 {
+            return Ok(true);
+        }
+        if body.targets_must_share_graveyard() {
+            let mut by_owner: BTreeMap<SeatId, usize> = BTreeMap::new();
+            for target in domain {
+                if let TargetRef::Object(id) = target
+                    && let Some(ObjectZone::Graveyard(owner)) =
+                        self.window.cards().get(*id).map(GameObject::zone)
+                {
+                    *by_owner.entry(owner).or_default() += 1;
+                }
+            }
+            if !by_owner.values().any(|&count| count >= min_targets) {
+                return Ok(false);
+            }
+        }
         if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
             return Ok(true);
         }
@@ -1708,7 +1724,8 @@ impl EffectWindow {
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
                 || body.target == BodyTarget::None
-                || (min_targets >= 2 && !self.has_legal_multi_target_pair(body, &domain)?)
+                || (min_targets >= 2
+                    && !self.has_legal_multi_target_subset(body, &domain, min_targets)?)
             {
                 return Ok(None);
             }
@@ -2517,7 +2534,11 @@ impl EffectWindow {
                     .map_or(1, |(min, _)| min);
                 domain.len() >= min_targets
                     && (min_targets < 2
-                        || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                        || self.has_legal_multi_target_subset(
+                            &waiting.body,
+                            &domain,
+                            min_targets,
+                        )?)
             };
             if !emblem_has_legal_choice {
                 self.window = self
@@ -2680,7 +2701,8 @@ impl EffectWindow {
                 .trigger_effective_target_bounds(&waiting.body, placement.instance)
                 .map_or(1, |(min, _)| min);
             domain.len() >= min_targets
-                && (min_targets < 2 || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                && (min_targets < 2
+                    || self.has_legal_multi_target_subset(&waiting.body, &domain, min_targets)?)
         };
         if !has_legal_choice {
             self.window = self

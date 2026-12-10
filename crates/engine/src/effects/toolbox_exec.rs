@@ -687,6 +687,7 @@ impl EffectWindow {
                 free,
                 any_color,
                 impulse_duration,
+                exile_if_would_go_to_graveyard,
             } => {
                 let grantee = self
                     .eval_player_selector_at(
@@ -768,6 +769,7 @@ impl EffectWindow {
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -783,6 +785,7 @@ impl EffectWindow {
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);

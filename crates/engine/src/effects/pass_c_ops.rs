@@ -3767,6 +3767,7 @@ impl EffectWindow {
                                     cast_only: true,
                                     one_shot_group: None,
                                     alt_cost: None,
+                                    exile_if_would_go_to_graveyard: false,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
