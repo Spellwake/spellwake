@@ -41,6 +41,7 @@ import {
   type BuilderListGroup,
   type BuilderListItem,
   type BuilderPane,
+  type BuilderStepperModifiers,
 } from "../../components/builder";
 import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import {
@@ -947,6 +948,33 @@ function ReadyCubeBuilder({
     }));
   };
 
+  const handleEntryStep = (
+    entry: CubeEntry,
+    direction: "left" | "right",
+    modifiers: BuilderStepperModifiers,
+    focusRow: boolean,
+  ): void => {
+    if (modifiers.shift || modifiers.ctrlOrMeta) {
+      const currentlyConsidering = isConsideringEntry(entry);
+      if (direction === "left") {
+        moveOneCopySection(entry, !currentlyConsidering, focusRow);
+      } else {
+        // Pull 1 copy from the opposite section if present.
+        const donor = draft.entries.find(
+          (e) =>
+            e.definitionId === entry.definitionId &&
+            e.printingId === entry.printingId &&
+            isConsideringEntry(e) === !currentlyConsidering,
+        );
+        if (donor) {
+          moveOneCopySection(donor, currentlyConsidering, false);
+        }
+      }
+      return;
+    }
+    adjustQuantity(entry.id, direction === "right" ? 1 : -1, focusRow);
+  };
+
   useBuilderArrowNavigation({
     disabled: isRulesOpen || isShellModalOpen,
     view,
@@ -965,27 +993,8 @@ function ReadyCubeBuilder({
       setQuantityDraft(null);
       setQuantityError(null);
     },
-    onHorizontalAction: (entry, direction, modifiers) => {
-      if (modifiers.shift || modifiers.ctrlOrMeta) {
-        const currentlyConsidering = isConsideringEntry(entry);
-        if (direction === "left") {
-          moveOneCopySection(entry, !currentlyConsidering, true);
-        } else {
-          // Pull 1 copy from the opposite section if present.
-          const donor = draft.entries.find(
-            (e) =>
-              e.definitionId === entry.definitionId &&
-              e.printingId === entry.printingId &&
-              isConsideringEntry(e) === !currentlyConsidering,
-          );
-          if (donor) {
-            moveOneCopySection(donor, currentlyConsidering, false);
-          }
-        }
-        return;
-      }
-      adjustQuantity(entry.id, direction === "right" ? 1 : -1, true);
-    },
+    onHorizontalAction: (entry, direction, modifiers) =>
+      handleEntryStep(entry, direction, modifiers, true),
   });
 
   async function handleSave(): Promise<boolean> {
@@ -1680,8 +1689,22 @@ function ReadyCubeBuilder({
         }
         selectedEntryId={previewSearchCard ? null : selectedId}
         onSelectEntry={(item) => selectEntry(item.id)}
-        onDecreaseEntry={(item) => adjustQuantity(item.id, -1)}
-        onIncreaseEntry={(item) => adjustQuantity(item.id, 1)}
+        onDecreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "left",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        onIncreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "right",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
         emptyTitle={
           sectionEntries.length === 0
             ? section === "considering"

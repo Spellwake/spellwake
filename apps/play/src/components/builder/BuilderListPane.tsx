@@ -15,6 +15,11 @@ import { CardCostPips } from "../CardSearchPane";
 import { focusBuilderEntry } from "./use-builder-keyboard";
 import * as s from "../../routes/builder/builder.css";
 
+export type BuilderStepperModifiers = {
+  shift: boolean;
+  ctrlOrMeta: boolean;
+};
+
 export type BuilderListItem = {
   id: string;
   name: string;
@@ -44,6 +49,8 @@ export type BuilderListSection = {
 
 export type BuilderListPaneProps<T extends BuilderListItem> = {
   paneAriaLabel: string;
+  /** Optional pane slot class (defaults to `s.deckPane`; pass `s.searchPane` when mounted in the right slot). */
+  paneClassName?: string;
   tabsAriaLabel: string;
   scrollAriaLabel: string;
   layoutIdPrefix: string;
@@ -66,8 +73,8 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
   onExpandGroup: (label: string) => void;
   selectedEntryId: string | null;
   onSelectEntry: (entry: T) => void;
-  onDecreaseEntry: (entry: T) => void;
-  onIncreaseEntry: (entry: T) => void;
+  onDecreaseEntry: (entry: T, modifiers?: BuilderStepperModifiers) => void;
+  onIncreaseEntry: (entry: T, modifiers?: BuilderStepperModifiers) => void;
   emptyTitle: string;
   emptyAction?: ReactElement | undefined;
 };
@@ -80,6 +87,7 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
  */
 export function BuilderListPane<T extends BuilderListItem>({
   paneAriaLabel,
+  paneClassName = s.deckPane,
   tabsAriaLabel,
   scrollAriaLabel,
   layoutIdPrefix,
@@ -108,7 +116,7 @@ export function BuilderListPane<T extends BuilderListItem>({
   emptyAction,
 }: BuilderListPaneProps<T>): ReactElement {
   return (
-    <section className={`${s.pane} ${s.deckPane}`} aria-label={paneAriaLabel}>
+    <section className={`${s.pane} ${paneClassName}`} aria-label={paneAriaLabel}>
       <div
         className={s.deckHead}
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
@@ -277,54 +285,62 @@ export function BuilderListPane<T extends BuilderListItem>({
                                       {entry.name}
                                     </span>
                                   )}
+                                  {(Number(entry.quantity) > 1 || !entry.hideStepper) && (
+                                    <span
+                                      className={s.stackQtyBadge}
+                                      aria-hidden="true"
+                                    >
+                                      ×{entry.quantity}
+                                    </span>
+                                  )}
                                   {!entry.hideStepper && (
-                                    <>
+                                    <span className={s.stackQuickControls}>
+                                      <button
+                                        type="button"
+                                        className={s.stackQuickBtn}
+                                        aria-label={
+                                          entry.removeOnDecrease
+                                            ? `Remove ${entry.name}`
+                                            : `Decrease ${entry.name}`
+                                        }
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          onDecreaseEntry(entry, {
+                                            shift: event.shiftKey,
+                                            ctrlOrMeta:
+                                              event.ctrlKey || event.metaKey,
+                                          });
+                                        }}
+                                      >
+                                        {entry.removeOnDecrease ? (
+                                          <Trash2 aria-hidden="true" />
+                                        ) : (
+                                          <Minus aria-hidden="true" />
+                                        )}
+                                      </button>
                                       <span
-                                        className={s.stackQtyBadge}
+                                        className={s.stackQuickCount}
                                         aria-hidden="true"
                                       >
-                                        ×{entry.quantity}
+                                        {entry.quantity}
                                       </span>
-                                      <span className={s.stackQuickControls}>
-                                        <button
-                                          type="button"
-                                          className={s.stackQuickBtn}
-                                          aria-label={
-                                            entry.removeOnDecrease
-                                              ? `Remove ${entry.name}`
-                                              : `Decrease ${entry.name}`
-                                          }
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            onDecreaseEntry(entry);
-                                          }}
-                                        >
-                                          {entry.removeOnDecrease ? (
-                                            <Trash2 aria-hidden="true" />
-                                          ) : (
-                                            <Minus aria-hidden="true" />
-                                          )}
-                                        </button>
-                                        <span
-                                          className={s.stackQuickCount}
-                                          aria-hidden="true"
-                                        >
-                                          {entry.quantity}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          className={s.stackQuickBtn}
-                                          aria-label={`Increase ${entry.name}`}
-                                          disabled={entry.canIncrease === false}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            onIncreaseEntry(entry);
-                                          }}
-                                        >
-                                          <Plus aria-hidden="true" />
-                                        </button>
-                                      </span>
-                                    </>
+                                      <button
+                                        type="button"
+                                        className={s.stackQuickBtn}
+                                        aria-label={`Increase ${entry.name}`}
+                                        disabled={entry.canIncrease === false}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          onIncreaseEntry(entry, {
+                                            shift: event.shiftKey,
+                                            ctrlOrMeta:
+                                              event.ctrlKey || event.metaKey,
+                                          });
+                                        }}
+                                      >
+                                        <Plus aria-hidden="true" />
+                                      </button>
+                                    </span>
                                   )}
                                   {entry.invalidMark && (
                                     <span className={s.stackInvalid}>
@@ -371,7 +387,11 @@ export function BuilderListPane<T extends BuilderListItem>({
                                       }
                                       onClick={(event) => {
                                         event.stopPropagation();
-                                        onDecreaseEntry(entry);
+                                        onDecreaseEntry(entry, {
+                                          shift: event.shiftKey,
+                                          ctrlOrMeta:
+                                            event.ctrlKey || event.metaKey,
+                                        });
                                       }}
                                     >
                                       {entry.removeOnDecrease ? (
@@ -390,7 +410,11 @@ export function BuilderListPane<T extends BuilderListItem>({
                                       disabled={entry.canIncrease === false}
                                       onClick={(event) => {
                                         event.stopPropagation();
-                                        onIncreaseEntry(entry);
+                                        onIncreaseEntry(entry, {
+                                          shift: event.shiftKey,
+                                          ctrlOrMeta:
+                                            event.ctrlKey || event.metaKey,
+                                        });
                                       }}
                                     >
                                       <Plus aria-hidden="true" />
@@ -416,8 +440,9 @@ export function BuilderListPane<T extends BuilderListItem>({
                                   {entry.subLabel ?? ""}
                                 </span>
                                 <span className={s.rowEnd}>
-                                  <CardCostPips cost={entry.cost} />
-                                  {entry.invalidMark}
+                                  {entry.invalidMark ?? (
+                                    <CardCostPips cost={entry.cost} />
+                                  )}
                                 </span>
                               </div>
                             );

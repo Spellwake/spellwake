@@ -12,6 +12,7 @@ export type {
   BuilderListItem,
   BuilderListPaneProps,
   BuilderListSection,
+  BuilderStepperModifiers,
 } from "./BuilderListPane";
 export { BuilderShell, EMPTY_BUILDER_APPEARANCE } from "./BuilderShell";
 export type { BuilderPane, BuilderShellProps } from "./BuilderShell";

@@ -133,6 +133,8 @@ struct RichCardSearchQuery {
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     after: Option<Uuid>,
     limit: Option<usize>,
+    #[serde(default)]
+    unique_cards: bool,
 }
 
 pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Request) -> Response {
@@ -169,6 +171,7 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
                             "p_set_id": query.set_id,
                             "p_after": query.after,
                             "p_limit": limit,
+                            "p_unique_cards": query.unique_cards,
                         }),
                     )
                 }),

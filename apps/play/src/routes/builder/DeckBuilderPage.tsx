@@ -32,13 +32,14 @@ import {
   type BuilderListGroup,
   type BuilderListItem,
   type BuilderPane,
+  type BuilderStepperModifiers,
 } from "../../components/builder";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
-import type { BuilderCard } from "../../data/builder-catalogue";
+import { cardKey, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
   isCanadianHighlanderFormat,
@@ -55,6 +56,7 @@ import type {
   DeckDraft,
   SourceGap,
 } from "../../decks/deck-sources";
+import { useConnectedCards } from "../../collection/connected-cards";
 import { useWholeInventory } from "../../collection/connected-inventory";
 import {
   addCopy,
@@ -239,6 +241,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   >({});
 
   const collectionInventory = useWholeInventory(deck.mode !== "open");
+  const collectionCards = useConnectedCards(deck.mode !== "open");
   const { ownedByPrinting, heldByPrinting } = useMemo(() => {
     const owned = new Map<string, number>();
     const held = new Map<string, number>();
@@ -266,6 +269,40 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }
     return { ownedByPrinting: owned, heldByPrinting: held };
   }, [deck.mode, collectionInventory.pages]);
+
+  const { ownedByDefId, ownedByNameKey, ownedPrintingsByDefId } = useMemo(() => {
+    const byDef = new Map<string, number>();
+    const byName = new Map<string, number>();
+    const printingsByDef = new Map<string, PrintingCapacity[]>();
+    if (deck.mode !== "collection" || collectionCards.status !== "ready") {
+      return {
+        ownedByDefId: byDef,
+        ownedByNameKey: byName,
+        ownedPrintingsByDefId: printingsByDef,
+      };
+    }
+    for (const card of collectionCards.cards) {
+      let totalAvailable = 0;
+      const capacities: PrintingCapacity[] = [];
+      for (const printing of card.printings) {
+        const available = ownedByPrinting.get(printing.id) ?? 0;
+        if (available > 0) {
+          totalAvailable += available;
+          capacities.push({ printingId: printing.id, ownedCopies: available });
+        }
+      }
+      byDef.set(card.id, totalAvailable);
+      byName.set(cardKey(card.name), totalAvailable);
+      if (capacities.length > 0) {
+        printingsByDef.set(card.id, capacities);
+      }
+    }
+    return {
+      ownedByDefId: byDef,
+      ownedByNameKey: byName,
+      ownedPrintingsByDefId: printingsByDef,
+    };
+  }, [deck.mode, collectionCards, ownedByPrinting]);
 
   useEffect(() => {
     if (
@@ -339,6 +376,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     if (definitionId) {
       const cached = choicesByDefId[definitionId];
       if (cached && cached.length > 0) return cached;
+      const ownedForDef = ownedPrintingsByDefId.get(definitionId);
+      if (ownedForDef && ownedForDef.length > 0) return ownedForDef;
     }
     if (fallbackPrintingId && ownedByPrinting.has(fallbackPrintingId)) {
       return [
@@ -494,6 +533,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     name: string,
     targetSection: BuilderSection = section,
     additionalCopies = 1n,
+    definitionId?: string | null,
   ): string | null => {
     const legality = source.legality?.(name, format) ?? "legal";
     if (legality !== "legal") {
@@ -502,13 +542,40 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : `Not legal in ${format.name}.`;
     }
     if (targetSection === "considering") return null;
-    return copyLimitBlockReason(
+    const copyBlock = copyLimitBlockReason(
       draft.lines,
       name,
       find(name),
       format.name,
       additionalCopies,
     );
+    if (copyBlock) return copyBlock;
+    if (
+      deck.mode === "collection" &&
+      unlimitedBasicLandForName(name) === null &&
+      collectionCards.status === "ready" &&
+      !collectionInventory.isPending
+    ) {
+      const nameKey = cardKey(name);
+      const totalOwned =
+        (definitionId ? ownedByDefId.get(definitionId) : undefined) ??
+        ownedByNameKey.get(nameKey) ??
+        0;
+      let used = 0n;
+      for (const line of draft.lines) {
+        if (line.section === "considering") continue;
+        if (
+          (definitionId && line.card?.definitionId === definitionId) ||
+          cardKey(line.name) === nameKey
+        ) {
+          used += copiesOf(line);
+        }
+      }
+      if (used + additionalCopies > BigInt(totalOwned)) {
+        return "All owned copies of this card are already in this deck.";
+      }
+    }
+    return null;
   };
 
   const add = (
@@ -603,7 +670,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     const targetSection: BuilderSection =
       entry.section === "considering" ? "considering" : "main";
     const block =
-      delta > 0n ? addBlock(entry.name, targetSection, delta) : null;
+      delta > 0n
+        ? addBlock(entry.name, targetSection, delta, entry.card?.definitionId)
+        : null;
     if (block) {
       setQuantityError(block);
       return;
@@ -745,6 +814,83 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }
   };
 
+  const handleEntryStep = (
+    current: DeckLine,
+    direction: "left" | "right",
+    modifiers: BuilderStepperModifiers,
+    focusRow: boolean,
+  ): void => {
+    if (isRole(current.section)) return;
+    if (direction === "right") {
+      if (modifiers.shift || modifiers.ctrlOrMeta) {
+        const sourceSection: BuilderSection = modifiers.ctrlOrMeta
+          ? current.section === "considering"
+            ? "main"
+            : "considering"
+          : current.section === "sideboard"
+            ? "main"
+            : "sideboard";
+        const donor = draft.lines.find(
+          (line) =>
+            line.section === sourceSection &&
+            line.name.toLowerCase() === current.name.toLowerCase() &&
+            (line.card?.printingId ?? null) ===
+              (current.card?.printingId ?? null),
+        );
+        if (!donor || copiesOf(donor) <= 0n) return;
+        setQuantityDraft(null);
+        editEntries((entries) => {
+          const pulled = setCopies(entries, donor.id, copiesOf(donor) - 1n);
+          return setCopies(pulled, current.id, copiesOf(current) + 1n);
+        });
+        return;
+      }
+      if (addBlock(current.name) !== null) return;
+      increaseEntry(current);
+    } else if (modifiers.shift || modifiers.ctrlOrMeta) {
+      const targetSection: BuilderSection = modifiers.ctrlOrMeta
+        ? current.section === "considering"
+          ? "main"
+          : "considering"
+        : current.section === "sideboard"
+          ? "main"
+          : "sideboard";
+      const removingLast = copiesOf(current) === 1n;
+      const isSelected =
+        selection?.origin === "deck" && selection.entryId === current.id;
+      setQuantityDraft(null);
+      editEntries((entries) => {
+        const decreased = setCopies(
+          entries,
+          current.id,
+          copiesOf(current) - 1n,
+        );
+        return addCopy(
+          decreased,
+          current.name,
+          targetSection,
+          newId,
+          current.card,
+          current.customCardRevisionId,
+        );
+      });
+      if (removingLast && (focusRow || isSelected)) {
+        selectAfterRemoving(current.id, focusRow);
+      }
+    } else {
+      const removingLast = copiesOf(current) === 1n;
+      const isSelected =
+        selection?.origin === "deck" && selection.entryId === current.id;
+      setQuantityDraft(null);
+      editEntries((entries) =>
+        setCopies(entries, current.id, copiesOf(current) - 1n),
+      );
+      if (removingLast && (focusRow || isSelected)) {
+        selectAfterRemoving(current.id, focusRow);
+      }
+    }
+  };
+
   useBuilderArrowNavigation({
     disabled: isShellModalOpen,
     view,
@@ -759,69 +905,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       ),
     onSelectEntry: (entryId) =>
       setSelection({ origin: "deck", entryId }),
-    onHorizontalAction: (current, direction, modifiers) => {
-      if (isRole(current.section)) return;
-      if (direction === "right") {
-        if (modifiers.shift || modifiers.ctrlOrMeta) {
-          const sourceSection: BuilderSection = modifiers.ctrlOrMeta
-            ? current.section === "considering"
-              ? "main"
-              : "considering"
-            : current.section === "sideboard"
-              ? "main"
-              : "sideboard";
-          const donor = draft.lines.find(
-            (line) =>
-              line.section === sourceSection &&
-              line.name.toLowerCase() === current.name.toLowerCase() &&
-              (line.card?.printingId ?? null) ===
-                (current.card?.printingId ?? null),
-          );
-          if (!donor || copiesOf(donor) <= 0n) return;
-          setQuantityDraft(null);
-          editEntries((entries) => {
-            const pulled = setCopies(entries, donor.id, copiesOf(donor) - 1n);
-            return setCopies(pulled, current.id, copiesOf(current) + 1n);
-          });
-          return;
-        }
-        if (addBlock(current.name) !== null) return;
-        increaseEntry(current);
-      } else if (modifiers.shift || modifiers.ctrlOrMeta) {
-        const targetSection: BuilderSection = modifiers.ctrlOrMeta
-          ? current.section === "considering"
-            ? "main"
-            : "considering"
-          : current.section === "sideboard"
-            ? "main"
-            : "sideboard";
-        const removingLast = copiesOf(current) === 1n;
-        setQuantityDraft(null);
-        editEntries((entries) => {
-          const decreased = setCopies(
-            entries,
-            current.id,
-            copiesOf(current) - 1n,
-          );
-          return addCopy(
-            decreased,
-            current.name,
-            targetSection,
-            newId,
-            current.card,
-            current.customCardRevisionId,
-          );
-        });
-        if (removingLast) selectAfterRemoving(current.id, true);
-      } else {
-        const removingLast = copiesOf(current) === 1n;
-        setQuantityDraft(null);
-        editEntries((entries) =>
-          setCopies(entries, current.id, copiesOf(current) - 1n),
-        );
-        if (removingLast) selectAfterRemoving(current.id, true);
-      }
-    },
+    onHorizontalAction: (current, direction, modifiers) =>
+      handleEntryStep(current, direction, modifiers, true),
   });
 
   const invalidMark = (entry: DeckLine): ReactElement | null =>
@@ -856,7 +941,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               name: entry.name,
               quantity: entry.quantity,
               removeOnDecrease: copiesOf(entry) === 1n,
-              canIncrease: addBlock(entry.name) === null,
+              canIncrease:
+                addBlock(
+                  entry.name,
+                  entry.section === "considering" ? "considering" : "main",
+                  1n,
+                  entry.card?.definitionId,
+                ) === null,
               hideStepper: isRole(entry.section),
               artUrl,
               faceUrl,
@@ -1290,7 +1381,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           selection?.origin === "search" && (
             <div className={s.moves}>
               {BUILDER_SECTIONS.map((target) => {
-                const block = addBlock(selection.name);
+                const block = addBlock(
+                  selection.name,
+                  target,
+                  1n,
+                  selection.card?.definitionId,
+                );
                 return block ? (
                   <Tooltip
                     key={target}
@@ -1469,17 +1565,22 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         onSelectEntry={(item) =>
           select({ origin: "deck", entryId: item.id })
         }
-        onDecreaseEntry={(item) => {
-          setQuantityDraft(null);
-          const removingLast = copiesOf(item.raw) === 1n;
-          const isSelected =
-            selection?.origin === "deck" && selection.entryId === item.id;
-          editEntries((entries) =>
-            setCopies(entries, item.id, copiesOf(item.raw) - 1n),
-          );
-          if (removingLast && isSelected) selectAfterRemoving(item.id);
-        }}
-        onIncreaseEntry={(item) => increaseEntry(item.raw)}
+        onDecreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "left",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        onIncreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "right",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
         emptyTitle={`No cards in ${SECTION_LABEL[section]}`}
       />
 
@@ -1503,7 +1604,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         searchWrapRef={searchWrapRef}
         searchListRef={searchListRef}
         addLabel={(item) => `Add ${item.name} to ${SECTION_LABEL[section]}`}
-        addBlock={(item) => addBlock(item.name)}
+        addBlock={(item) =>
+          addBlock(item.name, section, 1n, item.raw.card?.definitionId)
+        }
         onSelect={(item) =>
           select({
             origin: "search",

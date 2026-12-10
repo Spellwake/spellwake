@@ -1450,11 +1450,18 @@ export async function createBoxTextures(
 
   function paint({ colors, faceArt }: BoxAppearance): void {
     const ordered = MANA_ORDER.filter((color) => colors.includes(color));
-    const codes =
-      ordered.length >= 3 ? ["gold"] : ordered.length ? ordered : ["C"];
+    const isGold = ordered.length >= 3;
+    const codes = isGold ? ["gold"] : ordered.length ? ordered : ["C"];
     const ramp = makeFrameRamp(
       codes.map((code) => BOX_PALETTE[code] ?? BOX_PALETTE.C ?? "#899197"),
     );
+
+    const exteriorMetalness = isGold ? 0.24 : 0.04;
+    const exteriorRoughness = isGold ? 0.72 : 0.9;
+    for (const mat of [frontMaterial, wrapMaterial, plainMaterial]) {
+      mat.metalness = exteriorMetalness;
+      mat.roughness = exteriorRoughness;
+    }
 
     fillDyedLeather(front, ramp, true, true, true);
     fillDyedLeather(wrap, ramp, false, false, true);

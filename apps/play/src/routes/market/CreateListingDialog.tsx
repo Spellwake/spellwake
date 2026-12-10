@@ -635,8 +635,8 @@ export function CreateListingDialog({
                       <span className={s.modalPickerEnd}>
                         {target.referenceUnitPrice !== null ? (
                           <>
-                            {target.referenceUnitPrice.toLocaleString("en-US")}
                             <img className={s.inlineCoin} src={COIN} alt="" />
+                            {target.referenceUnitPrice.toLocaleString("en-US")}
                           </>
                         ) : (
                           "—"
@@ -707,8 +707,9 @@ export function CreateListingDialog({
                 ) : (
                   balance !== null && (
                     <>
-                      <span>{`· Balance ${balance.toLocaleString("en-US")}`}</span>
+                      <span>· Balance</span>
                       <img className={s.inlineCoin} src={COIN} alt="" />
+                      <span>{balance.toLocaleString("en-US")}</span>
                     </>
                   )
                 )}
@@ -776,16 +777,18 @@ export function CreateListingDialog({
 
               {!outOfBand && sellCrossesBid && topBid !== null && (
                 <div className={s.splitAutoCrossPill}>
-                  {`Top bid ${topBid.toLocaleString("en-US")}`}
+                  <span>Top bid</span>
                   <img className={s.inlineCoin} src={COIN} alt="" />
+                  <span>{topBid.toLocaleString("en-US")}</span>
                   <span>· fills immediately</span>
                 </div>
               )}
 
               {!outOfBand && buyCrossesAsk && lowestAsk !== null && (
                 <div className={s.splitAutoCrossPill}>
-                  {`Matches ask ${lowestAsk.toLocaleString("en-US")}`}
+                  <span>Matches ask</span>
                   <img className={s.inlineCoin} src={COIN} alt="" />
+                  <span>{lowestAsk.toLocaleString("en-US")}</span>
                   <span>· fills immediately</span>
                 </div>
               )}
@@ -807,16 +810,16 @@ export function CreateListingDialog({
                   {effectiveMode === "sell" ? (
                     netProceeds !== null ? (
                       <>
-                        {netProceeds.toLocaleString("en-US")}
                         <img className={s.inlineCoin} src={COIN} alt="" />
+                        {netProceeds.toLocaleString("en-US")}
                       </>
                     ) : (
                       "—"
                     )
                   ) : grossTotal !== null ? (
                     <>
-                      {grossTotal.toLocaleString("en-US")}
                       <img className={s.inlineCoin} src={COIN} alt="" />
+                      {grossTotal.toLocaleString("en-US")}
                     </>
                   ) : (
                     "—"

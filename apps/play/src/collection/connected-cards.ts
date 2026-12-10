@@ -374,6 +374,7 @@ export function useConnectedCards(enabled = true): CardsSource {
             promoTypes,
             frameEffects: printing.frameEffects ?? null,
             borderColor: printing.borderColor ?? null,
+            fullArt: printing.fullArt ?? null,
           }),
           rarity: rarityOf(printing.rarity),
           copies,

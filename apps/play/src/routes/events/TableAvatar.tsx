@@ -50,8 +50,17 @@ export function TableSeatAvatar({
   const { portrait, sealId } = usePublicPlayerIdentity(isBot ? null : accountId);
 
   if (isBot) {
+    const visualSize = diameter >= 48 ? Math.round(diameter * 0.88) : diameter;
     return (
-      <span className={s.seatBotCircle} aria-hidden="true">
+      <span
+        className={s.seatBotCircle}
+        style={{
+          width: `${visualSize}px`,
+          height: `${visualSize}px`,
+          fontSize: `${Math.max(11, Math.round(visualSize * 0.3))}px`,
+        }}
+        aria-hidden="true"
+      >
         AI
       </span>
     );

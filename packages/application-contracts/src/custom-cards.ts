@@ -443,6 +443,7 @@ export const customCardFileV1Schema = z
     collectorLanguage: safeDisplayText(8).nullable().optional(),
     collectorCopyright: safeDisplayText(80).nullable().optional(),
     setSymbolIconId: safeDisplayText(32).nullable().optional(),
+    rulesPlugin: setRulesPluginSchema.optional(),
     faces: z.array(customCardFileFaceSchema).min(1).max(2),
   })
   .refine(

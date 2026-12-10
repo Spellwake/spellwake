@@ -46,6 +46,8 @@ pub struct PrintingSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub square_corners: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_art: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back_image_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_universes_beyond: Option<bool>,
@@ -303,6 +305,7 @@ mod tests {
                 border_color: Some("borderless".to_owned()),
                 layout: Some("normal".to_owned()),
                 square_corners: Some(false),
+                full_art: Some(false),
                 back_image_ref: None,
                 is_universes_beyond: Some(false),
                 set: SetSummary {

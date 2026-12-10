@@ -179,7 +179,7 @@ export function ShelfTile({
             <Tooltip
               text={issuePlainText}
               body={<IssueTooltipList items={issueList} />}
-              placement="top"
+              placement="bottom"
               aria-label={`${title}: ${issueList.length} ${issueList.length === 1 ? "issue" : "issues"}`}
               className={s.issueButton}
               onClick={onOpenIssues ?? onAction}

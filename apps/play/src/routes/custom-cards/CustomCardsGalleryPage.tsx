@@ -64,7 +64,13 @@ import {
   type Rarity,
 } from "../../collection/card-sources";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { normalizeCustomSetCode } from "../../custom-cards/card-printing";
 import { embedMetadataInPng } from "../../custom-cards/codec";
+import {
+  extractUsedPluginRulesForFaces,
+  mergeSetRulesPlugins,
+  pruneOrphanedPluginRules,
+} from "../../custom-cards/set-plugin-utils";
 import type { VaultCard } from "../../custom-cards/studio-draft";
 import {
   acquireCustomArtUrl,
@@ -705,16 +711,26 @@ export function CustomCardsGalleryPage({
       colorIndicator: f.colorIndicator,
     }));
 
-    // Resolve any matching custom set so imported cards benefit from existing set rules.
-    const matchedSet = payload.setCode
+    // Resolve any matching custom set using the exact same normalized 5-char code rule
+    // as hydrateImportedPrintingAndSet so imported rules never mis-route or leak.
+    const normalizedImportSetCode = normalizeCustomSetCode(payload.setCode);
+    const matchedSet = normalizedImportSetCode
       ? customSets.find(
           (entry) =>
-            entry.code.toUpperCase() === payload.setCode?.trim().toUpperCase(),
+            normalizeCustomSetCode(entry.code) === normalizedImportSetCode,
         ) ?? null
-      : customSets[0] ?? DEFAULT_CUSTOM_SET;
+      : customSets.find((entry) => entry.id === DEFAULT_CUSTOM_SET.id) ?? null;
+
     let activePlugin = hasActiveSetRulesPlugin(matchedSet?.rulesPlugin)
       ? matchedSet.rulesPlugin
       : undefined;
+    let cardPluginDelta =
+      extractUsedPluginRulesForFaces(payload.rulesPlugin, importFaces) ??
+      undefined;
+    if (cardPluginDelta) {
+      activePlugin = mergeSetRulesPlugins(activePlugin, cardPluginDelta);
+    }
+    let preferIncomingPluginMerge = false;
 
     // Auto-standardize imported cards that have rules issues before saving.
     let autoStandardizedNote: string | null = null;
@@ -735,7 +751,19 @@ export function CustomCardsGalleryPage({
         });
         if (stdRes.ok && stdRes.data.status !== "failed") {
           if (stdRes.data.suggestedSetPlugin) {
-            activePlugin = stdRes.data.suggestedSetPlugin;
+            preferIncomingPluginMerge = true;
+            cardPluginDelta = cardPluginDelta
+              ? mergeSetRulesPlugins(
+                  cardPluginDelta,
+                  stdRes.data.suggestedSetPlugin,
+                  { preferIncoming: true },
+                )
+              : stdRes.data.suggestedSetPlugin;
+            activePlugin = mergeSetRulesPlugins(
+              activePlugin,
+              stdRes.data.suggestedSetPlugin,
+              { preferIncoming: true },
+            );
             autoStandardizedNote =
               stdRes.data.pluginSummary ??
               "Auto-updated set Rules Engine Plugin for imported card.";
@@ -790,14 +818,27 @@ export function CustomCardsGalleryPage({
           existingSets: customSets,
         });
       const targetSetId = importedPrinting.setId ?? DEFAULT_CUSTOM_SET.id;
-      if (createdSet || activePlugin) {
+      if (createdSet || cardPluginDelta) {
         setCustomSets((prev) => {
           const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
-          const withCreated = createdSet ? [...base, createdSet] : base;
-          if (!activePlugin) return withCreated;
-          return withCreated.map((entry) =>
+          const hasTarget =
+            Boolean(createdSet) || base.some((e) => e.id === targetSetId);
+          const withTarget = createdSet
+            ? [...base, createdSet]
+            : !hasTarget && targetSetId === DEFAULT_CUSTOM_SET.id
+              ? [...base, DEFAULT_CUSTOM_SET]
+              : base;
+          if (!cardPluginDelta) return withTarget;
+          return withTarget.map((entry) =>
             entry.id === targetSetId
-              ? { ...entry, rulesPlugin: activePlugin }
+              ? {
+                  ...entry,
+                  rulesPlugin: mergeSetRulesPlugins(
+                    entry.rulesPlugin,
+                    cardPluginDelta,
+                    { preferIncoming: preferIncomingPluginMerge },
+                  ),
+                }
               : entry,
           );
         });
@@ -987,6 +1028,10 @@ export function CustomCardsGalleryPage({
           : Promise.resolve(null),
       ]);
       const embeddedArts = [embeddedArt0, embeddedArt1] as const;
+      const usedPlugin = extractUsedPluginRulesForFaces(
+        activeSet?.rulesPlugin,
+        card.currentRevision.faces,
+      );
       const file: CustomCardFileV1 = {
         schema: "spellwake-custom-card-v1",
         layout: card.currentRevision.layout,
@@ -999,6 +1044,7 @@ export function CustomCardsGalleryPage({
         collectorNumber: printing.collectorNumber?.trim() || null,
         setSymbolIconId:
           activeSet?.iconKind === "builtin" ? activeSet.builtinIconId : null,
+        ...(usedPlugin ? { rulesPlugin: usedPlugin } : {}),
         faces: card.currentRevision.faces.map((f, idx) => {
           const faceIdx = idx === 1 ? 1 : 0;
           const draft = faces[faceIdx];
@@ -1057,6 +1103,37 @@ export function CustomCardsGalleryPage({
   const handleDelete = async (card: VaultCard) => {
     const result = await source.deleteCard(card.id);
     if (result) {
+      const defaultSetId = customSets[0]?.id ?? DEFAULT_CUSTOM_SET.id;
+      const cardPrintings = printingsMap[card.id];
+      const affectedSetIds = new Set(
+        cardPrintings && cardPrintings.length > 0
+          ? cardPrintings.map((p) => p.setId ?? defaultSetId)
+          : [defaultSetId],
+      );
+      setCustomSets((prev) => {
+        const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+        return base.map((entry) => {
+          if (!affectedSetIds.has(entry.id) || !entry.rulesPlugin) return entry;
+          const remainingFaces = source.cards
+            .filter((other) => {
+              if (other.id === card.id || other.archivedAt) return false;
+              const otherPrintings = printingsMap[other.id];
+              return otherPrintings && otherPrintings.length > 0
+                ? otherPrintings.some(
+                    (p) => (p.setId ?? defaultSetId) === entry.id,
+                  )
+                : entry.id === defaultSetId;
+            })
+            .map((other) => other.currentRevision.faces);
+          const pruned = pruneOrphanedPluginRules({
+            sourcePlugin: entry.rulesPlugin,
+            movedCardFaces: card.currentRevision.faces,
+            remainingCardsFaces: remainingFaces,
+          });
+          const { rulesPlugin: _old, ...rest } = entry;
+          return pruned ? { ...rest, rulesPlugin: pruned } : rest;
+        });
+      });
       setPrintingsMap((prev) => {
         const next = { ...prev };
         delete next[card.id];

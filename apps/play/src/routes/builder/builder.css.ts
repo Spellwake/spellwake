@@ -414,10 +414,11 @@ const rowBase = {
       boxShadow:
         "inset 0 0 0 1.5px rgba(242, 222, 176, 0.78), 0 4px 16px rgba(242, 200, 117, 0.12)",
     },
-    "&:hover:not([data-selected=true])": {
-      background: "rgba(242, 200, 117, 0.07)",
-      boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.26)",
-    },
+    [`${page}:not([data-keyboard-nav="true"]) &:hover:not([data-selected=true])`]:
+      {
+        background: "rgba(242, 200, 117, 0.07)",
+        boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.26)",
+      },
   },
 } as const;
 /** The whole row selects its card. The button underlies the row so other controls can sit on top. */
@@ -802,6 +803,131 @@ export const searchKbd = style({
 export const filters = style({ display: "flex", gap: "12px" });
 export const filterBox = style({ width: "152px" });
 globalStyle(`${filterBox} > button`, compactSelect);
+export const searchExtra = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+});
+globalStyle(`${searchExtra} > button`, {
+  flex: "1 1 0",
+  minHeight: "38px",
+  height: "38px",
+  "@media": { [touch]: { height: TOUCH_TARGET } },
+});
+/* Draft pack pane ---------------------------------------------------------- */
+
+export const draftPackHead = style({
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: "12px",
+  minHeight: "62px",
+  margin: "0 18px",
+  padding: "12px 0",
+  borderBottom: `1px solid ${t.glass.divider}`,
+});
+export const draftPackMeta = style({
+  display: "inline-flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "10px",
+  color: t.ink.primary,
+  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
+  letterSpacing: "0.005em",
+});
+export const draftPassTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "5px",
+  height: "26px",
+  padding: "0 11px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.control,
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
+  letterSpacing: "0.01em",
+  whiteSpace: "nowrap",
+});
+export const draftPackScroll = style([
+  scroll,
+  {
+    flex: 1,
+    minHeight: 0,
+    padding: "14px 18px 18px",
+  },
+]);
+export const draftPackGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fill, minmax(144px, 1fr))",
+  gap: "12px",
+  alignContent: "start",
+  "@container": {
+    [ONE_PANE]: {
+      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+      gap: "8px",
+    },
+  },
+});
+export const draftCardBtn = style({
+  position: "relative",
+  appearance: "none",
+  width: "100%",
+  aspectRatio: "488 / 680",
+  padding: 0,
+  border: `1px solid ${t.glass.border}`,
+  borderRadius: "4.8% / 3.4%",
+  overflow: "hidden",
+  background: t.glass.recessed,
+  cursor: "pointer",
+  transition: "transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease",
+  selectors: {
+    "&:hover": {
+      transform: "translateY(-3px)",
+      borderColor: t.chrome.selectedBorder,
+    },
+    '&[data-selected="true"]': {
+      borderColor: t.ink.goldBright,
+      boxShadow: `0 0 0 2px ${t.chrome.selectedBorder}, ${t.shadow.card}`,
+      transform: "translateY(-3px)",
+    },
+    '&[data-burn="true"]': {
+      borderColor: t.status.dangerBorder,
+      boxShadow: `0 0 0 2px ${t.status.dangerBorder}, ${t.shadow.card}`,
+    },
+    "&:focus-visible": { ...focus, outlineOffset: "2px" },
+  },
+});
+export const draftCardImg = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+});
+export const draftCardBadge = style({
+  position: "absolute",
+  top: "8px",
+  right: "8px",
+  padding: "3px 7px",
+  borderRadius: t.radius.sm,
+  background: t.ink.gold,
+  color: t.ink.inverse,
+  font: `700 ${t.type.xs}/1 ${shellTokens.sans}`,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  boxShadow: t.shadow.card,
+  selectors: {
+    '&[data-tone="burn"]': {
+      background: "#b42318", /* token-allow: solid opaque crimson burn badge over bright card art */
+      border: `1px solid ${t.status.dangerBorder}`,
+      color: t.ink.ivory,
+    },
+  },
+});
+
 export const searchScroll = style([
   scroll,
   {

@@ -394,50 +394,90 @@ export const iconChoice = style({
   },
 });
 
+export const iconUploadChoice = style({
+  position: "relative",
+  overflow: "hidden",
+  height: "44px",
+  borderRadius: t.radius.md,
+  border: `1px dashed ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+  color: t.ink.muted,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: t.ink.gold,
+      color: t.ink.primary,
+    },
+    '&[data-has-upload="true"]': {
+      borderStyle: "solid",
+      color: t.ink.primary,
+    },
+    '&[data-selected="true"]': {
+      borderStyle: "solid",
+      borderColor: t.color.gold,
+      backgroundColor: t.chrome.selected,
+    },
+  },
+});
+
+export const iconUploadHoverOverlay = style({
+  position: "absolute",
+  inset: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: t.glass.panel,
+  color: t.ink.primary,
+  opacity: 0,
+  pointerEvents: "none",
+  transition: "opacity 140ms ease",
+  selectors: {
+    [`${iconUploadChoice}[data-selected="true"]:hover &`]: {
+      opacity: 1,
+    },
+    [`${iconUploadChoice}[data-selected="true"]:focus-visible &`]: {
+      opacity: 1,
+    },
+  },
+});
+
 export const customSymbolCard = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   padding: "10px 12px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.edge}`,
-  background: "rgba(12, 16, 23, 0.56)",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
 });
 
-export const customSymbolPreviewGroup = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  minWidth: 0,
-});
-
-export const customSymbolSwatch = style({
-  width: "40px",
-  height: "40px",
-  borderRadius: "8px",
-  border: `1px solid ${t.color.edge}`,
-  background: "rgba(255, 255, 255, 0.04)",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-});
-
-export const rarityPreviewRow = style({
-  display: "flex",
-  alignItems: "center",
+export const rarityPreviewGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
   gap: "8px",
+  width: "100%",
 });
 
-export const rarityPreviewChip = style({
-  width: "24px",
-  height: "24px",
-  borderRadius: "6px",
-  background: "rgba(255, 255, 255, 0.05)",
-  display: "inline-flex",
+export const rarityPreviewItem = style({
+  display: "flex",
   alignItems: "center",
   justifyContent: "center",
+  gap: "6px",
+  padding: "6px 8px",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.control,
+  border: `1px solid ${t.glass.divider}`,
+});
+
+export const rarityPreviewLabel = style({
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+  color: t.ink.muted,
 });
 
 export const formSection = style({
@@ -1046,105 +1086,76 @@ export const setSymbolBlock = style({
 export const pluginSection = style({
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
-  paddingTop: "14px",
-  borderTop: `1px solid ${t.glass.divider}`,
-});
-
-export const pluginHeader = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
   gap: "8px",
 });
 
-export const pluginCount = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  color: t.ink.muted,
-});
-
-export const pluginEmpty = style({
-  margin: 0,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  lineHeight: 1.45,
-  color: t.ink.muted,
-});
-
-export const pluginSubgroup = style({
+export const pluginWell = style({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-});
-
-export const pluginSubLabel = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  color: t.ink.secondary,
-});
-
-export const pluginChipRow = style({
-  display: "flex",
-  flexWrap: "wrap",
   gap: "6px",
-});
-
-export const pluginChip = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  padding: "4px 8px 4px 10px",
-  borderRadius: t.radius.pill,
+  padding: "10px 12px",
+  maxHeight: "184px",
+  overflowY: "auto",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  borderRadius: t.radius.md,
   border: `1px solid ${t.glass.border}`,
-  background: t.glass.recessed,
-  color: t.ink.primary,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
+  backgroundColor: t.glass.recessed,
 });
 
-export const pluginChipRemove = style({
+export const pluginEmptyMono = style({
+  margin: 0,
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  lineHeight: 1.4,
+  color: t.ink.muted,
+});
+
+export const pluginCodeList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+});
+
+export const pluginCodeRow = style({
+  display: "flex",
+  alignItems: "flex-start",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "6px 8px",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.control,
+  border: `1px solid ${t.glass.divider}`,
+});
+
+export const pluginCodeText = style({
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  lineHeight: 1.4,
+  color: t.ink.primary,
+  wordBreak: "break-word",
+  minWidth: 0,
+  flex: 1,
+});
+
+export const pluginCodeKind = style({
+  color: t.ink.gold,
+  marginRight: "6px",
+});
+
+export const pluginRowRemove = style({
   appearance: "none",
   border: "none",
   background: "transparent",
   color: t.ink.muted,
   cursor: "pointer",
-  padding: "0 2px",
-  lineHeight: 1,
-  fontSize: t.type.xs,
+  padding: "0 4px",
+  lineHeight: 1.2,
+  fontSize: t.type.sm,
+  flexShrink: 0,
   selectors: {
     "&:hover": {
       color: t.ink.primary,
     },
   },
-});
-
-export const pluginInlineAdd = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const pluginMacroList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const pluginMacroCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  padding: "10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.recessed,
-});
-
-export const pluginMacroTopRow = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 0.9fr) auto",
-  gap: "8px",
-  alignItems: "center",
 });

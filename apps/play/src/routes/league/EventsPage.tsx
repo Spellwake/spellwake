@@ -10,6 +10,16 @@ import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { CoinPayoutRowsView } from "../events/PrizeBreakdown";
+import * as prizeCss from "../events/prize-breakdown.css";
+import type { LimitedPackOption } from "../events/HostTableDialog";
+import { JoinTableDialog } from "../events/JoinTableDialog";
+import type { LobbyDeckOption } from "../events/TableLobbyView";
+import {
+  computeCoinPayoutRows,
+  type PayoutModelKind,
+  type TableSummary,
+} from "../events/tables-types";
 import {
   Calendar,
   Check,
@@ -18,12 +28,9 @@ import {
 } from "@spellwake/ui/icons";
 import type { CollectionCalendarOccurrence } from "@spellwake/application-contracts";
 import {
-  ActionButton,
   EmptyState,
   LoadingShape,
   LoadingState,
-  QuantityStepper,
-  SelectMenu,
   SplitStageDialog,
   toast,
   useAllowsControlMotion,
@@ -57,13 +64,12 @@ import {
   useFormatShowcaseCard,
   useSetShowcaseArt,
 } from "../packs/pack-assets";
+import { limitedOwnershipLabel } from "../events/tables-types";
 import * as s from "./events.css";
 
-const EMPTY_DECK_VALUE = "__no_eligible_deck__";
+export type EventPhase = "open" | "running" | "full" | "upcoming" | "ended";
 
-type EventPhase = "open" | "running" | "full" | "upcoming" | "ended";
-
-type DisplayEvent = {
+export type DisplayEvent = {
   id: string;
   title: string;
   eventKind: string;
@@ -92,7 +98,7 @@ type DisplayEvent = {
   entrySummary: string;
 };
 
-type ActiveHold = {
+export type ActiveHold = {
   kind: "unified_event" | "limited_enrollment" | "swiss_registration";
   targetId: string;
   eventId: string;
@@ -118,7 +124,7 @@ function scryfallFormatForKey(formatKey: string): string {
   return formatKey.trim().toLowerCase();
 }
 
-type EventShowcaseMedia = {
+export type EventShowcaseMedia = {
   readonly isSettled: boolean;
   readonly artUrl: string | null;
   readonly faceUrl: string | null;
@@ -237,23 +243,11 @@ function InlineCoin({ amount }: { amount: number }): ReactElement {
   );
 }
 
-function limitedOwnershipInfo(ev: DisplayEvent): {
-  tag: "Keeper" | "Phantom";
-  detail: string;
-} | null {
+function limitedOwnershipInfo(ev: DisplayEvent): string | null {
   if (!isLimitedEvent(ev)) return null;
-  if (ev.requiredProductQty > 0) {
-    const isSealed =
-      ev.formatKey === "sealed" || ev.eventKind.includes("sealed");
-    return {
-      tag: "Keeper",
-      detail: isSealed ? "Keeper · Keep opened pool" : "Keeper · Keep drafted cards",
-    };
-  }
-  return {
-    tag: "Phantom",
-    detail: "Phantom · Cards not kept",
-  };
+  return limitedOwnershipLabel(
+    ev.requiredProductQty > 0 ? "keeper" : "system_phantom",
+  );
 }
 
 function EventEntryDisplay({
@@ -277,11 +271,11 @@ function EventEntryDisplay({
     : null;
 
   if (!packPrefix && event.entryCoins <= 0) {
-    return <span>{ownership ? `${ownership.tag} · Free` : "Free entry"}</span>;
+    return <span>{ownership ? `${ownership} · Free` : "Free entry"}</span>;
   }
   return (
     <>
-      {compact && ownership && <span>{ownership.tag} ·</span>}
+      {compact && ownership && <span>{ownership} ·</span>}
       {packPrefix && <span>{packPrefix}</span>}
       {packPrefix && event.entryCoins > 0 && <span>+</span>}
       {event.entryCoins > 0 && <InlineCoin amount={event.entryCoins} />}
@@ -889,13 +883,10 @@ export function EventsPage(): ReactElement {
   }, []);
   const [selectedEventSnapshot, setSelectedEventSnapshot] =
     useState<DisplayEvent | null>(null);
-  const [selectedDeckId, setSelectedDeckId] = useState<string>("");
-  const [ownedPacksUsed, setOwnedPacksUsed] = useState(0);
+  const [joinTargetEvent, setJoinTargetEvent] = useState<DisplayEvent | null>(
+    null,
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setOwnedPacksUsed(0);
-  }, [selectedEventSnapshot?.id]);
   const [holdsByEvent, setHoldsByEvent] = useState<Record<string, ActiveHold>>(
     {},
   );
@@ -1174,60 +1165,6 @@ export function EventsPage(): ReactElement {
   const selectedPhase = selectedEvent
     ? eventPhase(selectedEvent, nowMs)
     : "upcoming";
-  const selectedLimitedId =
-    selectedEvent &&
-    (selectedPhase === "open" || selectedPhase === "full") &&
-    selectedEvent.limitedEventId
-      ? selectedEvent.limitedEventId
-      : null;
-
-  const rosterQuery = useQuery({
-    queryKey: [
-      "limited-pod-roster",
-      owner?.accountId,
-      selectedLimitedId,
-    ],
-    enabled: !!owner && !!services && !!selectedLimitedId,
-    staleTime: 10_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services || !selectedLimitedId) return null;
-      const res = await services.api.limitedPodRoster(
-        await ownerBearer(services, owner),
-        selectedLimitedId,
-        signal,
-      );
-      if (res.status !== "success") {
-        throw new Error(
-          res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Pod roster unavailable.")
-            : res.message,
-        );
-      }
-      return res.data;
-    },
-  });
-
-  useEffect(() => {
-    if (!selectedEvent || !selectedLimitedId || !rosterQuery.data) return;
-    if (selectedEvent.myParticipantId && selectedEvent.unifiedEventId) return;
-    const ownSeat = rosterQuery.data.seats.find(
-      (seat) => seat.isSelf && !seat.dropped && seat.enrollmentId,
-    );
-    if (!ownSeat?.enrollmentId) return;
-    const enrollmentId = ownSeat.enrollmentId;
-    setHoldsByEvent((prev) =>
-      prev[selectedEvent.id]
-        ? prev
-        : {
-            ...prev,
-            [selectedEvent.id]: {
-              kind: "limited_enrollment",
-              targetId: enrollmentId,
-              eventId: selectedEvent.id,
-            },
-          },
-    );
-  }, [selectedEvent, selectedLimitedId, rosterQuery.data]);
 
   // Prune stale local unified holds whenever the server confirms the user is no longer seated.
   useEffect(() => {
@@ -1246,54 +1183,44 @@ export function EventsPage(): ReactElement {
     });
   }, [serverEvents]);
 
-  const ownedMatchingPacks = selectedEvent?.myOwnedPacks ?? 0;
-
-  const selectedLimited = Boolean(selectedEvent && isLimitedEvent(selectedEvent));
-  const selectedRequiredPacks = selectedEvent?.requiredProductQty ?? 0;
-  const selectedMaxOwnedPacks = Math.min(selectedRequiredPacks, ownedMatchingPacks);
-  const selectedClampedOwned = Math.min(ownedPacksUsed, selectedMaxOwnedPacks);
-  const selectedSupplyPacksNeeded =
-    selectedLimited && selectedRequiredPacks > 0
-      ? Math.max(0, selectedRequiredPacks - selectedClampedOwned)
-      : 0;
-  const selectedSetCodeForQuote = selectedEvent
-    ? effectiveSetCode(selectedEvent)
+  const joinTargetSetCode = joinTargetEvent
+    ? effectiveSetCode(joinTargetEvent)
     : null;
-  const selectedPhaseForQuote = selectedEvent
-    ? eventPhase(selectedEvent, nowMs)
-    : null;
+  const joinTargetNeedsPacks = Boolean(
+    joinTargetEvent &&
+      isLimitedEvent(joinTargetEvent) &&
+      joinTargetEvent.requiredProductQty > 0,
+  );
 
-  const liveSupplyPackQuoteQuery = useQuery({
+  const liveUnitPackQuoteQuery = useQuery({
     queryKey: [
-      "event-live-supply-quote",
+      "event-live-supply-unit-quote",
       owner?.accountId ?? "anon",
-      selectedSetCodeForQuote ?? "none",
-      selectedEvent?.requiredProductKind ?? "none",
-      selectedSupplyPacksNeeded,
+      joinTargetSetCode ?? "none",
+      joinTargetEvent?.requiredProductKind ?? "none",
     ],
     enabled: Boolean(
       owner &&
         services &&
         !isDemo &&
-        selectedEvent &&
-        selectedPhaseForQuote === "open" &&
-        selectedSupplyPacksNeeded > 0 &&
-        selectedSetCodeForQuote &&
-        selectedSetCodeForQuote !== "CHAOS",
+        joinTargetEvent &&
+        joinTargetNeedsPacks &&
+        joinTargetSetCode &&
+        joinTargetSetCode !== "CHAOS",
     ),
     staleTime: 15_000,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !selectedSetCodeForQuote) return null;
+      if (!owner || !services || !joinTargetSetCode) return null;
       const token = await ownerBearer(services, owner);
       const shopRes = await services.api.supplyShop(
         token,
-        selectedSetCodeForQuote,
+        joinTargetSetCode,
         signal,
       );
       if (shopRes.status !== "success") return null;
       const pool = shopRes.data.pools[0];
       if (!pool) return null;
-      const wantedKind = selectedEvent?.requiredProductKind ?? "";
+      const wantedKind = joinTargetEvent?.requiredProductKind ?? "";
       const product =
         pool.products.find(
           (p) =>
@@ -1309,41 +1236,75 @@ export function EventsPage(): ReactElement {
         token,
         pool.poolId,
         product.id,
-        selectedSupplyPacksNeeded,
+        1,
         signal,
       );
       if (quoteRes.status !== "success" || !quoteRes.data.quote.total) {
         return null;
       }
       const parsed = Number(quoteRes.data.quote.total);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      return Number.isFinite(parsed) && parsed > 0
+        ? {
+            unitCoins: parsed,
+            productId: product.id,
+            title: product.title,
+            poolId: pool.poolId,
+          }
+        : null;
     },
   });
 
-  const eligibleDecks = useMemo(() => {
-    if (!selectedEvent || isLimitedEvent(selectedEvent)) return [];
-    const target = normalizeFormatSlug(selectedEvent.formatKey);
+  const joinTableDecks = useMemo<LobbyDeckOption[]>(() => {
+    if (!joinTargetEvent || isLimitedEvent(joinTargetEvent)) return [];
+    const target = normalizeFormatSlug(joinTargetEvent.formatKey);
     return (decks.data?.pages ?? [])
       .flatMap((page) => page.items)
-      .filter(
-        (d) =>
-          d.mode === "collection" &&
-          (normalizeFormatSlug(d.format.key) === target ||
-            normalizeFormatSlug(d.format.name) === target),
-      );
-  }, [decks.data, selectedEvent]);
+      .filter((d) => d.mode === "collection")
+      .map((d) => ({
+        id: d.id,
+        revisionId: d.id,
+        name: d.name,
+        formatId:
+          normalizeFormatSlug(d.format.key) === target ||
+          normalizeFormatSlug(d.format.name) === target
+            ? target
+            : normalizeFormatSlug(d.format.key),
+        formatName: d.format.name,
+        hasIssues: false,
+      }));
+  }, [decks.data, joinTargetEvent]);
 
-  useEffect(() => {
-    if (!selectedEvent || isLimitedEvent(selectedEvent)) {
-      setSelectedDeckId("");
-      return;
-    }
-    setSelectedDeckId((prev) =>
-      eligibleDecks.some((d) => d.id === prev)
-        ? prev
-        : (eligibleDecks[0]?.id ?? ""),
+  const joinTablePacks = useMemo<LimitedPackOption[]>(() => {
+    if (!joinTargetEvent || !joinTargetNeedsPacks) return [];
+    const code = effectiveSetCode(joinTargetEvent);
+    const quote = liveUnitPackQuoteQuery.data;
+    const setName =
+      joinTargetEvent.setName ?? setDisplayName(code) ?? code;
+    return [
+      {
+        id: quote?.productId ?? `event-pack-${code}`,
+        setCode: code,
+        setName,
+        title: quote?.title ?? `${setName} Play Booster`,
+        unitCoins: quote?.unitCoins ?? 0,
+        ownedQuantity: joinTargetEvent.myOwnedPacks,
+        availableQuantity: 99,
+        poolId: quote?.poolId ?? "",
+      },
+    ];
+  }, [joinTargetEvent, joinTargetNeedsPacks, liveUnitPackQuoteQuery.data]);
+
+  const joinTableSummary = useMemo<TableSummary | null>(() => {
+    if (!joinTargetEvent) return null;
+    return displayEventToTableSummary(
+      joinTargetEvent,
+      liveUnitPackQuoteQuery.data?.unitCoins ?? 0,
+      liveUnitPackQuoteQuery.data?.productId ??
+        (joinTargetNeedsPacks
+          ? `event-pack-${effectiveSetCode(joinTargetEvent)}`
+          : null),
     );
-  }, [selectedEvent, eligibleDecks]);
+  }, [joinTargetEvent, joinTargetNeedsPacks, liveUnitPackQuoteQuery.data]);
 
   const selectedMedia = useEventShowcaseMedia(selectedEvent);
   const selectedArtUrl = selectedMedia.artUrl;
@@ -1368,7 +1329,7 @@ export function EventsPage(): ReactElement {
     [holdsByEvent, nowMs],
   );
 
-  const refreshAfterEventMutation = async (limitedId?: string | null) => {
+  const refreshAfterEventMutation = async () => {
     if (!owner || !services) return;
     await Promise.all([
       refreshEconomyQueries(queries, owner.accountId, services.api.origin),
@@ -1378,40 +1339,16 @@ export function EventsPage(): ReactElement {
       queries.invalidateQueries({
         queryKey: ["shell-active-system-event", owner.accountId],
       }),
-      ...(limitedId
-        ? [
-            queries.invalidateQueries({
-              queryKey: ["limited-pod-roster", owner.accountId, limitedId],
-            }),
-          ]
-        : [
-            queries.invalidateQueries({
-              queryKey: ["limited-pod-roster", owner.accountId],
-            }),
-          ]),
     ]);
   };
 
   const joinUnifiedEvent = async (ev: DisplayEvent, packsToUse: number) => {
     if (!owner || !services || !ev.unifiedEventId) return;
     const limited = isLimitedEvent(ev);
-    if (!limited && (!selectedDeckId || selectedDeckId === EMPTY_DECK_VALUE)) {
-      return;
-    }
     setBusyId(ev.id);
     try {
       const bearer = await ownerBearer(services, owner);
-      let deckRevisionId: string | null = null;
-      if (!limited) {
-        const detail = await services.api.deck(bearer, selectedDeckId);
-        if (detail.status !== "success" || !detail.data.revision) {
-          toast.error("Save your deck before registering.");
-          return;
-        }
-        deckRevisionId = detail.data.revision.id;
-      }
       const res = await services.api.joinEventLobby(bearer, ev.unifiedEventId, {
-        ...(deckRevisionId ? { deckRevisionId } : {}),
         ...(limited && packsToUse > 0 ? { ownedPacksToUse: packsToUse } : {}),
       });
       if (res.status === "success") {
@@ -1423,8 +1360,10 @@ export function EventsPage(): ReactElement {
             eventId: ev.id,
           },
         }));
+        setJoinTargetEvent(null);
         toast.success(`Entered ${ev.title}.`);
-        await refreshAfterEventMutation(ev.limitedEventId);
+        await refreshAfterEventMutation();
+        navigate(`/events/${ev.unifiedEventId}`);
       } else {
         toast.error(
           formatCoinText(
@@ -1459,10 +1398,11 @@ export function EventsPage(): ReactElement {
             eventId: ev.id,
           },
         }));
+        setJoinTargetEvent(null);
         toast.success(
           `Enrolled in ${ev.title} (Seat ${res.data.seatIndex + 1}).`,
         );
-        await refreshAfterEventMutation(ev.limitedEventId);
+        await refreshAfterEventMutation();
       } else {
         toast.error(
           formatCoinText(
@@ -1480,19 +1420,21 @@ export function EventsPage(): ReactElement {
   };
 
   const registerSwiss = async (ev: DisplayEvent) => {
-    if (
-      !owner ||
-      !services ||
-      !ev.swissTournamentId ||
-      !selectedDeckId ||
-      selectedDeckId === EMPTY_DECK_VALUE
-    ) {
-      return;
-    }
+    if (!owner || !services || !ev.swissTournamentId) return;
+    const target = normalizeFormatSlug(ev.formatKey);
+    const firstDeck = (decks.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .find(
+        (d) =>
+          d.mode === "collection" &&
+          (normalizeFormatSlug(d.format.key) === target ||
+            normalizeFormatSlug(d.format.name) === target),
+      );
+    if (!firstDeck) return;
     setBusyId(ev.id);
     try {
       const bearer = await ownerBearer(services, owner);
-      const detail = await services.api.deck(bearer, selectedDeckId);
+      const detail = await services.api.deck(bearer, firstDeck.id);
       if (detail.status !== "success" || !detail.data.revision) {
         toast.error("Save your deck before registering.");
         return;
@@ -1514,8 +1456,8 @@ export function EventsPage(): ReactElement {
             eventId: ev.id,
           },
         }));
+        setJoinTargetEvent(null);
         toast.success(`Registered for ${ev.title}.`);
-        setSelectedEventSnapshot(null);
         await refreshAfterEventMutation();
       } else {
         toast.error(
@@ -1533,50 +1475,9 @@ export function EventsPage(): ReactElement {
     }
   };
 
-  const cancelHold = async (
-    hold: ActiveHold,
-    title: string,
-    limitedEventId: string | null,
-  ) => {
-    if (!owner || !services) return;
-    setBusyId(hold.eventId);
-    try {
-      const bearer = await ownerBearer(services, owner);
-      const res =
-        hold.kind === "unified_event"
-          ? await services.api.leaveEventLobby(bearer, hold.targetId)
-          : await services.api.cancelEventEntryHold(bearer, {
-              kind: hold.kind,
-              targetId: hold.targetId,
-              requestId: crypto.randomUUID(),
-            });
-      if (res.status === "success") {
-        setHoldsByEvent((prev) => {
-          const next = { ...prev };
-          delete next[hold.eventId];
-          return next;
-        });
-        toast.success(`Cancelled entry for ${title}.`);
-        await refreshAfterEventMutation(limitedEventId);
-      } else {
-        toast.error(
-          formatCoinText(
-            res.status === "fail"
-              ? friendlyFailMessage(res.data, "Couldn’t cancel entry.")
-              : friendlyErrorMessage(res.message, "Couldn’t cancel entry."),
-          ),
-        );
-      }
-    } catch {
-      toast.error("Couldn’t connect. Check your connection and try again.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const tzLabel = useMemo(() => localTimezoneLabel(), []);
   const selectedHold = selectedEvent ? effectiveHoldFor(selectedEvent) : undefined;
-  const isModalBusy = Boolean(selectedEvent && busyId === selectedEvent.id);
+  const isJoining = Boolean(joinTargetEvent && busyId === joinTargetEvent.id);
 
   return (
     <div className={s.page}>
@@ -1763,111 +1664,274 @@ export function EventsPage(): ReactElement {
         </div>
       )}
 
-      <SplitStageDialog
-        open={selectedEvent !== null}
-        title={selectedEvent?.title ?? "Event"}
-        onClose={() => setSelectedEventSnapshot(null)}
-        busy={isModalBusy}
-        showCloseButton
+      <LeagueEventModal
+        selectedEvent={selectedEvent}
+        selectedPhase={selectedPhase}
+        selectedHold={selectedHold ?? null}
+        selectedMedia={selectedMedia}
+        selectedArtUrl={selectedArtUrl}
+        isDemo={isDemo}
         returnFocusRef={returnFocusRef}
-        backdropArtUrl={selectedArtUrl}
-        showcase={
-          selectedEvent ? (
-            <EventShowcaseChamber event={selectedEvent} media={selectedMedia} />
-          ) : null
+        onClose={() => setSelectedEventSnapshot(null)}
+        onOpenEvent={(target) => {
+          setSelectedEventSnapshot(null);
+          navigate(`/events/${target}`);
+        }}
+        onRequestJoin={(ev) => {
+          setSelectedEventSnapshot(null);
+          setJoinTargetEvent(ev);
+        }}
+        onCountdownZero={handleCountdownZero}
+      />
+
+      <JoinTableDialog
+        table={joinTableSummary}
+        formatName={
+          joinTargetEvent && !isLimitedEvent(joinTargetEvent)
+            ? formatDisplayName(joinTargetEvent.formatKey)
+            : null
         }
-      >
-        {selectedEvent && (() => {
-          const limited = isLimitedEvent(selectedEvent);
-          const isSealed =
-            selectedEvent.formatKey === "sealed" ||
-            selectedEvent.eventKind.includes("sealed");
-          const requiredPacks = selectedEvent.requiredProductQty;
-          const hasPackEntry = limited && requiredPacks > 0;
-          const ownership = limitedOwnershipInfo(selectedEvent);
-          const maxOwnedPacks = Math.min(requiredPacks, ownedMatchingPacks);
-          const clampedOwned = Math.min(ownedPacksUsed, maxOwnedPacks);
-          const supplyPacksNeeded = Math.max(0, requiredPacks - clampedOwned);
-          const liveSupplyPackCoins =
-            selectedPhase === "open" && supplyPacksNeeded > 0
-              ? (liveSupplyPackQuoteQuery.data ?? null)
-              : null;
-          const exactCoinsDue =
-            !hasPackEntry || supplyPacksNeeded === 0
-              ? selectedEvent.entryCoins
-              : liveSupplyPackCoins !== null
-                ? selectedEvent.entryCoins + liveSupplyPackCoins
-                : null;
-          const resolvedSetCode = effectiveSetCode(selectedEvent);
-          const setName =
-            selectedEvent.setName ??
-            setDisplayName(resolvedSetCode) ??
-            resolvedSetCode;
-          const poolPerPlayer =
-            Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
-            selectedEvent.houseBonusCoins;
-          const podPool = poolPerPlayer * 8;
-          const secondPrize = Math.floor((podPool * 40) / 100 / 3);
-          const oneTwoEach = Math.floor((podPool * 10) / 100 / 3);
-          const firstPrize = podPool - secondPrize * 3 - oneTwoEach * 3;
-          const canJoinSelected = Boolean(
-            selectedEvent.unifiedEventId ||
-              (limited
-                ? selectedEvent.limitedEventId
-                : selectedEvent.swissTournamentId),
-          );
+        packs={joinTablePacks}
+        ownDecks={joinTableDecks}
+        joining={isJoining}
+        onClose={() => setJoinTargetEvent(null)}
+        onOpenDecks={() => {
+          setJoinTargetEvent(null);
+          navigate("/collection/decks");
+        }}
+        onConfirm={(_table, payload) => {
+          if (!joinTargetEvent) return;
+          void (joinTargetEvent.unifiedEventId
+            ? joinUnifiedEvent(joinTargetEvent, payload.ownedPacksToUse)
+            : isLimitedEvent(joinTargetEvent)
+              ? enrollLimited(joinTargetEvent)
+              : registerSwiss(joinTargetEvent));
+        }}
+      />
+    </div>
+  );
+}
 
-          return (
-            <div className={s.modalPane}>
-              <div className={s.modalHead}>
-                <h2 className={s.modalTitle}>{selectedEvent.title}</h2>
-                <p className={s.modalSubtitle}>
-                  {limited
-                    ? `${setName ? `${setName} · ` : ""}${formatFullLocalStart(selectedEvent.startsAt)}`
-                    : `${formatDisplayName(selectedEvent.formatKey)}${
-                        selectedEvent.commanderBracket !== null
-                          ? ` · Bracket ${selectedEvent.commanderBracket}`
-                          : ""
-                      } · ${formatFullLocalStart(selectedEvent.startsAt)}`}
-                </p>
-              </div>
+function displayEventToTableSummary(
+  ev: DisplayEvent,
+  unitPackCoins: number,
+  requiredSealedProductId: string | null,
+): TableSummary {
+  const limited = isLimitedEvent(ev);
+  const isSealed =
+    ev.formatKey === "sealed" || ev.eventKind.includes("sealed");
+  const isPrerelease = ev.eventKind.includes("prerelease");
+  const isTwoHeadedGiant =
+    ev.eventKind.includes("two_headed_giant") ||
+    ev.formatKey.includes("two_headed") ||
+    ev.title.toLowerCase().includes("two-headed");
+  const isMultiplayerPod =
+    !isTwoHeadedGiant &&
+    (ev.eventKind === "commander_bracket_showcase" ||
+      ev.commanderBracket !== null ||
+      ev.formatKey === "commander" ||
+      ev.formatKey === "paupercommander" ||
+      ev.formatKey === "predh" ||
+      ev.title.toLowerCase().includes("kingdoms"));
+  const cardSource: TableSummary["cardSource"] = !limited
+    ? "constructed"
+    : isSealed
+      ? isPrerelease
+        ? "prerelease_sealed"
+        : "sealed_deck"
+      : "booster_draft";
+  const tournamentStructure: TableSummary["tournamentStructure"] =
+    isMultiplayerPod || isTwoHeadedGiant ? "multiplayer_pods" : "swiss";
+  const setCode = limited ? effectiveSetCode(ev) : null;
+  const setName = limited
+    ? (ev.setName ?? setDisplayName(setCode) ?? setCode)
+    : null;
 
-              {hasPackEntry && selectedPhase === "open" && !selectedHold && (
-                <div className={s.packControlCard}>
-                  <div className={s.packControlCopy}>
-                    <span className={s.packControlTitle}>
-                      Use your own packs
-                    </span>
-                    <span className={s.packControlHint}>
-                      {`${
-                        setName
-                          ? `${setName} ${productDisplayName(
-                              selectedEvent.requiredProductKind ?? "play_booster",
-                              requiredPacks,
-                            )}`
-                          : productDisplayName(
-                              selectedEvent.requiredProductKind ?? "play_booster",
-                              requiredPacks,
-                            )
-                      }${
-                        !isDemo
-                          ? ` · ${ownedMatchingPacks} owned`
-                          : ""
-                      }`}
-                    </span>
-                  </div>
-                  <QuantityStepper
-                    treatment="pill"
-                    value={clampedOwned}
-                    min={0}
-                    max={maxOwnedPacks}
-                    disabled={isModalBusy || maxOwnedPacks === 0}
-                    ariaLabel="Use your own packs"
-                    onChange={setOwnedPacksUsed}
-                  />
-                </div>
-              )}
+  return {
+    id: ev.unifiedEventId ?? ev.id,
+    origin: "system_scheduled",
+    hostAccountId: null,
+    hostIsSpectator: false,
+    hostUsername: "Spellwake",
+    playMode: "collection",
+    visibility: "open",
+    title: ev.title,
+    flightLabel: ev.flightLabel,
+    cardSource,
+    tournamentStructure,
+    tableProfileRevisionId: "",
+    tableProfileKey: isTwoHeadedGiant
+      ? "two_headed_giant_commander"
+      : isMultiplayerPod
+        ? "commander_ffa"
+        : "duel_1v1",
+    formatId: limited ? null : normalizeFormatSlug(ev.formatKey),
+    commanderBracket: ev.commanderBracket,
+    targetSeats: ev.maxPlayers,
+    minSeats: limited ? 6 : isMultiplayerPod || isTwoHeadedGiant ? 4 : 2,
+    totalRounds: 3,
+    currentRound: 0,
+    allowAiBots: false,
+    allowCustomCards: false,
+    shareHostDecks: false,
+    planechaseEnabled: false,
+    rangeOfInfluence: null,
+    isTwoHeadedGiant,
+    isRanked: false,
+    entryProductUnitCoins: unitPackCoins,
+    requiredProductQty: limited ? ev.requiredProductQty : 0,
+    requiredSealedProductId:
+      limited && ev.requiredProductQty > 0 ? requiredSealedProductId : null,
+    setCode,
+    setName,
+    ...(limited
+      ? {
+          limitedOwnership:
+            ev.requiredProductQty > 0 ? "keeper" : "system_phantom",
+        }
+      : {}),
+    packFundingMode:
+      limited && ev.requiredProductQty > 0 ? "player_funded" : "none",
+    prizeFeePerPlayerCoins: 0,
+    hostExtraFeeCoins: 0,
+    systemEntryCoins: ev.entryCoins,
+    systemBurnCoins: ev.burnCoins,
+    systemHouseBonusCoins: ev.houseBonusCoins,
+    systemHouseBonusMaxPlayers: ev.houseBonusMaxPlayers,
+    prizeSlotCount: 0,
+    state: "lobby",
+    startsAt: ev.startsAt,
+    lobbyExpiresAt: ev.lobbyExpiresAt,
+    createdAt: ev.startsAt,
+    filledSeats: ev.participantCount,
+    isHost: false,
+    isMember: Boolean(ev.myParticipantId),
+    hasFriendInLobby: false,
+    participantsPreview: [],
+  };
+}
 
+export interface LeagueEventModalProps {
+  selectedEvent: DisplayEvent | null;
+  selectedPhase: EventPhase;
+  selectedHold: ActiveHold | null;
+  selectedMedia: EventShowcaseMedia;
+  selectedArtUrl: string | null;
+  isDemo: boolean;
+  returnFocusRef?: React.RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onOpenEvent: (unifiedEventId: string) => void;
+  onRequestJoin: (event: DisplayEvent) => void;
+  onCountdownZero: () => void;
+}
+
+export function LeagueEventModal({
+  selectedEvent,
+  selectedPhase,
+  selectedHold,
+  selectedMedia,
+  selectedArtUrl,
+  isDemo,
+  returnFocusRef,
+  onClose,
+  onOpenEvent,
+  onRequestJoin,
+  onCountdownZero,
+}: LeagueEventModalProps): ReactElement {
+  return (
+    <SplitStageDialog
+      open={selectedEvent !== null}
+      title={selectedEvent?.title ?? "Event"}
+      onClose={onClose}
+      showCloseButton
+      {...(returnFocusRef ? { returnFocusRef } : {})}
+      backdropArtUrl={selectedArtUrl}
+      showcase={
+        selectedEvent ? (
+          <EventShowcaseChamber event={selectedEvent} media={selectedMedia} />
+        ) : null
+      }
+    >
+      {selectedEvent && (() => {
+        const limited = isLimitedEvent(selectedEvent);
+        const isSealed =
+          selectedEvent.formatKey === "sealed" ||
+          selectedEvent.eventKind.includes("sealed");
+        const requiredPacks = selectedEvent.requiredProductQty;
+        const hasPackEntry = limited && requiredPacks > 0;
+        const ownership = limitedOwnershipInfo(selectedEvent);
+        const resolvedSetCode = effectiveSetCode(selectedEvent);
+        const setName =
+          selectedEvent.setName ??
+          setDisplayName(resolvedSetCode) ??
+          resolvedSetCode;
+        const poolPerPlayer =
+          Math.max(0, selectedEvent.entryCoins - selectedEvent.burnCoins) +
+          selectedEvent.houseBonusCoins;
+        const isTwoHeadedGiant =
+          selectedEvent.eventKind.includes("two_headed_giant") ||
+          selectedEvent.formatKey.includes("two_headed") ||
+          selectedEvent.title.toLowerCase().includes("two-headed");
+        const isMultiplayerPod =
+          !isTwoHeadedGiant &&
+          (selectedEvent.eventKind === "commander_bracket_showcase" ||
+            selectedEvent.commanderBracket !== null ||
+            selectedEvent.formatKey === "commander" ||
+            selectedEvent.formatKey === "paupercommander" ||
+            selectedEvent.formatKey === "predh" ||
+            selectedEvent.title.toLowerCase().includes("kingdoms"));
+        const eventPayoutModel: PayoutModelKind = isTwoHeadedGiant
+          ? "team_winner"
+          : isMultiplayerPod
+            ? "pod_winner"
+            : limited
+              ? "record_pod"
+              : "swiss_place";
+        const modalCoinRows = computeCoinPayoutRows({
+          prizePoolCoins: poolPerPlayer > 0 ? 10_000 : 0,
+          targetSeats: eventPayoutModel === "record_pod" ? 8 : 4,
+          payoutModel: eventPayoutModel,
+          groupTiedRanks: true,
+        });
+        const prizeHeaderMeta =
+          selectedEvent.houseBonusCoins > 0 ? (
+            <>
+              <span>Entries +</span>
+              <img
+                src={COIN}
+                alt="Coins"
+                className={prizeCss.prizeMetaCoinIcon}
+              />
+              <span>
+                {selectedEvent.houseBonusCoins.toLocaleString()} / player
+              </span>
+            </>
+          ) : selectedEvent.entryCoins > 0 ? (
+            <span>Entries</span>
+          ) : null;
+        const canJoinSelected = Boolean(
+          selectedEvent.unifiedEventId ||
+            (limited
+              ? selectedEvent.limitedEventId
+              : selectedEvent.swissTournamentId),
+        );
+
+        return (
+          <div className={s.modalPane}>
+            <div className={s.modalHead}>
+              <h2 className={s.modalTitle}>{selectedEvent.title}</h2>
+              <p className={s.modalSubtitle}>
+                {limited
+                  ? `${setName ? `${setName} · ` : ""}${formatFullLocalStart(selectedEvent.startsAt)}`
+                  : `${formatDisplayName(selectedEvent.formatKey)}${
+                      selectedEvent.commanderBracket !== null
+                        ? ` · Bracket ${selectedEvent.commanderBracket}`
+                        : ""
+                    } · ${formatFullLocalStart(selectedEvent.startsAt)}`}
+              </p>
+            </div>
+
+            <div className={s.modalScrollBody}>
               <dl className={s.summaryCard}>
                 {limited && (
                   <div className={s.summaryRow}>
@@ -1894,267 +1958,98 @@ export function EventsPage(): ReactElement {
                   <div className={s.summaryRow}>
                     <dt>Cards</dt>
                     <dd className={s.summaryVal}>
-                      <span>{ownership.detail}</span>
+                      <span>{ownership}</span>
                     </dd>
                   </div>
                 )}
                 <div className={s.summaryRow}>
                   <dt>Entry</dt>
                   <dd className={s.summaryVal}>
-                    {hasPackEntry && supplyPacksNeeded > 0 ? (
-                      exactCoinsDue !== null ? (
-                        <>
-                          <InlineCoin amount={exactCoinsDue} />
-                          <span>
-                            ({selectedEvent.entryCoins.toLocaleString()} +{" "}
-                            {supplyPacksNeeded}× live Supply)
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <InlineCoin amount={selectedEvent.entryCoins} />
-                          <span>
-                            + {supplyPacksNeeded}× packs{" "}
-                            {selectedPhase === "open" &&
-                            liveSupplyPackQuoteQuery.isPending
-                              ? "(quoting Supply…)"
-                              : "(live Supply at join)"}
-                          </span>
-                        </>
-                      )
-                    ) : hasPackEntry && clampedOwned > 0 ? (
-                      <>
-                        <InlineCoin amount={selectedEvent.entryCoins} />
-                        <span>+ {clampedOwned}× owned packs</span>
-                      </>
-                    ) : (
-                      <InlineCoin amount={selectedEvent.entryCoins} />
-                    )}
-                  </dd>
-                </div>
-                {selectedPhase === "open" && (
-                  <div className={s.summaryRow}>
-                    <dt>Lobby</dt>
-                    <dd className={s.summaryVal}>
-                      Closes {formatLocalTime(eventExpiresIso(selectedEvent))}
-                      {selectedEvent.participantCount > 0
-                        ? ` · ${selectedEvent.participantCount} seated`
-                        : ""}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-
-              <dl className={s.summaryCard}>
-                <div className={s.summaryRow}>
-                  <dt>{limited ? "Prizes (3–0 / 2–1)" : "Prizes"}</dt>
-                  <dd className={s.summaryVal}>
-                    {limited && podPool > 0 ? (
-                      <>
-                        <InlineCoin amount={firstPrize} />
-                        <span>/</span>
-                        <span>{secondPrize.toLocaleString()}</span>
-                      </>
-                    ) : selectedEvent.entryCoins > 0 &&
-                      selectedEvent.houseBonusCoins > 0 ? (
-                      <>
-                        <span>Entries +</span>
-                        <InlineCoin amount={selectedEvent.houseBonusCoins} />
-                        <span>
-                          / player (
-                          {Math.round(
-                            (poolPerPlayer / selectedEvent.entryCoins) * 100,
-                          )}
-                          %)
-                        </span>
-                      </>
-                    ) : selectedEvent.entryCoins > 0 ? (
-                      <span>
-                        {Math.round(
-                          (poolPerPlayer / selectedEvent.entryCoins) * 100,
-                        )}
-                        % of entry pool
-                      </span>
-                    ) : (
-                      <span>Standard payout</span>
-                    )}
+                    <InlineCoin amount={selectedEvent.entryCoins} />
+                    {hasPackEntry && <span>+ {requiredPacks}× packs</span>}
                   </dd>
                 </div>
               </dl>
 
-              {(selectedPhase === "open" || selectedPhase === "full") &&
-                limited &&
-                selectedLimitedId &&
-                !selectedEvent.unifiedEventId &&
-                !isDemo && (
-                  <div className={s.summaryCard}>
-                    <span className={s.modalSectionLabel}>
-                      Pod roster
-                      {rosterQuery.data
-                        ? ` (${rosterQuery.data.seats.length})`
-                        : ""}
-                    </span>
-                    {rosterQuery.isPending ? (
-                      <LoadingShape width={180} height={24} />
-                    ) : rosterQuery.data &&
-                      rosterQuery.data.seats.length > 0 ? (
-                      <ul className={s.rosterList}>
-                        {rosterQuery.data.seats.map((seat) => (
-                          <li key={seat.seatIndex} className={s.rosterRow}>
-                            <span
-                              className={seat.isSelf ? s.rosterSelf : undefined}
-                            >
-                              Seat {seat.seatIndex + 1} · {seat.seatLabel}
-                              {seat.isSelf ? " (You)" : ""}
-                            </span>
-                            <span>{seat.dropped ? "Dropped" : "Ready"}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <span className={s.tzLabel}>No players seated yet.</span>
-                    )}
-                  </div>
-                )}
-
-              {selectedPhase === "open" && !limited && !selectedHold && (
+              {modalCoinRows.length > 0 && (
                 <div className={s.modalSection}>
-                  <SelectMenu
-                    label="Collection deck"
-                    value={
-                      eligibleDecks.length > 0
-                        ? selectedDeckId
-                        : EMPTY_DECK_VALUE
-                    }
-                    options={
-                      eligibleDecks.length > 0
-                        ? eligibleDecks.map((d) => ({
-                            value: d.id,
-                            label: d.name,
-                          }))
-                        : [
-                            {
-                              value: EMPTY_DECK_VALUE,
-                              label: `No ${formatDisplayName(selectedEvent.formatKey)} collection decks`,
-                            },
-                          ]
-                    }
-                    disabled={eligibleDecks.length === 0}
-                    onValueChange={(value) => {
-                      if (value !== EMPTY_DECK_VALUE) setSelectedDeckId(value);
-                    }}
+                  <div className={prizeCss.prizeHeader}>
+                    <span className={prizeCss.prizeTitle}>Prizes</span>
+                    {prizeHeaderMeta && (
+                      <span className={prizeCss.prizeMeta}>
+                        {prizeHeaderMeta}
+                      </span>
+                    )}
+                  </div>
+                  <CoinPayoutRowsView
+                    rows={modalCoinRows}
+                    showCoins={false}
+                    showSharePercent={false}
                   />
                 </div>
               )}
+            </div>
 
-              <div className={s.modalFooter}>
-                {selectedPhase === "running" ? (
-                  selectedEvent.unifiedEventId && !isDemo ? (
-                    <button
-                      type="button"
-                      className={s.modalPrimaryBtn}
-                      onClick={() => {
-                        const target = selectedEvent.unifiedEventId;
-                        setSelectedEventSnapshot(null);
-                        if (target) navigate(`/events/${target}`);
-                      }}
-                    >
-                      Open event
-                    </button>
-                  ) : (
-                    <span className={s.tzLabel}>Event in progress</span>
-                  )
-                ) : selectedPhase === "ended" ? (
-                  <span className={s.tzLabel}>Event has ended</span>
-                ) : selectedHold ? (
-                  <div className={s.modalFooterRow}>
-                    {selectedEvent.unifiedEventId && !isDemo && (
-                      <button
-                        type="button"
-                        className={s.modalPrimaryBtn}
-                        onClick={() => {
-                          const target = selectedEvent.unifiedEventId;
-                          setSelectedEventSnapshot(null);
-                          if (target) navigate(`/events/${target}`);
-                        }}
-                      >
-                        Open lobby
-                      </button>
-                    )}
-                    <ActionButton
-                      emphasis="neutral"
-                      pending={isModalBusy}
-                      onClick={() =>
-                        void cancelHold(
-                          selectedHold,
-                          selectedEvent.title,
-                          selectedEvent.limitedEventId,
-                        )
-                      }
-                    >
-                      Cancel entry
-                    </ActionButton>
-                  </div>
-                ) : selectedPhase === "open" ? (
+            <div className={s.modalFooter}>
+              {selectedPhase === "running" ? (
+                selectedEvent.unifiedEventId && !isDemo ? (
                   <button
                     type="button"
                     className={s.modalPrimaryBtn}
-                    disabled={
-                      isModalBusy ||
-                      isDemo ||
-                      !canJoinSelected ||
-                      (!limited &&
-                        (!selectedDeckId ||
-                          selectedDeckId === EMPTY_DECK_VALUE))
-                    }
-                    onClick={() =>
-                      void (selectedEvent.unifiedEventId
-                        ? joinUnifiedEvent(selectedEvent, clampedOwned)
-                        : limited
-                          ? enrollLimited(selectedEvent)
-                          : registerSwiss(selectedEvent))
-                    }
+                    onClick={() => onOpenEvent(selectedEvent.unifiedEventId!)}
                   >
-                    {isModalBusy ? (
-                      "Joining…"
-                    ) : exactCoinsDue !== null ? (
-                      <>
-                        <span>
-                          Join for {exactCoinsDue.toLocaleString()}
-                        </span>
-                        <img
-                          src={COIN}
-                          alt=""
-                          className={s.inlineCoinImg}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <span>Join for</span>
-                        <InlineCoin amount={selectedEvent.entryCoins} />
-                        <span>+ {supplyPacksNeeded}× packs</span>
-                      </>
-                    )}
+                    Open event
                   </button>
-                ) : selectedPhase === "full" ? (
+                ) : (
+                  <span className={s.tzLabel}>Event in progress</span>
+                )
+              ) : selectedPhase === "ended" ? (
+                <span className={s.tzLabel}>Event has ended</span>
+              ) : selectedHold ? (
+                selectedEvent.unifiedEventId && !isDemo ? (
+                  <button
+                    type="button"
+                    className={s.modalPrimaryBtn}
+                    onClick={() => onOpenEvent(selectedEvent.unifiedEventId!)}
+                  >
+                    Open event
+                  </button>
+                ) : (
                   <button
                     type="button"
                     className={s.modalPrimaryBtn}
                     disabled
                   >
-                    Table full
+                    Entered
                   </button>
-                ) : (
-                  <EventCountdown
-                    startsAt={selectedEvent.startsAt}
-                    onZero={handleCountdownZero}
-                  />
-                )}
-              </div>
+                )
+              ) : selectedPhase === "open" ? (
+                <button
+                  type="button"
+                  className={s.modalPrimaryBtn}
+                  disabled={isDemo || !canJoinSelected}
+                  onClick={() => onRequestJoin(selectedEvent)}
+                >
+                  Join event
+                </button>
+              ) : selectedPhase === "full" ? (
+                <button
+                  type="button"
+                  className={s.modalPrimaryBtn}
+                  disabled
+                >
+                  Table full
+                </button>
+              ) : (
+                <EventCountdown
+                  startsAt={selectedEvent.startsAt}
+                  onZero={onCountdownZero}
+                />
+              )}
             </div>
-          );
-        })()}
-      </SplitStageDialog>
-    </div>
+          </div>
+        );
+      })()}
+    </SplitStageDialog>
   );
 }

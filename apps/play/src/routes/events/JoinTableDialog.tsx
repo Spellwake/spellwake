@@ -1,0 +1,391 @@
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import {
+  classifyMtgjsonProductLine,
+  productLineToModelKind,
+} from "@spellwake/sealed-products";
+import {
+  ActionButton,
+  CoinAmount,
+  Dialog,
+  QuantityStepper,
+} from "@spellwake/ui";
+import { ArrowRight, CircleAlert, X } from "@spellwake/ui/icons";
+import { SetBadge } from "../../components/SetBadge";
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { SealedProductStill } from "../packs/SealedProductStill";
+import type { LimitedPackOption } from "./HostTableDialog";
+import { PrizeSummaryInline } from "./PrizeBreakdown";
+import type { LobbyDeckOption } from "./TableLobbyView";
+import {
+  cardSourceLabel,
+  limitedOwnershipLabel,
+  totalEntryCoins,
+  totalPrizePoolCoins,
+  type TableSummary,
+} from "./tables-types";
+import * as tl from "./table-lobby.css";
+import * as s from "./join-table-dialog.css";
+
+export interface JoinTableConfirmPayload {
+  ownedPacksToUse: number;
+  deckRevisionId: string | null;
+  poolId: string | null;
+}
+
+/**
+ * Compact confirmation dialog for joining a player-hosted Collection table.
+ * Matches HostTableDialog's entry breakdown and pack presentation, lets players
+ * bring owned packs to reduce coin entry, and gates Constructed joins when the
+ * player has no valid format-legal deck (deck selection happens inside the lobby).
+ */
+export function JoinTableDialog({
+  table,
+  formatName,
+  packs,
+  ownDecks,
+  coinBalance = null,
+  joining,
+  onClose,
+  onOpenDecks,
+  onConfirm,
+}: {
+  table: TableSummary | null;
+  formatName: string | null;
+  packs: readonly LimitedPackOption[];
+  ownDecks: readonly LobbyDeckOption[];
+  coinBalance?: number | null;
+  joining: boolean;
+  onClose: () => void;
+  onOpenDecks: (playMode: "open" | "collection") => void;
+  onConfirm: (table: TableSummary, payload: JoinTableConfirmPayload) => void;
+}): ReactElement {
+  const isConstructed = table?.cardSource === "constructed";
+  const isSealed =
+    table?.cardSource === "sealed_deck" ||
+    table?.cardSource === "prerelease_sealed";
+  const isPackLimited =
+    table !== null &&
+    (table.cardSource === "booster_draft" || isSealed);
+
+  const matchedPack = useMemo(() => {
+    if (!table || !isPackLimited) return null;
+    if (table.requiredSealedProductId) {
+      const exact = packs.find((p) => p.id === table.requiredSealedProductId);
+      if (exact) return exact;
+    }
+    if (table.setName) {
+      const bySet = packs.find(
+        (p) =>
+          p.setName?.toLowerCase() === table.setName?.toLowerCase() ||
+          p.setCode.toLowerCase() === table.setName?.toLowerCase(),
+      );
+      if (bySet) return bySet;
+    }
+    return null;
+  }, [isPackLimited, packs, table]);
+
+  const requiredQty =
+    table && isPackLimited && table.packFundingMode !== "host_funded"
+      ? Math.max(0, table.requiredProductQty)
+      : 0;
+  const unitPackCoins =
+    matchedPack?.unitCoins ?? table?.entryProductUnitCoins ?? 0;
+  const ownedPackCount = matchedPack?.ownedQuantity ?? 0;
+  const maxSubsidizablePacks =
+    table?.playMode === "collection" && requiredQty > 0
+      ? Math.min(requiredQty, ownedPackCount)
+      : 0;
+  const showPackSubsidy =
+    table?.playMode === "collection" &&
+    isPackLimited &&
+    table.packFundingMode !== "host_funded" &&
+    requiredQty > 0;
+
+  const baseTotalCoins = table ? totalEntryCoins(table) : 0;
+  const guaranteedPackCoins = showPackSubsidy ? requiredQty * unitPackCoins : 0;
+  const nonPackCoins = Math.max(0, baseTotalCoins - guaranteedPackCoins);
+
+  const validEligibleDecks = useMemo(() => {
+    if (!table || !isConstructed) return [];
+    const byFormat = table.formatId
+      ? ownDecks.filter((d) => d.formatId === table.formatId)
+      : ownDecks;
+    return byFormat.filter((d) => !d.hasIssues);
+  }, [isConstructed, ownDecks, table]);
+
+  const [ownedPacksToUse, setOwnedPacksToUse] = useState(0);
+
+  // Reset to 0 whenever the target table changes so players opt in to bringing owned packs.
+  useEffect(() => {
+    if (!table) return;
+    setOwnedPacksToUse(0);
+  }, [table?.id]);
+
+  const clampedOwnedPacks = Math.max(
+    0,
+    Math.min(maxSubsidizablePacks, ownedPacksToUse),
+  );
+  const packSubsidyCoins = clampedOwnedPacks * unitPackCoins;
+  const netCoinsDue = Math.max(0, baseTotalCoins - packSubsidyCoins);
+
+  const missingValidDeck =
+    Boolean(table) && isConstructed && validEligibleDecks.length === 0;
+  const insufficientCoins =
+    typeof coinBalance === "number" &&
+    netCoinsDue > 0 &&
+    coinBalance < netCoinsDue;
+  const canConfirm = !missingValidDeck && !insufficientCoins;
+
+  const ownership =
+    table && !isConstructed
+      ? limitedOwnershipLabel(table.limitedOwnership)
+      : null;
+
+  const metaParts: string[] = [];
+  if (table) {
+    metaParts.push(table.title);
+    const kindLabel = isConstructed
+      ? (formatName ?? "Constructed")
+      : cardSourceLabel(table.cardSource);
+    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+      metaParts.push(kindLabel);
+    }
+    metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
+    if (ownership) metaParts.push(ownership);
+  }
+
+  const resolvedSetCode =
+    matchedPack?.setCode ??
+    table?.setCode ??
+    (table?.packMixLabel && !table.packMixLabel.includes("/")
+      ? table.packMixLabel
+      : null);
+  const resolvedPackName =
+    matchedPack?.title ??
+    (table?.setName ? `${table.setName} Play Booster` : "Event Booster");
+  const productLine = classifyMtgjsonProductLine(
+    undefined,
+    undefined,
+    resolvedPackName,
+  );
+  const modelKind = productLineToModelKind(productLine);
+  const requiredFormatLabel = formatName ?? null;
+
+  function handleConfirm() {
+    if (!table || !canConfirm) return;
+    onConfirm(table, {
+      ownedPacksToUse: clampedOwnedPacks,
+      deckRevisionId: null,
+      poolId: matchedPack?.poolId ?? null,
+    });
+  }
+
+  return (
+    <Dialog
+      open={table !== null}
+      onClose={onClose}
+      title="Join Table"
+      className={s.dialog}
+      actions={
+        <div className={s.footerBar}>
+          <div className={s.dueGroup}>
+            {baseTotalCoins > 0 && (
+              <>
+                <span className={s.dueLabel}>Due now</span>
+                <div className={s.dueValueRow}>
+                  {netCoinsDue > 0 ? (
+                    <CoinAmount
+                      amount={netCoinsDue}
+                      iconSrc={COIN_ICON_SRC}
+                      className={tl.entryEstimateCoin}
+                    />
+                  ) : (
+                    <span className={s.freeLabel}>Free</span>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+          <div className={s.footerActions}>
+            {missingValidDeck && table ? (
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => {
+                  onClose();
+                  onOpenDecks(table.playMode);
+                }}
+              >
+                Open Decks
+              </ActionButton>
+            ) : (
+              <ActionButton treatment="compact-form" onClick={onClose}>
+                Cancel
+              </ActionButton>
+            )}
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              pending={joining}
+              pendingPlacement="center"
+              disabled={!canConfirm}
+              onClick={handleConfirm}
+            >
+              <span>{netCoinsDue > 0 ? "Pay & Join" : "Join table"}</span>
+              {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
+            </ActionButton>
+          </div>
+        </div>
+      }
+    >
+      {table && (
+        <div className={s.body}>
+          <p className={s.subtitle}>{metaParts.join(" · ")}</p>
+
+          <div className={s.summaryGroup}>
+            <div className={s.entrySummaryRow}>
+              <span>Entry fee</span>
+              <span className={tl.entryFeeValueGroup}>
+                {baseTotalCoins > 0 ? (
+                  <CoinAmount
+                    amount={baseTotalCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={tl.entryEstimateCoin}
+                  />
+                ) : (
+                  <span className={s.freeLabel}>Free</span>
+                )}
+                {showPackSubsidy && (
+                  <span className={tl.entryBreakdownInline}>
+                    <span>(</span>
+                    <span className={tl.entryBreakdownPart}>
+                      <span>{requiredQty}</span>
+                      <X size={9} aria-hidden="true" />
+                      {resolvedSetCode ? (
+                        <span className={tl.entryBreakdownSetWrap}>
+                          <SetBadge
+                            setCode={resolvedSetCode}
+                            setName={matchedPack?.setName ?? resolvedPackName}
+                            size="md"
+                          />
+                        </span>
+                      ) : (
+                        <span>packs</span>
+                      )}
+                    </span>
+                    {nonPackCoins > 0 && (
+                      <span className={tl.entryBreakdownPart}>
+                        <span className={tl.entryBreakdownOp}>+</span>
+                        <img
+                          src={COIN_ICON_SRC}
+                          alt="Spellwake coins"
+                          className={tl.entryBreakdownCoinIcon}
+                        />
+                        <span>{nonPackCoins.toLocaleString()}</span>
+                      </span>
+                    )}
+                    <span>)</span>
+                  </span>
+                )}
+              </span>
+            </div>
+
+            {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
+              <div className={s.entrySummaryRow}>
+                <span>Prizes</span>
+                <PrizeSummaryInline table={table} />
+              </div>
+            )}
+          </div>
+
+          {showPackSubsidy && (
+            <>
+              <div className={tl.packTrayWell}>
+                <div className={tl.packTrayHeader}>
+                  <span className={tl.packTrayTitle}>Bring your own packs</span>
+                </div>
+                <div className={s.packRowCard}>
+                  <div className={s.rowLeft}>
+                    <div className={s.packStillWrap}>
+                      <SealedProductStill
+                        eager
+                        fillHeight={modelKind === "booster_pack"}
+                        className={tl.packStillBox}
+                        setCode={resolvedSetCode ?? "MTG"}
+                        setName={matchedPack?.setName ?? resolvedPackName}
+                        title={resolvedPackName}
+                        productLine={productLine}
+                        modelKind={modelKind}
+                      />
+                    </div>
+                    <div className={s.packTextGroup}>
+                      <div className={s.rowName}>{resolvedPackName}</div>
+                      <div className={s.rowMeta}>
+                        <span>{`Up to ${requiredQty}`}</span>
+                        {unitPackCoins > 0 && (
+                          <>
+                            <span>·</span>
+                            <img
+                              src={COIN_ICON_SRC}
+                              alt="Spellwake coins"
+                              className={s.inlineCoinIcon}
+                            />
+                            <span>{unitPackCoins.toLocaleString()}</span>
+                            <span>each</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className={s.rowRight}>
+                    <QuantityStepper
+                      treatment="pill"
+                      value={clampedOwnedPacks}
+                      min={0}
+                      max={maxSubsidizablePacks}
+                      disabled={joining || maxSubsidizablePacks === 0}
+                      ariaLabel={`Use owned ${resolvedPackName}`}
+                      onChange={setOwnedPacksToUse}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {nonPackCoins > 0 && (
+                <div className={s.remainderRow}>
+                  <span>Remainder fee</span>
+                  <CoinAmount
+                    amount={nonPackCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={s.remainderCoin}
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {missingValidDeck && (
+            <div className={s.deckError} role="alert">
+              <CircleAlert
+                size={16}
+                className={s.deckErrorIcon}
+                aria-hidden="true"
+              />
+              <div>
+                <p className={s.deckErrorTitle}>
+                  {requiredFormatLabel
+                    ? `No eligible ${requiredFormatLabel} deck`
+                    : "No eligible deck"}
+                </p>
+                <p className={s.deckErrorBody}>
+                  {requiredFormatLabel
+                    ? `You need a valid ${requiredFormatLabel} deck before joining this table.`
+                    : "You need a valid deck before joining this table."}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}

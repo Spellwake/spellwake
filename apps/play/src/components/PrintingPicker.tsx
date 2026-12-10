@@ -99,45 +99,58 @@ export function PrintingPicker({
     },
   });
 
-  const choices = useMemo<PrintingChoice[]>(() => {
+  const choices = useMemo<
+    Array<
+      PrintingChoice & { isUnlimitedBasic: boolean; isRawNonfoil: boolean }
+    >
+  >(() => {
     const raw = query.data ?? [];
     if (raw.length === 0) return [];
-    const mapped = raw.map((printing): PrintingChoice & { isUnlimitedBasic: boolean } => {
-      const isRawNonfoil =
-        printing.finish.trim().toLowerCase() === "nonfoil" ||
-        printing.finish.trim().toLowerCase() === "non-foil";
-      const promoTypes =
-        !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
-          ? printing.promoTypes
-          : null;
-      const setCode = printing.set.code?.toUpperCase() ?? null;
-      const owned =
-        mode === "collection" ? (ownedByPrinting.get(printing.id) ?? 0) : null;
-      const isUnlimitedBasic = isUnlimitedBasicLandPrinting({
-        setCode,
-        collectorNumber: printing.collectorNumber,
-        finish: printing.finish,
-      });
-      return {
-        printingId: printing.id,
-        faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
-        finish: formatPrintingTreatment({
+    const mapped = raw.map(
+      (
+        printing,
+      ): PrintingChoice & {
+        isUnlimitedBasic: boolean;
+        isRawNonfoil: boolean;
+      } => {
+        const isRawNonfoil =
+          printing.finish.trim().toLowerCase() === "nonfoil" ||
+          printing.finish.trim().toLowerCase() === "non-foil";
+        const promoTypes =
+          !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
+            ? printing.promoTypes
+            : null;
+        const setCode = printing.set.code?.toUpperCase() ?? null;
+        const owned =
+          mode === "collection" ? (ownedByPrinting.get(printing.id) ?? 0) : null;
+        const isUnlimitedBasic = isUnlimitedBasicLandPrinting({
+          setCode,
+          collectorNumber: printing.collectorNumber,
           finish: printing.finish,
+        });
+        return {
+          printingId: printing.id,
+          faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+          finish: formatPrintingTreatment({
+            finish: printing.finish,
+            promoTypes,
+            frameEffects: printing.frameEffects ?? null,
+            borderColor: printing.borderColor ?? null,
+            fullArt: printing.fullArt ?? null,
+          }),
           promoTypes,
-          frameEffects: printing.frameEffects ?? null,
-          borderColor: printing.borderColor ?? null,
-        }),
-        promoTypes,
-        setCode,
-        setName: printing.set.name?.trim() || null,
-        collectorNumber: printing.collectorNumber,
-        ownedCopies: owned,
-        isUnlimitedBasic,
-      };
-    });
+          setCode,
+          setName: printing.set.name?.trim() || null,
+          collectorNumber: printing.collectorNumber,
+          ownedCopies: owned,
+          isUnlimitedBasic,
+          isRawNonfoil,
+        };
+      },
+    );
 
-    const finishRank = (finish: string): number =>
-      finish.trim().toLowerCase() === "nonfoil" ? 0 : 1;
+    const finishRank = (choice: { isRawNonfoil: boolean }): number =>
+      choice.isRawNonfoil ? 0 : 1;
 
     if (mode === "collection") {
       // Collection Play strictly allows printings the player owns (plus the
@@ -149,21 +162,34 @@ export function PrintingPicker({
       return [...available].sort(
         (a, b) =>
           (b.ownedCopies ?? 0) - (a.ownedCopies ?? 0) ||
-          (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
+          (a.setName ?? a.setCode ?? "").localeCompare(
+            b.setName ?? b.setCode ?? "",
+          ) ||
           (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
-          finishRank(a.finish) - finishRank(b.finish) ||
+          finishRank(a) - finishRank(b) ||
           a.finish.localeCompare(b.finish),
       );
     }
 
     return [...mapped].sort(
       (a, b) =>
-        (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
+        (a.setName ?? a.setCode ?? "").localeCompare(
+          b.setName ?? b.setCode ?? "",
+        ) ||
         (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
-        finishRank(a.finish) - finishRank(b.finish) ||
+        finishRank(a) - finishRank(b) ||
         a.finish.localeCompare(b.finish),
     );
   }, [query.data, mode, ownedByPrinting]);
+
+  const duplicateLabelCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const choice of choices) {
+      const key = `${choice.setName ?? choice.setCode ?? "Printing"}|${visibleFinishLabel(choice.finish) ?? ""}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [choices]);
 
   const active = useMemo(
     () =>
@@ -172,12 +198,11 @@ export function PrintingPicker({
         : null) ??
       (currentFaceUrl
         ? (choices.find(
-            (c) =>
-              c.faceUrl === currentFaceUrl &&
-              c.finish.trim().toLowerCase() === "nonfoil",
+            (c) => c.faceUrl === currentFaceUrl && c.isRawNonfoil,
           ) ?? choices.find((c) => c.faceUrl === currentFaceUrl))
         : null) ??
-      choices.find((c) => c.finish.trim().toLowerCase() === "nonfoil") ??
+      choices.find((c) => c.isUnlimitedBasic) ??
+      choices.find((c) => c.isRawNonfoil) ??
       choices[0] ??
       null,
     [choices, selectedPrintingId, currentFaceUrl],
@@ -198,7 +223,16 @@ export function PrintingPicker({
   const formatOptionLabel = (choice: PrintingChoice): string => {
     const setPart = choice.setName ?? choice.setCode ?? "Printing";
     const finishText = visibleFinishLabel(choice.finish);
-    const base = finishText ? `${setPart} · ${finishText}` : setPart;
+    const labelKey = `${setPart}|${finishText ?? ""}`;
+    const showNumber =
+      Boolean(choice.collectorNumber) &&
+      (duplicateLabelCounts.get(labelKey) ?? 0) > 1;
+    const parts = [
+      setPart,
+      ...(showNumber ? [`#${choice.collectorNumber}`] : []),
+      ...(finishText ? [finishText] : []),
+    ];
+    const base = parts.join(" · ");
     return mode === "collection" &&
       choice.ownedCopies !== null &&
       choice.ownedCopies > 0
@@ -211,10 +245,23 @@ export function PrintingPicker({
       <SelectMenu
         label="Printing"
         size="compact"
+        searchable
+        searchPlaceholder="Search set or finish…"
         value={active.printingId}
         options={choices.map((choice) => ({
           value: choice.printingId,
           label: formatOptionLabel(choice),
+          keywords: [
+            choice.setCode,
+            choice.setName,
+            choice.collectorNumber
+              ? `#${choice.collectorNumber} ${choice.collectorNumber}`
+              : null,
+            choice.finish,
+            choice.isRawNonfoil ? "nonfoil non-foil" : null,
+          ]
+            .filter(Boolean)
+            .join(" "),
           leading: choice.setCode ? (
             <SetBadge
               setCode={choice.setCode}

@@ -97,12 +97,14 @@
     "frontend": [
       {
         "kind": "bun",
-        "label": "frontend cosmetics and appearance selector contracts",
+        "label": "frontend cosmetics, foils, wear effects, and appearance selector contracts",
         "args": [
           "bun",
           "test",
           "src/data/cosmetic-sources.test.ts",
-          "src/collection/data/demo-appearance.test.ts"
+          "src/cosmetics/card-backs.test.ts",
+          "src/cosmetics/card-foils.test.ts",
+          "src/cosmetics/wear-effects.test.ts"
         ],
         "cwd": "apps/play",
         "envExtra": {}
@@ -117,6 +119,8 @@
     "services/application/tests/database/profile_defaults.rs",
     "services/application/tests/database/deck_settings.rs",
     "apps/play/src/data/cosmetic-sources.test.ts",
-    "apps/play/src/collection/data/demo-appearance.test.ts"
+    "apps/play/src/cosmetics/card-backs.test.ts",
+    "apps/play/src/cosmetics/card-foils.test.ts",
+    "apps/play/src/cosmetics/wear-effects.test.ts"
   ]
 }

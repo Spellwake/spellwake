@@ -57,6 +57,7 @@ export const printingSummarySchema = z.strictObject({
   borderColor: z.string().min(1).max(32).nullable().optional(),
   layout: z.string().min(1).max(64).nullable().optional(),
   squareCorners: z.boolean().nullable().optional(),
+  fullArt: z.boolean().nullable().optional(),
   backImageRef: z.string().regex(/^[\x21-\x7e]{1,128}$/).nullable().optional(),
   isUniversesBeyond: z.boolean().nullable().optional(),
   set: setSummarySchema,

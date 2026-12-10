@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactElement, type RefObject } from "react";
+import {
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { MagicCard, Plus } from "@spellwake/ui/icons";
 import { EmptyState, SelectMenu, TextField, Tooltip } from "@spellwake/ui";
 import { ColorSelector, type MtgColorFilterValue } from "./ColorSelector";
@@ -64,6 +70,10 @@ export function CardCostPips({
  */
 export function CardSearchPane<T extends CardSearchItem>({
   ariaLabel = "Card search",
+  searchLabel = "Search cards",
+  searchPlaceholder = "Search cards…",
+  emptyTitle = "No matching cards",
+  headerExtra,
   query,
   onQueryChange,
   filters,
@@ -79,6 +89,11 @@ export function CardSearchPane<T extends CardSearchItem>({
   onClear,
 }: {
   ariaLabel?: string;
+  searchLabel?: string;
+  searchPlaceholder?: string;
+  emptyTitle?: string;
+  /** Optional secondary control rendered below the search input (e.g. Auto-fill basic lands). */
+  headerExtra?: ReactNode;
   query: string;
   onQueryChange: (value: string) => void;
   filters: CardSearchFilters | null;
@@ -94,6 +109,7 @@ export function CardSearchPane<T extends CardSearchItem>({
   onClear?: () => void;
 }): ReactElement {
   const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [isPaneFocused, setIsPaneFocused] = useState(false);
 
   useScrollTopOnChange(
     searchListRef,
@@ -103,6 +119,12 @@ export function CardSearchPane<T extends CardSearchItem>({
   useEffect(() => {
     setHighlightedIdx(0);
   }, [query, results.length]);
+
+  useEffect(() => {
+    if (selectedId == null) return;
+    const idx = results.findIndex((item) => item.id === selectedId);
+    if (idx >= 0) setHighlightedIdx(idx);
+  }, [selectedId, results]);
 
   const scrollResultIntoView = (idx: number): void => {
     const el = searchListRef.current?.querySelector<HTMLElement>(
@@ -115,6 +137,12 @@ export function CardSearchPane<T extends CardSearchItem>({
     <section
       className={`${s.pane} ${s.searchPane}`}
       aria-label={ariaLabel}
+      onFocus={() => setIsPaneFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setIsPaneFocused(false);
+        }
+      }}
       onKeyDown={(event) => {
         const target = event.target as HTMLElement | null;
         if (target?.closest('[role="combobox"], [role="listbox"]')) return;
@@ -130,9 +158,14 @@ export function CardSearchPane<T extends CardSearchItem>({
         if (results.length === 0) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
+          const selectedIdx =
+            selectedId != null
+              ? results.findIndex((item) => item.id === selectedId)
+              : -1;
+          const baseIdx = selectedIdx >= 0 ? selectedIdx : highlightedIdx;
           const delta = event.key === "ArrowDown" ? 1 : -1;
           const nextIdx =
-            (highlightedIdx + delta + results.length) % results.length;
+            (baseIdx + delta + results.length) % results.length;
           setHighlightedIdx(nextIdx);
           scrollResultIntoView(nextIdx);
           const nextCard = results[nextIdx];
@@ -166,8 +199,8 @@ export function CardSearchPane<T extends CardSearchItem>({
         <div className={s.searchInputWrap}>
           <TextField
             type="search"
-            label="Search cards"
-            placeholder="Search cards…"
+            label={searchLabel}
+            placeholder={searchPlaceholder}
             value={query}
             onValueChange={onQueryChange}
             hideLabel
@@ -179,6 +212,7 @@ export function CardSearchPane<T extends CardSearchItem>({
             </kbd>
           )}
         </div>
+        {headerExtra && <div className={s.searchExtra}>{headerExtra}</div>}
         {filters && (
           <div className={s.filters}>
             <span className={s.filterBox}>
@@ -238,14 +272,17 @@ export function CardSearchPane<T extends CardSearchItem>({
           </div>
         ) : results.length === 0 ? (
           <div className={s.quiet}>
-            <EmptyState title="No matching cards" />
+            <EmptyState title={emptyTitle} />
           </div>
         ) : (
           results.map((card, index) => {
             const block = addBlock?.(card) ?? null;
             const isSelected = selectedId != null && selectedId === card.id;
             const isHighlighted =
-              query.trim().length >= 2 && index === highlightedIdx;
+              isPaneFocused &&
+              selectedId == null &&
+              query.trim().length >= 2 &&
+              index === highlightedIdx;
             const thumbUrl =
               card.artUrl ??
               (card.faceUrl

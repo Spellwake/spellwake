@@ -657,7 +657,7 @@ export function useConnectedDeckBuilder(
       if (!owner || !services) return [];
       const res = await services.api.searchCardsRich(
         await ownerBearer(services, owner),
-        { query: sent, limit: 60 },
+        { query: sent, limit: 60, uniqueCards: true },
         signal,
       );
       if (res.status !== "success") {
@@ -784,34 +784,53 @@ export function useConnectedDeckBuilder(
   const seenFactsRef = useRef<Map<string, BuilderCard>>(new Map());
   const richFactsByName = useMemo(() => {
     const map = new Map(seenFactsRef.current);
-    for (const meta of deckMetadata.data ?? []) {
-      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
-    }
-    for (const meta of richSearch.data ?? []) {
-      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
-    }
     if (isCollectionDeck && collectionCards.status === "ready") {
       for (const ownedCard of collectionCards.cards) {
         const primary = ownedCard.printings[0];
         if (!primary) continue;
         const faceUrl = primary.faceUrl ?? "";
-        map.set(cardKey(ownedCard.name), {
+        const key = cardKey(ownedCard.name);
+        const existing = map.get(key);
+        const nextCost =
+          ownedCard.cost && ownedCard.cost.length > 0
+            ? ownedCard.cost
+            : (existing?.cost ?? []);
+        map.set(key, {
           name: ownedCard.name,
-          faceUrl,
-          artUrl: toArtCropUrl(faceUrl) ?? faceUrl,
-          cost: ownedCard.cost ?? [],
-          manaValue: ownedCard.manaValue ?? 0,
-          type: ownedCard.type ?? "Card",
-          rules: ownedCard.rules ?? "",
-          artist: null,
-          colors: ownedCard.colors ?? [],
-          legality: ownedCard.legality,
+          faceUrl: faceUrl || existing?.faceUrl || "",
+          artUrl:
+            toArtCropUrl(faceUrl) ??
+            faceUrl ??
+            existing?.artUrl ??
+            "",
+          cost: nextCost,
+          manaValue:
+            ownedCard.manaValue != null && ownedCard.manaValue > 0
+              ? ownedCard.manaValue
+              : (existing?.manaValue ?? ownedCard.manaValue ?? 0),
+          type:
+            ownedCard.type && ownedCard.type !== "Card"
+              ? ownedCard.type
+              : (existing?.type ?? ownedCard.type ?? "Card"),
+          rules: ownedCard.rules || existing?.rules || "",
+          artist: existing?.artist ?? null,
+          colors:
+            ownedCard.colors && ownedCard.colors.length > 0
+              ? ownedCard.colors
+              : (existing?.colors ?? []),
+          legality: ownedCard.legality ?? existing?.legality ?? null,
           printing:
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
-              : null,
+              : (existing?.printing ?? null),
         });
       }
+    }
+    for (const meta of deckMetadata.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
+    }
+    for (const meta of richSearch.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
     }
     for (const facts of customFactsByRevisionId.values()) {
       map.set(cardKey(facts.name), facts);

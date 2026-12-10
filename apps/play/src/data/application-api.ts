@@ -2758,6 +2758,7 @@ export class ApplicationApi {
       setId?: string;
       after?: string;
       limit?: number;
+      uniqueCards?: boolean;
     },
     signal?: AbortSignal,
   ) {
@@ -2768,6 +2769,7 @@ export class ApplicationApi {
     if (opts?.setId) q.set("setId", opts.setId);
     if (opts?.after) q.set("after", opts.after);
     if (opts?.limit !== undefined) q.set("limit", String(opts.limit));
+    if (opts?.uniqueCards) q.set("uniqueCards", "true");
     const qs = q.toString();
     return this.request(
       `/v1/catalogue/cards${qs ? `?${qs}` : ""}`,

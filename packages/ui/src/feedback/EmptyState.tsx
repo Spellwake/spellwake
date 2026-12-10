@@ -17,7 +17,8 @@ export type EmptyStateIllustration =
   | "trade"
   | "predictions"
   | "packs"
-  | "prizes";
+  | "prizes"
+  | "cube";
 
 export type EmptyStateProps =
   | {
@@ -242,6 +243,14 @@ const POINTER_CONFIGS: Record<
     maxRot: 0,
     varPrefix: "prizes",
   },
+  cube: {
+    restX: 0,
+    restY: 0,
+    maxX: 0,
+    maxY: 0,
+    maxRot: 0,
+    varPrefix: "cube",
+  },
 };
 
 /** Successful empty list or group. The owner supplies the scoped message and optional action. */
@@ -261,7 +270,10 @@ export function EmptyState({
     POINTER_CONFIGS[illustration],
   );
 
-  const isImprinted = illustration === "packs" || illustration === "prizes";
+  const isImprinted =
+    illustration === "packs" ||
+    illustration === "prizes" ||
+    illustration === "cube";
   const visualNode = showVisual ? (
     illustration === "packs" ? (
       <div
@@ -348,6 +360,49 @@ export function EmptyState({
             stroke="currentColor"
             strokeWidth="1.5"
             strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    ) : illustration === "cube" ? (
+      <div
+        className={isCompact ? s.imprintedSealCompact : s.imprintedSeal}
+        aria-hidden="true"
+      >
+        <svg
+          width={isCompact ? 24 : 30}
+          height={isCompact ? 24 : 30}
+          viewBox="0 0 28 28"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          {/* Isometric cube outer hexagon */}
+          <path
+            d="M14 3.6L23 8.8V19.2L14 24.4L5 19.2V8.8L14 3.6Z"
+            stroke="currentColor"
+            strokeWidth="1.45"
+            strokeLinejoin="round"
+            fill="currentColor"
+            fillOpacity="0.08"
+          />
+          {/* Top face subtle sheen */}
+          <path
+            d="M14 3.6L23 8.8L14 14L5 8.8L14 3.6Z"
+            fill="currentColor"
+            fillOpacity="0.09"
+          />
+          {/* Inner isometric edges */}
+          <path
+            d="M5 8.8L14 14L23 8.8M14 14V24.4"
+            stroke="currentColor"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Engraved center spark on top face */}
+          <path
+            d="M14 6.6L14.8 8.1L16.3 8.8L14.8 9.5L14 11L13.2 9.5L11.7 8.8L13.2 8.1L14 6.6Z"
+            fill="currentColor"
+            fillOpacity="0.78"
           />
         </svg>
       </div>

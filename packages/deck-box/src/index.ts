@@ -1,7 +1,12 @@
 export { DeckBox } from "./DeckBox";
 export type { DeckBoxProps } from "./DeckBox";
+export { DeckBoxStill } from "./DeckBoxStill";
+export type { DeckBoxStillProps } from "./DeckBoxStill";
 export { CubeBox } from "./CubeBox";
 export type { CubeBoxProps } from "./CubeBox";
+export { CubeBoxStill } from "./CubeBoxStill";
+export type { CubeBoxStillProps } from "./CubeBoxStill";
+export { renderDeckBoxStill, renderCubeBoxStill } from "./box-still";
 export type { CubeTrimMode, CubeArtPalette } from "./cube-art-palette";
 export type { BoxAppearance, ManaColor } from "./box-appearance";
 export { MANA_ORDER, DEFAULT_APPEARANCE } from "./box-appearance";

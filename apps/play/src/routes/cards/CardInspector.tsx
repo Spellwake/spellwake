@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Check, RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
+import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { InspectorArtStage, stageStyles } from "../../components/stage";
 import {
   copiesLabel,
@@ -11,7 +12,7 @@ import {
 } from "../../collection/card-sources";
 import {
   layoutRotationStep,
-  visibleFinishLabel,
+  parseTreatmentTags,
 } from "../../cosmetics/card-foils";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import type { ArtState } from "./CardFace";
@@ -21,7 +22,7 @@ import * as s from "./cards.css";
 export interface CardPrintingRowItem {
   readonly id: string;
   readonly primaryLabel: ReactNode;
-  readonly secondaryLabel: string;
+  readonly secondaryLabel: ReactNode;
   readonly thumbUrl: string | null;
   readonly copies?: number | undefined;
   readonly isUnlimitedBasic?: boolean | undefined;
@@ -227,6 +228,18 @@ export function CardInspector({
         selectedId={printing.id}
         items={card.printings.map((owned) => {
           const hasSet = Boolean(owned.setCode || owned.setName);
+          const tags = [
+            ...parseTreatmentTags(owned.finish),
+            ...(owned.serialNumber ? [`#${owned.serialNumber}`] : []),
+            ...(owned.squareCorners ? ["Square Corners"] : []),
+            ...(owned.borderColor &&
+            owned.borderColor !== "black" &&
+            owned.borderColor !== "borderless"
+              ? [
+                  `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`,
+                ]
+              : []),
+          ];
           return {
             id: owned.id,
             primaryLabel: (
@@ -249,18 +262,8 @@ export function CardInspector({
                 ) : null}
               </span>
             ),
-            secondaryLabel: [
-              visibleFinishLabel(owned.finish),
-              owned.serialNumber ? `#${owned.serialNumber}` : null,
-              owned.squareCorners ? "Square Corners" : null,
-              owned.borderColor &&
-              owned.borderColor !== "black" &&
-              owned.borderColor !== "borderless"
-                ? `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
+            secondaryLabel:
+              tags.length > 0 ? <TreatmentTagList tags={tags} /> : null,
             thumbUrl: owned.faceUrl
               ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
               : null,

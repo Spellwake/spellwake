@@ -190,7 +190,12 @@ export function SpellwakeLogo({
   return (
     <span
       className={className}
-      style={{ position: "relative", display: "grid", placeItems: "center" }}
+      style={{
+        position: "relative",
+        display: "grid",
+        placeItems: "center",
+        ...(className ? {} : { width: "100%", height: "100%" }),
+      }}
       aria-hidden="true"
     >
       {(showWebpFallback || showStaticFallback) && (

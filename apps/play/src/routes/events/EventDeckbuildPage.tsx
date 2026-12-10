@@ -1,56 +1,123 @@
-// TODO(legacy-ui): Legacy UI — rebuild on shared CardWorkbench (matching DeckBuilder/CubeBuilder) and obsidian-glass tokens (remove inline styles).
-/**
- * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
- * User review: Bad design — must be completely reworked to match DeckBuilderPage's card-forward
- * visual craft instead of a dense dark spreadsheet list.
- */
-import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ActionButton, toast } from "@spellwake/ui";
-import { ArrowLeftRight, Check, ChevronLeft } from "@spellwake/ui/icons";
-import { manaSymbolUrl } from "../../data/builder-catalogue";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ActionButton,
+  QuantityControl,
+  Tooltip,
+  toast,
+} from "@spellwake/ui";
+import { useAccount } from "../../auth/AccountProvider";
+import { CardSearchPane, type CardSearchItem } from "../../components/CardSearchPane";
+import {
+  PrintingPicker,
+  type PrintingChoice,
+} from "../../components/PrintingPicker";
+import { ownerBearer } from "../../data/account";
+import { exportDeckText, type DeckLine } from "../../data/deck-draft";
+import { appearanceMetadataFromSelection } from "../../data/spellwake-list-format";
+import {
+  BuilderInspectorPane,
+  BuilderListPane,
+  BuilderShell,
+  EMPTY_BUILDER_APPEARANCE,
+  findNextVisualSelection,
+  focusBuilderEntry,
+  useBuilderArrowNavigation,
+  useBuilderSlashShortcut,
+  type BuilderListGroup,
+  type BuilderListItem,
+  type BuilderPane,
+  type BuilderStepperModifiers,
+} from "../../components/builder";
+import {
+  useAccountDefaultSelection,
+  useConnectedAppearanceOptions,
+} from "../../cosmetics/connected-cosmetics";
+import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import {
   BASIC_LANDS,
   DEMO_LIMITED_MAINBOARD,
   DEMO_LIMITED_SIDEBOARD,
+  demoCardImage,
+  type BasicLandSpec,
   type EventCard,
   type LimitedColor,
 } from "./event-demo-data";
-import * as s from "./event-surfaces.css";
+import {
+  autoCompleteLimitedDeck,
+  suggestBasicsForPool,
+  type BasicSymbol,
+} from "./limited-mana-suggester";
+import * as s from "../builder/builder.css";
 
 type DeckbuildMode = "post_draft" | "bo3_sideboard";
+type LimitedSection = "main" | "sideboard";
+type GroupBy = "mana" | "type" | "color";
+type SortBy = "mana" | "name";
+type ViewMode = "list" | "cards";
 
-interface GroupedDeckCard {
-  name: string;
-  sample: EventCard;
-  ids: string[];
-}
+const GROUP_OPTIONS: readonly { value: GroupBy; label: string }[] = [
+  { value: "mana", label: "Mana value" },
+  { value: "type", label: "Type" },
+  { value: "color", label: "Color" },
+];
 
-function groupByName(cards: readonly EventCard[]): GroupedDeckCard[] {
-  const map = new Map<string, GroupedDeckCard>();
-  for (const card of cards) {
-    const existing = map.get(card.name);
-    if (existing) {
-      existing.ids.push(card.id);
-    } else {
-      map.set(card.name, { name: card.name, sample: card, ids: [card.id] });
-    }
-  }
-  return [...map.values()].sort(
-    (a, b) => a.sample.manaValue - b.sample.manaValue || a.name.localeCompare(b.name),
-  );
-}
+const SORT_OPTIONS: readonly { value: SortBy; label: string }[] = [
+  { value: "mana", label: "Mana value" },
+  { value: "name", label: "Name" },
+];
 
-function ManaCost({ cost }: { cost: readonly string[] }): ReactElement | null {
-  if (cost.length === 0) return null;
-  return (
-    <span className={s.manaCost}>
-      {cost.map((sym, idx) => (
-        <img key={`${sym}-${idx}`} src={manaSymbolUrl(sym)} alt={sym} />
-      ))}
-    </span>
-  );
-}
+const TYPE_GROUP_ORDER = [
+  "Creatures",
+  "Planeswalkers",
+  "Instants",
+  "Sorceries",
+  "Artifacts",
+  "Enchantments",
+  "Lands",
+  "Other",
+] as const;
+
+const COLOR_GROUP_ORDER = [
+  "White",
+  "Blue",
+  "Black",
+  "Red",
+  "Green",
+  "Multicolor",
+  "Colorless",
+  "Lands",
+] as const;
+
+const COLOR_LABEL: Record<LimitedColor, string> = {
+  W: "White",
+  U: "Blue",
+  B: "Black",
+  R: "Red",
+  G: "Green",
+  M: "Multicolor",
+  C: "Colorless",
+  L: "Lands",
+};
+
+const BASIC_LAND_BY_NAME = new Map<string, BasicLandSpec>(
+  BASIC_LANDS.map((land) => [land.name, land]),
+);
+
+const MAX_BASIC_COPIES = 30;
 
 function formatClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -59,495 +126,1153 @@ function formatClock(seconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
+function primaryTypeOf(typeLine: string): string {
+  const lower = typeLine.toLowerCase();
+  if (lower.includes("creature")) return "Creatures";
+  if (lower.includes("planeswalker")) return "Planeswalkers";
+  if (lower.includes("instant")) return "Instants";
+  if (lower.includes("sorcery")) return "Sorceries";
+  if (lower.includes("artifact")) return "Artifacts";
+  if (lower.includes("enchantment")) return "Enchantments";
+  if (lower.includes("land")) return "Lands";
+  return "Other";
+}
+
+function manaGroupOf(card: { manaValue: number; typeLine: string }): string {
+  if (card.typeLine.toLowerCase().includes("land")) return "Lands";
+  if (card.manaValue <= 1) return "1 or less";
+  if (card.manaValue >= 6) return "6+";
+  return String(card.manaValue);
+}
+
+const MANA_GROUP_ORDER = [
+  "1 or less",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6+",
+  "Lands",
+] as const;
+
+type LimitedEntry = {
+  id: string;
+  section: LimitedSection;
+  name: string;
+  quantity: number;
+  isBasic: boolean;
+  basicSymbol?: BasicSymbol;
+  cardIds: readonly string[];
+  manaValue: number;
+  color: LimitedColor;
+  typeLine: string;
+  cost: readonly string[];
+  faceUrl: string;
+  artUrl: string;
+};
+
+type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
+
+type BasicSearchRow = CardSearchItem & {
+  spec: BasicLandSpec;
+};
+
+type Selection =
+  | { origin: "deck"; entryId: string }
+  | { origin: "basic"; symbol: BasicSymbol };
+
+function buildBasicSearchRows(
+  printings: Partial<Record<BasicSymbol, PrintingChoice>>,
+): BasicSearchRow[] {
+  return BASIC_LANDS.map((spec) => {
+    const chosen = printings[spec.symbol];
+    const faceUrl = chosen?.faceUrl ?? demoCardImage(spec.name, "normal");
+    const artUrl = chosen?.faceUrl
+      ? chosen.faceUrl.replace(
+          /\/(small|normal|large|png|border_crop)\/(front|back)\//,
+          "/art_crop/$2/",
+        )
+      : demoCardImage(spec.name, "art_crop");
+    return {
+      id: spec.id,
+      name: spec.name,
+      type: `Basic Land — ${spec.name}`,
+      artUrl,
+      faceUrl,
+      cost: [],
+      spec,
+    };
+  });
+}
+
+function groupCardsToEntries(
+  cards: readonly EventCard[],
+  section: LimitedSection,
+): LimitedEntry[] {
+  const byName = new Map<string, { sample: EventCard; ids: string[] }>();
+  for (const card of cards) {
+    const existing = byName.get(card.name);
+    if (existing) {
+      existing.ids.push(card.id);
+    } else {
+      byName.set(card.name, { sample: card, ids: [card.id] });
+    }
+  }
+  return Array.from(byName.values(), ({ sample, ids }) => ({
+    id: `${section}:${sample.name}`,
+    section,
+    name: sample.name,
+    quantity: ids.length,
+    isBasic: false,
+    cardIds: ids,
+    manaValue: sample.manaValue,
+    color: sample.color,
+    typeLine: sample.typeLine,
+    cost: sample.cost,
+    faceUrl: demoCardImage(sample.name, "normal"),
+    artUrl: demoCardImage(sample.name, "art_crop"),
+  }));
+}
+
+/**
+ * Limited Deckbuilding and Bo3 Sideboarding surface built directly on the shared
+ * Deck Builder workbench (`BuilderShell`, `BuilderInspectorPane`, `BuilderListPane`,
+ * and `CardSearchPane` scoped to basic lands).
+ */
 export function EventDeckbuildPage(): ReactElement {
   const navigate = useNavigate();
+  const location = useLocation();
   const { eventId } = useParams();
   const [searchParams] = useSearchParams();
   const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
+  const mode: DeckbuildMode =
+    searchParams.get("mode") === "sideboard" ? "bo3_sideboard" : "post_draft";
+  const { state: accountState, services } = useAccount();
+  const session =
+    accountState.status === "ready" &&
+    accountState.session.state !== "needs_registration"
+      ? accountState.session
+      : null;
 
-  const [mode, setMode] = useState<DeckbuildMode>(
-    searchParams.get("mode") === "sideboard" ? "bo3_sideboard" : "post_draft",
+  const eventDetailQuery = useQuery({
+    queryKey: ["event-detail", eventId],
+    enabled: Boolean(!isDemo && eventId && services && session),
+    refetchInterval: 3000,
+    queryFn: async ({ signal }) => {
+      if (!services || !session || !eventId) return null;
+      const bearer = await ownerBearer(services, session);
+      const res = await services.api.readEventDetail(bearer, eventId, signal);
+      return res.status === "success" ? res.data : null;
+    },
+  });
+
+  const liveEvent = (eventDetailQuery.data?.event ?? null) as Record<
+    string,
+    unknown
+  > | null;
+  const liveEventState =
+    typeof liveEvent?.state === "string" ? liveEvent.state : null;
+  const liveEventTitle =
+    typeof liveEvent?.title === "string" && liveEvent.title.trim().length > 0
+      ? liveEvent.title
+      : null;
+  const isCommanderCube =
+    searchParams.get("commander") === "1" ||
+    (typeof liveEvent?.tableProfileKey === "string" &&
+      liveEvent.tableProfileKey.toLowerCase().includes("commander"));
+  const playMode: "open" | "collection" =
+    liveEvent?.playMode === "collection" ||
+    searchParams.get("play") === "collection"
+      ? "collection"
+      : "open";
+
+  const draftedHandoff = location.state as {
+    draftedMain?: EventCard[];
+    draftedSide?: EventCard[];
+  } | null;
+  const hasDraftedHandoff = Boolean(
+    draftedHandoff &&
+      ((draftedHandoff.draftedMain?.length ?? 0) > 0 ||
+        (draftedHandoff.draftedSide?.length ?? 0) > 0),
   );
-  const [isCommanderCube, setIsCommanderCube] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(mode === "bo3_sideboard" ? 108 : 554);
 
-  const [mainboard, setMainboard] = useState<EventCard[]>(() => [...DEMO_LIMITED_MAINBOARD]);
-  const [sideboard, setSideboard] = useState<EventCard[]>(() => [...DEMO_LIMITED_SIDEBOARD]);
-  const [basics, setBasics] = useState<Record<"W" | "U" | "B" | "R" | "G", number>>({
+  const [secondsLeft, setSecondsLeft] = useState(
+    mode === "bo3_sideboard" ? 108 : 554,
+  );
+  const [mainboard, setMainboard] = useState<EventCard[]>(() =>
+    hasDraftedHandoff
+      ? [...(draftedHandoff?.draftedMain ?? [])]
+      : [...DEMO_LIMITED_MAINBOARD],
+  );
+  const [sideboard, setSideboard] = useState<EventCard[]>(() =>
+    hasDraftedHandoff
+      ? [...(draftedHandoff?.draftedSide ?? [])]
+      : [...DEMO_LIMITED_SIDEBOARD],
+  );
+  const [basics, setBasics] = useState<Record<BasicSymbol, number>>(() => {
+    if (hasDraftedHandoff) {
+      const initialMain = draftedHandoff?.draftedMain ?? [];
+      return suggestBasicsForPool(initialMain, isCommanderCube ? 60 : 40).basics;
+    }
+    return { W: 0, U: 0, B: 9, R: 0, G: 8 };
+  });
+  const [sideBasics, setSideBasics] = useState<Record<BasicSymbol, number>>({
     W: 0,
     U: 0,
-    B: 9,
+    B: 0,
     R: 0,
-    G: 8,
+    G: 0,
   });
-  const [selectedCard, setSelectedCard] = useState<EventCard | null>(
-    DEMO_LIMITED_MAINBOARD[0] ?? null,
-  );
-  const [sideboardFilter, setSideboardFilter] = useState<LimitedColor | "ALL">("ALL");
+  const [basicPrintings, setBasicPrintings] = useState<
+    Partial<Record<BasicSymbol, PrintingChoice>>
+  >({});
+
+  const basicDefIdsQuery = useQuery({
+    queryKey: ["limited-basic-land-defs", session?.accountId],
+    enabled: Boolean(session && services),
+    staleTime: 30 * 60_000,
+    queryFn: async ({ signal }): Promise<Partial<Record<BasicSymbol, string>>> => {
+      if (!session || !services) return {};
+      const bearer = await ownerBearer(services, session);
+      const out: Partial<Record<BasicSymbol, string>> = {};
+      await Promise.all(
+        BASIC_LANDS.map(async (land) => {
+          const res = await services.api.searchCardsRich(
+            bearer,
+            { query: land.name, limit: 8 },
+            signal,
+          );
+          if (res.status !== "success") return;
+          const exact = res.data.items.find(
+            (item) => item.name.toLowerCase() === land.name.toLowerCase(),
+          );
+          if (exact) out[land.symbol] = exact.definitionId;
+        }),
+      );
+      return out;
+    },
+  });
+  const basicDefIds = basicDefIdsQuery.data ?? {};
+
+  const [section, setSection] = useState<LimitedSection>("main");
+  const [view, setView] = useState<ViewMode>("list");
+  const [groupBy, setGroupBy] = useState<GroupBy>("mana");
+  const [sortBy, setSortBy] = useState<SortBy>("name");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [pane, setPane] = useState<BuilderPane>("deck");
+  const [basicQuery, setBasicQuery] = useState("");
+  const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
+  const [quantityError, setQuantityError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isShellModalOpen, setIsShellModalOpen] = useState(false);
+  const autoSubmittedRef = useRef(false);
+  const accountDefaults = useAccountDefaultSelection();
+  const [appearanceOverride, setAppearanceOverride] =
+    useState<DefaultSelection | null>(null);
+  const appearance =
+    appearanceOverride ?? accountDefaults.defaults ?? EMPTY_BUILDER_APPEARANCE;
+  const appearanceOptions = useConnectedAppearanceOptions();
+
+  const deckScrollRef = useRef<HTMLDivElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchListRef = useRef<HTMLDivElement>(null);
+
+  useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}`);
 
   useEffect(() => {
-    if (isDemo) return;
     const timer = window.setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isDemo]);
+  }, []);
 
-  const totalBasics = basics.W + basics.U + basics.B + basics.R + basics.G;
+  const allBasicSearchRows = useMemo(
+    () => buildBasicSearchRows(basicPrintings),
+    [basicPrintings],
+  );
+  const filteredBasicRows = useMemo(() => {
+    const q = basicQuery.trim().toLowerCase();
+    if (!q) return allBasicSearchRows;
+    return allBasicSearchRows.filter(
+      (row) =>
+        row.name.toLowerCase().includes(q) ||
+        row.spec.symbol.toLowerCase() === q,
+    );
+  }, [allBasicSearchRows, basicQuery]);
+
+  const mainEntries = useMemo<LimitedEntry[]>(() => {
+    const drafted = groupCardsToEntries(mainboard, "main");
+    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
+      (land) => basics[land.symbol] > 0,
+    ).map((land) => {
+      const chosen = basicPrintings[land.symbol];
+      const faceUrl = chosen?.faceUrl ?? demoCardImage(land.name, "normal");
+      const artUrl = chosen?.faceUrl
+        ? chosen.faceUrl.replace(
+            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
+            "/art_crop/$2/",
+          )
+        : demoCardImage(land.name, "art_crop");
+      return {
+        id: `main:basic:${land.symbol}`,
+        section: "main",
+        name: land.name,
+        quantity: basics[land.symbol],
+        isBasic: true,
+        basicSymbol: land.symbol,
+        cardIds: [],
+        manaValue: 0,
+        color: "L",
+        typeLine: `Basic Land — ${land.name}`,
+        cost: [],
+        faceUrl,
+        artUrl,
+      };
+    });
+    return [...drafted, ...basicEntries];
+  }, [mainboard, basics, basicPrintings]);
+
+  const sideEntries = useMemo<LimitedEntry[]>(() => {
+    const drafted = groupCardsToEntries(sideboard, "sideboard");
+    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
+      (land) => sideBasics[land.symbol] > 0,
+    ).map((land) => {
+      const chosen = basicPrintings[land.symbol];
+      const faceUrl = chosen?.faceUrl ?? demoCardImage(land.name, "normal");
+      const artUrl = chosen?.faceUrl
+        ? chosen.faceUrl.replace(
+            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
+            "/art_crop/$2/",
+          )
+        : demoCardImage(land.name, "art_crop");
+      return {
+        id: `sideboard:basic:${land.symbol}`,
+        section: "sideboard",
+        name: land.name,
+        quantity: sideBasics[land.symbol],
+        isBasic: true,
+        basicSymbol: land.symbol,
+        cardIds: [],
+        manaValue: 0,
+        color: "L",
+        typeLine: `Basic Land — ${land.name}`,
+        cost: [],
+        faceUrl,
+        artUrl,
+      };
+    });
+    return [...drafted, ...basicEntries];
+  }, [sideboard, sideBasics, basicPrintings]);
+
+  const allEntries = useMemo(
+    () => [...mainEntries, ...sideEntries],
+    [mainEntries, sideEntries],
+  );
+
+  const [selection, setSelection] = useState<Selection | null>(() => {
+    const first = DEMO_LIMITED_MAINBOARD[0];
+    return first ? { origin: "deck", entryId: `main:${first.name}` } : null;
+  });
+
+  const activeEntries = section === "main" ? mainEntries : sideEntries;
+
+  const groupedEntries = useMemo<readonly BuilderListGroup<LimitedListRow>[]>(() => {
+    const buckets = new Map<string, LimitedEntry[]>();
+    for (const entry of activeEntries) {
+      const label =
+        groupBy === "mana"
+          ? manaGroupOf(entry)
+          : groupBy === "type"
+            ? primaryTypeOf(entry.typeLine)
+            : COLOR_LABEL[entry.color];
+      const bucket = buckets.get(label);
+      if (bucket) bucket.push(entry);
+      else buckets.set(label, [entry]);
+    }
+
+    const order: readonly string[] =
+      groupBy === "mana"
+        ? MANA_GROUP_ORDER
+        : groupBy === "type"
+          ? TYPE_GROUP_ORDER
+          : COLOR_GROUP_ORDER;
+
+    const sortedLabels = Array.from(buckets.keys()).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+
+    const mainCountByName = new Map<string, number>();
+    for (const entry of mainEntries) {
+      if (!entry.isBasic) mainCountByName.set(entry.name, entry.quantity);
+    }
+    const sideCountByName = new Map<string, number>();
+    for (const entry of sideEntries) {
+      sideCountByName.set(entry.name, entry.quantity);
+    }
+
+    return sortedLabels.map((label) => {
+      const list = [...(buckets.get(label) ?? [])].sort((a, b) => {
+        if (sortBy === "mana") {
+          return a.manaValue - b.manaValue || a.name.localeCompare(b.name);
+        }
+        return a.name.localeCompare(b.name);
+      });
+      const groupCount = list.reduce((sum, item) => sum + item.quantity, 0);
+      return {
+        label,
+        count: groupCount,
+        entries: list.map((entry): LimitedListRow => {
+          const oppositeCount = entry.isBasic
+            ? 0
+            : entry.section === "main"
+              ? (sideCountByName.get(entry.name) ?? 0)
+              : (mainCountByName.get(entry.name) ?? 0);
+          return {
+            id: entry.id,
+            name: entry.name,
+            quantity: String(entry.quantity),
+            removeOnDecrease: entry.quantity <= 1,
+            canIncrease: entry.isBasic
+              ? entry.quantity < MAX_BASIC_COPIES
+              : oppositeCount > 0,
+            hideStepper: false,
+            artUrl: entry.artUrl,
+            faceUrl: entry.faceUrl,
+            subLabel: entry.typeLine,
+            cost: entry.cost,
+            ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${entry.section === "main" ? "Main" : "Sideboard"}`,
+            raw: entry,
+          };
+        }),
+      };
+    });
+  }, [activeEntries, groupBy, sortBy, mainEntries, sideEntries]);
+
+  const selectedEntry = useMemo(() => {
+    if (selection?.origin !== "deck") return null;
+    return allEntries.find((entry) => entry.id === selection.entryId) ?? null;
+  }, [selection, allEntries]);
+
+  const selectedBasicRow = useMemo(() => {
+    if (selection?.origin !== "basic") return null;
+    return (
+      allBasicSearchRows.find((row) => row.spec.symbol === selection.symbol) ??
+      null
+    );
+  }, [selection, allBasicSearchRows]);
+
+  const totalBasics =
+    basics.W + basics.U + basics.B + basics.R + basics.G;
+  const totalSideBasics =
+    sideBasics.W + sideBasics.U + sideBasics.B + sideBasics.R + sideBasics.G;
+  const totalSideboard = sideboard.length + totalSideBasics;
   const totalMainboard = mainboard.length + totalBasics;
+  const nonbasicLandCount = useMemo(
+    () =>
+      mainboard.filter((c) => c.typeLine.toLowerCase().includes("land")).length,
+    [mainboard],
+  );
+  const spellCount = mainboard.length - nonbasicLandCount;
+  const totalLands = nonbasicLandCount + totalBasics;
   const minDeckSize = isCommanderCube ? 60 : 40;
   const isLegalCount = totalMainboard >= minDeckSize;
 
-  const commanderCandidate = useMemo(
-    () => mainboard.find((c) => c.isLegendaryCreature) ?? null,
-    [mainboard],
-  );
-
-  const curveCounts = useMemo(() => {
-    const counts = [0, 0, 0, 0, 0, 0]; // 1, 2, 3, 4, 5, 6+
-    for (const card of mainboard) {
-      if (card.color === "L" || card.typeLine.includes("Land")) continue;
-      const idx = Math.max(0, Math.min(5, Math.max(1, card.manaValue) - 1));
-      counts[idx] = (counts[idx] ?? 0) + 1;
-    }
-    return counts;
-  }, [mainboard]);
-  const maxCurve = Math.max(1, ...curveCounts);
-
-  const creatures = useMemo(
-    () => groupByName(mainboard.filter((c) => c.typeLine.includes("Creature"))),
-    [mainboard],
-  );
-  const spells = useMemo(
-    () =>
-      groupByName(
-        mainboard.filter(
-          (c) => !c.typeLine.includes("Creature") && !c.typeLine.includes("Land"),
-        ),
-      ),
-    [mainboard],
-  );
-  const nonbasicLands = useMemo(
-    () => groupByName(mainboard.filter((c) => c.typeLine.includes("Land"))),
-    [mainboard],
-  );
-
-  const filteredSideboard = useMemo(() => {
-    const base =
-      sideboardFilter === "ALL"
-        ? sideboard
-        : sideboard.filter((c) => c.color === sideboardFilter);
-    return groupByName(base);
-  }, [sideboard, sideboardFilter]);
-
-  const moveToSideboard = (id: string): void => {
-    const target = mainboard.find((c) => c.id === id);
-    if (!target) return;
-    setMainboard((prev) => prev.filter((c) => c.id !== id));
-    setSideboard((prev) => [target, ...prev]);
-    setSelectedCard(target);
-  };
-
-  const moveToMainboard = (id: string): void => {
-    const target = sideboard.find((c) => c.id === id);
-    if (!target) return;
-    setSideboard((prev) => prev.filter((c) => c.id !== id));
-    setMainboard((prev) => [target, ...prev]);
-    setSelectedCard(target);
-  };
-
-  const adjustBasic = (symbol: "W" | "U" | "B" | "R" | "G", delta: number): void => {
-    setBasics((prev) => ({
-      ...prev,
-      [symbol]: Math.max(0, Math.min(30, prev[symbol] + delta)),
-    }));
-  };
-
-  const handleSubmit = (): void => {
-    if (!isLegalCount) {
-      toast.error(`Add at least ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`);
+  const selectAfterRemoving = (removedId: string, focusRow = false): void => {
+    const next = findNextVisualSelection(groupedEntries, removedId);
+    if (!next) {
+      setSelection(null);
       return;
     }
-    if (mode === "bo3_sideboard") {
-      toast.success("Sideboard locked — entering Game 2");
-    } else {
-      toast.success("Deck submitted — opening Tournament Hub");
-      void navigate(`/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`);
+    setCollapsed((prev) => prev.filter((item) => item !== next.groupLabel));
+    setSelection({ origin: "deck", entryId: next.entryId });
+    if (focusRow) focusBuilderEntry(deckScrollRef, next.entryId);
+  };
+
+  const adjustBasic = (
+    symbol: BasicSymbol,
+    delta: number,
+    focusRow = false,
+    targetSection: LimitedSection = "main",
+  ): void => {
+    setQuantityDraft(null);
+    setQuantityError(null);
+    const map = targetSection === "main" ? basics : sideBasics;
+    const setter = targetSection === "main" ? setBasics : setSideBasics;
+    const entryId = `${targetSection}:basic:${symbol}`;
+    const current = map[symbol];
+    const next = Math.max(0, Math.min(MAX_BASIC_COPIES, current + delta));
+    setter((prev) => ({ ...prev, [symbol]: next }));
+    if (next === 0 && selection?.origin === "deck" && selection.entryId === entryId) {
+      selectAfterRemoving(entryId, focusRow);
+    } else if (next > 0 && current === 0) {
+      setSection(targetSection);
+      setSelection({ origin: "deck", entryId });
     }
   };
 
+  const commitBasicQuantity = (
+    symbol: BasicSymbol,
+    targetSection: LimitedSection = "main",
+  ): void => {
+    const map = targetSection === "main" ? basics : sideBasics;
+    const setter = targetSection === "main" ? setBasics : setSideBasics;
+    const entryId = `${targetSection}:basic:${symbol}`;
+    const raw = (quantityDraft ?? String(map[symbol])).trim();
+    const parsed = Number.parseInt(raw, 10);
+    if (!/^\d+$/.test(raw) || Number.isNaN(parsed) || parsed < 0 || parsed > MAX_BASIC_COPIES) {
+      setQuantityError(`Enter a number from 0 to ${MAX_BASIC_COPIES}.`);
+      return;
+    }
+    setQuantityDraft(null);
+    setQuantityError(null);
+    setter((prev) => ({ ...prev, [symbol]: parsed }));
+    if (parsed === 0) {
+      selectAfterRemoving(entryId);
+    }
+  };
+
+  const moveDraftedCopies = (
+    name: string,
+    from: LimitedSection,
+    count: number | "all",
+    focusRow = false,
+  ): void => {
+    const sourceList = from === "main" ? mainboard : sideboard;
+    const matches = sourceList.filter((card) => card.name === name);
+    if (matches.length === 0) return;
+
+    const takeCount = count === "all" ? matches.length : Math.min(count, matches.length);
+    const movingIds = new Set(matches.slice(0, takeCount).map((c) => c.id));
+    const moved = matches.slice(0, takeCount);
+    const remaining = sourceList.filter((c) => !movingIds.has(c.id));
+
+    if (from === "main") {
+      setMainboard(remaining);
+      setSideboard((prev) => [...moved, ...prev]);
+    } else {
+      setSideboard(remaining);
+      setMainboard((prev) => [...moved, ...prev]);
+    }
+
+    if (takeCount === matches.length) {
+      const removedEntryId = `${from}:${name}`;
+      if (selection?.origin === "deck" && selection.entryId === removedEntryId) {
+        selectAfterRemoving(removedEntryId, focusRow);
+      }
+    }
+  };
+
+  const commitDraftedQuantity = (entry: LimitedEntry): void => {
+    const oppositeSection: LimitedSection =
+      entry.section === "main" ? "sideboard" : "main";
+    const oppositeCount = (
+      oppositeSection === "main" ? mainboard : sideboard
+    ).filter((c) => c.name === entry.name).length;
+    const totalOwned = entry.quantity + oppositeCount;
+
+    const raw = (quantityDraft ?? String(entry.quantity)).trim();
+    const parsed = Number.parseInt(raw, 10);
+    if (!/^\d+$/.test(raw) || Number.isNaN(parsed) || parsed < 0 || parsed > totalOwned) {
+      setQuantityError(`Enter a number from 0 to ${totalOwned}.`);
+      return;
+    }
+    setQuantityDraft(null);
+    setQuantityError(null);
+    const delta = parsed - entry.quantity;
+    if (delta < 0) {
+      moveDraftedCopies(entry.name, entry.section, -delta);
+    } else if (delta > 0) {
+      moveDraftedCopies(entry.name, oppositeSection, delta);
+    }
+  };
+
+  const handleAutoFillBasics = (): void => {
+    const suggestion = suggestBasicsForPool(mainboard, minDeckSize);
+    setBasics(suggestion.basics);
+    if (suggestion.totalBasics === 0) {
+      toast("Add spells to Main before suggesting basic lands");
+      return;
+    }
+    if (suggestion.spellDelta > 0) {
+      toast.success(
+        `Suggested ${suggestion.totalBasics} basic lands (cut ${suggestion.spellDelta} spell${suggestion.spellDelta === 1 ? "" : "s"} for ${minDeckSize})`,
+      );
+    } else if (suggestion.spellDelta < 0) {
+      const need = -suggestion.spellDelta;
+      toast.success(
+        `Suggested ${suggestion.totalBasics} basic lands (add ${need} spell${need === 1 ? "" : "s"} for ${minDeckSize})`,
+      );
+    } else {
+      toast.success(
+        `Suggested ${suggestion.totalBasics} basic lands for ${minDeckSize}-card deck`,
+      );
+    }
+  };
+
+  const handleSubmit = async (): Promise<boolean> => {
+    if (!isLegalCount) {
+      toast.error(
+        `Add at least ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`,
+      );
+      return false;
+    }
+    setIsSubmitting(true);
+    try {
+      if (mode === "bo3_sideboard") {
+        toast.success("Sideboard locked — entering Game 2");
+      } else {
+        toast.success("Deck submitted — opening Tournament Hub");
+        void navigate(
+          `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
+        );
+      }
+      return true;
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleEntryStep = (
+    entry: LimitedEntry,
+    direction: "left" | "right",
+    modifiers: BuilderStepperModifiers,
+    focusRow: boolean,
+  ): void => {
+    if (entry.isBasic && entry.basicSymbol) {
+      adjustBasic(
+        entry.basicSymbol,
+        direction === "right" ? 1 : -1,
+        focusRow,
+        entry.section,
+      );
+      return;
+    }
+    const moveCount: number | "all" =
+      modifiers.shift || modifiers.ctrlOrMeta ? "all" : 1;
+    if (direction === "left") {
+      moveDraftedCopies(entry.name, entry.section, moveCount, focusRow);
+    } else {
+      const oppositeSection: LimitedSection =
+        entry.section === "main" ? "sideboard" : "main";
+      moveDraftedCopies(entry.name, oppositeSection, moveCount, focusRow);
+    }
+  };
+
+  useBuilderArrowNavigation<LimitedListRow>({
+    disabled: isShellModalOpen,
+    view,
+    groups: groupedEntries,
+    selectedEntryId: selection?.origin === "deck" ? selection.entryId : null,
+    deckScrollRef,
+    searchWrapRef,
+    searchListRef,
+    onExpandGroup: (label) =>
+      setCollapsed((prev) => prev.filter((item) => item !== label)),
+    onSelectEntry: (entryId) => {
+      setQuantityDraft(null);
+      setQuantityError(null);
+      setSelection({ origin: "deck", entryId });
+    },
+    onHorizontalAction: (entry, direction, modifiers) =>
+      handleEntryStep(entry.raw, direction, modifiers, true),
+  });
+
+  useBuilderSlashShortcut({
+    searchWrapRef,
+    onFocusSearch: () => setPane("search"),
+  });
+
+  const inspectorPreview = selectedEntry
+    ? {
+        url: selectedEntry.faceUrl,
+        name: selectedEntry.name,
+        hideFinishTag: true,
+      }
+    : selectedBasicRow
+      ? {
+          url: selectedBasicRow.faceUrl,
+          name: selectedBasicRow.name,
+          hideFinishTag: true,
+        }
+      : null;
+
+  const inspectorBackdropUrl =
+    selectedEntry?.artUrl ?? selectedBasicRow?.artUrl ?? null;
+
+  const getExportText = (): string => {
+    const lines: DeckLine[] = [
+      ...mainEntries.map(
+        (entry): DeckLine => ({
+          id: entry.id,
+          section: "main",
+          name: entry.name,
+          quantity: String(entry.quantity),
+        }),
+      ),
+      ...sideEntries.map(
+        (entry): DeckLine => ({
+          id: entry.id,
+          section: "sideboard",
+          name: entry.name,
+          quantity: String(entry.quantity),
+        }),
+      ),
+    ];
+    return exportDeckText(
+      lines,
+      (line) => {
+        const spec = BASIC_LAND_BY_NAME.get(line.name);
+        if (!spec) return null;
+        const chosen = basicPrintings[spec.symbol];
+        if (chosen?.setCode && chosen.collectorNumber) {
+          return { set: chosen.setCode.toUpperCase(), number: chosen.collectorNumber };
+        }
+        return null;
+      },
+      {
+        name: pageTitle,
+        format: isCommanderCube ? "Commander Limited" : "Limited",
+        appearance: appearanceMetadataFromSelection(appearance),
+      },
+    );
+  };
+
+  useEffect(() => {
+    if (secondsLeft > 0 || autoSubmittedRef.current) return;
+    autoSubmittedRef.current = true;
+    if (mode === "bo3_sideboard") {
+      if (isLegalCount) {
+        toast("Time expired — sideboard auto-locked");
+      } else {
+        toast("Time expired — reverted to registered Game 1 deck");
+      }
+      return;
+    }
+    const completed = autoCompleteLimitedDeck(
+      mainboard,
+      sideboard,
+      basics,
+      minDeckSize,
+    );
+    if (completed.addedCount > 0) {
+      setMainboard(completed.mainboard);
+      setSideboard(completed.sideboard);
+      setBasics(completed.basics);
+      toast(
+        `Time expired — auto-filled ${completed.addedCount} card${completed.addedCount === 1 ? "" : "s"} to reach ${minDeckSize} and submitted`,
+      );
+    } else {
+      toast("Time expired — deck auto-submitted");
+    }
+    void navigate(
+      `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
+    );
+  }, [
+    secondsLeft,
+    mode,
+    isLegalCount,
+    mainboard,
+    sideboard,
+    basics,
+    minDeckSize,
+    navigate,
+    eventId,
+    isDemo,
+  ]);
+
+  // Auto-navigate when the live event advances out of deckbuilding.
+  useEffect(() => {
+    if (isDemo || !eventId || !liveEventState) return;
+    if (liveEventState === "cancelled") {
+      toast("Event was cancelled");
+      void navigate(
+        playMode === "open" ? "/open-play/tables" : "/collection/tables",
+        { replace: true },
+      );
+      return;
+    }
+    if (liveEventState === "running" || liveEventState === "completed") {
+      void navigate(`/events/${eventId}/hub`, { replace: true });
+    }
+  }, [eventId, isDemo, liveEventState, navigate, playMode]);
+
+  const pageTitle =
+    mode === "bo3_sideboard"
+      ? "Game 2 Sideboarding"
+      : liveEventTitle
+        ? `${liveEventTitle} · Deckbuild`
+        : isCommanderCube
+          ? "Commander Limited Deckbuild"
+          : "Limited Deckbuild";
+
   return (
-    <section className={s.fullPage} aria-label="Limited Deckbuilding and Sideboarding">
-      {/* Header Bar */}
-      <header className={s.topBar}>
-        <div className={s.topLeft}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<ChevronLeft />}
-            onClick={() =>
-              void navigate(
-                `/events/${eventId ?? "demo-event"}/${mode === "bo3_sideboard" ? "hub" : "draft"}${isDemo ? "?preview=demo" : ""}`,
-              )
+    <BuilderShell
+      kind="deck"
+      isNew={false}
+      backLabel="Event"
+      shelfPath={`/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`}
+      name={pageTitle}
+      isDirty={false}
+      isEmpty={totalMainboard === 0 && sideboard.length === 0}
+      isSaving={isSubmitting}
+      saveLabel={mode === "bo3_sideboard" ? "Lock" : "Submit"}
+      canSave={isLegalCount}
+      paneLabels={{
+        deck: "Deck",
+        search: "Basic lands",
+        inspector: "Card",
+      }}
+      onSave={handleSubmit}
+      headerPills={
+        <>
+          <Tooltip
+            text={
+              isLegalCount
+                ? `${spellCount} spells and ${totalLands} lands (${totalBasics} basic).`
+                : `Add ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`
             }
+            placement="bottom"
+            className={s.pointsPill}
+            data-over={isLegalCount ? "false" : "true"}
+            aria-label={`Deck size ${totalMainboard} of ${minDeckSize} minimum`}
           >
-            {mode === "bo3_sideboard" ? "Hub" : "Draft"}
-          </ActionButton>
-          <div>
-            <h1 className={s.pageTitle}>
-              {mode === "bo3_sideboard"
-                ? "BO3 Sideboarding · Round 2 vs Morgan"
-                : "Friday Night Bloomburrow Keeper Draft"}
-            </h1>
-            <p className={s.pageSub}>
-              {mode === "bo3_sideboard"
-                ? "Game 1 Won · Sideboarding for Game 2 · Click any card to swap"
-                : isCommanderCube
-                  ? "Commander Cube · 60-card minimum · Unlimited basic lands"
-                  : "Post-Draft Deckbuilding · Auto-submits at 00:00"}
-            </p>
-          </div>
-          {mode === "bo3_sideboard" && (
-            <span className={s.bronzeBadge} data-tone="ready">
-              Game 1 Won (1–0)
+            <span>
+              {totalMainboard} / {minDeckSize}
             </span>
-          )}
-        </div>
-
-        <div className={s.topRight}>
-          {isDemo && (
-            <div className={s.pillGroup} role="group" aria-label="Deckbuild mode">
-              <button
-                type="button"
-                className={s.pill}
-                aria-pressed={mode === "post_draft"}
-                onClick={() => {
-                  setMode("post_draft");
-                  setSecondsLeft(554);
+          </Tooltip>
+          <Tooltip
+            text={
+              mode === "bo3_sideboard"
+                ? "Remaining sideboarding time"
+                : "Remaining deckbuilding time"
+            }
+            placement="bottom"
+            className={s.pointsPill}
+            data-over={secondsLeft <= 30 ? "true" : "false"}
+            aria-label={`Time remaining ${formatClock(secondsLeft)}`}
+          >
+            <span>{formatClock(secondsLeft)}</span>
+          </Tooltip>
+        </>
+      }
+      appearance={appearance}
+      appearanceOptions={appearanceOptions}
+      onAppearanceChange={setAppearanceOverride}
+      showcaseCardFaceUrl={mainEntries[0]?.faceUrl ?? null}
+      getExportText={getExportText}
+      pane={pane}
+      onPaneChange={setPane}
+      onModalOpenChange={setIsShellModalOpen}
+    >
+      <BuilderInspectorPane
+        ariaLabel="Selected card"
+        backdropUrl={inspectorBackdropUrl}
+        hasSelection={Boolean(selectedEntry || selectedBasicRow)}
+        preview={inspectorPreview}
+        fallbackName={selectedEntry?.name ?? selectedBasicRow?.name ?? null}
+      >
+        {selectedEntry ? (
+          selectedEntry.isBasic && selectedEntry.basicSymbol ? (
+            <>
+              <QuantityControl
+                label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
+                treatment="joined"
+                value={String(selectedEntry.quantity)}
+                canDecrease
+                canIncrease={selectedEntry.quantity < MAX_BASIC_COPIES}
+                removeOnDecrease={selectedEntry.quantity <= 1}
+                edit={{
+                  draft: quantityDraft ?? String(selectedEntry.quantity),
+                  onChange: (text) => {
+                    setQuantityDraft(text);
+                    setQuantityError(null);
+                  },
+                  onCommit: () =>
+                    commitBasicQuantity(
+                      selectedEntry.basicSymbol!,
+                      selectedEntry.section,
+                    ),
+                  onCancel: () => {
+                    setQuantityDraft(null);
+                    setQuantityError(null);
+                  },
+                  ...(quantityError ? { error: quantityError } : {}),
                 }}
+                onDecrease={() =>
+                  adjustBasic(
+                    selectedEntry.basicSymbol!,
+                    -1,
+                    false,
+                    selectedEntry.section,
+                  )
+                }
+                onIncrease={() =>
+                  adjustBasic(
+                    selectedEntry.basicSymbol!,
+                    1,
+                    false,
+                    selectedEntry.section,
+                  )
+                }
+              />
+              {quantityError && (
+                <p className={s.fieldError} role="alert">
+                  {quantityError}
+                </p>
+              )}
+              {basicDefIds[selectedEntry.basicSymbol] && (
+                <PrintingPicker
+                  definitionId={basicDefIds[selectedEntry.basicSymbol]}
+                  selectedPrintingId={
+                    basicPrintings[selectedEntry.basicSymbol]?.printingId ?? null
+                  }
+                  currentFaceUrl={selectedEntry.faceUrl}
+                  mode={playMode}
+                  onSelect={(choice) =>
+                    setBasicPrintings((prev) => ({
+                      ...prev,
+                      [selectedEntry.basicSymbol!]: choice,
+                    }))
+                  }
+                />
+              )}
+            </>
+          ) : (
+            (() => {
+              const oppositeSection: LimitedSection =
+                selectedEntry.section === "main" ? "sideboard" : "main";
+              const oppositeCount = (
+                oppositeSection === "main" ? mainboard : sideboard
+              ).filter((c) => c.name === selectedEntry.name).length;
+              return (
+                <>
+                  <QuantityControl
+                    label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
+                    treatment="joined"
+                    value={String(selectedEntry.quantity)}
+                    canDecrease
+                    canIncrease={oppositeCount > 0}
+                    removeOnDecrease={selectedEntry.quantity <= 1}
+                    edit={{
+                      draft: quantityDraft ?? String(selectedEntry.quantity),
+                      onChange: (text) => {
+                        setQuantityDraft(text);
+                        setQuantityError(null);
+                      },
+                      onCommit: () => commitDraftedQuantity(selectedEntry),
+                      onCancel: () => {
+                        setQuantityDraft(null);
+                        setQuantityError(null);
+                      },
+                      ...(quantityError ? { error: quantityError } : {}),
+                    }}
+                    onDecrease={() =>
+                      moveDraftedCopies(
+                        selectedEntry.name,
+                        selectedEntry.section,
+                        1,
+                      )
+                    }
+                    onIncrease={() =>
+                      moveDraftedCopies(
+                        selectedEntry.name,
+                        oppositeSection,
+                        1,
+                      )
+                    }
+                  />
+                  {quantityError && (
+                    <p className={s.fieldError} role="alert">
+                      {quantityError}
+                    </p>
+                  )}
+                  <div className={s.moves}>
+                    <ActionButton
+                      treatment="compact-form"
+                      aria-label={`Move every copy to ${selectedEntry.section === "main" ? "Sideboard" : "Main"}`}
+                      onClick={() =>
+                        moveDraftedCopies(
+                          selectedEntry.name,
+                          selectedEntry.section,
+                          "all",
+                        )
+                      }
+                    >
+                      {selectedEntry.section === "main" ? "Sideboard" : "Main"}
+                    </ActionButton>
+                  </div>
+                </>
+              );
+            })()
+          )
+        ) : selectedBasicRow ? (
+          <>
+            <div className={s.moves}>
+              <ActionButton
+                treatment="compact-form"
+                disabled={basics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES}
+                onClick={() =>
+                  adjustBasic(selectedBasicRow.spec.symbol, 1, false, "main")
+                }
               >
-                Post-Draft (10m)
-              </button>
-              <button
-                type="button"
-                className={s.pill}
-                aria-pressed={mode === "bo3_sideboard"}
-                onClick={() => {
-                  setMode("bo3_sideboard");
-                  setSecondsLeft(108);
-                }}
+                Add to Main
+              </ActionButton>
+              <ActionButton
+                treatment="compact-form"
+                disabled={
+                  sideBasics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES
+                }
+                onClick={() =>
+                  adjustBasic(
+                    selectedBasicRow.spec.symbol,
+                    1,
+                    false,
+                    "sideboard",
+                  )
+                }
               >
-                BO3 Sideboard (2m)
-              </button>
-              <button
-                type="button"
-                className={s.pill}
-                aria-pressed={isCommanderCube}
-                onClick={() => setIsCommanderCube((v) => !v)}
-              >
-                {isCommanderCube ? "Commander (60)" : "Limited (40)"}
-              </button>
+                Add to Sideboard
+              </ActionButton>
             </div>
-          )}
+            {basicDefIds[selectedBasicRow.spec.symbol] && (
+              <PrintingPicker
+                definitionId={basicDefIds[selectedBasicRow.spec.symbol]}
+                selectedPrintingId={
+                  basicPrintings[selectedBasicRow.spec.symbol]?.printingId ??
+                  null
+                }
+                currentFaceUrl={selectedBasicRow.faceUrl}
+                mode={playMode}
+                onSelect={(choice) =>
+                  setBasicPrintings((prev) => ({
+                    ...prev,
+                    [selectedBasicRow.spec.symbol]: choice,
+                  }))
+                }
+              />
+            )}
+          </>
+        ) : null}
+      </BuilderInspectorPane>
 
-          <span
-            className={s.bronzeBadge}
-            data-tone={isLegalCount ? "ready" : "warn"}
-          >
-            {totalMainboard} / {minDeckSize} min
-          </span>
+      <BuilderListPane<LimitedListRow>
+        paneAriaLabel="Limited deck"
+        tabsAriaLabel="Deck sections"
+        scrollAriaLabel="Deck cards"
+        layoutIdPrefix="limited-deck"
+        scrollRef={deckScrollRef}
+        sections={[
+          { id: "main", label: "Main", count: totalMainboard },
+          { id: "sideboard", label: "Sideboard", count: totalSideboard },
+        ]}
+        activeSection={section}
+        onSectionChange={(next) => {
+          const target = next as LimitedSection;
+          setSection(target);
+          setQuantityDraft(null);
+          setQuantityError(null);
+        }}
+        view={view}
+        onViewChange={setView}
+        groupBy={groupBy}
+        groupOptions={GROUP_OPTIONS}
+        onGroupByChange={(value) => setGroupBy(value as GroupBy)}
+        sortBy={sortBy}
+        sortOptions={SORT_OPTIONS}
+        onSortByChange={(value) => setSortBy(value as SortBy)}
+        groups={groupedEntries}
+        collapsed={collapsed}
+        onToggleGroup={(label) =>
+          setCollapsed((prev) =>
+            prev.includes(label)
+              ? prev.filter((item) => item !== label)
+              : [...prev, label],
+          )
+        }
+        onExpandGroup={(label) =>
+          setCollapsed((prev) => prev.filter((item) => item !== label))
+        }
+        selectedEntryId={
+          selection?.origin === "deck" ? selection.entryId : null
+        }
+        onSelectEntry={(entry) => {
+          setQuantityDraft(null);
+          setQuantityError(null);
+          setSelection({ origin: "deck", entryId: entry.id });
+          setPane("inspector");
+        }}
+        onDecreaseEntry={(entry, modifiers) =>
+          handleEntryStep(
+            entry.raw,
+            "left",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        onIncreaseEntry={(entry, modifiers) =>
+          handleEntryStep(
+            entry.raw,
+            "right",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        emptyTitle={
+          section === "main" ? "No cards in Main" : "No cards in Sideboard"
+        }
+      />
 
-          <span
-            className={s.timerChip}
-            data-urgent={secondsLeft <= 30 ? "true" : undefined}
-          >
-            {formatClock(secondsLeft)}{" "}
-            {mode === "bo3_sideboard" ? "sideboard" : "deckbuild"}
-          </span>
-
+      <CardSearchPane<BasicSearchRow>
+        ariaLabel="Card search"
+        emptyTitle="No matching cards"
+        headerExtra={
           <ActionButton
             treatment="compact-form"
-            emphasis="primary"
-            icon={<Check />}
-            disabled={!isLegalCount}
-            onClick={handleSubmit}
+            onClick={handleAutoFillBasics}
           >
-            {mode === "bo3_sideboard" ? "Ready for Game 2" : "Submit Deck"}
+            Auto-suggest lands
           </ActionButton>
-        </div>
-      </header>
-
-      {/* 3-Pane Workbench */}
-      <div className={s.deckWorkbench}>
-        {/* Left Pane: Card Inspector + Basic Lands Quick-Adder + Mana Curve */}
-        <aside className={s.pane} aria-label="Card inspector, basic lands, and mana curve">
-          <div className={s.paneHead}>
-            <h2 className={s.paneTitle}>Lands & Curve</h2>
-            <span className={s.bronzeBadge}>
-              {totalBasics + nonbasicLands.reduce((acc, g) => acc + g.ids.length, 0)} Lands
-            </span>
-          </div>
-
-          <div className={s.paneScroll} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {/* Mana Curve */}
-            <div>
-              <div className={s.groupHeading} style={{ marginTop: 0, borderBottom: 0 }}>
-                <span>Mana Curve</span>
-                <span>{mainboard.filter((c) => !c.typeLine.includes("Land")).length} Spells</span>
-              </div>
-              <div className={s.curveBars} aria-label="Mana curve">
-                {curveCounts.map((count, idx) => (
-                  <div key={idx} className={s.curveCol}>
-                    <span className={s.curveLabel}>{count}</span>
-                    <div
-                      className={s.curveBar}
-                      style={{ height: `${Math.max(8, Math.round((count / maxCurve) * 42))}px` }}
-                    />
-                    <span className={s.curveLabel}>{idx === 5 ? "6+" : idx + 1}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Unlimited Basic Lands Quick-Adder */}
-            <div>
-              <div className={s.groupHeading} style={{ borderBottom: 0 }}>
-                <span>Basic Lands</span>
-                <span>Unlimited</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                {BASIC_LANDS.map((land) => (
-                  <div key={land.id} className={s.basicLandRow}>
-                    <img
-                      src={manaSymbolUrl(land.symbol)}
-                      alt={land.symbol}
-                      style={{ width: "16px", height: "16px" }}
-                    />
-                    <span className={s.deckRowName}>{land.name}</span>
-                    <div className={s.stepper}>
-                      <button
-                        type="button"
-                        className={s.stepBtn}
-                        aria-label={`Remove ${land.name}`}
-                        onClick={() => adjustBasic(land.symbol, -1)}
-                      >
-                        −
-                      </button>
-                      <span className={s.bronzeBadge} style={{ minWidth: "30px" }}>
-                        ×{basics[land.symbol]}
-                      </span>
-                      <button
-                        type="button"
-                        className={s.stepBtn}
-                        aria-label={`Add ${land.name}`}
-                        onClick={() => adjustBasic(land.symbol, 1)}
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Compact Card Inspector */}
-            {selectedCard && (
-              <div
-                style={{
-                  marginTop: "auto",
-                  padding: "10px 12px",
-                  borderRadius: "10px",
-                  border: "1px solid rgba(215, 183, 124, 0.24)",
-                  background: "rgba(10, 13, 19, 0.68)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                  <span className={s.deckRowName} style={{ fontSize: "15px" }}>
-                    {selectedCard.name}
-                  </span>
-                  <ManaCost cost={selectedCard.cost} />
-                </div>
-                <span className={s.pageSub} style={{ margin: 0 }}>
-                  {selectedCard.typeLine}
-                  {selectedCard.powerToughness ? ` · ${selectedCard.powerToughness}` : ""}
-                </span>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: "12px",
-                    lineHeight: 1.45,
-                    color: "rgba(238, 231, 219, 0.82)",
-                  }}
-                >
-                  {selectedCard.oracleText}
-                </p>
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* Center Pane: Mainboard */}
-        <section className={s.pane} aria-label="Mainboard">
-          <div className={s.paneHead}>
-            <h2 className={s.paneTitle}>
-              Mainboard
-              <span className={s.obsidianBadge}>×{totalMainboard}</span>
-            </h2>
-            <span className={s.pageSub} style={{ margin: 0 }}>
-              Click row to move to Sideboard
-            </span>
-          </div>
-
-          <div className={s.paneScroll}>
-            {isCommanderCube && (
-              <div
-                style={{
-                  padding: "9px 12px",
-                  marginBottom: "8px",
-                  borderRadius: "8px",
-                  border: "1px solid rgba(215, 183, 124, 0.42)",
-                  background: "rgba(65, 48, 29, 0.30)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                }}
-              >
-                <div>
-                  <span className={s.pageSub} style={{ margin: 0, display: "block" }}>
-                    Commander Slot
-                  </span>
-                  <span className={s.deckRowName}>
-                    {commanderCandidate?.name ?? "Select a Legendary Creature"}
-                  </span>
-                </div>
-                {commanderCandidate && <ManaCost cost={commanderCandidate.cost} />}
-              </div>
-            )}
-
-            <div className={s.groupHeading} style={{ marginTop: 0 }}>
-              <span>Creatures</span>
-              <span>{creatures.reduce((sum, g) => sum + g.ids.length, 0)}</span>
-            </div>
-            {creatures.map((group) => (
-              <button
-                key={group.name}
-                type="button"
-                className={s.deckRow}
-                data-selected={selectedCard?.name === group.name ? "true" : undefined}
-                onMouseEnter={() => setSelectedCard(group.sample)}
-                onClick={() => moveToSideboard(group.ids[0]!)}
-              >
-                <span className={s.bronzeBadge}>×{group.ids.length}</span>
-                <span className={s.deckRowName}>{group.name}</span>
-                <ManaCost cost={group.sample.cost} />
-                <ArrowLeftRight size={12} style={{ opacity: 0.45 }} aria-hidden="true" />
-              </button>
-            ))}
-
-            <div className={s.groupHeading}>
-              <span>Spells & Permanents</span>
-              <span>{spells.reduce((sum, g) => sum + g.ids.length, 0)}</span>
-            </div>
-            {spells.map((group) => (
-              <button
-                key={group.name}
-                type="button"
-                className={s.deckRow}
-                data-selected={selectedCard?.name === group.name ? "true" : undefined}
-                onMouseEnter={() => setSelectedCard(group.sample)}
-                onClick={() => moveToSideboard(group.ids[0]!)}
-              >
-                <span className={s.bronzeBadge}>×{group.ids.length}</span>
-                <span className={s.deckRowName}>{group.name}</span>
-                <ManaCost cost={group.sample.cost} />
-                <ArrowLeftRight size={12} style={{ opacity: 0.45 }} aria-hidden="true" />
-              </button>
-            ))}
-
-            <div className={s.groupHeading}>
-              <span>Lands</span>
-              <span>{totalBasics + nonbasicLands.reduce((sum, g) => sum + g.ids.length, 0)}</span>
-            </div>
-            {nonbasicLands.map((group) => (
-              <button
-                key={group.name}
-                type="button"
-                className={s.deckRow}
-                data-selected={selectedCard?.name === group.name ? "true" : undefined}
-                onMouseEnter={() => setSelectedCard(group.sample)}
-                onClick={() => moveToSideboard(group.ids[0]!)}
-              >
-                <span className={s.bronzeBadge}>×{group.ids.length}</span>
-                <span className={s.deckRowName}>{group.name}</span>
-                <span className={s.pageSub} style={{ margin: 0 }}>Nonbasic</span>
-                <ArrowLeftRight size={12} style={{ opacity: 0.45 }} aria-hidden="true" />
-              </button>
-            ))}
-            {BASIC_LANDS.filter((l) => basics[l.symbol] > 0).map((land) => (
-              <button
-                key={land.id}
-                type="button"
-                className={s.deckRow}
-                onClick={() => adjustBasic(land.symbol, -1)}
-              >
-                <span className={s.bronzeBadge}>×{basics[land.symbol]}</span>
-                <span className={s.deckRowName}>{land.name}</span>
-                <ManaCost cost={[land.symbol]} />
-                <span className={s.pageSub} style={{ margin: 0 }}>Basic</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Right Pane: Pool / Sideboard */}
-        <section className={s.pane} aria-label="Sideboard and drafted pool">
-          <div className={s.paneHead}>
-            <h2 className={s.paneTitle}>
-              {mode === "bo3_sideboard" ? "Sideboard" : "Drafted Pool"}
-              <span className={s.obsidianBadge}>×{sideboard.length}</span>
-            </h2>
-            <div className={s.pillGroup} role="group" aria-label="Filter sideboard by color">
-              {(["ALL", "W", "U", "B", "R", "G"] as const).map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  className={s.pill}
-                  style={{ height: "24px", padding: "0 7px", fontSize: "11px" }}
-                  aria-pressed={sideboardFilter === col}
-                  onClick={() => setSideboardFilter(col)}
-                >
-                  {col === "ALL" ? "All" : col}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={s.paneScroll}>
-            {filteredSideboard.length === 0 ? (
-              <p className={s.pageSub}>No cards in this filter.</p>
-            ) : (
-              filteredSideboard.map((group) => (
-                <button
-                  key={group.name}
-                  type="button"
-                  className={s.deckRow}
-                  data-selected={selectedCard?.name === group.name ? "true" : undefined}
-                  onMouseEnter={() => setSelectedCard(group.sample)}
-                  onClick={() => moveToMainboard(group.ids[0]!)}
-                >
-                  <span className={s.bronzeBadge}>×{group.ids.length}</span>
-                  <span className={s.deckRowName}>{group.name}</span>
-                  <ManaCost cost={group.sample.cost} />
-                  <ArrowLeftRight size={12} style={{ opacity: 0.45 }} aria-hidden="true" />
-                </button>
-              ))
-            )}
-          </div>
-        </section>
-      </div>
-    </section>
+        }
+        query={basicQuery}
+        onQueryChange={setBasicQuery}
+        filters={null}
+        state="ready"
+        results={filteredBasicRows}
+        selectedId={
+          selection?.origin === "basic"
+            ? (BASIC_LANDS.find((l) => l.symbol === selection.symbol)?.id ??
+              null)
+            : null
+        }
+        searchWrapRef={searchWrapRef}
+        searchListRef={searchListRef}
+        addLabel={(card) =>
+          `Add ${card.name} to ${section === "main" ? "Main" : "Sideboard"}`
+        }
+        addBlock={(card) =>
+          (section === "main"
+            ? basics[card.spec.symbol]
+            : sideBasics[card.spec.symbol]) >= MAX_BASIC_COPIES
+            ? `Maximum ${MAX_BASIC_COPIES} copies of ${card.name}.`
+            : null
+        }
+        onSelect={(card) => {
+          setQuantityDraft(null);
+          setQuantityError(null);
+          setSelection({ origin: "basic", symbol: card.spec.symbol });
+          setPane("inspector");
+        }}
+        onAdd={(card) => {
+          const spec = BASIC_LAND_BY_NAME.get(card.name);
+          if (!spec) return;
+          adjustBasic(spec.symbol, 1, false, section);
+        }}
+      />
+    </BuilderShell>
   );
 }

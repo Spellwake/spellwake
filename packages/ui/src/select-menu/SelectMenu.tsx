@@ -29,6 +29,8 @@ export interface SelectOption {
   leading?: ReactNode;
   /** Optional trailing content (e.g. coin price) rendered on the right of the option row and trigger. */
   trailing?: ReactNode;
+  /** Optional secondary content (e.g. wrapping treatment tags) rendered beneath the label in the option row. */
+  secondary?: ReactNode;
   /** Optional extra search terms matched when `searchable` is enabled. */
   keywords?: string;
   /** Optional hairline divider rendered immediately above this option in the menu. */
@@ -53,6 +55,8 @@ export interface SelectMenuProps {
   searchable?: boolean;
   /** Placeholder shown in the search box when `searchable` is true. */
   searchPlaceholder?: string;
+  /** Message shown when `options` is empty (defaults to "None found"). */
+  emptyMessage?: string;
 }
 
 function SearchableSelectMenu({
@@ -68,6 +72,7 @@ function SearchableSelectMenu({
   disabled = false,
   defaultOpen = false,
   searchPlaceholder = "Search…",
+  emptyMessage = "None found",
 }: SelectMenuProps) {
   const listboxId = useId();
   const [open, setOpen] = useState(defaultOpen);
@@ -86,15 +91,60 @@ function SearchableSelectMenu({
   const isCompact = size === "compact";
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
-      (opt) =>
-        opt.label.toLowerCase().includes(q) ||
-        opt.value.toLowerCase().includes(q) ||
-        (opt.keywords?.toLowerCase().includes(q) ?? false),
-    );
+    const rawQuery = query.trim();
+    if (!rawQuery) return options;
+
+    // Normalize punctuation/hyphens to spaces so "pre-release" matches "Prerelease"
+    // and multi-word queries like "star prerelease" match "Star Trek Prerelease Pack".
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/['’]/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+
+    const compact = (s: string) => normalize(s).replace(/\s+/g, "");
+
+    const qNorm = normalize(rawQuery);
+    const qCompact = compact(rawQuery);
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return options;
+
+    const scored: Array<{ opt: SelectOption; score: number }> = [];
+    for (const opt of options) {
+      const labelNorm = normalize(opt.label);
+      const hayNorm = `${labelNorm} ${normalize(opt.keywords ?? "")} ${normalize(opt.value)}`;
+      const hayCompact = `${compact(opt.label)} ${compact(opt.keywords ?? "")}`;
+
+      // Every token must match either as a word/substring in normalized text
+      // or inside the space-collapsed compact string (handles "pre-release" <-> "prerelease").
+      const allMatch =
+        tokens.every(
+          (tok) => hayNorm.includes(tok) || hayCompact.includes(tok),
+        ) || (qCompact.length >= 3 && hayCompact.includes(qCompact));
+      if (!allMatch) continue;
+
+      let score = 0;
+      if (labelNorm === qNorm || compact(opt.label) === qCompact) score = 3;
+      else if (
+        labelNorm.startsWith(qNorm) ||
+        compact(opt.label).startsWith(qCompact)
+      )
+        score = 2;
+      else if (labelNorm.includes(qNorm) || compact(opt.label).includes(qCompact))
+        score = 1;
+      scored.push({ opt, score });
+    }
+
+    return scored
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.opt);
   }, [options, query]);
+
+  const viewportBoundary =
+    typeof document !== "undefined" ? document.documentElement : undefined;
 
   const { refs, floatingStyles } = useFloating({
     open,
@@ -103,15 +153,19 @@ function SearchableSelectMenu({
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(5),
-      flip({ padding: 10 }),
-      shift({ padding: 10 }),
+      flip({ padding: 10, boundary: viewportBoundary }),
+      shift({ padding: 10, boundary: viewportBoundary }),
       floatingSize({
         padding: 10,
-        apply({ rects, availableHeight, elements }) {
-          const minWidth = Math.max(rects.reference.width, 224);
-          elements.floating.style.minWidth = `${minWidth}px`;
-          elements.floating.style.width = "max-content";
-          elements.floating.style.maxWidth = "min(340px, calc(100vw - 20px))";
+        boundary: viewportBoundary,
+        apply({ rects, availableWidth, availableHeight, elements }) {
+          const fixedWidth = Math.min(
+            Math.max(rects.reference.width, 320),
+            Math.max(240, availableWidth),
+          );
+          elements.floating.style.width = `${fixedWidth}px`;
+          elements.floating.style.minWidth = `${fixedWidth}px`;
+          elements.floating.style.maxWidth = `min(${fixedWidth}px, calc(100vw - 20px))`;
           elements.floating.style.maxHeight = `${Math.max(180, Math.min(340, availableHeight))}px`;
         },
       }),
@@ -131,6 +185,13 @@ function SearchableSelectMenu({
     (node: HTMLDivElement | null) => {
       popupElRef.current = node;
       refs.setFloating(node);
+      if (node && typeof node.showPopover === "function") {
+        try {
+          if (!node.matches(":popover-open")) node.showPopover();
+        } catch {
+          // Ignore if popover cannot be promoted (e.g., disconnected node).
+        }
+      }
     },
     [refs],
   );
@@ -262,7 +323,8 @@ function SearchableSelectMenu({
               flexShrink: 0,
               display: "inline-flex",
               alignItems: "center",
-              marginLeft: "8px",
+              marginLeft: "auto",
+              paddingLeft: "8px",
             }}
           >
             {selectedOption.trailing}
@@ -281,8 +343,9 @@ function SearchableSelectMenu({
         createPortal(
           <div
             ref={setPopupNode}
+            popover="manual"
             className={s.popup}
-            style={{ ...floatingStyles, width: "auto" }}
+            style={{ ...floatingStyles, margin: 0, width: "auto" }}
           >
             <div className={s.selectSearchRow}>
               <Search
@@ -319,7 +382,9 @@ function SearchableSelectMenu({
               className={s.viewport}
             >
               {filtered.length === 0 ? (
-                <div className={s.selectEmpty}>No matches</div>
+                <div className={s.selectEmpty}>
+                  {options.length === 0 ? emptyMessage : "No matches"}
+                </div>
               ) : (
                 filtered.map((option, idx) => {
                   const isSelected = option.value === value;
@@ -352,25 +417,63 @@ function SearchableSelectMenu({
                             style={{
                               display: "flex",
                               flex: "1 1 auto",
-                              alignItems: "center",
+                              alignItems: option.secondary
+                                ? "flex-start"
+                                : "center",
                               gap: "0.55em",
                               minWidth: 0,
                               overflow: "hidden",
-                              whiteSpace: "nowrap",
                             }}
                           >
                             <span
                               aria-hidden="true"
                               className={s.icon}
                               data-size={isCompact ? "compact" : undefined}
-                              style={{ flexShrink: 0, lineHeight: 0 }}
+                              style={{
+                                flexShrink: 0,
+                                lineHeight: 0,
+                                marginTop: option.secondary ? "2px" : undefined,
+                              }}
                             >
                               {option.leading}
                             </span>
                             <span
                               style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "3px",
                                 minWidth: 0,
                                 flex: "1 1 auto",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  minWidth: 0,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {option.label}
+                              </span>
+                              {option.secondary}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "3px",
+                              minWidth: 0,
+                              flex: "1 1 auto",
+                              overflow: "hidden",
+                            }}
+                          >
+                            <span
+                              style={{
+                                minWidth: 0,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
@@ -378,18 +481,7 @@ function SearchableSelectMenu({
                             >
                               {option.label}
                             </span>
-                          </span>
-                        ) : (
-                          <span
-                            style={{
-                              minWidth: 0,
-                              flex: "1 1 auto",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {option.label}
+                            {option.secondary}
                           </span>
                         )}
                         {option.trailing && (
@@ -404,13 +496,20 @@ function SearchableSelectMenu({
                             {option.trailing}
                           </span>
                         )}
-                        {isSelected && (
-                          <Check
-                            size={designPixels(15)}
-                            style={{ flexShrink: 0 }}
-                            aria-hidden="true"
-                          />
-                        )}
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: designPixels(15),
+                            flexShrink: 0,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {isSelected && (
+                            <Check size={designPixels(15)} aria-hidden="true" />
+                          )}
+                        </span>
                       </div>
                     </Fragment>
                   );

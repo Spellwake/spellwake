@@ -6,10 +6,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Collection Play Weekly Swiss entry fee, zero burn, and house bonus per player.
+/// Collection Play Weekly Swiss entry fee, zero burn, house bonus per player, and bonus cap.
 pub const WEEKLY_SWISS_ENTRY_COINS: u64 = 500;
 pub const WEEKLY_SWISS_BURN_COINS: u64 = 0;
 pub const WEEKLY_SWISS_HOUSE_BONUS_COINS: u64 = 150;
+pub const WEEKLY_SWISS_HOUSE_BONUS_MAX_PLAYERS: usize = 64;
 
 /// Anti-snipe spectator delay bounds in seconds (3 to 5 minutes).
 pub const MIN_SPECTATOR_DELAY_SECS: u32 = 180;
@@ -421,7 +422,43 @@ fn greedy_with_two_opt(n: usize, played: &[bool]) -> Vec<(usize, usize)> {
     pairs
 }
 
-/// Exact coin-conserving Weekly Swiss payout summary (`500` entry, `75` burn, `425 * N` prize pool).
+/// Canonical place-based Swiss payout weights in basis points (out of `10_000`),
+/// scaling paid places at standard power-of-2 field-size cutoffs:
+/// - `1` player: `100%`
+/// - `2..=3` players (Top 2): `65% / 35%`
+/// - `4..=15` players (Top 4): `50% / 25% / 12.5% / 12.5%`
+/// - `16..=32` players (Top 8): `35% / 20% / 11% / 11% / 5.75% x4`
+/// - `33..=64` players (Top 16): `25% / 15% / 9% x2 / 5.5% x4 / 2.5% x8`
+/// - `65+` players (Top 32): `18% / 12% / 7% x2 / 4.5% x4 / 2.25% x8 / 1.25% x16`
+#[must_use]
+pub const fn swiss_payout_weights_bps(player_count: usize) -> &'static [u64] {
+    const TOP_1: &[u64] = &[10_000];
+    const TOP_2: &[u64] = &[6_500, 3_500];
+    const TOP_4: &[u64] = &[5_000, 2_500, 1_250, 1_250];
+    const TOP_8: &[u64] = &[3_500, 2_000, 1_100, 1_100, 575, 575, 575, 575];
+    const TOP_16: &[u64] = &[
+        2_500, 1_500, 900, 900, 550, 550, 550, 550, 250, 250, 250, 250, 250, 250, 250, 250,
+    ];
+    const TOP_32: &[u64] = &[
+        1_800, 1_200, 700, 700, 450, 450, 450, 450, 225, 225, 225, 225, 225, 225, 225, 225, 125,
+        125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+    ];
+    if player_count <= 1 {
+        TOP_1
+    } else if player_count < 4 {
+        TOP_2
+    } else if player_count < 16 {
+        TOP_4
+    } else if player_count <= 32 {
+        TOP_8
+    } else if player_count <= 64 {
+        TOP_16
+    } else {
+        TOP_32
+    }
+}
+
+/// Exact coin-conserving Weekly Swiss payout summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeeklySwissPayouts {
@@ -432,14 +469,14 @@ pub struct WeeklySwissPayouts {
     pub per_place_coins: Vec<u64>,
 }
 
-/// Compute exact coin-conserving Weekly Swiss payouts for `player_count` entrants (`>= 4`).
-/// Top-4 split for 4..=15 players (50% / 25% / 12.5% / 12.5%), Top-8 split for 16+ players
-/// (35% / 20% / 11% / 11% / 5.75% x4), with any rounding dust awarded to 1st place.
+/// Compute exact coin-conserving Weekly Swiss payouts for `player_count` entrants (`>= 2`).
+/// Uses [`swiss_payout_weights_bps`] with any rounding dust awarded to 1st place.
+/// House bonus is capped at [`WEEKLY_SWISS_HOUSE_BONUS_MAX_PLAYERS`] (64) entrants.
 pub fn compute_weekly_swiss_payouts(
     player_count: usize,
     collection_play: bool,
 ) -> Result<WeeklySwissPayouts, SwissError> {
-    if player_count < 4 {
+    if player_count < 2 {
         return Err(SwissError::TooFewPlayers(player_count));
     }
     if !collection_play {
@@ -452,18 +489,15 @@ pub fn compute_weekly_swiss_payouts(
         });
     }
     let n = player_count as u64;
+    let bonus_players = player_count.min(WEEKLY_SWISS_HOUSE_BONUS_MAX_PLAYERS) as u64;
     let total_entries = WEEKLY_SWISS_ENTRY_COINS.saturating_mul(n);
     let total_burn = WEEKLY_SWISS_BURN_COINS.saturating_mul(n);
-    let total_house_bonus = WEEKLY_SWISS_HOUSE_BONUS_COINS.saturating_mul(n);
+    let total_house_bonus = WEEKLY_SWISS_HOUSE_BONUS_COINS.saturating_mul(bonus_players);
     let prize_pool = total_entries
         .saturating_sub(total_burn)
         .saturating_add(total_house_bonus);
 
-    let weights_bps: &[u64] = if player_count < 16 {
-        &[5000, 2500, 1250, 1250]
-    } else {
-        &[3500, 2000, 1100, 1100, 575, 575, 575, 575]
-    };
+    let weights_bps = swiss_payout_weights_bps(player_count);
 
     let mut payouts: Vec<u64> = weights_bps
         .iter()
@@ -638,15 +672,37 @@ mod tests {
 
     #[test]
     fn weekly_swiss_payouts_conserve_coins_and_spectator_delay_blocks_sniping() {
-        for n in [8usize, 16, 32] {
+        let expected_places: &[(usize, usize)] = &[
+            (2, 2),
+            (3, 2),
+            (4, 4),
+            (8, 4),
+            (9, 4),
+            (14, 4),
+            (15, 4),
+            (16, 8),
+            (30, 8),
+            (32, 8),
+            (33, 16),
+            (39, 16),
+            (64, 16),
+            (65, 32),
+            (128, 32),
+        ];
+        for &(n, expected_paid) in expected_places {
+            assert_eq!(swiss_payout_weights_bps(n).iter().sum::<u64>(), 10_000);
             let p = compute_weekly_swiss_payouts(n, true).unwrap();
+            assert_eq!(p.per_place_coins.len(), expected_paid);
             let sum: u64 = p.per_place_coins.iter().sum();
             assert_eq!(
                 sum + p.total_burn_coins,
                 p.total_entries_coins + p.total_house_bonus_coins
             );
             assert_eq!(p.total_burn_coins, 0);
-            assert_eq!(p.total_house_bonus_coins, (n as u64) * 150);
+            let capped_n = n.min(WEEKLY_SWISS_HOUSE_BONUS_MAX_PLAYERS) as u64;
+            assert_eq!(p.total_house_bonus_coins, capped_n * 150);
+            // Payouts must be non-increasing from 1st place downward.
+            assert!(p.per_place_coins.windows(2).all(|w| w[0] >= w[1]));
         }
 
         assert!(SpectatorStreamPolicy::validated(true, 60, false, false).is_err());

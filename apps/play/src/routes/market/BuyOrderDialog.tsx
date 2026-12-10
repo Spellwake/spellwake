@@ -287,8 +287,8 @@ export function BuyOrderDialog({
                       <span className={s.modalPickerEnd}>
                         {target.referenceUnitPrice !== null ? (
                           <>
-                            {target.referenceUnitPrice.toLocaleString("en-US")}
                             <img className={s.inlineCoin} src={COIN} alt="" />
+                            {target.referenceUnitPrice.toLocaleString("en-US")}
                           </>
                         ) : (
                           "—"
@@ -427,8 +427,9 @@ export function BuyOrderDialog({
 
               {!outOfBand && crossesAsk && effectiveAsk !== null && (
                 <div className={s.splitAutoCrossPill}>
-                  {`Matches ask ${effectiveAsk.toLocaleString("en-US")}`}
+                  <span>Matches ask</span>
                   <img className={s.inlineCoin} src={COIN} alt="" />
+                  <span>{effectiveAsk.toLocaleString("en-US")}</span>
                   <span>· fills immediately</span>
                 </div>
               )}
@@ -441,8 +442,8 @@ export function BuyOrderDialog({
                 <span className={s.splitTotalVal}>
                   {totalCoins !== null ? (
                     <>
-                      {totalCoins.toLocaleString("en-US")}
                       <img className={s.inlineCoin} src={COIN} alt="" />
+                      {totalCoins.toLocaleString("en-US")}
                     </>
                   ) : (
                     "—"

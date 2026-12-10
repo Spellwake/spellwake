@@ -51,9 +51,9 @@ export const card = style({
   padding: "36px 36px 34px",
   border: "1px solid rgba(255, 255, 255, 0.10)",
   borderRadius: "18px",
-  background: "rgba(16, 19, 26, 0.92)",
-  backdropFilter: "blur(24px) saturate(140%)",
-  WebkitBackdropFilter: "blur(24px) saturate(140%)",
+  background: t.glass.elevated,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  backdropFilter: t.glass.blurPanel,
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
   color: "#ede6d6",
   font: `14.5px/1.45 ${sans}`,
@@ -125,7 +125,11 @@ export const or = style({
   },
 });
 
-export const form = style({ display: "grid", gap: "14px", textAlign: "left" });
+export const form = style({
+  display: "flex",
+  flexDirection: "column",
+  textAlign: "left",
+});
 
 export const field = style({});
 globalStyle(`${field} div:has(> input[aria-invalid="true"])`, {
@@ -142,6 +146,7 @@ export const submit = style({
   selectors: {
     "&&": {
       width: "100%",
+      marginTop: "14px",
       minHeight: "44px",
       border: 0,
       borderRadius: "10px",
