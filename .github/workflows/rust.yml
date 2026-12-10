@@ -84,7 +84,9 @@ jobs:
           vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
           python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
           # The reference replay can run for several minutes without emitting test output.
-          (while sleep 20; do echo "Reference replay is still running."; done) &
+          (while sleep 20; do
+            awk '/^MemAvailable:/ {printf "Reference replay running, %.0f MiB of host memory available.\n", $2/1024}' /proc/meminfo
+          done) &
           progress_pid=$!
           trap 'kill "$progress_pid" 2>/dev/null || true' EXIT
           SPELLWAKE_CREATURE_VOCABULARY_INPUT="$vocabulary" \
