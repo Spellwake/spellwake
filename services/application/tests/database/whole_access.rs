@@ -18,7 +18,10 @@ async fn subject(c: &Client, actor: Uuid) -> Result<Uuid, tokio_postgres::Error>
 async fn every_relation_preserves_rls_invoker_views_and_closed_runtime_mutations() -> TestResult {
     let c = connection().await?;
     let relations=c.query("SELECT c.oid,c.relname,c.relkind::text,c.relrowsecurity,c.relforcerowsecurity,coalesce(c.reloptions,'{}'), (SELECT quote_ident(a.attname) FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attgenerated='' ORDER BY a.attnum LIMIT 1) FROM pg_class c WHERE c.relnamespace='app'::regnamespace AND c.relkind IN('r','v') ORDER BY c.relname",&[]).await?;
-    assert_eq!(relations.len(), 170);
+    assert_eq!(
+        relations.len(),
+        (super::APPLICATION_TABLE_COUNT + super::APPLICATION_VIEW_COUNT) as usize
+    );
     for row in &relations {
         let name: String = row.get(1);
         let kind: String = row.get(2);

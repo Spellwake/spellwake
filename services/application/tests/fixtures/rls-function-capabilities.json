@@ -688,6 +688,13 @@
     ]
   },
   {
+    "name": "my_match_deck_name",
+    "arguments": "p_match uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "native_opening_controller_choice",
     "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_game uuid, p_play_first boolean, p_prior_chooser uuid, p_first_seat uuid",
     "roles": [

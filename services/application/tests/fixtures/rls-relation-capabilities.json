@@ -311,7 +311,8 @@
         "set_type",
         "released_at",
         "key_art_url",
-        "icon_svg_url"
+        "icon_svg_url",
+        "card_count"
       ],
       "service_role": [
         "id",
@@ -322,7 +323,8 @@
         "set_type",
         "released_at",
         "key_art_url",
-        "icon_svg_url"
+        "icon_svg_url",
+        "card_count"
       ],
       "supabase_auth_admin": []
     }
@@ -342,7 +344,10 @@
         "mana_value",
         "colors",
         "color_identity",
-        "oracle_tags"
+        "oracle_tags",
+        "edhrec_rank",
+        "stage2_playable",
+        "mana_cost"
       ],
       "service_role": [
         "id",
@@ -355,7 +360,13 @@
         "mana_value",
         "colors",
         "color_identity",
-        "oracle_tags"
+        "oracle_tags",
+        "edhrec_rank",
+        "stage1_parsed",
+        "stage2_playable",
+        "compiler_revision",
+        "support_checked_at",
+        "mana_cost"
       ],
       "supabase_auth_admin": []
     }

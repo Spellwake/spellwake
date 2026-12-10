@@ -7,7 +7,8 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 157;
+const APPLICATION_TABLE_COUNT: i64 = 175;
+const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[path = "database/game_scope.rs"]
 mod game_scope;
@@ -704,7 +705,7 @@ async fn schema_permissions_and_exact_owned_quantities() -> TestResult {
     let client = connection().await?;
     let counts = client.query_one("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='app')::bigint,(SELECT count(*) FROM pg_views WHERE schemaname='app')::bigint", &[]).await?;
     assert_eq!(counts.get::<_, i64>(0), APPLICATION_TABLE_COUNT);
-    assert_eq!(counts.get::<_, i64>(1), 12);
+    assert_eq!(counts.get::<_, i64>(1), APPLICATION_VIEW_COUNT);
     let (owner, subject, asset) = fixture(&client).await?;
     let (_, other_subject) = account(&client).await?;
     client.batch_execute("SET ROLE authenticated").await?;
