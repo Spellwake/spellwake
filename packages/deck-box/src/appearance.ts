@@ -22,7 +22,7 @@ const MATERIAL: Record<Exclude<MaterialTone, "R">, [number, number, number]> = {
   U: [0.585, 0.79, 0.83],
   B: [0.74, 0.18, 0.25],
   G: [0.35, 0.66, 0.58],
-  gold: [0.115, 0.66, 0.88],
+  gold: [0.118, 0.68, 0.94],
   colorless: [0.6, 0.055, 0.7],
 };
 
