@@ -382,7 +382,7 @@ export function CubeBuilderRoute(): ReactElement {
       if (!owner || !services) return [];
       const res = await services.api.searchCardsRich(
         await ownerBearer(services, owner),
-        { query: debouncedQuery, limit: 60 },
+        { query: debouncedQuery, limit: 60, uniqueCards: true },
         signal,
       );
       if (res.status !== "success") {

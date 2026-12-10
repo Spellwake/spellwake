@@ -414,10 +414,11 @@ const rowBase = {
       boxShadow:
         "inset 0 0 0 1.5px rgba(242, 222, 176, 0.78), 0 4px 16px rgba(242, 200, 117, 0.12)",
     },
-    "&:hover:not([data-selected=true])": {
-      background: "rgba(242, 200, 117, 0.07)",
-      boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.26)",
-    },
+    [`${page}:not([data-keyboard-nav="true"]) &:hover:not([data-selected=true])`]:
+      {
+        background: "rgba(242, 200, 117, 0.07)",
+        boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.26)",
+      },
   },
 } as const;
 /** The whole row selects its card. The button underlies the row so other controls can sit on top. */
@@ -802,6 +803,17 @@ export const searchKbd = style({
 export const filters = style({ display: "flex", gap: "12px" });
 export const filterBox = style({ width: "152px" });
 globalStyle(`${filterBox} > button`, compactSelect);
+export const searchExtra = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+});
+globalStyle(`${searchExtra} > button`, {
+  flex: "1 1 0",
+  minHeight: "38px",
+  height: "38px",
+  "@media": { [touch]: { height: TOUCH_TARGET } },
+});
 export const searchScroll = style([
   scroll,
   {

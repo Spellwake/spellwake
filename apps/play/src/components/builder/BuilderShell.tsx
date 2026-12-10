@@ -56,14 +56,26 @@ export type BuilderShellProps = {
   backLabel: string;
   /** Fallback route when leaving directly without browser history. */
   shelfPath: string;
-  /** Current editable title. */
+  /** Current title (editable when `onRename` is provided). */
   name: string;
-  onRename: (next: string) => void;
+  onRename?: ((next: string) => void) | undefined;
   /** True when draft differs from last saved snapshot. */
   isDirty: boolean;
-  /** True when the deck or cube has zero cards (auto-removes on Back). */
+  /** True when the deck or cube has zero cards (auto-removes on Back when `allowEmptyExit` is true). */
   isEmpty: boolean;
   isSaving: boolean;
+  /** Label for the primary header CTA (defaults to `"Save"`). */
+  saveLabel?: string;
+  /** Override whether the primary header CTA is enabled (defaults to `isDirty && !isSaving`). */
+  canSave?: boolean;
+  /** Hide the Appearance button when the surface does not support cosmetic customization. */
+  hideAppearance?: boolean;
+  /** Custom labels for the narrow-viewport pane switcher. */
+  paneLabels?: {
+    deck?: string;
+    search?: string;
+    inspector?: string;
+  };
   onSave: () => Promise<boolean>;
   /** Called to remove a saved empty item on Back or when Delete is confirmed. */
   onRemove?: (() => Promise<{ ok: true } | { ok: false; message: string }>) | null;
@@ -111,6 +123,10 @@ export function BuilderShell({
   isDirty,
   isEmpty,
   isSaving,
+  saveLabel = "Save",
+  canSave,
+  hideAppearance = false,
+  paneLabels,
   onSave,
   onRemove,
   onDuplicate,
@@ -205,36 +221,66 @@ export function BuilderShell({
   ];
 
   const exportText = dialog === "export" ? getExportText() : "";
+  const [isKeyboardNav, setIsKeyboardNav] = useState(false);
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
 
   return (
-    <section className={s.page} aria-label={`${entityLabel} builder`}>
+    <section
+      className={s.page}
+      aria-label={`${entityLabel} builder`}
+      data-keyboard-nav={isKeyboardNav ? "true" : undefined}
+      onKeyDownCapture={(event) => {
+        if (
+          event.key === "ArrowUp" ||
+          event.key === "ArrowDown" ||
+          event.key === "ArrowLeft" ||
+          event.key === "ArrowRight"
+        ) {
+          setIsKeyboardNav(true);
+        }
+      }}
+      onPointerMoveCapture={(event) => {
+        if (event.pointerType !== "mouse") return;
+        const prev = lastPointerPosRef.current;
+        if (
+          prev &&
+          Math.abs(event.clientX - prev.x) < 3 &&
+          Math.abs(event.clientY - prev.y) < 3
+        ) {
+          return;
+        }
+        lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+        if (isKeyboardNav) setIsKeyboardNav(false);
+      }}
+    >
       <TaskHeader
         back={{ label: backLabel, onActivate: leave }}
         title={name}
-        onRename={onRename}
+        {...(onRename ? { onRename } : {})}
       >
         {headerPills}
 
         <span className={s.wideOnly}>
           {wideHeaderControls}
-          {appearanceOptions && onAppearanceChange ? (
-            <ActionButton
-              treatment="compact-form"
-              icon={<Palette />}
-              onClick={() => setDialog("appearance")}
-            >
-              Appearance
-            </ActionButton>
-          ) : (
-            <Tooltip
-              text={`This ${kind}’s appearance can’t be changed here`}
-              placement="bottom"
-              aria-disabled="true"
-              className={s.pendingAction}
-            >
-              <Palette aria-hidden="true" /> Appearance
-            </Tooltip>
-          )}
+          {!hideAppearance &&
+            (appearanceOptions && onAppearanceChange ? (
+              <ActionButton
+                treatment="compact-form"
+                icon={<Palette />}
+                onClick={() => setDialog("appearance")}
+              >
+                Appearance
+              </ActionButton>
+            ) : (
+              <Tooltip
+                text={`This ${kind}’s appearance can’t be changed here`}
+                placement="bottom"
+                aria-disabled="true"
+                className={s.pendingAction}
+              >
+                <Palette aria-hidden="true" /> Appearance
+              </Tooltip>
+            ))}
         </span>
 
         <ActionButton
@@ -242,10 +288,10 @@ export function BuilderShell({
           emphasis="primary"
           pending={isSaving}
           pendingPlacement="center"
-          disabled={!isDirty || isSaving}
+          disabled={canSave !== undefined ? !canSave || isSaving : !isDirty || isSaving}
           onClick={() => void onSave()}
         >
-          Save
+          {saveLabel}
         </ActionButton>
 
         <ActionMenu
@@ -291,9 +337,9 @@ export function BuilderShell({
       >
         {(
           [
-            { id: "deck", label: paneLabel },
-            { id: "search", label: "Search" },
-            { id: "inspector", label: "Card" },
+            { id: "deck", label: paneLabels?.deck ?? paneLabel },
+            { id: "search", label: paneLabels?.search ?? "Search" },
+            { id: "inspector", label: paneLabels?.inspector ?? "Card" },
           ] as const
         ).map((choice) => (
           <button
