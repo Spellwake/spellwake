@@ -10777,3 +10777,60 @@ fn named_tokens_preserve_explicit_name_and_supertypes() {
         );
     }
 }
+
+#[test]
+fn forecast_emits_upkeep_and_once_each_turn_restrictions() {
+    let vocab = v2_vocab_or_env();
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "Writ of Passage",
+            "Enchantment — Aura",
+            "Enchant creature\nWhenever enchanted creature attacks, if its power is 2 or less, it can't be blocked this turn.\nForecast — {1}{U}, Reveal Writ of Passage from your hand: Target creature with power 2 or less can't be blocked this turn. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Sky Hussar",
+            "Creature — Human Knight",
+            "Flying\nWhen Sky Hussar enters, untap all creatures you control.\nForecast — Tap two untapped white and/or blue creatures you control, Reveal Sky Hussar from your hand: Draw a card. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Plumes of Peace",
+            "Enchantment — Aura",
+            "Enchant creature\nEnchanted creature doesn't untap during its controller's untap step.\nForecast — {W}{U}, Reveal Plumes of Peace from your hand: Tap target creature. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Pride of the Clouds",
+            "Creature — Elemental Cat",
+            "Flying\nPride of the Clouds gets +1/+1 for each other creature with flying on the battlefield.\nForecast — {2}{W}{U}, Reveal Pride of the Clouds from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Piercing Rays",
+            "Sorcery",
+            "Exile target tapped creature.\nForecast — {2}{W}, Reveal Piercing Rays from your hand: Tap target untapped creature.",
+        ),
+    ];
+
+    for &(card_name, type_line, oracle) in cases {
+        let compiled = compile_v2_strict(card_name, type_line, oracle, &vocab);
+        assert!(
+            compiled.strictly_compiled,
+            "{card_name} failed strict compile: {:#?}",
+            compiled.faces[0].errors
+        );
+        let activated = compiled.faces[0]
+            .abilities
+            .iter()
+            .find_map(|ab| match ab {
+                Ability::Activated { restrictions, .. } => Some(restrictions),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{card_name}: expected Forecast activated ability"));
+        assert!(
+            activated.contains(&ActivationRestriction::DuringYourUpkeep),
+            "{card_name}: missing DuringYourUpkeep restriction: {activated:#?}"
+        );
+        assert!(
+            activated.contains(&ActivationRestriction::OnceEachTurn),
+            "{card_name}: missing OnceEachTurn restriction: {activated:#?}"
+        );
+    }
+}

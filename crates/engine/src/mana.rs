@@ -2323,6 +2323,88 @@ pub(crate) fn apply_pay_life_instead_of_mana(
     total_life
 }
 
+/// Apply static optional pay-life-for-colored-mana discounts (e.g. Defiler cycle: "As an
+/// additional cost to cast [color] permanent spells, you may pay 2 life. Those spells cost
+/// `{C}` less to cast if you paid life this way. This effect reduces only the amount of
+/// [color] mana you pay."). Each entry in `discounts[color]` is an independent optional
+/// discount (sorted ascending by life cost) that can reduce at most one required pip of
+/// `color`. Returns the total life to pay.
+pub(crate) fn apply_optional_pay_life_color_discounts(
+    cost: &mut ManaCost,
+    discounts: &BTreeMap<ManaType, Vec<u16>>,
+    selected: Option<&ManaPayment>,
+    available: impl Fn(ManaType) -> RulesInteger,
+) -> RulesInteger {
+    let mut total_life = RulesInteger::from(0);
+    if discounts.is_empty() || cost.required.is_empty() {
+        return total_life;
+    }
+    let supply = |m: ManaType| -> RulesInteger {
+        if let Some(pay) = selected {
+            pay.spend
+                .iter()
+                .filter(|s| s.mana_type == m)
+                .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount))
+        } else {
+            available(m)
+        }
+    };
+    let total_supplied = if let Some(pay) = selected {
+        pay.spend
+            .iter()
+            .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount))
+    } else {
+        ManaType::ALL
+            .into_iter()
+            .fold(RulesInteger::from(0), |acc, m| acc.plus(&available(m)))
+    };
+    let mut total_deficit = cost.total().minus(&total_supplied).max(0.into());
+    for (&mana_type, life_costs) in discounts {
+        if life_costs.is_empty() {
+            continue;
+        }
+        let Some(req_amt) = cost.required.get(&mana_type).cloned() else {
+            continue;
+        };
+        if !req_amt.is_positive() {
+            continue;
+        }
+        let max_sub = RulesInteger::from_usize(life_costs.len());
+        let have = supply(mana_type);
+        let direct_shortfall = req_amt.minus(&have).max(0.into()).min(max_sub.clone());
+        let after_direct = req_amt.minus(&direct_shortfall);
+        let remaining_cap = max_sub.minus(&direct_shortfall);
+        if direct_shortfall.is_positive() {
+            total_deficit = total_deficit.minus(&direct_shortfall).max(0.into());
+        }
+        let extra_for_generic = if total_deficit.is_positive()
+            && after_direct.is_positive()
+            && remaining_cap.is_positive()
+        {
+            let take = after_direct.min(total_deficit.clone()).min(remaining_cap);
+            total_deficit = total_deficit.minus(&take);
+            take
+        } else {
+            RulesInteger::from(0)
+        };
+        let total_sub = direct_shortfall.plus(&extra_for_generic);
+        if let Some(sub_count) = total_sub.to_usize()
+            && sub_count > 0
+        {
+            let remaining = req_amt.minus(&total_sub);
+            if remaining.is_positive() {
+                cost.required.insert(mana_type, remaining);
+            } else {
+                cost.required.remove(&mana_type);
+            }
+            for &life_cost in life_costs.iter().take(sub_count) {
+                total_life = total_life.plus(&RulesInteger::from(i64::from(life_cost)));
+            }
+        }
+    }
+    total_life
+}
+
 /// Pure validation. The caller alone owns and debits the actual pool after all
 /// cast checks succeed. Normalization orders types, never chooses generic spend.
 pub(crate) fn prepare_payment(

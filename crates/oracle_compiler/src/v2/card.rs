@@ -264,6 +264,9 @@ fn compile_face_v2_inner(
         let is_power_up_line = raw_line
             .split_once(" \u{2014} ")
             .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("power-up"));
+        let is_forecast_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("forecast"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
 
@@ -1308,9 +1311,19 @@ fn compile_face_v2_inner(
                         if is_power_up_line {
                             restrictions.push(ActivationRestriction::PowerUp);
                         }
+                        if is_forecast_line {
+                            // CR 702.57a-b: Forecast abilities may be activated only during
+                            // your upkeep and only once each turn.
+                            restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                            restrictions.push(ActivationRestriction::OnceEachTurn);
+                        }
                         body.retain(|eff| match eff {
                             Effect::Restriction(rs) => {
-                                restrictions.extend(rs.iter().cloned());
+                                for r in rs {
+                                    if !restrictions.contains(r) {
+                                        restrictions.push(r.clone());
+                                    }
+                                }
                                 false
                             }
                             _ => true,
@@ -1348,9 +1361,19 @@ fn compile_face_v2_inner(
                             if is_power_up_line {
                                 restrictions.push(ActivationRestriction::PowerUp);
                             }
+                            if is_forecast_line {
+                                // CR 702.57a-b: Forecast abilities may be activated only during
+                                // your upkeep and only once each turn.
+                                restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                restrictions.push(ActivationRestriction::OnceEachTurn);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
-                                    restrictions.extend(rs.iter().cloned());
+                                    for r in rs {
+                                        if !restrictions.contains(r) {
+                                            restrictions.push(r.clone());
+                                        }
+                                    }
                                     false
                                 }
                                 _ => true,
@@ -1393,9 +1416,19 @@ fn compile_face_v2_inner(
                             if is_power_up_line {
                                 restrictions.push(ActivationRestriction::PowerUp);
                             }
+                            if is_forecast_line {
+                                // CR 702.57a-b: Forecast abilities may be activated only during
+                                // your upkeep and only once each turn.
+                                restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                restrictions.push(ActivationRestriction::OnceEachTurn);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
-                                    restrictions.extend(rs.iter().cloned());
+                                    for r in rs {
+                                        if !restrictions.contains(r) {
+                                            restrictions.push(r.clone());
+                                        }
+                                    }
                                     false
                                 }
                                 _ => true,
@@ -1430,9 +1463,19 @@ fn compile_face_v2_inner(
                                 if is_power_up_line {
                                     restrictions.push(ActivationRestriction::PowerUp);
                                 }
+                                if is_forecast_line {
+                                    // CR 702.57a-b: Forecast abilities may be activated only during
+                                    // your upkeep and only once each turn.
+                                    restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                    restrictions.push(ActivationRestriction::OnceEachTurn);
+                                }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {
-                                        restrictions.extend(rs.iter().cloned());
+                                        for r in rs {
+                                            if !restrictions.contains(r) {
+                                                restrictions.push(r.clone());
+                                            }
+                                        }
                                         false
                                     }
                                     _ => true,

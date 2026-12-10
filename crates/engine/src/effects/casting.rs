@@ -5998,6 +5998,25 @@ impl EffectWindow {
                 |kind| self.unrestricted_mana(actor, kind),
             );
         }
+        let optional_life_discounts =
+            self.optional_pay_life_color_discounts_for(&current, current_spell, actor);
+        if !optional_life_discounts.is_empty() {
+            let discounted_life = crate::mana::apply_optional_pay_life_color_discounts(
+                &mut unpaid_mana,
+                &optional_life_discounts,
+                payment.mana.as_ref(),
+                |kind| self.unrestricted_mana(actor, kind),
+            );
+            if discounted_life.is_positive() {
+                let needed_life = phyrexian_life.plus(&discounted_life);
+                if current.life_and_creature_costs_prohibited()
+                    || !self.can_pay_life_at(&current, actor, &needed_life)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                phyrexian_life = needed_life;
+            }
+        }
         let pay_life_subs = self.pay_life_instead_of_mana_symbols_for(&current, actor);
         if !pay_life_subs.is_empty() {
             let substituted_life = crate::mana::apply_pay_life_instead_of_mana(
@@ -6007,12 +6026,13 @@ impl EffectWindow {
                 |kind| self.unrestricted_mana(actor, kind),
             );
             if substituted_life.is_positive() {
+                let needed_life = phyrexian_life.plus(&substituted_life);
                 if current.life_and_creature_costs_prohibited()
-                    || !self.can_pay_life_at(&current, actor, &substituted_life)
+                    || !self.can_pay_life_at(&current, actor, &needed_life)
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
-                phyrexian_life = phyrexian_life.plus(&substituted_life);
+                phyrexian_life = needed_life;
             }
         }
         // CR 702.132 Assist: another player may pay some or all of the spell's generic mana cost.
@@ -7473,6 +7493,76 @@ impl EffectWindow {
                     }
                 }
             }
+        }
+        out
+    }
+
+    fn optional_pay_life_color_discounts_for(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        current_spell: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+    ) -> BTreeMap<crate::mana::ManaType, Vec<u16>> {
+        let mut spell_as_cast = current_spell.clone();
+        spell_as_cast.controller = Some(actor);
+        let excluded = BTreeSet::new();
+        let mut out: BTreeMap<crate::mana::ManaType, Vec<u16>> = BTreeMap::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(actor) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
+                        crate::characteristics::SpellCostModifier::OptionalPayLifeColorDiscount {
+                            filter,
+                            life,
+                            color,
+                        },
+                } = rule
+                {
+                    if *life == 0 {
+                        continue;
+                    }
+                    if let Some(cond) = perm.printed_text.static_conditions.get(id) {
+                        let wctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &evaluated.objects,
+                            source: perm.object,
+                            controller: actor,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        if !crate::characteristics::eval_world_condition_expr(&wctx, cond) {
+                            continue;
+                        }
+                    }
+                    if self.matches_object_filter(
+                        **filter,
+                        &spell_as_cast,
+                        actor,
+                        Some(perm.object),
+                        &excluded,
+                        evaluated,
+                    ) {
+                        out.entry(*color).or_default().push(u16::from(*life));
+                    }
+                }
+            }
+        }
+        for costs in out.values_mut() {
+            costs.sort_unstable();
         }
         out
     }
