@@ -91,14 +91,17 @@ export function CoinPayoutRowsView({
       <div className={s.prizeList}>
         {rows.map((row) => {
           const isBucketSplit = row.bucketShareBps != null;
+          const isTeamPot = row.label === "Winning team";
           const displayShareBps = isBucketSplit
             ? row.bucketShareBps!
-            : row.shareBps;
+            : isTeamPot
+              ? 10_000
+              : row.shareBps;
           const shareText = formatSharePercent(displayShareBps);
           const isPerPlayer = row.recipientCount > 1;
           const percentSuffix = isBucketSplit
             ? "split"
-            : row.label === "Pod winner"
+            : row.label === "Pod winner" || isTeamPot
               ? "of pod pot"
               : isPerPlayer
                 ? "each"
