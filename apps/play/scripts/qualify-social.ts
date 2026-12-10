@@ -232,7 +232,10 @@ await withPlayE2eRuntime(
           async () => {
             await page.getByRole("button", { name: "Messages" }).click();
             const panel = page.getByRole("dialog", { name: "Messages" });
-            await panel.getByText("Want to play later?").waitFor();
+            await panel
+              .getByRole("log", { name: "Conversation with Mira" })
+              .getByText("Want to play later?", { exact: true })
+              .waitFor();
             await expectEventually(() => sent("/v1/social/read").length === 1);
             assertCondition(miraUnread === 0, "Expected Mira unread count cleared");
           },
