@@ -412,9 +412,9 @@ export const day = style({
 
 export const message = style({
   display: "grid",
-  gridTemplateColumns: "30px minmax(0, 1fr)",
+  gridTemplateColumns: "var(--chat-avatar-size, 30px) minmax(0, 1fr)",
   alignItems: "end",
-  gap: "0 8px",
+  gap: "0 10px",
   margin: "0 0 10px",
   selectors: {
     '&[data-grouped="true"]': { marginBottom: "3px" },
@@ -426,7 +426,7 @@ export const mine = style({
 });
 
 export const avatarSpacer = style({
-  width: "30px",
+  width: "var(--chat-avatar-size, 30px)",
   height: "1px",
 });
 

@@ -174,7 +174,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
     controllerKind === "ai"
       ? aiTier === "advanced"
         ? "Advanced Bot"
-        : "Bot"
+        : "Basic Bot"
       : "Player";
 
   return {

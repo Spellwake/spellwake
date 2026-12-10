@@ -488,6 +488,20 @@ export const statusPill = style({
   },
 });
 
+export const readyCheckIcon = style({
+  display: "block",
+  flexShrink: 0,
+  transform: "translateY(0.5px)",
+});
+
+export const readyButtonContent = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  lineHeight: 1,
+});
+
 export const iconActionButton = style({
   width: "36px",
   minWidth: "36px",
@@ -496,6 +510,41 @@ export const iconActionButton = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+});
+
+export const seatMenuTrigger = style({
+  appearance: "none",
+  width: "32px",
+  height: "32px",
+  padding: 0,
+  margin: 0,
+  borderRadius: t.radius.pill,
+  border: "1px solid transparent",
+  backgroundColor: "transparent",
+  color: t.ink.muted,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition:
+        "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
+    },
+  },
+  selectors: {
+    "&:hover": {
+      backgroundColor: t.chrome.hover,
+      borderColor: t.glass.border,
+      color: t.ink.primary,
+    },
+    '&[aria-expanded="true"]': {
+      backgroundColor: t.chrome.selected,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivory,
+    },
+    "&:focus-visible": focus,
+  },
 });
 
 /* Fixed-Height Footer Bar (Zero-Shift 5-Second Countdown, Trade exchangeBar pattern) */
@@ -608,6 +657,32 @@ export const chatScroll = style({
   gap: "6px",
   scrollbarWidth: "thin",
   scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  vars: {
+    "--chat-avatar-size": "38px",
+  },
+});
+
+export const chatAvatarBtn = style({
+  appearance: "none",
+  padding: 0,
+  margin: 0,
+  border: 0,
+  background: "transparent",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: t.radius.pill,
+  cursor: "pointer",
+  flexShrink: 0,
+  "@media": {
+    [standardMotion]: {
+      transition: "transform 140ms ease",
+    },
+  },
+  selectors: {
+    "&:hover": { transform: "scale(1.06)" },
+    "&:focus-visible": focus,
+  },
 });
 
 export const rulesBody = style({
@@ -938,40 +1013,103 @@ export const deckOptionIssue = style({
   whiteSpace: "nowrap",
 });
 
-export const seatMedallionMenu = style({
-  position: "absolute",
-  top: "8px",
-  right: "8px",
-  opacity: 0,
-  "@media": {
-    [standardMotion]: {
-      transition: "opacity 120ms ease",
-    },
-    "(hover: none), (pointer: coarse)": {
-      opacity: 1,
-    },
-  },
-  selectors: {
-    [`${seatMedallion}:hover &`]: { opacity: 1 },
-    [`${seatMedallion}:focus-within &`]: { opacity: 1 },
-    '&:has([aria-expanded="true"])': { opacity: 1 },
-  },
-});
-
-export const seatHostCorner = style({
+export const seatCornerTopRight = style({
   position: "absolute",
   top: "12px",
   right: "12px",
+  zIndex: 2,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const seatMedallionMenu = style({
+  margin: "-4px 0",
+  flexShrink: 0,
+});
+
+export const seatHostCorner = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  padding: "3px 8px",
+  height: "24px",
+  padding: "0 9px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.chrome.selectedBorder}`,
   backgroundColor: t.chrome.selected,
   font: `600 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.gold,
   pointerEvents: "none",
+});
+
+export const seatLentCorner = style({
+  display: "inline-flex",
+  alignItems: "center",
+  height: "24px",
+  padding: "0 9px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  color: t.ink.secondary,
+  pointerEvents: "none",
+});
+
+export const seatProfileAvatarBtn = style({
+  appearance: "none",
+  padding: 0,
+  margin: 0,
+  border: 0,
+  background: "transparent",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: t.radius.pill,
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: "transform 150ms ease",
+    },
+  },
+  selectors: {
+    "&:hover": { transform: "scale(1.04)" },
+    "&:active": { transform: "scale(0.98)" },
+    "&:focus-visible": focus,
+  },
+});
+
+export const seatProfileNameBtn = style({
+  appearance: "none",
+  padding: "2px 6px",
+  margin: "-14px -6px -2px",
+  border: 0,
+  borderRadius: t.radius.sm,
+  background: "transparent",
+  maxWidth: "100%",
+  font: `500 ${t.type.md}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: "color 140ms ease, background-color 140ms ease",
+    },
+  },
+  selectors: {
+    [`${seatMedallion}[data-density="roomy"] &`]: {
+      marginTop: "-18px",
+    },
+    [`${seatMedallion}[data-density="compact"] &`]: {
+      marginTop: "-10px",
+    },
+    "&:hover": {
+      color: t.ink.ivoryHover,
+      backgroundColor: t.chrome.hover,
+    },
+    "&:focus-visible": focus,
+  },
 });
 
 export const seatReadyIndicator = style({
@@ -1001,12 +1139,21 @@ export const seatOpenMedallionIcon = style({
 });
 
 export const seatMedallionName = style({
+  marginTop: "-12px",
   maxWidth: "100%",
   font: `500 ${t.type.md}/1.25 ${t.font.face}`,
   color: t.ink.primary,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
+  selectors: {
+    [`${seatMedallion}[data-density="roomy"] &`]: {
+      marginTop: "-16px",
+    },
+    [`${seatMedallion}[data-density="compact"] &`]: {
+      marginTop: "-8px",
+    },
+  },
 });
 
 export const seatMedallionBadges = style({

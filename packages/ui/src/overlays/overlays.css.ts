@@ -125,6 +125,23 @@ export const menuDot = style({
   alignSelf: "center",
 });
 
+export const menuBadge = style({
+  marginLeft: "auto",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "24px",
+  height: "24px",
+  padding: "0 7px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.chrome.selectedBorder}`,
+  backgroundColor: t.chrome.selected,
+  font: `600 ${t.type.sm}/1 ${t.font.mono}`,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.gold,
+  flexShrink: 0,
+});
+
 export const divider = style({
   height: 1,
   border: 0,

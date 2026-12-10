@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { motion } from "motion/react";
+import { parseAsString, useQueryState } from "nuqs";
 import {
   ArrowRight,
   Check,
@@ -32,7 +33,6 @@ import {
 import {
   ActionButton,
   ActionMenu,
-  Checkbox,
   CoinAmount,
   ConfirmationDialog,
   Dialog,
@@ -45,6 +45,7 @@ import {
   type MenuCommand,
   type SelectOption,
 } from "@spellwake/ui";
+import { DeckMultiSelector } from "../../components/box-multi-selector/BoxMultiSelector";
 import { Portrait } from "../../account/Portrait";
 import { usePublicPlayerIdentity } from "../../account/player-portrait";
 import { CountdownPill } from "../../components/CountdownPill";
@@ -133,9 +134,30 @@ function rankOrdinal(rank: number): string {
   return `${rank}th`;
 }
 
-function ChatAvatar({ accountId }: { accountId: string | null }): ReactElement {
+function ChatAvatar({
+  accountId,
+  senderName,
+  onOpenProfile,
+}: {
+  accountId: string | null;
+  senderName: string;
+  onOpenProfile?: (accountId: string) => void;
+}): ReactElement {
   const { portrait, sealId } = usePublicPlayerIdentity(accountId);
-  return <Portrait portrait={portrait} sealId={sealId} diameter={28} />;
+  if (accountId && onOpenProfile) {
+    return (
+      <button
+        type="button"
+        className={s.chatAvatarBtn}
+        aria-haspopup="dialog"
+        aria-label={`View ${senderName}’s profile`}
+        onClick={() => onOpenProfile(accountId)}
+      >
+        <Portrait portrait={portrait} sealId={sealId} diameter={38} />
+      </button>
+    );
+  }
+  return <Portrait portrait={portrait} sealId={sealId} diameter={38} />;
 }
 
 export function TableLobbyView({
@@ -158,6 +180,7 @@ export function TableLobbyView({
   onLeave,
   onCancel,
   onAddBot,
+  onSetBotTier,
   onKickParticipant,
   onSwitchTeam,
   onSetLentDecks,
@@ -182,6 +205,10 @@ export function TableLobbyView({
   onLeave: () => void;
   onCancel: () => void;
   onAddBot: () => void;
+  onSetBotTier?: (
+    participant: TableParticipantPreview,
+    nextTier: "normal" | "advanced",
+  ) => void;
   onKickParticipant: (participantId: string) => void;
   onSwitchTeam: (participantId: string, nextTeam: string) => void;
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => void;
@@ -216,6 +243,11 @@ export function TableLobbyView({
     table.tableProfileKey === "emperor" ||
     isArchenemy;
   const isLargeTournament = table.targetSeats > 8;
+
+  const [, setProfilePlayerId] = useQueryState("player", parseAsString);
+  const openPlayerProfile = (accountId: string) => {
+    void setProfilePlayerId(accountId);
+  };
 
   const [sideTab, setSideTab] = useState<"chat" | "rules">("chat");
   const [lastSeenMsgCount, setLastSeenMsgCount] = useState(messages.length);
@@ -514,13 +546,23 @@ export function TableLobbyView({
     if (canLend && p.controllerKind === "human" && !isSelf) {
       cmds.push({
         id: "lend",
-        label: lentCount > 0 ? `Lend deck (${lentCount})…` : "Lend deck…",
+        label: "Lend deck",
+        ...(lentCount > 0 ? { badge: String(lentCount) } : {}),
+      });
+    }
+    if (isHost && p.controllerKind === "ai" && onSetBotTier) {
+      cmds.push({
+        id: "toggle-bot-tier",
+        label:
+          p.aiTier === "advanced"
+            ? "Switch to Basic Bot"
+            : "Switch to Advanced Bot",
       });
     }
     if (isHost && !isSelf) {
       cmds.push({
         id: "kick",
-        label: p.controllerKind === "ai" ? "Remove bot" : "Kick from table",
+        label: p.controllerKind === "ai" ? "Remove bot" : "Kick",
         danger: true,
       });
     }
@@ -552,7 +594,7 @@ export function TableLobbyView({
       ? "roomy"
       : undefined;
   const seatAvatarDiameter =
-    seatDensity === "roomy" ? 68 : seatDensity === "compact" ? 54 : 60;
+    seatDensity === "roomy" ? 136 : seatDensity === "compact" ? 84 : 108;
 
   // Resolve visual pack assets being drafted / opened in Limited (multi-pack mix or single set),
   // aggregating duplicate pack entries and splitting into guaranteed (`floor(qty / seats)`)
@@ -735,6 +777,19 @@ export function TableLobbyView({
       isConstructed && p.controllerKind === "human" && !p.deckSubmitted;
     const cmds = commandsForParticipant(p, isSelf);
 
+    const showLentCorner = canLend && !isSelf && lentCount > 0;
+    const canViewProfile = Boolean(p.accountId && p.controllerKind === "human");
+    const displayName = isSelf
+      ? "You"
+      : p.controllerKind === "ai"
+        ? p.aiTier === "advanced"
+          ? "Advanced Bot"
+          : "Basic Bot"
+        : p.username;
+    const profileLabel = isSelf
+      ? "View your public profile"
+      : `View ${p.username}’s profile`;
+
     return (
       <div
         key={p.id}
@@ -742,56 +797,100 @@ export function TableLobbyView({
         data-self={isSelf ? "true" : undefined}
         data-density={seatDensity}
       >
-        {seatIsHost && (
-          <span className={s.seatHostCorner}>
-            <Star size={11} fill="currentColor" aria-hidden="true" />
-            <span>Host</span>
-          </span>
-        )}
+        {(cmds.length > 0 || seatIsHost || showLentCorner) && (
+          <div className={s.seatCornerTopRight}>
+            {seatIsHost && (
+              <span className={s.seatHostCorner}>
+                <Star size={11} fill="currentColor" aria-hidden="true" />
+                <span>Host</span>
+              </span>
+            )}
 
-        {cmds.length > 0 && (
-          <div className={s.seatMedallionMenu}>
-            <ActionMenu
-              label={`Actions for ${p.username}`}
-              trigger={
-                <ActionButton
-                  treatment="compact-form"
-                  className={s.iconActionButton}
-                  aria-label={`Actions for ${p.username}`}
-                >
-                  <EllipsisVertical size={15} aria-hidden="true" />
-                </ActionButton>
-              }
-              commands={cmds}
-              onCommand={(cmdId) => {
-                if (cmdId === "lend") openLendDialog(p);
-                else if (cmdId === "kick") onKickParticipant(p.id);
-              }}
-            />
+            {showLentCorner && (
+              <span className={s.seatLentCorner}>Lent deck</span>
+            )}
+
+            {cmds.length > 0 && (
+              <div className={s.seatMedallionMenu}>
+                <ActionMenu
+                  label={`Actions for ${p.username}`}
+                  trigger={
+                    <button
+                      type="button"
+                      className={s.seatMenuTrigger}
+                      aria-label={`Actions for ${p.username}`}
+                    >
+                      <EllipsisVertical size={16} aria-hidden="true" />
+                    </button>
+                  }
+                  commands={cmds}
+                  onCommand={(cmdId) => {
+                    if (cmdId === "lend") openLendDialog(p);
+                    else if (cmdId === "toggle-bot-tier" && onSetBotTier) {
+                      onSetBotTier(
+                        p,
+                        p.aiTier === "advanced" ? "normal" : "advanced",
+                      );
+                    } else if (cmdId === "kick") onKickParticipant(p.id);
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
 
-        <TableSeatAvatar
-          accountId={p.accountId}
-          isBot={p.controllerKind === "ai"}
-          diameter={seatAvatarDiameter}
-        />
+        {canViewProfile && p.accountId ? (
+          <button
+            type="button"
+            className={s.seatProfileAvatarBtn}
+            aria-haspopup="dialog"
+            aria-label={profileLabel}
+            onClick={() => openPlayerProfile(p.accountId!)}
+          >
+            <TableSeatAvatar
+              accountId={p.accountId}
+              isBot={false}
+              diameter={seatAvatarDiameter}
+              interactive3D="preview"
+            />
+          </button>
+        ) : (
+          <TableSeatAvatar
+            accountId={p.accountId}
+            isBot={p.controllerKind === "ai"}
+            diameter={seatAvatarDiameter}
+            interactive3D="preview"
+          />
+        )}
 
-        <span className={s.seatMedallionName}>
-          {isSelf ? "You" : p.username}
-        </span>
+        {canViewProfile && p.accountId ? (
+          <button
+            type="button"
+            className={s.seatProfileNameBtn}
+            aria-haspopup="dialog"
+            aria-label={profileLabel}
+            onClick={() => openPlayerProfile(p.accountId!)}
+          >
+            {displayName}
+          </button>
+        ) : (
+          <span className={s.seatMedallionName}>{displayName}</span>
+        )}
 
         <div className={s.seatMedallionBadges}>
-          {canLend && !isSelf && lentCount > 0 && (
-            <span className={s.lentTag}>Lent</span>
-          )}
           {missingDeck && <span className={s.seatWarningTag}>No deck</span>}
           {!missingDeck && (
             <span
               className={s.statusPill}
               data-ready={seatReady ? "true" : undefined}
             >
-              {seatReady && <Check size={12} aria-hidden="true" />}
+              {seatReady && (
+                <Check
+                  size={12}
+                  className={s.readyCheckIcon}
+                  aria-hidden="true"
+                />
+              )}
               <span>{seatReady ? "Ready" : "Not ready"}</span>
             </span>
           )}
@@ -1313,14 +1412,20 @@ export function TableLobbyView({
                         emphasis={selfIsReady ? "neutral" : "primary"}
                         pending={busyAction === "ready"}
                         disabled={!canReadySelf && !selfIsReady}
-                        icon={
-                          selfIsReady ? (
-                            <Check size={14} aria-hidden="true" />
-                          ) : undefined
-                        }
                         onClick={() => onToggleReady(!selfIsReady)}
                       >
-                        {selfIsReady ? "Ready" : "Ready up"}
+                        {selfIsReady ? (
+                          <span className={s.readyButtonContent}>
+                            <Check
+                              size={14}
+                              className={s.readyCheckIcon}
+                              aria-hidden="true"
+                            />
+                            <span>Ready</span>
+                          </span>
+                        ) : (
+                          "Ready up"
+                        )}
                       </ActionButton>
                     )}
 
@@ -1447,7 +1552,11 @@ export function TableLobbyView({
                           title={`${senderName} · ${exactTimeOf(msg.createdAt)}`}
                           avatar={
                             !isMine && !sameNext ? (
-                              <ChatAvatar accountId={msg.senderAccountId} />
+                              <ChatAvatar
+                                accountId={msg.senderAccountId}
+                                senderName={senderName}
+                                onOpenProfile={openPlayerProfile}
+                              />
                             ) : undefined
                           }
                         />
@@ -1814,43 +1923,20 @@ export function TableLobbyView({
         title={lendTarget ? `Lend deck to ${lendTarget.username}` : "Lend deck"}
       >
         <div className={s.hostModalBody}>
-          <div className={s.checklist}>
-            {(() => {
-              const lendableDecks = ownDecks.filter(
-                (d) =>
-                  !table.formatId || !d.formatId || d.formatId === table.formatId,
-              );
-              return lendableDecks.length === 0 ? (
-                <EmptyState title="No eligible Open Play decks to lend" />
-              ) : (
-                lendableDecks.map((deck) => {
-                const checked = lendSelection.has(deck.id);
-                return (
-                  <div key={deck.id} className={s.checkRow}>
-                    <div>
-                      <div className={s.checkRowTitle}>{deck.name}</div>
-                      {deck.formatName && (
-                        <div className={s.checkRowSub}>{deck.formatName}</div>
-                      )}
-                    </div>
-                    <Checkbox
-                      label={`Lend ${deck.name}`}
-                      checked={checked}
-                      onCheckedChange={(next) => {
-                        setLendSelection((prev) => {
-                          const copy = new Set(prev);
-                          if (next) copy.add(deck.id);
-                          else copy.delete(deck.id);
-                          return copy;
-                        });
-                      }}
-                    />
-                  </div>
-                );
-              })
-            );
-            })()}
-          </div>
+          <DeckMultiSelector
+            label={
+              lendTarget
+                ? `Select decks to lend to ${lendTarget.username}`
+                : "Select decks to lend"
+            }
+            decks={ownDecks.filter(
+              (d) =>
+                !table.formatId || !d.formatId || d.formatId === table.formatId,
+            )}
+            selectedIds={lendSelection}
+            onChange={(nextIds) => setLendSelection(new Set(nextIds))}
+            emptyMessage="No eligible Open Play decks to lend"
+          />
           <div className={s.modalFooter}>
             <ActionButton
               treatment="compact-form"

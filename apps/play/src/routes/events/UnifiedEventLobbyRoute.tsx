@@ -1120,9 +1120,58 @@ export function UnifiedEventLobbyRoute({
                 aiTier: "normal",
               }),
             "Could not add AI bot.",
-            "AI bot added.",
+            "Basic Bot added.",
           )
         }
+        onSetBotTier={async (participant, nextTier) => {
+          if (!owner || !services || isDemo) {
+            toast.info(
+              nextTier === "advanced"
+                ? "Switched to Advanced Bot."
+                : "Switched to Basic Bot.",
+            );
+            return;
+          }
+          setBusyAction(`bot-tier:${participant.id}`);
+          try {
+            const token = await ownerBearer(services, owner);
+            const kickRes = await services.api.kickEventParticipant(
+              token,
+              parsedTable.id,
+              participant.id,
+            );
+            if (kickRes.status !== "success") {
+              toast.error(
+                extractFailMessage(kickRes, "Could not update bot tier."),
+              );
+              return;
+            }
+            const addRes = await services.api.addEventAiBotSeat(
+              token,
+              parsedTable.id,
+              {
+                aiTier: nextTier,
+                ...(participant.teamRef
+                  ? { teamRef: participant.teamRef }
+                  : {}),
+              },
+            );
+            if (addRes.status === "success") {
+              toast.success(
+                nextTier === "advanced"
+                  ? "Switched to Advanced Bot."
+                  : "Switched to Basic Bot.",
+              );
+            } else {
+              toast.error(
+                extractFailMessage(addRes, "Could not add updated bot seat."),
+              );
+            }
+            invalidateTables();
+          } finally {
+            setBusyAction(null);
+          }
+        }}
         onKickParticipant={(participantId) =>
           void runLobbyAction(
             `kick:${participantId}`,
