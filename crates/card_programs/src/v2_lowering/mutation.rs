@@ -14174,9 +14174,11 @@ fn try_lower_mana_spend_rider_kind(
                         colors,
                         un_colors,
                         card_types,
+                        supertypes,
                         subtypes,
                         keywords,
                         abilities,
+                        name,
                         chosen_color: false,
                         chosen_creature_type: false,
                         name_choices,
@@ -14197,6 +14199,8 @@ fn try_lower_mana_spend_rider_kind(
             },
         ] if abilities.is_empty()
             && un_colors.is_empty()
+            && supertypes.is_empty()
+            && name.is_none()
             && name_choices.is_empty()
             && (card_types.is_empty() || *card_types == ast::CardTypeMask::CREATURE)
             && !subtypes.is_empty() =>

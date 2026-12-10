@@ -245,6 +245,10 @@ pub enum UnColor {
     Pink,
 }
 
+fn is_empty_supertype(mask: &SupertypeMask) -> bool {
+    mask.is_empty()
+}
+
 /// Typed token specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TokenSpec {
@@ -256,9 +260,14 @@ pub enum TokenSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         un_colors: Vec<UnColor>,
         card_types: CardTypeMask,
+        #[serde(default, skip_serializing_if = "is_empty_supertype")]
+        supertypes: SupertypeMask,
         subtypes: Vec<String>,
         keywords: Vec<KeywordSpec>,
         abilities: Vec<CompiledFaceV2>,
+        /// Explicit custom token name (CR 111.4), e.g. `Avacyn`, `Koma's Coil`, `Volo's Journal`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         #[serde(default)]
         chosen_color: bool,
         #[serde(default)]

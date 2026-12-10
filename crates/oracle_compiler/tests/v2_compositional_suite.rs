@@ -10619,3 +10619,161 @@ fn partner_with_preserves_exact_card_name_punctuation() {
         );
     }
 }
+
+#[test]
+fn named_tokens_preserve_explicit_name_and_supertypes() {
+    use spellwake_oracle_compiler::ast::SupertypeMask;
+    use spellwake_oracle_compiler::v2::ir::{Ability, ChoiceKind, Effect, TokenSpec};
+    let vocab = v2_vocab_or_env();
+
+    fn collect_creature_tokens(effects: &[Effect], out: &mut Vec<(Option<String>, SupertypeMask)>) {
+        for eff in effects {
+            match eff {
+                Effect::CreateToken {
+                    spec:
+                        TokenSpec::Creature {
+                            name, supertypes, ..
+                        },
+                    ..
+                } => out.push((name.clone(), *supertypes)),
+                Effect::PromptChoice {
+                    kind: ChoiceKind::Modal { modes, .. },
+                    ..
+                } => {
+                    for mode in modes {
+                        collect_creature_tokens(&mode.body, out);
+                    }
+                }
+                Effect::BranchCondition {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    collect_creature_tokens(then_body, out);
+                    collect_creature_tokens(else_body, out);
+                }
+                Effect::Optional { body, .. }
+                | Effect::DelayedTrigger { body, .. }
+                | Effect::ForEach { body, .. } => collect_creature_tokens(body, out),
+                _ => {}
+            }
+        }
+    }
+
+    let cases: &[(&str, &str, &str, &str, SupertypeMask)] = &[
+        (
+            "Battle at the Helvault",
+            "Enchantment — Saga",
+            "III — Create Avacyn, a legendary 8/8 white Angel creature token with flying, vigilance, and indestructible.",
+            "Avacyn",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Tolsimir Wolfblood",
+            "Legendary Creature — Elf Warrior",
+            "{T}: Create Voja, a legendary 2/2 green and white Wolf creature token.",
+            "Voja",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Volo, Itinerant Scholar",
+            "Legendary Creature — Human Wizard",
+            "When Volo, Itinerant Scholar enters, create Volo's Journal, a legendary colorless Book artifact token with hexproof and \"Whenever you cast a creature spell, note one of its creature types that hasn't been noted for Volo's Journal.\"",
+            "Volo's Journal",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Tolsimir, Friend to Wolves",
+            "Legendary Creature — Elf Scout",
+            "When Tolsimir, Friend to Wolves enters, create Voja, Friend to Elves, a legendary 3/3 green and white Wolf creature token.",
+            "Voja, Friend to Elves",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Koma, World-Eater",
+            "Legendary Creature — Serpent",
+            "Whenever Koma, World-Eater deals combat damage to a player, create four 3/3 blue Serpent creature tokens named Koma's Coil.",
+            "Koma's Coil",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Yotia Declares War",
+            "Enchantment — Saga",
+            "I — Create a 0/2 colorless Thopter artifact creature token with flying named Ornithopter.",
+            "Ornithopter",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Crow Storm",
+            "Sorcery",
+            "Create a 1/2 blue Bird creature token with flying named Storm Crow.",
+            "Storm Crow",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Kwia Vigorbloom",
+            "Legendary Creature — Dryad",
+            "Whenever you gain life, create a colorless artifact token named Lotus with \"{T}, Sacrifice this token: Add three mana of any one color.\" This ability triggers only once each turn.",
+            "Lotus",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Everquill Phoenix",
+            "Creature — Phoenix",
+            "Whenever this creature mutates, create a red artifact token named Feather with \"{1}, Sacrifice this token: Return target Phoenix card from your graveyard to the battlefield tapped.\"",
+            "Feather",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Farid, Enterprising Salvager",
+            "Legendary Creature — Human Artificer",
+            "Whenever a nontoken artifact you control is put into a graveyard from the battlefield, create a colorless artifact token named Scrap.",
+            "Scrap",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Stingerquill Charm",
+            "Instant",
+            "Choose one —\n• Target creature gets +2/+2 until end of turn.\n• Create a 2/2 colorless Wizard Soldier creature token named Cadet. It gains haste until end of turn.",
+            "Cadet",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Castle Doom",
+            "Legendary Land",
+            "{3}, {T}: Create a 3/3 colorless Robot Villain artifact creature token named Doombot.",
+            "Doombot",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Svella, Ice Shaper",
+            "Legendary Snow Creature — Troll Warrior",
+            "{3}, {T}: Create a colorless snow artifact token named Icy Manalith with \"{T}: Add one mana of any color.\"",
+            "Icy Manalith",
+            SupertypeMask::SNOW,
+        ),
+    ];
+
+    for &(card_name, type_line, oracle, expected_name, expected_supertypes) in cases {
+        let compiled = compile_v2_strict(card_name, type_line, oracle, &vocab);
+        let mut found = Vec::new();
+        collect_creature_tokens(&compiled.faces[0].spell_effects, &mut found);
+        for ab in &compiled.faces[0].abilities {
+            match ab {
+                Ability::Activated { body: effs, .. }
+                | Ability::Triggered { body: effs, .. }
+                | Ability::Loyalty { body: effs, .. }
+                | Ability::SagaChapter { body: effs, .. } => {
+                    collect_creature_tokens(effs, &mut found);
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            found
+                .iter()
+                .any(|(n, s)| n.as_deref() == Some(expected_name) && *s == expected_supertypes),
+            "{card_name}: expected token ({expected_name:?}, {expected_supertypes:?}), got: {found:#?}"
+        );
+    }
+}
