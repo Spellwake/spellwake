@@ -41,7 +41,11 @@ export const taskTitleRow = style({
   gap: "10px",
   paddingLeft: "22px",
   borderLeft: `1px solid ${shellTokens.divider}`,
-  selectors: { [compact]: { paddingLeft: "12px" } },
+  selectors: {
+    [compact]: { paddingLeft: "12px" },
+    '&[data-no-back="true"]': { paddingLeft: 0, borderLeft: "none" },
+    [`${compact}[data-no-back="true"]`]: { paddingLeft: 0, borderLeft: "none" },
+  },
 });
 const titleType = {
   font: `400 34px/1.2 ${shellTokens.serif}`,
