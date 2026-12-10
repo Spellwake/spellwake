@@ -2,28 +2,33 @@ import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
+const compact = ':root[data-shell="compact"] &';
+const phone = ':root[data-device="phone"] &';
 const ONE_PANE = "builder (inline-size < 75rem)";
 const TOUCH = "(pointer: coarse)";
 
 const scroll = style({
   minHeight: 0,
   overflow: "auto",
+  overscrollBehavior: "contain",
   scrollbarGutter: "stable",
   scrollbarWidth: "thin",
   scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
 
-/* Two-pane Option A workbench layout (outer padding owned by b.workbench) -- */
+/* Split-Stage Layout (Exact 416px rail mirror of TableLobbyView & Standings) */
 
 export const hubPanes = style({
   flex: 1,
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1.85fr) minmax(350px, 1fr)",
-  gap: "14px",
+  gridTemplateColumns: "minmax(0, 1fr) 416px",
+  gap: "24px",
+  alignItems: "stretch",
   "@container": {
     [ONE_PANE]: {
-      gridTemplateColumns: "1fr",
+      gridTemplateColumns: "minmax(0, 1fr)",
+      gap: "14px",
     },
   },
 });
@@ -33,7 +38,7 @@ export const hubMainCol = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "14px",
+  gap: "18px",
   "@container": {
     [ONE_PANE]: {
       selectors: {
@@ -59,26 +64,41 @@ export const hubSideCol = style({
 
 /* Header helpers ----------------------------------------------------------- */
 
-export const demoSelectors = style({
+export const roundSubtitle = style({
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
+  whiteSpace: "nowrap",
+  "@media": {
+    "(max-width: 52rem)": { display: "none" },
+  },
+});
+
+export const demoBar = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
+  padding: "4px 6px 4px 10px",
+  borderRadius: t.radius.md,
+  border: `1px dashed ${t.glass.border}`,
+  background: t.glass.recessed,
   "@media": {
-    "(max-width: 68rem)": { display: "none" },
+    "(max-width: 72rem)": { display: "none" },
   },
+});
+
+export const demoLabel = style({
+  color: t.ink.quiet,
+  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  whiteSpace: "nowrap",
 });
 
 export const demoSelectWrap = style({
   width: "176px",
 });
 
-export const wideOnlyPill = style({
-  "@media": {
-    "(max-width: 42rem)": { display: "none" },
-  },
-});
-
-/* Round Hero Card ---------------------------------------------------------- */
+/* Round Matchup Card (Spacious, warm portraits matching TableLobbyView) ---- */
 
 export const heroPane = style({
   flexShrink: 0,
@@ -88,17 +108,19 @@ export const heroHead = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "12px",
+  gap: "14px",
   flexWrap: "wrap",
-  margin: "0 18px",
-  padding: "14px 0 12px",
+  padding: "18px 28px 14px",
   borderBottom: `1px solid ${t.glass.divider}`,
+  selectors: {
+    [phone]: { padding: "14px 16px 12px" },
+  },
 });
 
 export const heroTitleGroup = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "10px",
+  gap: "12px",
   flexWrap: "wrap",
   minWidth: 0,
 });
@@ -106,7 +128,11 @@ export const heroTitleGroup = style({
 export const heroTitle = style({
   margin: 0,
   color: t.ink.primary,
-  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
+  letterSpacing: "-0.01em",
+  selectors: {
+    [phone]: { fontSize: t.type.xl },
+  },
 });
 
 export const statusPill = style({
@@ -114,8 +140,8 @@ export const statusPill = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "6px",
-  height: "26px",
-  padding: "0 11px",
+  height: "28px",
+  padding: "0 12px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.glass.border}`,
   background: t.glass.control,
@@ -145,80 +171,77 @@ export const heroBody = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "16px",
+  gap: "20px",
   flexWrap: "wrap",
-  padding: "16px 18px 18px",
+  padding: "20px 28px 22px",
+  selectors: {
+    [phone]: { padding: "16px" },
+  },
 });
 
 export const heroMatchup = style({
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
+  gap: "12px",
   minWidth: 0,
-  flex: "1 1 320px",
+  flex: "1 1 340px",
 });
 
 export const versusRow = style({
   display: "flex",
   alignItems: "center",
-  gap: "14px",
+  gap: "18px",
   flexWrap: "wrap",
 });
 
-export const seatChip = style({
+export const seatItem = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "10px",
-  padding: "8px 14px 8px 10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  selectors: {
-    '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-    },
-  },
+  gap: "14px",
+  minWidth: 0,
 });
 
 export const seatMeta = style({
   display: "flex",
   flexDirection: "column",
-  gap: "2px",
+  gap: "3px",
   minWidth: 0,
 });
 
 export const seatName = style({
   color: t.ink.primary,
-  font: `500 ${t.type.md}/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+});
+
+export const seatSub = style({
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
+  fontVariantNumeric: "tabular-nums",
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
 });
 
-export const seatSub = style({
-  color: t.ink.muted,
-  font: `400 ${t.type.xs}/1.15 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const vsDivider = style({
   color: t.ink.quiet,
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
+  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
+  textAlign: "center",
+  flexShrink: 0,
 });
 
 export const podSeatGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))",
-  gap: "8px",
+  gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+  gap: "14px",
   width: "100%",
 });
 
 export const checkDot = style({
-  width: "7px",
-  height: "7px",
+  width: "8px",
+  height: "8px",
   borderRadius: t.radius.pill,
   background: t.ink.quiet,
   flexShrink: 0,
@@ -232,20 +255,19 @@ export const checkDot = style({
 export const heroHint = style({
   margin: 0,
   color: t.ink.muted,
-  font: `400 ${t.type.xs}/1.4 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
 });
 
 export const heroActions = style({
   display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "8px",
+  alignItems: "center",
+  gap: "10px",
   flexShrink: 0,
 });
 
 export const progressTrack = style({
   width: "100%",
-  maxWidth: "360px",
+  maxWidth: "380px",
   height: "6px",
   borderRadius: t.radius.pill,
   background: t.glass.recessed,
@@ -262,7 +284,7 @@ export const progressFill = style({
 export const completeRow = style({
   display: "flex",
   alignItems: "center",
-  gap: "16px",
+  gap: "18px",
   flexWrap: "wrap",
 });
 
@@ -270,18 +292,16 @@ export const placementMedallion = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "48px",
-  height: "48px",
+  width: "52px",
+  height: "52px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.chrome.selectedBorder}`,
   background: t.chrome.selected,
   color: t.ink.goldBright,
-  font: `600 ${t.type.xl}/1 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
   flexShrink: 0,
 });
 
-/* Standings / Pairings / Bracket Pane -------------------------------------- */
+/* Standings / Pairings Board (Matches TablesBrowserPage & StandingsPage) --- */
 
 export const mainBoardPane = style({
   flex: 1,
@@ -290,118 +310,137 @@ export const mainBoardPane = style({
 
 export const paneTabHead = style({
   flexShrink: 0,
-  padding: "14px 18px 0",
+  padding: "16px 24px 0",
+  selectors: {
+    [phone]: { padding: "12px 16px 0" },
+  },
 });
 
-export const paneScroll = style([
+export const boardHead = style({
+  flexShrink: 0,
+  display: "grid",
+  gridTemplateColumns: "48px minmax(0, 1fr) 110px 104px",
+  alignItems: "center",
+  gap: "16px",
+  padding: "13px 28px",
+  borderBottom: `1px solid ${t.glass.divider}`,
+  font: `600 ${t.type.xs}/1.2 ${shellTokens.sans}`,
+  color: t.ink.muted,
+  selectors: {
+    [phone]: {
+      gridTemplateColumns: "36px minmax(0, 1fr) 86px",
+      gap: "10px",
+      padding: "12px 16px",
+    },
+  },
+});
+
+export const boardHeadLabel = style({
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+});
+
+export const boardHeadTrigger = style({
+  appearance: "none",
+  background: "transparent",
+  border: 0,
+  padding: 0,
+  color: "inherit",
+  font: "inherit",
+  justifySelf: "end",
+  textAlign: "right",
+  cursor: "help",
+});
+
+export const tiebreakHeader = style({
+  appearance: "none",
+  background: "transparent",
+  border: 0,
+  padding: 0,
+  color: "inherit",
+  font: "inherit",
+  justifySelf: "end",
+  textAlign: "right",
+  cursor: "help",
+  selectors: {
+    [phone]: { display: "none" },
+  },
+});
+
+export const boardBody = style([
   scroll,
   {
     flex: 1,
-    padding: "14px 18px 18px",
     display: "flex",
     flexDirection: "column",
-    gap: "6px",
   },
 ]);
 
-/* Standings rows (matching BuilderListPane row cadence) -------------------- */
-
-export const standingsHeaderRow = style({
-  display: "grid",
-  gridTemplateColumns: "40px minmax(0, 1fr) 118px 104px",
-  alignItems: "center",
-  gap: "12px",
-  padding: "4px 12px 6px",
-  color: t.ink.quiet,
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.02em",
-  "@media": {
-    "(max-width: 42rem)": {
-      gridTemplateColumns: "34px minmax(0, 1fr) 92px",
-    },
-  },
-});
-
 export const standingRow = style({
   display: "grid",
-  gridTemplateColumns: "40px minmax(0, 1fr) 118px 104px",
+  gridTemplateColumns: "48px minmax(0, 1fr) 110px 104px",
   alignItems: "center",
-  gap: "12px",
-  minHeight: "48px",
-  padding: "6px 12px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  transition: "background-color 140ms ease, border-color 140ms ease",
-  "@media": {
-    "(max-width: 42rem)": {
-      gridTemplateColumns: "34px minmax(0, 1fr) 92px",
-    },
-  },
+  gap: "16px",
+  minHeight: "68px",
+  padding: "10px 28px",
+  borderBottom: `1px solid ${t.glass.divider}`,
+  backgroundColor: "transparent",
+  transition: "background-color 140ms ease",
   selectors: {
-    "&:hover": {
-      background: t.chrome.hover,
-    },
+    "&:last-child": { borderBottom: "none" },
+    "&:hover": { backgroundColor: t.chrome.hover },
     '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
+      backgroundColor: t.chrome.selected,
     },
     '&[data-dropped="true"]': {
-      opacity: 0.56,
+      opacity: 0.54,
+    },
+    [phone]: {
+      gridTemplateColumns: "36px minmax(0, 1fr) 86px",
+      gap: "10px",
+      minHeight: "62px",
+      padding: "10px 16px",
     },
   },
 });
 
-export const rankPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "28px",
-  height: "28px",
-  borderRadius: t.radius.pill,
-  background: t.glass.recessed,
-  border: `1px solid ${t.glass.border}`,
-  color: t.ink.secondary,
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
+export const rankNum = style({
+  color: t.ink.muted,
+  font: `600 ${t.type.lg}/1 ${shellTokens.serif}`,
   fontVariantNumeric: "tabular-nums",
   selectors: {
-    '&[data-medal="gold"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-      color: t.ink.goldBright,
-    },
-    '&[data-medal="silver"]': {
-      borderColor: t.glass.border,
-      color: t.ink.primary,
-    },
-    '&[data-medal="bronze"]': {
-      borderColor: t.glass.border,
-      color: t.ink.gold,
-    },
+    '&[data-medal="gold"]': { color: t.ink.goldBright },
+    '&[data-medal="silver"]': { color: t.ink.primary },
+    '&[data-medal="bronze"]': { color: t.ink.gold },
   },
 });
 
 export const playerCell = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
+  gap: "14px",
   minWidth: 0,
 });
 
 export const playerName = style({
   color: t.ink.primary,
-  font: `500 ${t.type.sm}/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.lg}/1.2 ${shellTokens.serif}`,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
+  selectors: {
+    '&[data-winner="true"]': { color: t.ink.goldBright },
+    '&[data-loser="true"]': { opacity: 0.6 },
+    [phone]: { fontSize: t.type.md },
+  },
 });
 
 export const quietTag = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  height: "20px",
-  padding: "0 7px",
+  height: "22px",
+  padding: "0 8px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.glass.border}`,
   background: t.glass.recessed,
@@ -423,43 +462,18 @@ export const quietTag = style({
 
 export const recordCell = style({
   color: t.ink.primary,
-  font: `600 ${t.type.sm}/1.15 ${shellTokens.sans}`,
+  font: `500 ${t.type.md}/1.2 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
   textAlign: "right",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "2px",
-});
-
-export const recordSub = style({
-  color: t.ink.muted,
-  font: `400 ${t.type.xs}/1 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const tiebreakCell = style({
   color: t.ink.muted,
-  font: `400 ${t.type.xs}/1 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
   textAlign: "right",
-  "@media": {
-    "(max-width: 42rem)": { display: "none" },
-  },
-});
-
-export const tiebreakHeader = style({
-  appearance: "none",
-  background: "transparent",
-  border: 0,
-  padding: 0,
-  color: "inherit",
-  font: "inherit",
-  justifySelf: "end",
-  textAlign: "right",
-  cursor: "help",
-  "@media": {
-    "(max-width: 42rem)": { display: "none" },
+  selectors: {
+    [phone]: { display: "none" },
   },
 });
 
@@ -468,26 +482,30 @@ export const tiebreakHeader = style({
 export const roundFilterRow = style({
   display: "flex",
   alignItems: "center",
-  gap: "6px",
-  marginBottom: "6px",
+  gap: "8px",
+  padding: "14px 28px 12px",
+  borderBottom: `1px solid ${t.glass.divider}`,
   flexWrap: "wrap",
+  selectors: {
+    [phone]: { padding: "12px 16px" },
+  },
 });
 
 export const roundPill = style({
   appearance: "none",
-  minHeight: "32px",
-  padding: "0 12px",
+  minHeight: "34px",
+  padding: "0 14px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.glass.border}`,
   background: t.glass.control,
   color: t.ink.secondary,
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
   cursor: "pointer",
   "@media": {
     [TOUCH]: { minHeight: "44px", padding: "0 16px" },
-    "(max-width: 42rem)": { minHeight: "44px", padding: "0 16px" },
   },
   selectors: {
+    [phone]: { minHeight: "44px", padding: "0 16px" },
     '&[aria-pressed="true"]': {
       borderColor: t.chrome.selectedBorder,
       background: t.chrome.selected,
@@ -500,57 +518,81 @@ export const roundPill = style({
   },
 });
 
-export const pairingCard = style({
-  display: "flex",
+export const pairingRow = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) 36px minmax(0, 1fr) 128px",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  flexWrap: "wrap",
-  padding: "10px 14px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
+  gap: "14px",
+  minHeight: "68px",
+  padding: "12px 28px",
+  borderBottom: `1px solid ${t.glass.divider}`,
   selectors: {
+    "&:last-child": { borderBottom: "none" },
     '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
+      backgroundColor: t.chrome.selected,
+    },
+    '&[data-pod="true"]': {
+      display: "flex",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+    },
+    [phone]: {
+      gridTemplateColumns: "minmax(0, 1fr) 26px minmax(0, 1fr)",
+      gap: "10px",
+      padding: "12px 16px",
     },
   },
 });
 
-export const pairingTableLabel = style({
-  color: t.ink.quiet,
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
-  minWidth: "60px",
-});
-
-export const pairingPlayers = style({
+export const pairingPodPlayers = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
-  flex: "1 1 220px",
+  gap: "14px",
+  flex: "1 1 260px",
   minWidth: 0,
   flexWrap: "wrap",
 });
 
+export const pairingStatusWrap = style({
+  display: "flex",
+  justifyContent: "flex-end",
+  selectors: {
+    [phone]: {
+      gridColumn: "1 / -1",
+      justifyContent: "flex-start",
+    },
+  },
+});
+
+export const bracketWrap = style([
+  scroll,
+  {
+    flex: 1,
+    padding: "20px 28px 24px",
+    selectors: {
+      [phone]: { padding: "16px" },
+    },
+  },
+]);
+
 export const bracketGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(180px, 1fr))",
-  gap: "14px",
-  minWidth: "580px",
+  gridTemplateColumns: "repeat(3, minmax(200px, 1fr))",
+  gap: "18px",
+  minWidth: "640px",
   alignItems: "stretch",
 });
 
 export const bracketRoundCol = style({
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
+  gap: "12px",
 });
 
 export const bracketRoundTitle = style({
-  color: t.ink.quiet,
+  color: t.ink.muted,
   font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.04em",
+  letterSpacing: "0.08em",
   textTransform: "uppercase",
   paddingBottom: "4px",
 });
@@ -560,7 +602,7 @@ export const bracketMatchStack = style({
   display: "flex",
   flexDirection: "column",
   justifyContent: "space-around",
-  gap: "10px",
+  gap: "12px",
 });
 
 export const bracketMatch = style({
@@ -581,10 +623,10 @@ export const bracketSlot = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "8px",
-  padding: "8px 10px",
+  gap: "10px",
+  padding: "10px 14px",
   color: t.ink.secondary,
-  font: `500 ${t.type.sm}/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.md}/1.2 ${shellTokens.serif}`,
   selectors: {
     "& + &": {
       borderTop: `1px solid ${t.glass.divider}`,
@@ -600,11 +642,11 @@ export const bracketSlot = style({
 });
 
 export const bracketScore = style({
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
+  font: `600 ${t.type.sm}/1 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
 });
 
-/* Right Side Pane: Prizes / Chat / Deck ------------------------------------ */
+/* Right Side Rail: Prizes / Chat / Deck (416px matching TableLobbyView) ---- */
 
 export const sideTabBody = style({
   flex: 1,
@@ -617,10 +659,13 @@ export const prizesWrap = style([
   scroll,
   {
     flex: 1,
-    padding: "16px 18px 18px",
+    padding: "20px 24px 24px",
     display: "flex",
     flexDirection: "column",
     gap: "14px",
+    selectors: {
+      [compact]: { padding: "16px" },
+    },
   },
 ]);
 
@@ -628,7 +673,7 @@ export const chatList = style([
   scroll,
   {
     flex: 1,
-    padding: "14px 18px",
+    padding: "16px 20px",
     display: "flex",
     flexDirection: "column",
     gap: "8px",
@@ -637,6 +682,15 @@ export const chatList = style([
 
 export const chatComposerWrap = style({
   flexShrink: 0,
+  borderTop: `1px solid ${t.glass.divider}`,
+});
+
+export const deckTabFooter = style({
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  padding: "12px 18px 16px",
   borderTop: `1px solid ${t.glass.divider}`,
 });
 

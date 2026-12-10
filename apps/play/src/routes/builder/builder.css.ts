@@ -19,6 +19,8 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
 const ONE_PANE = "builder (inline-size < 75rem)";
 /** Narrower than this, the deck pane has no room for the words on its view switch. */
 const TIGHT_DECK = "deck (inline-size < 37rem)";
+/** Narrower than this, list rows drop the type column and compact thumbs so card names stay legible. */
+const NARROW_DECK_LIST = "deck-list (inline-size < 31rem)";
 const arrive = cssEase(m.ease.arrive);
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -319,7 +321,10 @@ export const viewLabel = style({
 });
 export const sortBox = style({
   width: "170px",
-  "@container": { [ONE_PANE]: { flex: "1 1 0", width: "auto", minWidth: 0 } },
+  "@container": {
+    [ONE_PANE]: { flex: "1 1 0", width: "auto", minWidth: 0 },
+    [TIGHT_DECK]: { flex: "1 1 0", width: "auto", minWidth: 0 },
+  },
 });
 // The pane's own selects are a size down from page-level controls, as in the approved builder.
 const compactSelect = {
@@ -333,6 +338,8 @@ globalStyle(`${sortBox} > button`, compactSelect);
 export const deckScroll = style([
   scroll,
   {
+    containerName: "deck-list",
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     padding: "0 18px 16px",
@@ -445,9 +452,10 @@ export const listRow = style({
   font: `500 18px/1.18 ${shellTokens.serif}`,
   color: "#f4eee2",
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-  // One narrow pane gives the name the room the type line would take.
+  // Narrow panes (mobile or side rails) give the card name the room the type line would take.
   "@container": {
-    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) 112px" },
+    [ONE_PANE]: { gridTemplateColumns: "auto 52px minmax(0,1fr) auto", gap: "10px" },
+    [NARROW_DECK_LIST]: { gridTemplateColumns: "auto 52px minmax(0,1fr) auto", gap: "10px" },
   },
 });
 globalStyle(`${listRow} > *:not(button):not([data-inline-stepper]), ${listRow} > *:not(button):not([data-inline-stepper]) *:not(button)`, {
@@ -545,6 +553,10 @@ export const thumb = style({
   border: "1px solid rgba(255, 255, 255, 0.14)",
   background: "rgba(16, 20, 29, 0.85)",
   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.42)",
+  "@container": {
+    [ONE_PANE]: { width: "52px", height: "32px" },
+    [NARROW_DECK_LIST]: { width: "52px", height: "32px" },
+  },
 });
 export const cardName = style({
   minWidth: 0,
@@ -558,7 +570,10 @@ export const cardName = style({
   },
 });
 export const cardType = style({
-  "@container": { [ONE_PANE]: { display: "none" } },
+  "@container": {
+    [ONE_PANE]: { display: "none" },
+    [NARROW_DECK_LIST]: { display: "none" },
+  },
   minWidth: 0,
   font: `400 13.5px/1.2 ${shellTokens.sans}`,
   color: "rgba(210, 206, 196, 0.56)",
