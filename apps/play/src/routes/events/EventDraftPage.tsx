@@ -469,7 +469,7 @@ export function EventDraftPage(): ReactElement {
           setSecondsLeft(45);
           toast.success(`Pack ${packNumber + 1} opened`);
         } else {
-          toast.success("Draft complete — opening Limited Deckbuilder");
+          toast.success("Draft complete");
           void navigate(
             `/events/${eventId ?? "demo-event"}/deckbuild${isDemo ? "?preview=demo" : ""}`,
             { state: { draftedMain: nextMain, draftedSide: nextSide } },
@@ -516,7 +516,7 @@ export function EventDraftPage(): ReactElement {
           packCards.find((c) => !fallbackPicks.includes(c.id))?.id ??
           null)
         : null;
-    toast("Time expired — auto-picked");
+    toast("Time expired. Card auto-picked.");
     void commitSelection(fallbackPicks, fallbackBurn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondsLeft]);

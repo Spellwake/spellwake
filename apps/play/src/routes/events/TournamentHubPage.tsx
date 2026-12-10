@@ -54,6 +54,10 @@ import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import { TableSeatAvatar } from "./TableAvatar";
 import {
   computeCoinPayoutRows,
+  effectivePrizePoolSeats,
+  parseTableSummary,
+  resolveTablePayoutModel,
+  totalPrizePoolCoins,
   type CoinPayoutRow,
 } from "./tables-types";
 import * as b from "../builder/builder.css";
@@ -546,6 +550,21 @@ export function TournamentHubPage(): ReactElement {
     liveEvent?.cardSource === "cube_sealed";
   const canEditDeckBetweenRounds = isLimitedEvent && !canLeaveEvent;
 
+  // Auto-navigate if the live event transitions back to draft/deckbuild or is cancelled.
+  useEffect(() => {
+    if (isDemo || !eventId || !liveEventState) return;
+    if (liveEventState === "cancelled") {
+      toast("Event was cancelled");
+      void navigate(tablesReturnPath, { replace: true });
+      return;
+    }
+    if (liveEventState === "drafting") {
+      void navigate(`/events/${eventId}/draft`, { replace: true });
+    } else if (liveEventState === "deckbuilding") {
+      void navigate(`/events/${eventId}/deckbuild`, { replace: true });
+    }
+  }, [eventId, isDemo, liveEventState, navigate, tablesReturnPath]);
+
   // Warn before closing/reloading the browser tab while seated in an active live event.
   useEffect(() => {
     if (isDemo || canLeaveEvent) return;
@@ -609,10 +628,20 @@ export function TournamentHubPage(): ReactElement {
     return source.filter((p) => p.round === selectedRound);
   }, [isCommanderPods, isDemo, selectedRound]);
 
-  const prizeRows: readonly CoinPayoutRow[] = useMemo(
-    () => (isDemo ? DEMO_PRIZE_ROWS : []),
-    [isDemo],
-  );
+  const prizeRows: readonly CoinPayoutRow[] = useMemo(() => {
+    if (isDemo) return DEMO_PRIZE_ROWS;
+    if (!liveEvent) return [];
+    const parsed = parseTableSummary(liveEvent);
+    if (!parsed) return [];
+    const poolCoins = totalPrizePoolCoins(parsed);
+    if (poolCoins <= 0) return [];
+    return computeCoinPayoutRows({
+      prizePoolCoins: poolCoins,
+      targetSeats: effectivePrizePoolSeats(parsed),
+      payoutModel: resolveTablePayoutModel(parsed),
+      groupTiedRanks: true,
+    });
+  }, [isDemo, liveEvent]);
 
   const chatMessages: readonly ChatItem[] = useMemo(() => {
     if (!isDemo) {
@@ -1537,7 +1566,7 @@ export function TournamentHubPage(): ReactElement {
                       icon={<Pencil />}
                       onClick={() =>
                         void navigate(
-                          `/events/${eventId ?? "demo-event"}/deckbuild${isDemo ? "?preview=demo" : ""}`,
+                          `/events/${eventId ?? "demo-event"}/deckbuild?betweenRounds=1${isDemo ? "&preview=demo" : ""}`,
                         )
                       }
                     >
