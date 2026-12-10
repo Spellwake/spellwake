@@ -6,8 +6,6 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
-import tempfile
 from uuid import UUID
 
 CATEGORY = "reported-cards"
@@ -65,13 +63,13 @@ def parse_results(output: str, returncode: int, expected: set[str]) -> dict[str,
 
 
 def execute(repo: Path, expected: set[str]) -> dict[str, dict]:
-    with tempfile.TemporaryDirectory(prefix="spellwake-card-bench-") as temp:
-        env = dict(os.environ)
-        env.setdefault("RUST_MIN_STACK", "67108864")
-        vocab = Path(temp) / "vocabulary.json"
-        subprocess.run([sys.executable, str(repo / "tests/support/prepare_ci_vocabulary.py"), str(vocab)],
-                       cwd=repo, check=True)
-        env["SPELLWAKE_CREATURE_VOCABULARY_INPUT"] = str(vocab)
-        run = subprocess.run(COMMAND, cwd=repo, env=env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    # Reported faces include Star Trek. Pin their vocabulary to rule 205.3m from
+    # https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt
+    env = dict(os.environ)
+    env.setdefault("RUST_MIN_STACK", "67108864")
+    env["SPELLWAKE_CREATURE_VOCABULARY_INPUT"] = str(
+        repo / "tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json"
+    )
+    run = subprocess.run(COMMAND, cwd=repo, env=env, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     return parse_results(run.stdout, run.returncode, expected)

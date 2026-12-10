@@ -46,13 +46,8 @@ jobs:
       - name: Run reported-cards gameplay regression gate
         env:
           RUST_MIN_STACK: "134217728"
-        run: >
-          cargo test --locked -p spellwake-card-programs --test v2_lowering_gameplay
-          reported_cards:: -- --ignored --test-threads=1
-          --skip reported_cards::clara
-          --skip reported_cards::flame
-          --skip reported_cards::omnath_all
-          --skip reported_cards::q
+          SPELLWAKE_CREATURE_VOCABULARY_INPUT: ${{ github.workspace }}/tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json
+        run: cargo test --locked -p spellwake-card-programs --test v2_lowering_gameplay reported_cards:: -- --ignored --test-threads=1
       - name: Build deployable service
         run: cargo build --locked --release -p spellwake-platform
       - name: Run rules fixtures
