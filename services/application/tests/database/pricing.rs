@@ -418,16 +418,22 @@ async fn carryover_republishes_one_window_and_retains_original_purchase_provenan
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
-async fn exact_recipe_values_refuse_unqualified_sources_and_preserve_fractional_bundles()
+async fn unqualified_recipes_use_rarity_fallback_and_qualified_bundles_keep_exact_values()
 -> TestResult {
     let client = connection().await?;
     let product = product(&client, false).await?;
     let lines = json!([{"assetId":product.cards[0],"quantity":"3"}]);
-    assert!(
-        client
-            .query_one("SELECT app.assess_bundle($1)", &[&lines])
-            .await
-            .is_err()
+    let unqualified: Value = client
+        .query_one("SELECT app.assess_bundle($1)", &[&lines])
+        .await?
+        .get(0);
+    assert_eq!(
+        unqualified["lines"][0]["unitAssessment"]["basis"]["kind"],
+        "rarity_fallback"
+    );
+    assert_eq!(
+        unqualified["total"],
+        json!({"numerator":"1500","denominator":"1"})
     );
     assert!(quote(&client, product.recipe, 1).await.is_err());
     client

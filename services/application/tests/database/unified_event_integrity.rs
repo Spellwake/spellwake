@@ -370,6 +370,10 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     let fmt = seed_format(&c).await?;
     let duel_prof = seed_profile(&c, "solo", Some(2), 2, 2, true, false).await?;
 
+    c.execute(
+        "INSERT INTO app.asset_definition(kind,currency_key) VALUES('coin','coin') ON CONFLICT(currency_key) DO NOTHING",
+        &[],
+    ).await?;
     let coin_def: Uuid = c
         .query_one(
             "SELECT id FROM app.asset_definition WHERE kind='coin' AND currency_key='coin'",
@@ -377,19 +381,13 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
         )
         .await?
         .get(0);
-    let prize_card_def: Uuid = c
-        .query_one(
-            "SELECT id FROM app.asset_definition WHERE kind='card' LIMIT 1",
-            &[],
-        )
-        .await?
-        .get(0);
+    let prize_card_def = super::pricing::product(&c, false).await?.cards[0];
     credit_asset(&c, mature_host, coin_def, 100_000).await?;
     credit_asset(&c, mature_host, prize_card_def, 4).await?;
     credit_asset(&c, restricted_user, coin_def, 50_000).await?;
     credit_asset(&c, restricted_user, prize_card_def, 2).await?;
 
-    // 1. trade_restricted host is rejected on host_extra_fee_coins > 0 and host_asset prizes.
+    // 1. A new host can fund inventory prizes but cannot charge an extra entry fee.
     set_auth_claims(&c, restricted_sub).await?;
     let bad_fee: Value = c
         .query_one(
@@ -409,7 +407,7 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
         .get(0);
     assert_eq!(bad_fee["status"], "fail", "{bad_fee}");
 
-    let bad_prize: Value = c
+    let prize_event: Value = c
         .query_one(
             "SELECT app.create_event_lobby($1)",
             &[&json!({
@@ -430,7 +428,13 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
         )
         .await?
         .get(0);
-    assert_eq!(bad_prize["status"], "fail", "{bad_prize}");
+    assert_eq!(prize_event["status"], "success", "{prize_event}");
+    let id = Uuid::parse_str(prize_event["data"]["eventId"].as_str().unwrap())?;
+    let canceled: Value = c
+        .query_one("SELECT app.cancel_event_lobby($1)", &[&id])
+        .await?
+        .get(0);
+    assert_eq!(canceled["status"], "success", "{canceled}");
     c.batch_execute("RESET ROLE").await?;
 
     // 2. Mature host creates Collection event with host_asset prize + AI bot -> Bot wins & eats prize!
