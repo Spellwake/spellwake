@@ -98,9 +98,7 @@ impl SealedProductLine {
             Self::PrereleasePack => SealedProductModelKind::PrereleasePack,
             Self::BoosterBox => SealedProductModelKind::BoosterBox,
             Self::Bundle | Self::GiftBundle => SealedProductModelKind::BundleBox,
-            Self::BoxSet | Self::AnthologyBox => {
-                SealedProductModelKind::CollectorVaultBox
-            }
+            Self::BoxSet | Self::AnthologyBox => SealedProductModelKind::CollectorVaultBox,
             Self::CommanderDeck => SealedProductModelKind::CommanderPreconBox,
             Self::StarterKit | Self::DuelDeck => SealedProductModelKind::StarterKitBox,
             Self::SecretLair => SealedProductModelKind::SecretLairSleeve,

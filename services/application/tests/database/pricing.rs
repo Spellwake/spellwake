@@ -765,7 +765,12 @@ async fn exchange_limit_is_exact_and_held_coins_or_deleting_accounts_cannot_buy(
         .await?
         .get(0);
     let outgoing = json!([{"assetId":product.cards[0],"quantity":"3"}]);
-    for (amount, allowed) in [("1538", false), ("1539", true)] {
+    for (amount, allowed) in [
+        ("1428", false),
+        ("1429", true),
+        ("3333", true),
+        ("3334", false),
+    ] {
         let incoming = json!([{"assetId":coin,"quantity":amount}]);
         let assessment: Value = client
             .query_one("SELECT app.assess_exchange($1,$2)", &[&outgoing, &incoming])
@@ -777,7 +782,7 @@ async fn exchange_limit_is_exact_and_held_coins_or_deleting_accounts_cannot_buy(
         .query_one("SELECT app.assess_exchange('[]'::jsonb,$1)", &[&outgoing])
         .await?
         .get(0);
-    assert_eq!(gift["outgoingAllowed"], true);
+    assert_eq!(gift["outgoingAllowed"], false);
     let inventory: Uuid = client
         .query_one(
             "SELECT id FROM app.inventory_asset WHERE owner_id=$1 AND asset_definition_id=$2",
