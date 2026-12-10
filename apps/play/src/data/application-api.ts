@@ -3634,6 +3634,17 @@ export class ApplicationApi {
     );
   }
 
+  sealedPurchaseReceipt(bearer: string, body: Parameters<ApplicationApi["buySealedProduct"]>[1]) {
+    const rejected = z.strictObject({ status: z.literal("fail"), data: z.record(z.string(), z.string()) });
+    return this.request("/v1/supply/shop/buy/disposition", bearer, z.discriminatedUnion("state", [
+      z.object({ state: z.literal("accepted"), response: z.object({
+        status: z.literal("success"), data: z.object({ operationId: identifierSchema }),
+      }) }),
+      z.object({ state: z.literal("rejected"), response: rejected }),
+      z.object({ state: z.enum(["unknown", "pending"]), response: z.null() }),
+    ]), body);
+  }
+
   /** Purchase a sealed product directly from an active shared set supply pool. */
   buySealedProduct(
     bearer: string,

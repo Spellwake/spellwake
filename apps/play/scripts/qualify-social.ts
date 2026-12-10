@@ -261,7 +261,7 @@ await withPlayE2eRuntime(
             holdSocialDisposition = false;
             await checkButton.click();
             await checkButton.waitFor({ state: "detached" });
-            await panel.getByText("Ready when you are.").waitFor();
+            await panel.getByRole("log", { name: "Conversation with Mira" }).getByText("Ready when you are.", { exact: true }).waitFor();
             const sends = sent("/v1/social/commands").filter(
               (body) => body["kind"] === "send_dm",
             );
@@ -283,7 +283,7 @@ await withPlayE2eRuntime(
             const box = panel.getByRole("textbox", { name: "Message Mira" });
             await box.fill("See you in lobby!");
             await box.press("Enter");
-            await panel.getByText("See you in lobby!").waitFor();
+            await panel.getByRole("log", { name: "Conversation with Mira" }).getByText("See you in lobby!", { exact: true }).waitFor();
             await expectEventually(
               () => chat.filter((m) => m.body === "See you in lobby!").length === 1,
             );
@@ -306,7 +306,8 @@ await withPlayE2eRuntime(
             await page.goto(`${runtime.origin}/collection/decks`);
             await page.getByRole("button", { name: "Messages" }).click();
             const panel = page.getByRole("dialog", { name: "Messages" });
-            await panel.getByText("Want to play later?").waitFor();
+            await panel.getByRole("button", { name: "Mira", exact: true }).click();
+            await panel.getByRole("log", { name: "Conversation with Mira" }).getByText("Want to play later?", { exact: true }).waitFor();
             const box = await panel.boundingBox();
             assertCondition(
               box !== null && box.x >= -1 && box.x + box.width <= 391,

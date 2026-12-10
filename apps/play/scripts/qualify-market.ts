@@ -7,7 +7,7 @@
  *
  * Covers 6 scenarios across desktop (1440x900) and mobile (390x844):
  * 1. Market listing Buy recovers cleanly from a dropped reply via Check status without double-posting.
- * 2. Create listing appears under Only my listings, and Cancel listing confirms and removes it.
+ * 2. Create listing appears under My activity, and Cancel listing confirms and removes it.
  * 3. Pack Supply dynamic quote (2 packs = 2003 coins) recovers cleanly from dropped reply via Check status.
  * 4. Unavailable connected Trade room shows Back only and sends zero economy commands.
  * 5. Mobile (390x844) Market Listings layout renders without horizontal overflow.
@@ -248,22 +248,44 @@ await withPlayE2eRuntime(
             ),
           });
         }
-        if (method === "GET" && path === `/v1/packs/products/${RECIPE}/quote`) {
-          const quantity = Number(url.searchParams.get("quantity") ?? "1");
-          const remaining = PACK_STOCK - packsSold;
-          const enough = remaining >= quantity;
+        if (method === "GET" && path === "/v1/supply/shop") {
           return apiSuccess({
-            accountId: ACCOUNT,
+            pools: [{
+              poolId: makeUuid(161),
+              setCode: "FDN",
+              setName: "Foundations",
+              origin: "quarterly",
+              startingPackUnits: PACK_STOCK,
+              remainingPackUnits: PACK_STOCK - packsSold,
+              unlockedPackUnits: PACK_STOCK - packsSold,
+              relativeSupplyRatioBps: 10000,
+              products: [{
+                id: makeUuid(73),
+                skuKey: "fdn-play",
+                title: "Foundations Play Booster",
+                productLine: "play_booster",
+                physicalModelKind: "booster_pack",
+                msrpUsdCents: 549,
+                basePriceCoins: "1000",
+                packEquivalentUnits: 1,
+                availableQuantity: PACK_STOCK - packsSold,
+                unitQuoteCoins: "1000",
+              }],
+            }],
+          });
+        }
+        if (method === "GET" && path === "/v1/supply/shop/quote") {
+          const quantity = Number(url.searchParams.get("quantity"));
+          const remaining = PACK_STOCK - packsSold;
+          return apiSuccess({
             quote: {
-              recipeId: RECIPE,
-              productId: makeUuid(73),
+              poolId: makeUuid(161),
               policyId: makeUuid(161),
-              revision: String(packsSold + 1),
+              sealedProductId: makeUuid(73),
+              revision: "0",
               remaining: String(remaining),
-              unitPrice: String(1000 + 3 * packsSold),
               quantity: String(quantity),
-              total: enough ? String(packTotal(quantity)) : null,
-              purpose: enough ? "purchase" : "valuation_only",
+              total: quantity > remaining ? null : String(packTotal(quantity)),
             },
           });
         }
@@ -283,8 +305,8 @@ await withPlayE2eRuntime(
             nextCursor: null,
           });
         }
-        if (method === "POST" && path === "/v1/economy/commands/disposition") {
-          const inner = (command["command"] ?? {}) as { requestId?: string };
+        if (method === "POST" && ["/v1/economy/commands/disposition", "/v1/supply/shop/buy/disposition"].includes(path)) {
+          const inner = (command["command"] ?? command) as { requestId?: string };
           const known = holdMarketDisposition
             ? undefined
             : outcomes.get(inner.requestId ?? "");
@@ -322,24 +344,22 @@ await withPlayE2eRuntime(
             nextCursor: null,
           });
         }
-        if (
-          method === "POST" &&
-          path === "/v1/economy/commands" &&
-          command["kind"] === "pack_buy"
-        ) {
-          const inner = command["command"] as Record<string, string>;
-          const quantity = Number(inner["quantity"]);
-          const reply =
-            inner["recipeId"] !== RECIPE ||
-            inner["expectedRevision"] !== String(packsSold + 1) ||
-            inner["expectedTotal"] !== String(packTotal(quantity))
-              ? apiFail({ quote: "stock or price changed; request a new quote" })
-              : (() => {
-                  packsSold += quantity;
-                  holdings.packs += quantity;
-                  return apiSuccess({ resourceId: makeUuid(162) });
-                })();
-          outcomes.set(inner["requestId"] ?? "", reply.body);
+        if (method === "POST" && path === "/v1/supply/shop/buy") {
+          const quantity = Number(command["quantity"]);
+          const total = packTotal(quantity);
+          if (command["maxTotalCoins"] !== String(total))
+            return apiFail({ price: "price changed" });
+          packsSold += quantity;
+          holdings.packs += quantity;
+          const reply = apiSuccess({
+            operationId: makeUuid(162),
+            poolId: makeUuid(161),
+            sealedProductId: makeUuid(73),
+            quantity,
+            totalCoins: String(total),
+            remainingPackUnits: PACK_STOCK - packsSold,
+          });
+          outcomes.set(String(command["requestId"]), reply.body);
           if (loseNextMarketReply) {
             loseNextMarketReply = false;
             return apiError("Lost.", 503);
@@ -441,24 +461,18 @@ await withPlayE2eRuntime(
         await withMarketScenario({}, async ({ page, sent, setFault }) => {
           await page.goto(`${runtime.origin}/market/listings`);
           await page.getByText("Lightning Bolt").first().waitFor();
-          await page.getByText("Seller: Marketplace seller").first().waitFor();
+          await page.getByRole("button", { name: "Max", exact: true }).click();
           const before = sent("/v1/economy/commands").length;
           setFault({ loseNext: true, holdDisposition: true });
-          await page.getByRole("button", { name: "Buy", exact: true }).click();
-          const dialog = page.getByRole("dialog", { name: "Buy listing" });
-          await dialog
-            .getByRole("button", { name: "Buy", exact: true })
-            .click();
-          await dialog.getByText("Purchase not confirmed.").waitFor();
+          await page.getByRole("button", { name: "Buy 4 for 500" }).click();
+          await page.getByText("Purchase not confirmed.").waitFor();
           assertCondition(
-            await dialog.getByRole("button", { name: "Cancel" }).isDisabled(),
-            "Cancel must stay disabled while disposition is unresolved",
+            await page.getByRole("button", { name: "Decrease quantity" }).isDisabled(),
+            "Quantity must stay fixed while delivery is unresolved",
           );
           setFault({ holdDisposition: false });
-          await dialog.getByRole("button", { name: "Check status" }).click();
-          await page
-            .getByText("Purchased 4 copies of Lightning Bolt.")
-            .waitFor();
+          await page.getByRole("button", { name: "Check status" }).click();
+          await page.getByText("Purchased 4x Lightning Bolt.").waitFor();
           assertCondition(
             sent("/v1/economy/commands").length === before + 1,
             "Recovery must not dispatch a second listing_buy command",
@@ -468,39 +482,25 @@ await withPlayE2eRuntime(
     );
 
     await runtime.runCheck(
-      "Create listing appears under Only my listings and Cancel listing removes it after confirmation",
+      "Create listing appears under My activity and Cancel listing removes it after confirmation",
       async () => {
         await withMarketScenario({}, async ({ page }) => {
           await page.goto(`${runtime.origin}/market/listings`);
           await page.getByText("Lightning Bolt").first().waitFor();
-          await page.getByText("Seller: Marketplace seller").first().waitFor();
-          await page.getByRole("button", { name: "Create listing" }).click();
-          const create = page.getByRole("dialog", { name: "Create listing" });
-          await create.locator("label:has(input[type=radio])").first().click();
-          await create.getByRole("button", { name: "Next" }).click();
-          await create
-            .getByRole("textbox", { name: "Total price" })
-            .fill("300");
-          await create
-            .getByRole("button", { name: "Create listing", exact: true })
-            .click();
+          await page.getByRole("button", { name: "New listing" }).first().click();
+          const create = page.getByRole("dialog", { name: "New listing" });
+          await create.getByRole("button", { name: /Sell/ }).click();
+          await create.getByRole("option", { name: /Lightning Bolt/ }).click();
+          await create.getByRole("button", { name: "Continue" }).click();
+          await create.getByRole("textbox", { name: "Price each" }).fill("300");
+          await create.getByRole("button", { name: "List 1 for 300" }).click();
           await page.getByText("Listing created.").waitFor();
-          assertCondition(
-            await page
-              .getByRole("checkbox", { name: "Only my listings" })
-              .isChecked(),
-            "Only my listings filter should activate after creating a listing",
-          );
-          await page.getByText("Seller: You").waitFor();
-          await page.getByRole("button", { name: "Cancel listing" }).click();
-          const confirm = page.getByRole("dialog", {
-            name: "Cancel listing?",
-          });
-          await confirm
-            .getByRole("button", { name: "Cancel listing" })
-            .click();
-          await page.getByText("Listing cancelled.").waitFor();
-          await page.getByText("No active listings.").waitFor();
+          await page.getByRole("link", { name: "My activity" }).click();
+          const row = page.getByRole("row").filter({ hasText: "Lightning Bolt" });
+          await row.getByRole("button", { name: "Cancel" }).click();
+          const confirm = page.getByRole("dialog", { name: "Cancel listing" });
+          await confirm.getByRole("button", { name: "Cancel listing", exact: true }).click();
+          await page.getByText("No active listings", { exact: true }).waitFor();
         });
       },
     );
@@ -510,29 +510,25 @@ await withPlayE2eRuntime(
       async () => {
         await withMarketScenario({}, async ({ page, sent, setFault }) => {
           await page.goto(`${runtime.origin}/market/supply`);
-          await page.getByText("420 remaining").waitFor();
-          const before = sent("/v1/economy/commands").length;
-          await page
-            .getByRole("button", { name: "Buy Foundations Play Booster" })
-            .click();
-          const dialog = page.getByRole("dialog", { name: "Buy packs" });
-          await dialog
-            .getByRole("button", { name: "Increase Quantity" })
-            .click();
-          await dialog.getByText("2003", { exact: true }).waitFor();
+          await page.getByText("420 / 420", { exact: true }).waitFor();
+          const product = page.getByRole("complementary", { name: "Selected product" });
+          await product.getByRole("button", { name: "Increase quantity" }).click();
           setFault({ loseNext: true, holdDisposition: true });
-          await dialog
-            .getByRole("button", { name: "Buy", exact: true })
-            .click();
-          await dialog.getByText("Purchase not confirmed.").waitFor();
+          await product.getByRole("button", { name: "Buy 2 for 2,003" }).click();
+          await page.getByText("Purchase not confirmed.").waitFor();
           setFault({ holdDisposition: false });
-          await dialog.getByRole("button", { name: "Check status" }).click();
-          await page.getByText("Bought 2 Foundations packs.").waitFor();
-          const buys = sent("/v1/economy/commands").slice(before);
+          await product.getByRole("button", { name: "Check status" }).click();
+          await page.getByText("Purchased 2x Foundations packs.").waitFor();
+          const buys = sent("/v1/supply/shop/buy");
+          const receipts = sent("/v1/supply/shop/buy/disposition");
+          assertCondition(receipts.length > 0 && receipts.every((read) =>
+            read["requestId"] === buys[0]?.["requestId"] && read["poolId"] === buys[0]?.["poolId"]
+            && read["sealedProductId"] === buys[0]?.["sealedProductId"] && read["quantity"] === 2),
+            "Status must read the original purchase and terms",
+          );
           assertCondition(
-            buys.length === 1 &&
-              JSON.stringify(buys[0]).includes('"expectedTotal":"2003"'),
-            `Expected single pack_buy command for 2003 coins, got: ${JSON.stringify(buys)}`,
+            buys.length === 1 && buys[0]?.["maxTotalCoins"] === "2003",
+            "Expected exactly one purchase at the quoted total of 2003 coins",
           );
         });
       },
@@ -585,7 +581,7 @@ await withPlayE2eRuntime(
           { viewport: { width: 390, height: 844 } },
           async ({ page }) => {
             await page.goto(`${runtime.origin}/market/supply`);
-            await page.getByText("420 remaining").waitFor();
+            await page.getByText("420 / 420", { exact: true }).waitFor();
             const metrics = await page.evaluate(() => ({
               scrollWidth: document.documentElement.scrollWidth,
               clientWidth: document.documentElement.clientWidth,

@@ -3,7 +3,7 @@ use crate::{
     account::PublicAccountIdentity,
     amount::Amount,
     inventory::AssetIdentity,
-    policy::{Rational, outgoing_allowed},
+    policy::{Rational, legacy_outgoing_allowed, outgoing_allowed},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -35,11 +35,21 @@ pub struct SettlementSummary {
 }
 impl SettlementSummary {
     fn validate_values(&self) -> Result<(), &'static str> {
+        let out = &self.outgoing.total;
+        let incoming = &self.incoming.total;
+        let recorded = (self.outgoing_allowed, self.incoming_allowed);
+        let current = (
+            outgoing_allowed(out, incoming),
+            outgoing_allowed(incoming, out),
+        );
+        let legacy = (
+            legacy_outgoing_allowed(out, incoming),
+            legacy_outgoing_allowed(incoming, out),
+        );
         if self.outgoing.policy_id.is_nil()
             || self.outgoing.policy_id != self.incoming.policy_id
             || self.outgoing.catalogue_revision != self.incoming.catalogue_revision
-            || self.outgoing_allowed != outgoing_allowed(&self.outgoing.total, &self.incoming.total)
-            || self.incoming_allowed != outgoing_allowed(&self.incoming.total, &self.outgoing.total)
+            || (recorded != current && recorded != legacy)
         {
             return Err("invalid accepted settlement summary");
         }

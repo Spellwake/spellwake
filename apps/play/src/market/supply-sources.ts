@@ -273,6 +273,7 @@ export type PurchaseStage =
   | { kind: "unconfirmed"; isChecking: boolean }
   | { kind: "rejected"; message: string };
 export type Purchase = {
+  kind?: "pack_buy" | "sealed_buy";
   tileId: string;
   quantity: number;
   terms: QuoteTerms;

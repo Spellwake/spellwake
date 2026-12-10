@@ -303,7 +303,7 @@ await withPlayE2eRuntime(
       async () => {
         await withStripeScenario({ purchases: [] }, async ({ page }) => {
           await page.goto(`${runtime.origin}/collection/decks?account=billing`);
-          const dialog = page.getByRole("dialog", { name: "Account settings" });
+          const dialog = page.getByRole("dialog", { name: "Account", exact: true });
           await dialog.getByText("No purchases yet", { exact: true }).waitFor();
         });
       },
@@ -319,9 +319,10 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=billing`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
-            await dialog
+            await page
               .getByText("Couldn’t load purchases.")
               .first()
               .waitFor();
@@ -374,7 +375,8 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=billing`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const row = (pattern: RegExp) =>
               dialog.getByRole("row", { name: pattern });
@@ -409,17 +411,18 @@ await withPlayE2eRuntime(
           { portalMode: "no_customer" },
           async ({ page, sent, portalVisits }) => {
             await page.goto(
-              `${runtime.origin}/collection/decks?account=billing`,
+              `${runtime.origin}/collection/decks?account=profile`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const manageBtn = dialog.getByRole("button", {
               name: "Manage billing",
             });
             await manageBtn.waitFor();
             await manageBtn.click();
-            await dialog
+            await page
               .getByText("No billing history yet.")
               .first()
               .waitFor();
@@ -443,10 +446,11 @@ await withPlayE2eRuntime(
           { portalMode: "ready" },
           async ({ page, sent, portalVisits }) => {
             await page.goto(
-              `${runtime.origin}/collection/decks?account=billing`,
+              `${runtime.origin}/collection/decks?account=profile`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const manageBtn = dialog.getByRole("button", {
               name: "Manage billing",
@@ -458,9 +462,8 @@ await withPlayE2eRuntime(
             await popup.waitForLoadState("domcontentloaded");
             const [portalBody] = sent("/v1/billing/portal");
             assertCondition(
-              typeof portalBody?.["returnUrl"] === "string" &&
-                String(portalBody["returnUrl"]).includes("account=billing"),
-              `Expected returnUrl containing account=billing, got: ${JSON.stringify(portalBody)}`,
+              portalBody?.["returnUrl"] === page.url(),
+              "Expected the billing portal to return to the account overview",
             );
             assertCondition(
               portalVisits.length === 1 &&
@@ -496,7 +499,7 @@ await withPlayE2eRuntime(
             await buyBtn.click();
             const popup = await popupPromise;
             await popup.waitForURL(CHECKOUT_URL);
-            await dialog.getByText("Checkout opened.").waitFor();
+            await page.getByText("Checkout opened.").waitFor();
             assertCondition(
               checkoutVisits.length === 1 &&
                 checkoutVisits[0]?.href === CHECKOUT_URL,
@@ -547,10 +550,11 @@ await withPlayE2eRuntime(
           },
           async ({ page }) => {
             await page.goto(
-              `${runtime.origin}/collection/decks?account=billing`,
+              `${runtime.origin}/collection/decks?account=profile`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const manageBtn = dialog.getByRole("button", {
               name: "Manage billing",

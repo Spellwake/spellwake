@@ -292,21 +292,9 @@ await withPlayE2eRuntime(
       "Explore board renders open and resolved predictions with catalogue printing names",
       async () => {
         await withPredictionScenario({}, async ({ page }) => {
-          await page.goto(`${runtime.origin}/market/predictions`);
-          await page.getByText("Lightning Bolt").first().waitFor();
-          await page.getByText("Goblin Guide").first().waitFor();
-          assertCondition(
-            (await page
-              .getByRole("button", { name: /^Make a prediction:.*\$15/ })
-              .count()) >= 1,
-            "Expected unbet open $15 Lightning Bolt 'Make a prediction' action",
-          );
-          assertCondition(
-            (await page
-              .getByRole("button", { name: /^View prediction:.*\$5/ })
-              .count()) >= 1,
-            "Expected resolved $5 Goblin Guide read-only prediction action",
-          );
+          await page.goto(`${runtime.origin}/market/predictions?scope=all`);
+          await page.getByRole("button", { name: /Lightning Bolt.*\$15/ }).waitFor();
+          await page.getByRole("button", { name: /Goblin Guide.*\$5/ }).waitFor();
         });
       },
     );
@@ -315,7 +303,7 @@ await withPlayE2eRuntime(
       "My predictions tab displays the account's matched Yes position",
       async () => {
         await withPredictionScenario({}, async ({ page }) => {
-          await page.goto(`${runtime.origin}/market/predictions?tab=mine`);
+          await page.goto(`${runtime.origin}/market/predictions?scope=bets`);
           await page.getByText("Lightning Bolt").first().waitFor();
           await page.getByText("Yes", { exact: true }).first().waitFor();
         });
@@ -323,18 +311,15 @@ await withPlayE2eRuntime(
     );
 
     await runtime.runCheck(
-      "View prediction opens read-only dialog for resolved market and closes cleanly",
+      "Resolved prediction opens a read-only detail dialog on mobile and closes cleanly",
       async () => {
-        await withPredictionScenario({}, async ({ page }) => {
-          await page.goto(`${runtime.origin}/market/predictions`);
-          const viewBtn = page
-            .getByRole("button", { name: /^View prediction:.*\$5/ })
-            .first();
-          await viewBtn.waitFor();
-          await viewBtn.click();
+        await withPredictionScenario({ viewport: { width: 390, height: 844 } }, async ({ page }) => {
+          await page.goto(`${runtime.origin}/market/predictions?scope=resolved`);
+          await page.getByRole("button", { name: /Goblin Guide.*\$5/ }).click();
           const dialog = page.getByRole("dialog");
           await dialog.waitFor();
           await dialog.getByText(/Goblin Guide|Will.*\$5/).first().waitFor();
+          assertCondition(await dialog.getByRole("spinbutton").count() === 0, "Resolved prediction must be read-only");
           await page.keyboard.press("Escape");
           await dialog.waitFor({ state: "hidden" });
         });

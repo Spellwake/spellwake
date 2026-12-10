@@ -3,7 +3,7 @@
  * Rendering domain (`3d-tabletop` subdomain).
  *
  * Mounts the live Three.js WebGL2 tabletop match scene (`MatchTable` /
- * `mountLiveMatchScene`) via `/play/match/demo` in unconfigured preview mode
+ * `mountLiveMatchScene`) via `/play/probe/table` in unconfigured preview mode
  * and verifies:
  * 1. Real WebGL2 context initialization on the tabletop `<canvas>` with zero context loss.
  * 2. Real instrumented WebGL2 draw calls occur (confirming the Three.js scene actually renders).
@@ -44,13 +44,14 @@ function quantile(values: number[], fraction: number): number {
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tempDir = await mkdtemp(join(tmpdir(), "spellwake-qualify-3d-"));
 
-// Ensure preview mode (unconfigured auth/api) so /play/match/demo mounts PreviewMatch
+// Ensure preview mode (unconfigured auth/api) so /play/probe/table mounts the demo match table
 delete process.env["VITE_SUPABASE_URL"];
 delete process.env["VITE_APPLICATION_API_URL"];
 delete process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
 
 const server: ViteDevServer = await createServer({
   root: appRoot,
+  mode: "subpath",
   cacheDir: join(tempDir, "vite-cache"),
   server: { port: 0, strictPort: false, host: "127.0.0.1" },
   logLevel: "error",
@@ -93,7 +94,8 @@ const WEBGL_INSTRUMENTATION_SCRIPT = () => {
     >);
     if (
       ctx &&
-      (type === "webgl2" || type === "webgl") &&
+      type === "webgl2" &&
+      this.matches('[data-renderer="three-webgl2"] > canvas') &&
       !instrumented.has(ctx)
     ) {
       instrumented.add(ctx);
@@ -154,8 +156,8 @@ try {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
-    await page.goto(`${origin}/match/demo`);
-    const canvas = page.locator("canvas").first();
+    await page.goto(`${origin}/probe/table`);
+    const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
     await canvas.waitFor({ state: "visible" });
     await page.waitForTimeout(800);
 
@@ -278,8 +280,8 @@ try {
     await runCheck(
       "3d tabletop mobile 390x844: mounts WebGL canvas cleanly with draw calls and zero horizontal overflow",
       async () => {
-        await page.goto(`${origin}/match/demo`);
-        const canvas = page.locator("canvas").first();
+        await page.goto(`${origin}/probe/table`);
+        const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
         await canvas.waitFor({ state: "visible" });
         await page.waitForTimeout(600);
         const box = await canvas.boundingBox();
