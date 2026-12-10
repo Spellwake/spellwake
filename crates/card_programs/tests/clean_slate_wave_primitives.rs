@@ -42697,3 +42697,81 @@ fn urzas_hot_tub_complete_word_sharing_filter() {
         "SharesCompleteWordInNameWith(DiscardedObject) without a discard cost must fail closed"
     );
 }
+
+#[test]
+fn partner_with_search_matcher_preserves_exact_partner_name() {
+    let vocab = test_vocab();
+
+    let cases = [
+        (
+            "Regna, the Redeemer",
+            "Legendary Creature — Angel",
+            "Partner with Krav, the Unredeemed\nFlying",
+            "Krav, the Unredeemed",
+        ),
+        (
+            "Sam, Loyal Attendant",
+            "Legendary Creature — Halfling",
+            "Partner with Frodo, Adventurous Hobbit",
+            "Frodo, Adventurous Hobbit",
+        ),
+        (
+            "Rocksteady, Mutant Marauder",
+            "Legendary Creature — Mutant",
+            "Partner with Bebop, Skull & Crossbones",
+            "Bebop, Skull & Crossbones",
+        ),
+    ];
+
+    for (name, type_line, oracle, expected_partner) in cases {
+        let card = make_card(
+            "normal",
+            name,
+            vec![face(name, type_line, Some("{3}"), Some(("2", "2")), oracle)],
+        );
+        let prog = compile_v2_with_reason(&card, &vocab)
+            .unwrap_or_else(|e| panic!("{name} must lower cleanly: {e:?}"));
+        let expected_name =
+            spellwake_contracts::names::EnglishCardName::new(expected_partner.to_string())
+                .expect("valid partner name");
+        let has_exact_search = prog.triggered.iter().any(|t| {
+            t.body.instructions.iter().any(|inst| {
+                matches!(
+                    inst,
+                    spellwake_engine::program::Instruction::SearchLibrary { filter }
+                        if matches!(
+                            &filter.matcher,
+                            spellwake_engine::program::SearchCardMatcher::AnyOfNames(names)
+                                if names.as_slice() == [expected_name.clone()]
+                        )
+                )
+            })
+        });
+        assert!(
+            has_exact_search,
+            "{name}: expected SearchLibrary AnyOfNames([{expected_partner:?}]), got triggered: {:#?}",
+            prog.triggered
+        );
+    }
+
+    // CR 702.124i-k deck-building variant `Partner—Father & Son` must preserve `&`
+    // and NOT emit a `Partner with` ETB search trigger.
+    let kratos = make_card(
+        "normal",
+        "Kratos, God of War",
+        vec![face(
+            "Kratos, God of War",
+            "Legendary Creature — God Warrior",
+            Some("{2}{R}{W}"),
+            Some(("4", "4")),
+            "Partner—Father & Son",
+        )],
+    );
+    let kratos_prog =
+        compile_v2_with_reason(&kratos, &vocab).expect("Partner—Father & Son must lower cleanly");
+    assert!(
+        kratos_prog.triggered.is_empty(),
+        "Partner—Father & Son must not emit an ETB tutor trigger, got: {:#?}",
+        kratos_prog.triggered
+    );
+}

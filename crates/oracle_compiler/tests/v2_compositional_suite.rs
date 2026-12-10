@@ -10571,3 +10571,51 @@ fn v2_c7_phase_a0_ir_disambiguation_fixes() {
         doomsday.faces[0].abilities
     );
 }
+
+#[test]
+fn partner_with_preserves_exact_card_name_punctuation() {
+    use spellwake_oracle_compiler::v2::ir::{KeywordParam, KeywordSpec};
+    let vocab = v2_vocab();
+
+    let cases = [
+        (
+            "Regna, the Redeemer",
+            "Legendary Creature — Angel",
+            "Partner with Krav, the Unredeemed\nFlying",
+            "Krav, the Unredeemed",
+        ),
+        (
+            "Sam, Loyal Attendant",
+            "Legendary Creature — Halfling Peasant",
+            "Partner with Frodo, Adventurous Hobbit",
+            "Frodo, Adventurous Hobbit",
+        ),
+        (
+            "Rocksteady, Mutant Marauder",
+            "Legendary Creature — Rhino Mutant",
+            "Partner with Bebop, Skull & Crossbones",
+            "Bebop, Skull & Crossbones",
+        ),
+        (
+            "Kratos, God of War",
+            "Legendary Creature — God Warrior",
+            "Partner—Father & Son",
+            "Father & Son",
+        ),
+    ];
+
+    for (name, type_line, oracle, expected_partner) in cases {
+        let compiled = compile_v2_strict(name, type_line, oracle, &vocab);
+        assert!(
+            compiled.faces[0].keywords.iter().any(|kw| matches!(
+                kw,
+                KeywordSpec {
+                    kind: KeywordKind::Partner,
+                    param: Some(KeywordParam::PartnerName(partner)),
+                } if partner == expected_partner
+            )),
+            "{name}: expected PartnerName({expected_partner:?}), got: {:#?}",
+            compiled.faces[0].keywords
+        );
+    }
+}
