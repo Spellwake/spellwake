@@ -295,6 +295,7 @@ await withPlayE2eRuntime(
               name: "Account",
               exact: true,
             });
+            await dialog.waitFor();
             await page.getByText("Couldn’t link Patreon.").first().waitFor();
             const currentUrl = new URL(page.url());
             assertCondition(
