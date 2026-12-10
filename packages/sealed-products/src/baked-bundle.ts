@@ -556,8 +556,10 @@ export async function createBakedBundleInstance(
 
   if (d20Placeholder) {
     d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.013);
-    d20Node = d20Attached.node;
-    d20BasePos = d20Attached.basePos.clone();
+    if (d20Attached) {
+      d20Node = d20Attached.node;
+      d20BasePos = d20Attached.basePos.clone();
+    }
   }
 
   const setOpenProgress = (progress: number): void => {

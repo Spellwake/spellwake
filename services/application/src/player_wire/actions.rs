@@ -611,6 +611,7 @@ fn is_static_mana_keyword(keyword: PlayerKeyword) -> bool {
         | PlayerKeyword::Afflict
         | PlayerKeyword::Dethrone
         | PlayerKeyword::Melee
+        | PlayerKeyword::DoubleTeam
         | PlayerKeyword::Renown
         | PlayerKeyword::Training
         | PlayerKeyword::Prowess

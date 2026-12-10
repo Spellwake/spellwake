@@ -182,6 +182,16 @@ fn nonempty(value: &str) -> Result<(), String> {
         Ok(())
     }
 }
+/// Resolve a pointer against the record as it will appear after the witness is installed.
+fn emitted_pointer<'a>(record: &'a Value, witness: &'a Value, path: &str) -> Option<&'a Value> {
+    if path == "/type_context_witness" {
+        return Some(witness);
+    }
+    if path.starts_with("/type_context_witness/") {
+        return witness.pointer(&path["/type_context_witness".len()..]);
+    }
+    record.pointer(path)
+}
 fn pointer(value: &str) -> Result<(), String> {
     if !value.starts_with('/') {
         return Err("qualification pointer must be an absolute RFC6901 pointer".into());
@@ -1165,14 +1175,19 @@ impl Recorder {
             }
             snapshots.push(point);
         }
-        let mut witness = json!({"schema":self.scope.witness_schema(),"vocabulary":self.vocabulary,"source_inputs":self.source_inputs,"registry":self.registry,"snapshots":snapshots,"calls":self.call_order.iter().map(|id|&self.calls[id]).collect::<Vec<_>>(),"coverage":coverage});
+        let mut witness = json!({"schema":self.scope.witness_schema(),"vocabulary":self.vocabulary,"source_inputs":self.source_inputs,"registry":self.registry,"coverage":coverage});
+        witness["snapshots"] = Value::Array(snapshots);
+        witness["calls"] = Value::Array(
+            self.call_order
+                .iter()
+                .map(|id| self.calls[id].clone())
+                .collect(),
+        );
         if self.scope == CaptureScope::ResolutionSelection11 {
             witness["caller_delivery"] = self.caller_delivery_value()?;
         }
-        let mut emitted = record.clone();
-        emitted["type_context_witness"] = witness.clone();
         if self.scope == CaptureScope::ResolutionSelection11 {
-            self.validate_caller_record_pointers(&emitted)?;
+            self.validate_caller_record_pointers(record, &witness)?;
         }
         for (index, point) in witness["snapshots"]
             .as_array()
@@ -1185,8 +1200,7 @@ impl Recorder {
                 .ok_or("lost observation pointers")?
             {
                 let raw = raw.as_str().ok_or("invalid observation pointer")?;
-                let observed = emitted
-                    .pointer(raw)
+                let observed = emitted_pointer(record, &witness, raw)
                     .ok_or_else(|| format!("missing actual observation pointer {raw}"))?;
                 if raw.starts_with("/type_context_witness/") {
                     let expected =

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -235,6 +236,23 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual(result["localStatus"], "failing")
         self.assertEqual(result["localBadge"]["color"], "red")
         self.assertEqual(result["failedTests"], 1)
+
+    def test_parser_audit_reads_v2_report_file(self) -> None:
+        summary = {"total_cards": 3, "strictly_compiled_cards": 2, "failed_cards": 1,
+                   "error_stage_counts": {"Face": 1}}
+
+        def write_report(command: list[str], **_kwargs: object) -> None:
+            output = Path(command[command.index("--output") + 1])
+            output.write_text(json.dumps({"summary": summary}), encoding="utf-8")
+
+        with patch.object(catalog_refresh.subprocess, "run", side_effect=write_report):
+            audit = catalog_refresh.run_parser_semantic_audit(Path("cards"), Path("vocab"))
+        self.assertEqual(audit["strictlyCompiledCards"], 2)
+        self.assertEqual(audit["cardsWithStrictFailures"], 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            badges = catalog_refresh.write_parser_audit_badges(Path(tmp), audit)
+        self.assertEqual(badges["parserAuditDefects"]["message"], "unmeasured")
+        self.assertEqual(badges["parserTypedAst"]["message"], "unmeasured")
 
     def test_parser_audit_badges_enforce_honest_purity_and_defect_gating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

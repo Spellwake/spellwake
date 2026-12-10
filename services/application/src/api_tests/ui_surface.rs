@@ -482,3 +482,54 @@ async fn internal_reconcile_validates_domains_deduplicates_and_respects_busy_lea
     );
     assert_eq!(backend.finish().len(), 1);
 }
+
+#[tokio::test]
+async fn quick_test_requires_current_supporter_before_room_creation() {
+    for supporter in [false, true] {
+        let (token, mut session) = identity();
+        session["data"]["state"] = json!("active");
+        session["data"]["accountId"] = json!(Uuid::new_v4());
+        let room = Uuid::new_v4();
+        let mut steps = vec![
+            caller_step("/rest/v1/rpc/read_current_session", &token, session),
+            caller_step(
+                "/rest/v1/rpc/read_my_patreon_status",
+                &token,
+                json!({"status":"success","data":{"supporter":supporter}}),
+            ),
+        ];
+        if supporter {
+            steps.push(Step::json(
+                "/rest/v1/rpc/create_open_play_quick_test_room_command",
+                json!({"status":"success","data":{"roomId":room}}),
+            ));
+        }
+        let backend = Mock::new(steps);
+        let response = router(config(&backend.base))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/open-play/quick-test")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"requestId":Uuid::new_v4(),"customCardRevisionId":Uuid::new_v4()})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        if supporter {
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            assert_eq!(body(response).await["data"]["roomId"], json!(room));
+        } else {
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert_eq!(
+                body(response).await["data"]["supporter"],
+                "supporter_required"
+            );
+        }
+        assert_eq!(backend.finish().len(), if supporter { 3 } else { 2 });
+    }
+}

@@ -194,6 +194,7 @@ export const playerKeywordSchema = z.enum([
   "afflict",
   "dethrone",
   "melee",
+  "double-team",
   "renown",
   "training",
   "prowess",

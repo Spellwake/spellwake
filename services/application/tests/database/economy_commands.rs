@@ -229,7 +229,6 @@ async fn economy_private_writer_acl_and_isolation_are_explicit() -> TestResult {
     let private = [
         "app.create_trade(uuid,uuid,jsonb,jsonb,uuid)",
         "app.respond_trade(uuid,uuid,text,uuid)",
-        "app.create_listing(uuid,uuid,text,text,uuid)",
         "app.cancel_listing(uuid,uuid,uuid)",
         "app.buy_listing(uuid,uuid,text,text,uuid)",
         "app.buy_packs(uuid,uuid,integer,uuid,text,text,uuid)",
@@ -255,6 +254,7 @@ async fn economy_private_writer_acl_and_isolation_are_explicit() -> TestResult {
             );
         }
         for function in [
+            "app.create_listing(uuid,uuid,text,text,uuid)",
             "app.execute_economy_command(uuid,uuid,jsonb)",
             "app.read_economy_command(uuid,uuid,jsonb)",
         ] {

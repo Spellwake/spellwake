@@ -22,7 +22,13 @@ export async function refreshEconomyQueries(
     ...economyQueryFamilies.map((family) =>
       queries.invalidateQueries({ queryKey: [family, accountId, origin] }),
     ),
-    ...["account-summary", "deck-library", "owned-deck", "set-supply-shop"].map((family) =>
+    ...[
+      "account-summary",
+      "deck-library",
+      "owned-deck",
+      "set-supply-shop",
+      "sealed-product-quote",
+    ].map((family) =>
       queries.invalidateQueries({ queryKey: [family, accountId] }),
     ),
   ]);

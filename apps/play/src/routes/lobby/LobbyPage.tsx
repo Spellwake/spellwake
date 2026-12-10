@@ -67,6 +67,14 @@ export function LobbyPage({
   const reduce = useReducedMotion() ?? false;
   const arrival = useArrival(source.status === "ready");
 
+  const messages = [
+    ...(source.status === "ready" && source.notice
+      ? [{ id: "lobby", text: source.notice, onDismiss: source.dismissNotice }]
+      : []),
+    ...notice.items,
+  ];
+  useToastFeedback(messages);
+
   if (source.status !== "ready")
     return (
       <section className={s.page} aria-label="Lobby">
@@ -123,13 +131,6 @@ export function LobbyPage({
           );
       });
   };
-  const messages = [
-    ...(lobby.notice
-      ? [{ id: "lobby", text: lobby.notice, onDismiss: lobby.dismissNotice }]
-      : []),
-    ...notice.items,
-  ];
-  useToastFeedback(messages);
 
   return (
     // The whole lobby scrolls as one region on screens too short to hold it.

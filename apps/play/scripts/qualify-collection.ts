@@ -38,6 +38,7 @@ const CLASSIC_SLEEVE = makeUuid(54);
 const IVORY_DICE = makeUuid(55);
 const RECIPE = makeUuid(71);
 const PACK_ASSET = makeUuid(72);
+const PACK_INVENTORY = makeUuid(82);
 const OPENING = makeUuid(90);
 const OWNER_TOKEN = "stand-in-collection-token";
 
@@ -278,7 +279,7 @@ await withPlayE2eRuntime(
           accountId: ACCOUNT,
           outcome: {
             id: OPENING,
-            inventoryAssetId: PACK_ASSET,
+            inventoryAssetId: PACK_INVENTORY,
             recipeId: RECIPE,
             operationId: makeUuid(91),
             contents: [
@@ -308,7 +309,7 @@ await withPlayE2eRuntime(
         };
         if (
           command["kind"] !== "pack_open" ||
-          inner.inventoryAssetId !== PACK_ASSET
+          inner.inventoryAssetId !== PACK_INVENTORY
         ) {
           return apiFail({ assets: "not enough available assets" }, 409);
         }
@@ -501,7 +502,7 @@ await withPlayE2eRuntime(
           "deck builder: saves revision and format change, and refuses stale revision conflicts",
           async () => {
             await page.goto(`${runtime.origin}/decks/${GOBLINS}`);
-            await page.getByRole("tab", { name: "Main 4" }).waitFor();
+            await page.getByRole("tab", { name: "Main 3" }).waitFor();
             await page
               .getByRole("searchbox", { name: "Search cards" })
               .fill("gob");
@@ -509,7 +510,7 @@ await withPlayE2eRuntime(
             await page
               .getByRole("button", { name: "Add Goblin Guide to Main" })
               .click();
-            await page.getByRole("tab", { name: "Main 5" }).waitFor();
+            await page.getByRole("tab", { name: "Main 4" }).waitFor();
             await saveAndSettle();
 
             const revSaves = sent(`/v1/decks/${GOBLINS}/revisions`);
@@ -534,9 +535,9 @@ await withPlayE2eRuntime(
               deck.revision = { ...deck.revision, id: makeUuid(nextId++) };
             }
             await page
-              .getByRole("button", { name: "Add Goblin Guide to Main" })
+              .getByRole("button", { name: "Decrease Lightning Bolt", exact: true })
               .click();
-            await page.getByRole("tab", { name: "Main 6" }).waitFor();
+            await page.getByRole("tab", { name: "Main 3" }).waitFor();
             await page.getByRole("button", { name: "Save", exact: true }).click();
             await page
               .getByText("This deck changed elsewhere. Reopen it before saving.")
@@ -552,10 +553,14 @@ await withPlayE2eRuntime(
               .getByRole("button", { name: "Create deck" })
               .first()
               .click();
+            await page.waitForURL(/\/decks\/new(?:\?|$)/);
+            await page.getByRole("combobox", { name: "Format" }).click();
+            await page.getByRole("option", { name: "Modern" }).click();
+            await page.getByRole("button", { name: "Save", exact: true }).click();
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
             );
-            await page.getByRole("tab", { name: "Main 0" }).waitFor();
+            await page.getByRole("tab", { name: /^Main\s*0$/ }).waitFor();
             assertCondition(
               sent("/v1/decks").length === 1 &&
                 sent("/v1/decks")[0]?.["name"] === "Untitled",
@@ -590,7 +595,8 @@ await withPlayE2eRuntime(
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
             );
-            await page.getByRole("tab", { name: "Main 6" }).waitFor();
+            await page.getByRole("tab", { name: /^Main\s*4$/ }).waitFor();
+            await page.getByText("Imported 4 of 8 cards (4 missing)").waitFor();
             assertCondition(
               sent("/v1/decks/import").length === 1 &&
                 sent("/v1/decks/import/disposition").length === 1 &&
@@ -612,13 +618,13 @@ await withPlayE2eRuntime(
             await page.goto(`${runtime.origin}/collection/cards`);
             await page
               .getByRole("button", {
-                name: "Lightning Bolt, 3 copies, MSC · 806",
+                name: "Lightning Bolt, 3 copies",
               })
               .waitFor();
             assertCondition(
               (await page
                 .getByRole("button", {
-                  name: "Goblin Guide, 1 copy, ZEN · 126",
+                  name: "Goblin Guide, 1 copy",
                 })
                 .count()) === 1,
               "Expected Goblin Guide printing visible in Cards",
@@ -643,7 +649,7 @@ await withPlayE2eRuntime(
               .getByRole("button", { name: "Open a Foundations Play Booster" })
               .click();
             const stage = page.getByRole("dialog", {
-              name: "Foundations Play Booster",
+              name: /Foundations.*Play Booster/,
             });
             const checkButton = stage.getByRole("button", {
               name: "Check opening",

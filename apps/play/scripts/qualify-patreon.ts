@@ -257,18 +257,17 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
-            await dialog.getByText("Not linked.", { exact: true }).waitFor();
+            await dialog.getByText("Not linked", { exact: true }).waitFor();
             const connectBtn = dialog.getByRole("button", {
-              name: "Connect Patreon",
+              name: "Connect",
+              exact: true,
             });
+            await connectBtn.and(page.locator(":enabled")).waitFor();
             assertCondition(
-              await connectBtn.isEnabled(),
-              "Connect Patreon button should be enabled",
-            );
-            assertCondition(
-              (await dialog.getByText("Active supporter").count()) === 0,
+              (await dialog.getByText("Connected · Initiate", { exact: true }).count()) === 0,
               "Unlinked account must not show Active supporter",
             );
           },
@@ -290,9 +289,11 @@ await withPlayE2eRuntime(
               `${runtime.origin}/patreon/return?${foreign.toString()}`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
-            await dialog.getByText("Couldn’t link Patreon.").first().waitFor();
+            await dialog.waitFor();
+            await page.getByText("Couldn’t link Patreon.").first().waitFor();
             const currentUrl = new URL(page.url());
             assertCondition(
               sent("/v1/account/patreon/complete").length === 0,
@@ -322,14 +323,16 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const connectBtn = dialog.getByRole("button", {
-              name: "Connect Patreon",
+              name: "Connect",
+              exact: true,
             });
             await connectBtn.waitFor();
             await connectBtn.click();
-            await dialog.getByText("Couldn’t link Patreon.").first().waitFor();
+            await page.getByText("Couldn’t link Patreon.").first().waitFor();
             await connectBtn.waitFor();
             const saved = await page.evaluate(
               (key) => window.localStorage.getItem(key),
@@ -347,10 +350,7 @@ await withPlayE2eRuntime(
               saved === null,
               `Saved opened request must be cleared after refusal, got: ${String(saved)}`,
             );
-            assertCondition(
-              await connectBtn.isEnabled(),
-              "Connect Patreon must remain retryable",
-            );
+            await connectBtn.and(page.locator(":enabled")).waitFor();
           },
         );
       },
@@ -370,14 +370,16 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const connectBtn = dialog.getByRole("button", {
-              name: "Connect Patreon",
+              name: "Connect",
+              exact: true,
             });
             await connectBtn.waitFor();
             await connectBtn.click();
-            await dialog.getByText("Active supporter").waitFor();
+            await dialog.getByText("Connected · Initiate", { exact: true }).waitFor();
             assertCondition(
               sent("/v1/account/patreon/complete").length === 1,
               "OAuth code must be sent at most once even when /complete errors",
@@ -410,22 +412,21 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const connectBtn = dialog.getByRole("button", {
-              name: "Connect Patreon",
+              name: "Connect",
+              exact: true,
             });
             await connectBtn.waitFor();
             await connectBtn.click();
-            await dialog.getByText("Active supporter").waitFor();
-            await dialog.getByText("Linked", { exact: true }).waitFor();
+            await dialog.getByText("Connected · Initiate", { exact: true }).waitFor();
             const manageBtn = dialog.getByRole("button", {
-              name: "Manage on Patreon",
+              name: "Manage",
+              exact: true,
             });
-            assertCondition(
-              await manageBtn.isEnabled(),
-              "Manage on Patreon should be enabled",
-            );
+            await manageBtn.and(page.locator(":enabled")).waitFor();
 
             const [start] = sent("/v1/account/patreon/start");
             const [complete] = sent("/v1/account/patreon/complete");
@@ -447,7 +448,7 @@ await withPlayE2eRuntime(
             await page.goto(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
-            await dialog.getByText("Active supporter").waitFor();
+            await dialog.getByText("Connected · Initiate", { exact: true }).waitFor();
             const leakedCode = await page.evaluate(
               (code) =>
                 window.location.href.includes(code) ||
@@ -470,7 +471,7 @@ await withPlayE2eRuntime(
     );
 
     await runtime.runCheck(
-      "linked account without active membership shows 'No active membership' instead of Active supporter",
+      "linked account without active membership shows Inactive and offers Manage",
       async () => {
         await withPatreonScenario(
           {
@@ -486,22 +487,20 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
-            await dialog.getByText("Linked", { exact: true }).waitFor();
             await dialog
-              .getByText("No active membership", { exact: true })
+              .getByText("Inactive", { exact: true })
               .waitFor();
             assertCondition(
-              (await dialog.getByText("Active supporter").count()) === 0,
+              (await dialog.getByText("Connected · Initiate", { exact: true }).count()) === 0,
               "Inactive membership must never display Active supporter",
             );
-            assertCondition(
-              await dialog
-                .getByRole("button", { name: "Manage on Patreon" })
-                .isEnabled(),
-              "Manage on Patreon should be enabled for linked inactive account",
-            );
+            await dialog
+              .getByRole("button", { name: "Manage", exact: true })
+              .and(page.locator(":enabled"))
+              .waitFor();
           },
         );
       },
@@ -520,10 +519,12 @@ await withPlayE2eRuntime(
               `${runtime.origin}/collection/decks?account=patreon`,
             );
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
             const connectBtn = dialog.getByRole("button", {
-              name: "Connect Patreon",
+              name: "Connect",
+              exact: true,
             });
             await connectBtn.waitFor();
             const metrics = await page.evaluate(() => ({

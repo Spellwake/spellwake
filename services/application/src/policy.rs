@@ -566,8 +566,15 @@ pub fn card_value(
     Rational::whole(pack_price).divide(&Rational::whole(candidates).multiply(&expected_copies))
 }
 
-/// Restricted parties may receive gifts but cannot give more than 130% of incoming value.
+/// Current direct trades require outgoing value between 60% and 140% of incoming value.
 pub fn outgoing_allowed(outgoing: &Rational, incoming: &Rational) -> bool {
+    let scaled = outgoing.multiply(&Rational::whole(5.into()));
+    scaled.compare(&incoming.multiply(&Rational::whole(3.into()))) != Ordering::Less
+        && scaled.compare(&incoming.multiply(&Rational::whole(7.into()))) != Ordering::Greater
+}
+
+/// Earlier settlement receipts recorded a one-sided 130% limit.
+pub(crate) fn legacy_outgoing_allowed(outgoing: &Rational, incoming: &Rational) -> bool {
     outgoing
         .multiply(&Rational::whole(10.into()))
         .compare(&incoming.multiply(&Rational::whole(13.into())))

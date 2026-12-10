@@ -15,6 +15,10 @@ async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> T
         )
         .await?
         .get(0);
+    c.execute(
+        "INSERT INTO app.asset_definition(kind,currency_key) VALUES('coin','coin') ON CONFLICT(currency_key) DO NOTHING",
+        &[],
+    ).await?;
     let coin: Uuid = c
         .query_one(
             "SELECT id FROM app.asset_definition WHERE kind='coin' AND currency_key='coin'",
@@ -29,7 +33,7 @@ async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> T
     let op = operation(c, actor).await?;
     c.execute(
         "INSERT INTO app.ledger_posting(operation_id,inventory_asset_id,direction,quantity,source_kind,source_ref) \
-         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::text)",
+         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::uuid::text)",
         &[&op, &inv, &amount],
     )
     .await?;
@@ -94,7 +98,14 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
     let c = connection().await?;
     let (host, host_sub) = account(&c).await?;
     let (buyer, buyer_sub) = account(&c).await?;
-    credit_coins(&c, host, 250_000).await?;
+    let reserve_cost: i64 = c
+        .query_one(
+            "SELECT app.quote_set_pool_sku_coins(1000,1,70,100,100)::bigint",
+            &[],
+        )
+        .await?
+        .get(0);
+    credit_coins(&c, host, reserve_cost + 1).await?;
     credit_coins(&c, buyer, 250_000).await?;
 
     let set_code = format!(
@@ -107,10 +118,10 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
             "INSERT INTO app.sealed_product ( \
                 sku_key, set_code, title, product_line, physical_model_kind, \
                 legality_scope, pack_count, card_count, is_container, \
-                msrp_usd_cents, base_price_coins, pack_equivalent_units, active \
+                msrp_usd_cents, base_price_coins, pack_equivalent_units, recipe_json, active \
              ) VALUES ( \
                 $1, $2, 'Test Play Booster', 'play_booster', 'booster_pack', \
-                'standard', 1, 14, false, 549, 1000, 1, true \
+                'tournament_legal', 1, 14, false, 549, 1000, 1, '[{\"kind\":\"fixed_set\",\"title\":\"Test Play Booster\"}]'::jsonb, true \
              ) RETURNING id",
             &[&sku_key, &set_code],
         )
@@ -153,7 +164,7 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
         .get(0);
     assert_eq!(res_underfunded["status"], "fail", "{res_underfunded}");
 
-    let hold_id = create_coin_hold(&c, host, 150_000, &event_ref.to_string()).await?;
+    let hold_id = create_coin_hold(&c, host, reserve_cost, &event_ref.to_string()).await?;
     let res_past: Value = c
         .query_one(
             "SELECT app.reserve_set_supply_units($1,$2,$3,$4,'prize_pack',10,$5,clock_timestamp() - interval '1 minute')",
@@ -220,7 +231,7 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
         .await?
         .get(0);
     assert_eq!(buy_ok["status"], "success", "{buy_ok}");
-    assert_eq!(buy_ok["data"]["remainingPackUnits"].as_i64(), Some(90));
+    assert_eq!(buy_ok["data"]["remainingPackUnits"].as_str(), Some("90"));
 
     // RLS: host can read own reservation; buyer cannot read host's reservation.
     set_auth_claims(&c, host_sub).await?;

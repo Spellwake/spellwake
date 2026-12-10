@@ -46,17 +46,20 @@ function validSettlementValues(
   const a = parts(value.outgoing.total);
   const b = parts(value.incoming.total);
   if (!a || !b) return null;
-  const allowed = 10n * a[0] * b[1] <= 13n * b[0] * a[1];
-  const inverse = 10n * b[0] * a[1] <= 13n * a[0] * b[1];
-  if (
-    value.outgoing.policyId !== value.incoming.policyId ||
-    value.outgoing.catalogueRevision !== value.incoming.catalogueRevision ||
-    value.outgoingAllowed !== allowed ||
-    value.incomingAllowed !== inverse
-  ) {
-    return null;
-  }
-  return { allowed, inverse };
+  if (value.outgoing.policyId !== value.incoming.policyId ||
+      value.outgoing.catalogueRevision !== value.incoming.catalogueRevision) return null;
+
+  const out = a[0] * b[1];
+  const incoming = b[0] * a[1];
+  const withinBand = (left: bigint, right: bigint) =>
+    3n * right <= 5n * left && 5n * left <= 7n * right;
+  const matchesCurrent = value.outgoingAllowed === withinBand(out, incoming) &&
+    value.incomingAllowed === withinBand(incoming, out);
+  // Historical receipts retain the one-sided 130% checks used when they settled.
+  const matchesLegacy = value.outgoingAllowed === (10n * out <= 13n * incoming) &&
+    value.incomingAllowed === (10n * incoming <= 13n * out);
+  if (!matchesCurrent && !matchesLegacy) return null;
+  return { allowed: value.outgoingAllowed, inverse: value.incomingAllowed };
 }
 const settlementSummaryFields = z.strictObject({
   outgoing: valuationTotalSchema,

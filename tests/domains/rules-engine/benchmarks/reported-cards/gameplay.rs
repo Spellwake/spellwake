@@ -1283,7 +1283,7 @@ case!(clara, {
         *clara
             .commander_color_choice_mut()
             .expect("compiled pregame choice") = Some(color);
-        let g = start_game(
+        let mut g = start_game(
             vocabulary_input(),
             vec![SeedCard {
                 card: CardId(1),
@@ -1293,6 +1293,7 @@ case!(clara, {
             }],
             &[],
         );
+        g.designate_commanders([CardId(1)].into());
         assert_eq!(
             board_view(&g, 1).current_colors,
             [color].into_iter().collect()
