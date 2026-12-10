@@ -13,10 +13,10 @@ import {
   toast,
 } from "@spellwake/ui";
 import {
-  Bot,
   Check,
   LogOut,
   MoreVertical,
+  Pencil,
   Swords,
   Trophy,
 } from "@spellwake/ui/icons";
@@ -52,7 +52,14 @@ import {
 } from "./event-demo-data";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import { TableSeatAvatar } from "./TableAvatar";
-import type { CoinPayoutRow } from "./tables-types";
+import {
+  computeCoinPayoutRows,
+  effectivePrizePoolSeats,
+  parseTableSummary,
+  resolveTablePayoutModel,
+  totalPrizePoolCoins,
+  type CoinPayoutRow,
+} from "./tables-types";
 import * as b from "../builder/builder.css";
 import * as s from "./tournament-hub.css";
 
@@ -76,9 +83,10 @@ type ChatItem = {
 type PairingRow = {
   id: string;
   round: number;
-  label: string;
   players: readonly { name: string; isSelf?: boolean; isBot?: boolean }[];
   status: string;
+  /** Index into `players` for finished matches so the winner is unmistakable. */
+  winnerIndex?: number;
   isSelf?: boolean;
 };
 
@@ -108,7 +116,7 @@ const ROUND_STATE_OPTIONS: readonly { value: HubRoundState; label: string }[] = 
 
 const STRUCTURE_LABELS: Record<HubStructure, string> = {
   swiss: "Swiss",
-  single_elimination: "Single Elim",
+  single_elimination: "Single Elimination",
   round_robin: "Round Robin",
   multiplayer_pods: "Commander Pods",
 };
@@ -156,11 +164,12 @@ const COLOR_LABEL: Record<string, string> = {
   L: "Lands",
 };
 
-const DEMO_PRIZE_ROWS: readonly CoinPayoutRow[] = [
-  { label: "1st", rank: 1, medal: "gold", isFirst: true, amount: 5200, shareBps: 5000, recipientCount: 1 },
-  { label: "2nd", rank: 2, medal: "silver", isFirst: false, amount: 3120, shareBps: 3000, recipientCount: 1 },
-  { label: "3rd–4th", rank: 3, medal: "bronze", isFirst: false, amount: 1040, shareBps: 1000, recipientCount: 2 },
-];
+const DEMO_PRIZE_ROWS: readonly CoinPayoutRow[] = computeCoinPayoutRows({
+  prizePoolCoins: 10_400,
+  targetSeats: 8,
+  payoutModel: "swiss_place",
+  groupTiedRanks: true,
+});
 
 const DEMO_LIMITED_FULL_MAINBOARD: readonly EventCard[] = [
   ...DEMO_LIMITED_MAINBOARD,
@@ -188,71 +197,69 @@ const DEMO_LIMITED_FULL_MAINBOARD: readonly EventCard[] = [
 
 const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
-    id: "r2-t1",
+    id: "r2-m1",
     round: 2,
-    label: "Table 1",
     players: [
       { name: "Aaron", isSelf: true },
       { name: "Morgan" },
     ],
-    status: "Check-In",
+    status: "Checking in",
     isSelf: true,
   },
   {
-    id: "r2-t2",
+    id: "r2-m2",
     round: 2,
-    label: "Table 2",
-    players: [{ name: "Archivist Bot", isBot: true }, { name: "Riley" }],
-    status: "Game 2 · 1–0",
+    players: [{ name: "Bot", isBot: true }, { name: "Riley" }],
+    status: "Playing",
   },
   {
-    id: "r2-t3",
+    id: "r2-m3",
     round: 2,
-    label: "Table 3",
     players: [{ name: "Sam" }, { name: "Alex" }],
-    status: "Finished · 2–1",
+    status: "Alex 2–1",
+    winnerIndex: 1,
   },
   {
-    id: "r2-t4",
+    id: "r2-m4",
     round: 2,
-    label: "Table 4",
-    players: [{ name: "Jordan" }, { name: "Vanguard Bot", isBot: true }],
-    status: "Finished · 2–0",
+    players: [{ name: "Jordan" }, { name: "Bot", isBot: true }],
+    status: "Jordan 2–0",
+    winnerIndex: 0,
   },
   {
-    id: "r1-t1",
+    id: "r1-m1",
     round: 1,
-    label: "Table 1",
     players: [
       { name: "Aaron", isSelf: true },
       { name: "Sam" },
     ],
-    status: "Finished · 2–0",
+    status: "Aaron 2–0",
+    winnerIndex: 0,
     isSelf: true,
   },
   {
-    id: "r1-t2",
+    id: "r1-m2",
     round: 1,
-    label: "Table 2",
     players: [{ name: "Morgan" }, { name: "Alex" }],
-    status: "Finished · 2–1",
+    status: "Morgan 2–1",
+    winnerIndex: 0,
   },
   {
-    id: "r1-t3",
+    id: "r1-m3",
     round: 1,
-    label: "Table 3",
     players: [{ name: "Riley" }, { name: "Jordan" }],
-    status: "Finished · 2–0",
+    status: "Riley 2–0",
+    winnerIndex: 0,
   },
   {
-    id: "r1-t4",
+    id: "r1-m4",
     round: 1,
-    label: "Table 4",
     players: [
-      { name: "Archivist Bot", isBot: true },
-      { name: "Vanguard Bot", isBot: true },
+      { name: "Bot", isBot: true },
+      { name: "Bot", isBot: true },
     ],
-    status: "Finished · 2–1",
+    status: "2–1",
+    winnerIndex: 0,
   },
 ];
 
@@ -260,39 +267,36 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
   {
     id: "pod-r2-1",
     round: 2,
-    label: "Pod 1",
     players: [
       { name: "Aaron", isSelf: true },
       { name: "Morgan" },
       { name: "Riley" },
-      { name: "Archivist Bot", isBot: true },
+      { name: "Bot", isBot: true },
     ],
-    status: "Check-In",
+    status: "Checking in",
     isSelf: true,
   },
   {
     id: "pod-r2-2",
     round: 2,
-    label: "Pod 2",
     players: [
       { name: "Sam" },
       { name: "Alex" },
       { name: "Jordan" },
-      { name: "Vanguard Bot", isBot: true },
+      { name: "Bot", isBot: true },
     ],
-    status: "Turn 6 · Live",
+    status: "Playing",
   },
   {
     id: "pod-r1-1",
     round: 1,
-    label: "Pod 1",
     players: [
       { name: "Aaron", isSelf: true },
       { name: "Sam" },
       { name: "Alex" },
-      { name: "Vanguard Bot", isBot: true },
+      { name: "Bot", isBot: true },
     ],
-    status: "Won by Aaron",
+    status: "Aaron won",
     isSelf: true,
   },
 ];
@@ -301,7 +305,7 @@ const DEMO_BRACKET_QF: readonly BracketMatchData[] = [
   { a: "Aaron", b: "Sam", aScore: "2", bScore: "0", winner: "a", isSelf: true },
   { a: "Morgan", b: "Alex", aScore: "2", bScore: "1", winner: "a" },
   { a: "Riley", b: "Jordan", aScore: "2", bScore: "0", winner: "a" },
-  { a: "Archivist Bot", b: "Vanguard Bot", aScore: "2", bScore: "1", winner: "a" },
+  { a: "Bot", b: "Bot", aScore: "2", bScore: "1", winner: "a" },
 ];
 
 const DEMO_CHAT: readonly ChatItem[] = [
@@ -317,7 +321,7 @@ const DEMO_CHAT: readonly ChatItem[] = [
     sender: "Riley",
     isMine: false,
     createdAt: new Date(Date.now() - 60_000).toISOString(),
-    body: "Round 1 was super close, ready for R2",
+    body: "Round 1 was super close, ready for Round 2",
   },
 ];
 
@@ -326,6 +330,10 @@ function formatClock(seconds: number): string {
   const m = Math.floor(safe / 60);
   const sec = safe % 60;
   return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+}
+
+function formatRecord(wins: number, losses: number, draws: number): string {
+  return draws > 0 ? `${wins}–${losses}–${draws}` : `${wins}–${losses}`;
 }
 
 function primaryTypeOf(typeLine: string): string {
@@ -420,11 +428,10 @@ function defaultCardZoomOrigin(): CardZoomOrigin {
 }
 
 /**
- * Multi-round Tournament Hub built on the shared obsidian-glass workbench
- * (`TaskHeader`, `TabBar`, `CoinPayoutRowsView`, `TableSeatAvatar`,
+ * Multi-round Tournament Hub built on Spellwake's split-stage obsidian design
+ * (`TaskHeader`, 416px right rail matching `TableLobbyView`, hairline-divided
+ * `StandingsPage` rows with `44px–52px` portraits, `CoinPayoutRowsView`,
  * `MessageBubble`/`MessageComposer`, `BuilderListPane`, and `CardZoomOverlay`).
- * Locked-in while an event is active — leaving requires an explicit Drop or
- * waiting for event completion.
  */
 export function TournamentHubPage(): ReactElement {
   const navigate = useNavigate();
@@ -534,6 +541,29 @@ export function TournamentHubPage(): ReactElement {
 
   const canLeaveEvent =
     dropped || roundState === "complete" || roundState === "eliminated";
+  const isLimitedEvent =
+    isDemo ||
+    liveEvent?.cardSource === "booster_draft" ||
+    liveEvent?.cardSource === "cube_draft" ||
+    liveEvent?.cardSource === "sealed_deck" ||
+    liveEvent?.cardSource === "prerelease_sealed" ||
+    liveEvent?.cardSource === "cube_sealed";
+  const canEditDeckBetweenRounds = isLimitedEvent && !canLeaveEvent;
+
+  // Auto-navigate if the live event transitions back to draft/deckbuild or is cancelled.
+  useEffect(() => {
+    if (isDemo || !eventId || !liveEventState) return;
+    if (liveEventState === "cancelled") {
+      toast("Event was cancelled");
+      void navigate(tablesReturnPath, { replace: true });
+      return;
+    }
+    if (liveEventState === "drafting") {
+      void navigate(`/events/${eventId}/draft`, { replace: true });
+    } else if (liveEventState === "deckbuilding") {
+      void navigate(`/events/${eventId}/deckbuild`, { replace: true });
+    }
+  }, [eventId, isDemo, liveEventState, navigate, tablesReturnPath]);
 
   // Warn before closing/reloading the browser tab while seated in an active live event.
   useEffect(() => {
@@ -557,9 +587,11 @@ export function TournamentHubPage(): ReactElement {
       const base = isCommanderPods
         ? DEMO_COMMANDER_STANDINGS
         : DEMO_SWISS_STANDINGS;
-      return base.map((row) =>
-        row.isSelf && dropped ? { ...row, dropped: true } : row,
-      );
+      return base.map((row) => ({
+        ...row,
+        playerName: row.isBot ? "Bot" : row.playerName,
+        dropped: Boolean(row.dropped || (row.isSelf && dropped)),
+      }));
     }
     const participants = Array.isArray(eventDetailQuery.data?.participants)
       ? (eventDetailQuery.data.participants as Record<string, unknown>[])
@@ -572,10 +604,10 @@ export function TournamentHubPage(): ReactElement {
       return {
         rank: idx + 1,
         playerName:
-          typeof p.username === "string" && p.username.length > 0
-            ? p.username
-            : p.controllerKind === "ai"
-              ? "AI Bot"
+          p.controllerKind === "ai"
+            ? "Bot"
+            : typeof p.username === "string" && p.username.length > 0
+              ? p.username
               : `Seat ${idx + 1}`,
         isSelf,
         isBot: p.controllerKind === "ai",
@@ -596,10 +628,20 @@ export function TournamentHubPage(): ReactElement {
     return source.filter((p) => p.round === selectedRound);
   }, [isCommanderPods, isDemo, selectedRound]);
 
-  const prizeRows: readonly CoinPayoutRow[] = useMemo(
-    () => (isDemo ? DEMO_PRIZE_ROWS : []),
-    [isDemo],
-  );
+  const prizeRows: readonly CoinPayoutRow[] = useMemo(() => {
+    if (isDemo) return DEMO_PRIZE_ROWS;
+    if (!liveEvent) return [];
+    const parsed = parseTableSummary(liveEvent);
+    if (!parsed) return [];
+    const poolCoins = totalPrizePoolCoins(parsed);
+    if (poolCoins <= 0) return [];
+    return computeCoinPayoutRows({
+      prizePoolCoins: poolCoins,
+      targetSeats: effectivePrizePoolSeats(parsed),
+      payoutModel: resolveTablePayoutModel(parsed),
+      groupTiedRanks: true,
+    });
+  }, [isDemo, liveEvent]);
 
   const chatMessages: readonly ChatItem[] = useMemo(() => {
     if (!isDemo) {
@@ -646,16 +688,11 @@ export function TournamentHubPage(): ReactElement {
   const selfRecordText = selfStanding
     ? isCommanderPods
       ? `${selfStanding.matchPoints} pts`
-      : `${selfStanding.wins}–${selfStanding.losses}–${selfStanding.draws}`
+      : formatRecord(selfStanding.wins, selfStanding.losses, selfStanding.draws)
     : "";
 
   const handleCheckIn = (): void => {
     setCheckedIn(true);
-    toast.success(
-      isCommanderPods
-        ? "Checked in to Pod 1 — waiting for table start"
-        : "Checked in to Table 1 vs Morgan",
-    );
   };
 
   const handleConfirmDrop = async (): Promise<void> => {
@@ -671,7 +708,7 @@ export function TournamentHubPage(): ReactElement {
       }
       setDropped(true);
       setConfirmDropOpen(false);
-      toast.success("Dropped from event — remaining rounds forfeited");
+      toast.success("Dropped from event");
     } finally {
       setIsDropping(false);
     }
@@ -713,14 +750,14 @@ export function TournamentHubPage(): ReactElement {
     : roundState === "complete"
       ? "Event Complete"
       : roundState === "eliminated"
-        ? "Eliminated · Quarterfinals"
+        ? "Eliminated"
         : roundState === "bye"
           ? `Round ${currentRound} · Bye`
           : roundState === "waiting"
             ? `Waiting for Round ${Math.min(currentRound + 1, totalRounds)}`
             : isCommanderPods
-              ? `Round ${currentRound} · Pod 1`
-              : `Round ${currentRound} · Table 1`;
+              ? `Round ${currentRound} · Your Pod`
+              : `Round ${currentRound} · Your Match`;
 
   const heroBadgeText = dropped
     ? "Dropped"
@@ -729,14 +766,14 @@ export function TournamentHubPage(): ReactElement {
       : roundState === "eliminated"
         ? "Eliminated"
         : roundState === "bye"
-          ? "Automatic Win"
+          ? "Automatic win"
           : roundState === "waiting"
             ? isDemo
-              ? "3 / 4 Tables Done"
-              : "In Progress"
+              ? "3 of 4 matches finished"
+              : "In progress"
             : checkedIn
-              ? "Checked In"
-              : "Check-In Open";
+              ? "Checked in"
+              : "Check-in open";
 
   const heroBadgeTone =
     dropped || roundState === "eliminated"
@@ -757,8 +794,13 @@ export function TournamentHubPage(): ReactElement {
         }
         title={eventTitle}
       >
+        <span className={s.roundSubtitle}>
+          {STRUCTURE_LABELS[structure]} · Round {currentRound} of {totalRounds}
+        </span>
+
         {isDemo && (
-          <div className={s.demoSelectors}>
+          <div className={s.demoBar} aria-label="Demo preview controls">
+            <span className={s.demoLabel}>Demo</span>
             <span className={s.demoSelectWrap}>
               <SelectMenu
                 label="Structure"
@@ -786,38 +828,12 @@ export function TournamentHubPage(): ReactElement {
           </div>
         )}
 
-        <Tooltip
-          text={`${STRUCTURE_LABELS[structure]} · Round ${currentRound} of ${totalRounds}`}
-          placement="bottom"
-          className={`${b.pointsPill} ${s.wideOnlyPill}`}
-          data-over="false"
-          aria-label={`${STRUCTURE_LABELS[structure]}, Round ${currentRound} of ${totalRounds}`}
-        >
-          <span>
-            {STRUCTURE_LABELS[structure]} · R{currentRound}/{totalRounds}
-          </span>
-        </Tooltip>
-
-        {selfStanding && (
-          <Tooltip
-            text={`Current rank #${selfStanding.rank} (${selfRecordText})`}
-            placement="bottom"
-            className={b.pointsPill}
-            data-over="false"
-            aria-label={`Rank ${selfStanding.rank}, record ${selfRecordText}`}
-          >
-            <span>
-              #{selfStanding.rank} · {selfRecordText}
-            </span>
-          </Tooltip>
-        )}
-
         {!canLeaveEvent && (
           <Tooltip
             text={
               roundState === "checkin"
-                ? "Remaining check-in time"
-                : "Remaining round time"
+                ? "Time left to check in"
+                : "Time left in round"
             }
             placement="bottom"
             className={b.pointsPill}
@@ -856,9 +872,9 @@ export function TournamentHubPage(): ReactElement {
 
       <div className={b.workbench}>
         <div className={s.hubPanes} data-hub-pane={mobilePane}>
-          {/* Left / Main Column (~65%): Your Round Hero + Standings/Pairings */}
+          {/* Left / Main Stage: Your Match + Standings / Pairings */}
           <div className={s.hubMainCol}>
-            {/* Current Round Hero */}
+            {/* Current Round Matchup Card */}
             <section
               className={`${b.pane} ${s.heroPane}`}
               aria-label="Current round"
@@ -877,10 +893,10 @@ export function TournamentHubPage(): ReactElement {
                   <>
                     <div className={s.heroMatchup}>
                       <span className={s.seatName}>
-                        You have dropped from {eventTitle}
+                        You dropped from {eventTitle}
                       </span>
                       <p className={s.heroHint}>
-                        Remaining rounds are forfeited and your seat commitment has been released.
+                        Remaining rounds are forfeited and your seat is released.
                       </p>
                     </div>
                     <div className={s.heroActions}>
@@ -897,10 +913,10 @@ export function TournamentHubPage(): ReactElement {
                   <>
                     <div className={s.heroMatchup}>
                       <span className={s.seatName}>
-                        Eliminated · Final record {selfRecordText || "0–1–0"}
+                        Eliminated ({selfRecordText || "0–1"})
                       </span>
                       <p className={s.heroHint}>
-                        You can follow the remaining bracket here or return to Tables anytime.
+                        You can follow the rest of the bracket here or return to Tables.
                       </p>
                     </div>
                     <div className={s.heroActions}>
@@ -917,17 +933,17 @@ export function TournamentHubPage(): ReactElement {
                   <>
                     <div className={s.completeRow}>
                       <span className={s.placementMedallion}>
-                        <Trophy size={20} aria-hidden="true" />
+                        <Trophy size={24} aria-hidden="true" />
                       </span>
                       <div className={s.seatMeta}>
                         <span className={s.seatName}>
                           {isDemo
-                            ? "1st Place · 3–0–0"
-                            : `Final Rank #${selfStanding?.rank ?? 1}`}
+                            ? "1st Place · 3–0"
+                            : `Finished #${selfStanding?.rank ?? 1}`}
                         </span>
                         <span className={s.seatSub}>
                           {isDemo
-                            ? "Event payout credited to your account"
+                            ? "Payout credited to your account"
                             : "Event has concluded"}
                         </span>
                       </div>
@@ -949,7 +965,7 @@ export function TournamentHubPage(): ReactElement {
                   <div className={s.heroMatchup}>
                     <span className={s.seatName}>
                       {isDemo
-                        ? `Your Round ${currentRound} match is complete`
+                        ? `Your Round ${currentRound} match is done`
                         : `Waiting for Round ${currentRound} pairings`}
                     </span>
                     {isDemo && (
@@ -958,7 +974,7 @@ export function TournamentHubPage(): ReactElement {
                         role="progressbar"
                         aria-valuenow={3}
                         aria-valuemax={4}
-                        aria-label="Tables finished"
+                        aria-label="Matches finished"
                       >
                         <div
                           className={s.progressFill}
@@ -968,19 +984,19 @@ export function TournamentHubPage(): ReactElement {
                     )}
                     <p className={s.heroHint}>
                       {isDemo
-                        ? `3 of 4 tables finished · Round ${Math.min(currentRound + 1, totalRounds)} pairings post automatically when the last match wraps.`
-                        : "Pairings will appear automatically as soon as the round starts."}
+                        ? `Round ${Math.min(currentRound + 1, totalRounds)} begins automatically once the last match finishes.`
+                        : "Pairings will appear here automatically once the round starts."}
                     </p>
                   </div>
                 ) : roundState === "bye" ? (
                   <div className={s.heroMatchup}>
                     <span className={s.seatName}>
                       {isCommanderPods
-                        ? `You received a Round ${currentRound} Bye (pod points awarded)`
-                        : `You received a Round ${currentRound} Bye (match win awarded)`}
+                        ? "You have a bye this round (pod points awarded)"
+                        : "You have a bye this round (automatic win)"}
                     </span>
                     <p className={s.heroHint}>
-                      Stay in the event — Round {Math.min(currentRound + 1, totalRounds)} pairings will appear automatically once all active tables finish.
+                      Round {Math.min(currentRound + 1, totalRounds)} pairings will post automatically once all matches finish.
                     </p>
                   </div>
                 ) : (
@@ -989,75 +1005,72 @@ export function TournamentHubPage(): ReactElement {
                       {isCommanderPods ? (
                         <div className={s.podSeatGrid}>
                           {[
-                            { name: "Aaron", seat: "Seat 1", self: true, checked: checkedIn },
-                            { name: "Morgan", seat: "Seat 2", checked: true },
-                            { name: "Riley", seat: "Seat 3", checked: true },
-                            { name: "Archivist Bot", seat: "Seat 4", bot: true, checked: true },
-                          ].map((p) => (
-                            <div
-                              key={p.name}
-                              className={s.seatChip}
-                              data-self={p.self ? "true" : undefined}
-                            >
+                            { name: "Aaron", self: true, checked: checkedIn },
+                            { name: "Morgan", checked: true },
+                            { name: "Riley", checked: true },
+                            { name: "Bot", bot: true, checked: true },
+                          ].map((p, idx) => (
+                            <div key={`${p.name}-${idx}`} className={s.seatItem}>
                               <TableSeatAvatar
                                 accountId={p.self ? (session?.accountId ?? null) : null}
                                 isBot={Boolean(p.bot)}
-                                diameter={30}
+                                diameter={44}
                               />
                               <div className={s.seatMeta}>
                                 <span className={s.seatName}>{p.name}</span>
-                                <span className={s.seatSub}>{p.seat}</span>
+                                <span className={s.seatSub}>
+                                  <span
+                                    className={s.checkDot}
+                                    data-checked={p.checked ? "true" : undefined}
+                                    aria-label={p.checked ? "Ready" : "Waiting"}
+                                  />
+                                  {p.checked ? "Ready" : "Waiting"}
+                                </span>
                               </div>
-                              <span
-                                className={s.checkDot}
-                                data-checked={p.checked ? "true" : undefined}
-                                aria-label={p.checked ? "Checked in" : "Pending"}
-                              />
                             </div>
                           ))}
                         </div>
                       ) : (
                         <div className={s.versusRow}>
-                          <div className={s.seatChip} data-self="true">
+                          <div className={s.seatItem}>
                             <TableSeatAvatar
                               accountId={session?.accountId ?? null}
                               isBot={false}
-                              diameter={34}
+                              diameter={50}
                             />
                             <div className={s.seatMeta}>
                               <span className={s.seatName}>Aaron</span>
-                              <span className={s.seatSub}>1–0–0 · Seat 1</span>
+                              <span className={s.seatSub}>
+                                <span
+                                  className={s.checkDot}
+                                  data-checked={checkedIn ? "true" : undefined}
+                                  aria-label={checkedIn ? "Ready" : "Waiting"}
+                                />
+                                {checkedIn ? "Ready" : "1–0"}
+                              </span>
                             </div>
-                            <span
-                              className={s.checkDot}
-                              data-checked={checkedIn ? "true" : undefined}
-                              aria-label={checkedIn ? "Checked in" : "Pending"}
-                            />
                           </div>
                           <span className={s.vsDivider}>vs</span>
-                          <div className={s.seatChip}>
+                          <div className={s.seatItem}>
                             <TableSeatAvatar
                               accountId={null}
                               isBot={false}
-                              diameter={34}
+                              diameter={50}
                             />
                             <div className={s.seatMeta}>
                               <span className={s.seatName}>Morgan</span>
-                              <span className={s.seatSub}>1–0–0 · Seat 2</span>
+                              <span className={s.seatSub}>
+                                <span
+                                  className={s.checkDot}
+                                  data-checked="true"
+                                  aria-label="Ready"
+                                />
+                                Ready · 1–0
+                              </span>
                             </div>
-                            <span
-                              className={s.checkDot}
-                              data-checked="true"
-                              aria-label="Checked in"
-                            />
                           </div>
                         </div>
                       )}
-                      <p className={s.heroHint}>
-                        {isSingleElim
-                          ? "Single Elimination · 1 missed check-in results in automatic drop."
-                          : "5-minute check-in window · Match launches as soon as all seats check in."}
-                      </p>
                     </div>
 
                     <div className={s.heroActions}>
@@ -1076,7 +1089,7 @@ export function TournamentHubPage(): ReactElement {
               </div>
             </section>
 
-            {/* Standings / Pairings (or Bracket) Pane */}
+            {/* Standings / Pairings (or Bracket) Board */}
             <section
               className={`${b.pane} ${s.mainBoardPane}`}
               aria-label="Tournament standings and pairings"
@@ -1103,38 +1116,49 @@ export function TournamentHubPage(): ReactElement {
                 />
               </div>
 
-              <div className={s.paneScroll}>
-                {mainTab === "standings" ? (
-                  standings.length === 0 ? (
+              {mainTab === "standings" ? (
+                standings.length === 0 ? (
+                  <div className={s.prizesWrap}>
                     <EmptyState size="compact" title="No standings yet" />
-                  ) : (
-                    <>
-                      <div className={s.standingsHeaderRow}>
-                        <span>#</span>
-                        <span>Player</span>
-                        <span style={{ textAlign: "right" }}>
+                  </div>
+                ) : (
+                  <>
+                    <div className={s.boardHead}>
+                      <span className={s.boardHeadLabel}>#</span>
+                      <span className={s.boardHeadLabel}>Player</span>
+                      <Tooltip
+                        text={
+                          isCommanderPods
+                            ? "TopDeck 5-1-0 scoring: 5 points for a win, 1 for a draw, 0 for a loss."
+                            : "Matches won and lost in this event."
+                        }
+                        placement="top"
+                        className={s.boardHeadTrigger}
+                      >
+                        <span className={s.boardHeadLabel}>
                           {isCommanderPods ? "Points" : "Record"}
                         </span>
-                        <Tooltip
-                          text="Opponents' Match Win % (primary tiebreaker)"
-                          placement="top"
-                          className={s.tiebreakHeader}
-                        >
-                          <span>OMW%</span>
-                        </Tooltip>
-                      </div>
-                      {standings.map((row) => {
+                      </Tooltip>
+                      <Tooltip
+                        text="Average win rate of the opponents you played. Used to break ties."
+                        placement="top"
+                        className={s.tiebreakHeader}
+                      >
+                        <span className={s.boardHeadLabel}>Tiebreak</span>
+                      </Tooltip>
+                    </div>
+                    <div className={s.boardBody}>
+                      {standings.map((row, idx) => {
                         const isSelf = Boolean(row.isSelf);
-                        const wld = `${row.wins}–${row.losses}–${row.draws}`;
                         return (
                           <div
-                            key={row.playerName}
+                            key={`${row.playerName}-${idx}`}
                             className={s.standingRow}
                             data-self={isSelf ? "true" : undefined}
                             data-dropped={row.dropped ? "true" : undefined}
                           >
                             <span
-                              className={s.rankPill}
+                              className={s.rankNum}
                               data-medal={medalForRank(row.rank)}
                             >
                               {row.rank}
@@ -1143,18 +1167,12 @@ export function TournamentHubPage(): ReactElement {
                               <TableSeatAvatar
                                 accountId={isSelf ? (session?.accountId ?? null) : null}
                                 isBot={Boolean(row.isBot)}
-                                diameter={30}
+                                diameter={44}
                               />
                               <span className={s.playerName}>{row.playerName}</span>
                               {isSelf && (
                                 <span className={s.quietTag} data-tone="self">
                                   You
-                                </span>
-                              )}
-                              {row.isBot && (
-                                <span className={s.quietTag}>
-                                  <Bot size={11} aria-hidden="true" />
-                                  Bot
                                 </span>
                               )}
                               {row.dropped && (
@@ -1163,26 +1181,27 @@ export function TournamentHubPage(): ReactElement {
                                 </span>
                               )}
                             </div>
-                            <div className={s.recordCell}>
-                              <span>
-                                {isCommanderPods ? `${row.matchPoints} pts` : wld}
-                              </span>
-                              <span className={s.recordSub}>
-                                {isCommanderPods ? wld : `${row.matchPoints} pts`}
-                              </span>
-                            </div>
+                            <span className={s.recordCell}>
+                              {isCommanderPods
+                                ? `${row.matchPoints} pts`
+                                : formatRecord(row.wins, row.losses, row.draws)}
+                            </span>
                             <span className={s.tiebreakCell}>
-                              {row.omwPct.toFixed(1)}%
+                              {Math.round(row.omwPct)}%
                             </span>
                           </div>
                         );
                       })}
-                    </>
-                  )
-                ) : isSingleElim ? (
-                  !isDemo ? (
+                    </div>
+                  </>
+                )
+              ) : isSingleElim ? (
+                !isDemo ? (
+                  <div className={s.prizesWrap}>
                     <EmptyState size="compact" title="Bracket pending" />
-                  ) : (
+                  </div>
+                ) : (
+                  <div className={s.bracketWrap}>
                     <div className={s.bracketGrid}>
                       <div className={s.bracketRoundCol}>
                         <span className={s.bracketRoundTitle}>Quarterfinals</span>
@@ -1231,7 +1250,7 @@ export function TournamentHubPage(): ReactElement {
                               <span className={s.bracketScore}>1</span>
                             </div>
                             <div className={s.bracketSlot}>
-                              <span>Archivist Bot</span>
+                              <span>Bot</span>
                               <span className={s.bracketScore}>0</span>
                             </div>
                           </div>
@@ -1254,56 +1273,148 @@ export function TournamentHubPage(): ReactElement {
                         </div>
                       </div>
                     </div>
-                  )
-                ) : pairings.length === 0 ? (
+                  </div>
+                )
+              ) : pairings.length === 0 ? (
+                <div className={s.prizesWrap}>
                   <EmptyState size="compact" title="No pairings yet" />
-                ) : (
-                  <>
-                    <div className={s.roundFilterRow} role="group" aria-label="Round">
-                      {[1, 2].map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          className={s.roundPill}
-                          aria-pressed={selectedRound === r}
-                          onClick={() => setSelectedRound(r)}
-                        >
-                          Round {r}
-                        </button>
-                      ))}
-                    </div>
-                    {pairings.map((p) => (
-                      <div
-                        key={p.id}
-                        className={s.pairingCard}
-                        data-self={p.isSelf ? "true" : undefined}
+                </div>
+              ) : (
+                <>
+                  <div className={s.roundFilterRow} role="group" aria-label="Round">
+                    {[1, 2].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        className={s.roundPill}
+                        aria-pressed={selectedRound === r}
+                        onClick={() => setSelectedRound(r)}
                       >
-                        <span className={s.pairingTableLabel}>{p.label}</span>
-                        <div className={s.pairingPlayers}>
-                          {p.players.map((pl, idx) => (
-                            <span key={pl.name} className={s.playerCell}>
-                              {idx > 0 && !isCommanderPods && (
-                                <span className={s.vsDivider}>vs</span>
-                              )}
-                              <TableSeatAvatar
-                                accountId={pl.isSelf ? (session?.accountId ?? null) : null}
-                                isBot={Boolean(pl.isBot)}
-                                diameter={24}
-                              />
-                              <span className={s.playerName}>{pl.name}</span>
-                            </span>
-                          ))}
-                        </div>
-                        <span className={s.quietTag}>{p.status}</span>
-                      </div>
+                        Round {r}
+                      </button>
                     ))}
-                  </>
-                )}
-              </div>
+                  </div>
+                  <div className={s.boardBody}>
+                    {pairings.map((p) => {
+                      const statusTone =
+                        p.status === "Checking in"
+                          ? "warn"
+                          : p.status === "Playing"
+                            ? "ready"
+                            : undefined;
+                      const statusBadge =
+                        p.status === "Checking in" ? (
+                          <Tooltip
+                            text="Waiting for players to check in before the match starts."
+                            placement="left"
+                            className={s.statusPill}
+                            data-tone="warn"
+                          >
+                            <span>{p.status}</span>
+                          </Tooltip>
+                        ) : (
+                          <span
+                            className={s.statusPill}
+                            data-tone={statusTone}
+                          >
+                            {p.status}
+                          </span>
+                        );
+
+                      if (isCommanderPods) {
+                        return (
+                          <div
+                            key={p.id}
+                            className={s.pairingRow}
+                            data-self={p.isSelf ? "true" : undefined}
+                            data-pod="true"
+                          >
+                            <div className={s.pairingPodPlayers}>
+                              {p.players.map((pl, idx) => (
+                                <span
+                                  key={`${pl.name}-${idx}`}
+                                  className={s.playerCell}
+                                >
+                                  <TableSeatAvatar
+                                    accountId={
+                                      pl.isSelf ? (session?.accountId ?? null) : null
+                                    }
+                                    isBot={Boolean(pl.isBot)}
+                                    diameter={38}
+                                  />
+                                  <span className={s.playerName}>{pl.name}</span>
+                                </span>
+                              ))}
+                            </div>
+                            <div className={s.pairingStatusWrap}>{statusBadge}</div>
+                          </div>
+                        );
+                      }
+
+                      const playerA = p.players[0];
+                      const playerB = p.players[1];
+                      return (
+                        <div
+                          key={p.id}
+                          className={s.pairingRow}
+                          data-self={p.isSelf ? "true" : undefined}
+                        >
+                          <div className={s.playerCell}>
+                            {playerA && (
+                              <>
+                                <TableSeatAvatar
+                                  accountId={
+                                    playerA.isSelf
+                                      ? (session?.accountId ?? null)
+                                      : null
+                                  }
+                                  isBot={Boolean(playerA.isBot)}
+                                  diameter={38}
+                                />
+                                <span
+                                  className={s.playerName}
+                                  data-winner={p.winnerIndex === 0 ? "true" : undefined}
+                                  data-loser={p.winnerIndex === 1 ? "true" : undefined}
+                                >
+                                  {playerA.name}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <span className={s.vsDivider}>vs</span>
+                          <div className={s.playerCell}>
+                            {playerB && (
+                              <>
+                                <TableSeatAvatar
+                                  accountId={
+                                    playerB.isSelf
+                                      ? (session?.accountId ?? null)
+                                      : null
+                                  }
+                                  isBot={Boolean(playerB.isBot)}
+                                  diameter={38}
+                                />
+                                <span
+                                  className={s.playerName}
+                                  data-winner={p.winnerIndex === 1 ? "true" : undefined}
+                                  data-loser={p.winnerIndex === 0 ? "true" : undefined}
+                                >
+                                  {playerB.name}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <div className={s.pairingStatusWrap}>{statusBadge}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </section>
           </div>
 
-          {/* Right Column (~35%): Tabbed Prizes | Chat | Deck */}
+          {/* Right Rail (416px matching TableLobbyView): Prizes | Chat | Deck */}
           <aside
             className={`${b.pane} ${s.hubSideCol}`}
             aria-label="Event details"
@@ -1326,16 +1437,7 @@ export function TournamentHubPage(): ReactElement {
             {sideTab === "prizes" ? (
               <div className={s.prizesWrap}>
                 {prizeRows.length > 0 ? (
-                  <CoinPayoutRowsView
-                    rows={prizeRows}
-                    showCoins
-                    showSharePercent
-                    footnote={
-                      isCommanderPods
-                        ? "TopDeck 5-1-0 scoring · Ties split evenly."
-                        : "Paid automatically when the final round concludes."
-                    }
-                  />
+                  <CoinPayoutRowsView rows={prizeRows} showCoins />
                 ) : (
                   <EmptyState size="compact" title="No coin prizes" />
                 )}
@@ -1377,7 +1479,7 @@ export function TournamentHubPage(): ReactElement {
                               <TableSeatAvatar
                                 accountId={null}
                                 isBot={false}
-                                diameter={26}
+                                diameter={28}
                               />
                             ) : undefined
                           }
@@ -1400,68 +1502,85 @@ export function TournamentHubPage(): ReactElement {
                 </div>
               </div>
             ) : (
-              <BuilderListPane<BuilderListItem>
-                paneAriaLabel="Locked-in event deck"
-                paneClassName={s.deckTabPane}
-                tabsAriaLabel="Deck sections"
-                scrollAriaLabel="Deck cards"
-                layoutIdPrefix="hub-deck"
-                scrollRef={deckScrollRef}
-                sections={[
-                  {
-                    id: "main",
-                    label: "Main",
-                    count: deckMainCards.length,
-                  },
-                  {
-                    id: "sideboard",
-                    label: "Sideboard",
-                    count: deckSideCards.length,
-                  },
-                ]}
-                activeSection={deckSection}
-                onSectionChange={(v) => setDeckSection(v as "main" | "sideboard")}
-                view={deckView}
-                onViewChange={setDeckView}
-                groupBy={deckGroupBy}
-                groupOptions={DECK_GROUP_OPTIONS}
-                onGroupByChange={(v) => setDeckGroupBy(v as DeckGroupBy)}
-                sortBy={deckSortBy}
-                sortOptions={DECK_SORT_OPTIONS}
-                onSortByChange={(v) => setDeckSortBy(v as DeckSortBy)}
-                groups={deckGroups}
-                collapsed={deckCollapsed}
-                onToggleGroup={(label) =>
-                  setDeckCollapsed((prev) =>
-                    prev.includes(label)
-                      ? prev.filter((x) => x !== label)
-                      : [...prev, label],
-                  )
-                }
-                onExpandGroup={(label) =>
-                  setDeckCollapsed((prev) => prev.filter((x) => x !== label))
-                }
-                selectedEntryId={selectedDeckEntry}
-                onSelectEntry={(entry) => {
-                  setSelectedDeckEntry(entry.id);
-                  setZoomedCard({
-                    card: {
-                      url: entry.faceUrl ?? null,
-                      name: entry.name,
+              <div className={s.sideTabBody}>
+                <BuilderListPane<BuilderListItem>
+                  paneAriaLabel="Locked-in event deck"
+                  paneClassName={s.deckTabPane}
+                  tabsAriaLabel="Deck sections"
+                  scrollAriaLabel="Deck cards"
+                  layoutIdPrefix="hub-deck"
+                  scrollRef={deckScrollRef}
+                  sections={[
+                    {
+                      id: "main",
+                      label: "Main",
+                      count: deckMainCards.length,
                     },
-                    origin: defaultCardZoomOrigin(),
-                  });
-                }}
-                onDecreaseEntry={() => {}}
-                onIncreaseEntry={() => {}}
-                emptyTitle="No submitted deck yet"
-              />
+                    {
+                      id: "sideboard",
+                      label: "Sideboard",
+                      count: deckSideCards.length,
+                    },
+                  ]}
+                  activeSection={deckSection}
+                  onSectionChange={(v) => setDeckSection(v as "main" | "sideboard")}
+                  view={deckView}
+                  onViewChange={setDeckView}
+                  groupBy={deckGroupBy}
+                  groupOptions={DECK_GROUP_OPTIONS}
+                  onGroupByChange={(v) => setDeckGroupBy(v as DeckGroupBy)}
+                  sortBy={deckSortBy}
+                  sortOptions={DECK_SORT_OPTIONS}
+                  onSortByChange={(v) => setDeckSortBy(v as DeckSortBy)}
+                  groups={deckGroups}
+                  collapsed={deckCollapsed}
+                  onToggleGroup={(label) =>
+                    setDeckCollapsed((prev) =>
+                      prev.includes(label)
+                        ? prev.filter((x) => x !== label)
+                        : [...prev, label],
+                    )
+                  }
+                  onExpandGroup={(label) =>
+                    setDeckCollapsed((prev) => prev.filter((x) => x !== label))
+                  }
+                  selectedEntryId={selectedDeckEntry}
+                  onSelectEntry={(entry) => {
+                    setSelectedDeckEntry(entry.id);
+                    setZoomedCard({
+                      card: {
+                        url: entry.faceUrl ?? null,
+                        name: entry.name,
+                      },
+                      origin: defaultCardZoomOrigin(),
+                    });
+                  }}
+                  onDecreaseEntry={() => {}}
+                  onIncreaseEntry={() => {}}
+                  emptyTitle="No submitted deck yet"
+                />
+                {canEditDeckBetweenRounds && (
+                  <div className={s.deckTabFooter}>
+                    <ActionButton
+                      treatment="compact-form"
+                      icon={<Pencil />}
+                      onClick={() =>
+                        void navigate(
+                          `/events/${eventId ?? "demo-event"}/deckbuild?betweenRounds=1${isDemo ? "&preview=demo" : ""}`,
+                        )
+                      }
+                    >
+                      Edit Deck
+                    </ActionButton>
+                  </div>
+                )}
+              </div>
             )}
           </aside>
         </div>
       </div>
 
-      {/* Mobile bottom pill switcher (2-pill Event | Info keeps Round + Standings together) */}
+      {/* Mobile bottom pill switcher */}
       <nav className={b.paneSwitch} aria-label="Event views">
         {(
           [

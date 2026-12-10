@@ -39,12 +39,17 @@ export type SealedProductLine = (typeof SEALED_PRODUCT_LINES)[number];
 
 export const SEALED_PRODUCT_MODEL_KINDS = [
   "booster_pack",
+  "theme_booster",
   "prerelease_pack",
   "booster_box",
+  "collector_display_box",
   "bundle_box",
   "commander_precon_box",
+  "planeswalker_window_box",
   "starter_kit_box",
   "secret_lair_sleeve",
+  "scene_box",
+  "spellbook_vault",
   "collector_vault_box",
   "vintage_deck_box",
   "multiplayer_board_box",
@@ -90,6 +95,8 @@ export interface SealedProductSkin {
   readonly contentsLineOverride?: string | null;
   /** Hide interior booster-pack meshes when a multi-deck box (e.g. Beginner Box) contains only fixed decks/cards. */
   readonly hideInnerBoosterPacks?: boolean;
+  /** Equipped/default Spellwake 3D dice cosmetic ID rendered inside openings that include a D20. */
+  readonly diceId?: string | null;
   /** Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats. */
   readonly legalityScope?: SealedLegalityScope;
 }
@@ -122,9 +129,10 @@ export function productLineToModelKind(
     case "collector_booster":
     case "jumpstart_booster":
     case "promo_pack":
-    case "theme_booster":
     case "micro_booster":
       return "booster_pack";
+    case "theme_booster":
+      return "theme_booster";
     case "tournament_pack":
     case "precon_deck":
       return "vintage_deck_box";
@@ -133,8 +141,8 @@ export function productLineToModelKind(
     case "booster_box":
       return "booster_box";
     case "bundle":
-      return "bundle_box";
     case "gift_bundle":
+      return "bundle_box";
     case "box_set":
     case "anthology_box":
       return "collector_vault_box";
@@ -150,6 +158,44 @@ export function productLineToModelKind(
     case "sealed_case":
       return "master_carton";
   }
+}
+
+/**
+ * Resolve the exact physical 3D model kind for a sealed product, refining
+ * coarse product lines into dedicated silhouettes (Collector Booster Display,
+ * Planeswalker / Intro Pack Window Box, Theme Booster, Scene Box, and
+ * From the Vault / Signature Spellbook).
+ */
+export function resolveSealedModelKind(
+  line: SealedProductLine,
+  title?: string | null,
+  subtype?: string | null,
+): SealedProductModelKind {
+  const n = `${title ?? ""} ${subtype ?? ""}`.toLowerCase();
+  if (line === "booster_box" && n.includes("collector")) {
+    return "collector_display_box";
+  }
+  if (
+    line === "precon_deck" &&
+    (n.includes("planeswalker") || n.includes("intro pack"))
+  ) {
+    return "planeswalker_window_box";
+  }
+  if (line === "theme_booster") {
+    return "theme_booster";
+  }
+  if (line === "box_set" && n.includes("scene box")) {
+    return "scene_box";
+  }
+  if (
+    (line === "box_set" || line === "anthology_box") &&
+    (n.includes("from the vault") ||
+      n.includes("signature spellbook") ||
+      n.includes("spellbook"))
+  ) {
+    return "spellbook_vault";
+  }
+  return productLineToModelKind(line);
 }
 
 export function defaultFinishForProductLine(
@@ -211,9 +257,16 @@ export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
       "collector_booster",
       "jumpstart_booster",
       "promo_pack",
-      "theme_booster",
       "micro_booster",
     ],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "theme_booster",
+    label: "Theme Booster (35-Card Hang-Pack)",
+    retailBadge: "THEME BOOSTER",
+    contentsLine: "35 THEME CARDS · GUSSETED HANG-PACK",
+    coversLines: ["theme_booster"],
     supportsLidReveal: true,
   },
   {
@@ -233,11 +286,19 @@ export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
     supportsLidReveal: true,
   },
   {
+    kind: "collector_display_box",
+    label: "Collector Booster Display",
+    retailBadge: "COLLECTOR BOOSTER DISPLAY",
+    contentsLine: "12 COLLECTOR BOOSTERS · 15 CARDS PER PACK",
+    coversLines: ["booster_box"],
+    supportsLidReveal: true,
+  },
+  {
     kind: "bundle_box",
     label: "Bundle / Fat Pack",
     retailBadge: "BUNDLE",
     contentsLine: "9 PLAY BOOSTERS · 30 LANDS · FOIL PROMO",
-    coversLines: ["bundle"],
+    coversLines: ["bundle", "gift_bundle"],
     supportsLidReveal: true,
   },
   {
@@ -246,6 +307,14 @@ export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
     retailBadge: "COMMANDER DECK",
     contentsLine: "100-CARD READY DECK · 2-CARD COLLECTOR SAMPLE",
     coversLines: ["commander_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "planeswalker_window_box",
+    label: "Planeswalker / Intro Pack Window Box",
+    retailBadge: "PLANESWALKER DECK",
+    contentsLine: "60-CARD READY DECK · 2 BOOSTERS",
+    coversLines: ["precon_deck"],
     supportsLidReveal: true,
   },
   {
@@ -265,11 +334,27 @@ export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
     supportsLidReveal: true,
   },
   {
+    kind: "scene_box",
+    label: "Scene Box (3×2 Panoramic Display)",
+    retailBadge: "SCENE BOX",
+    contentsLine: "6 FOIL SCENE CARDS · 3 BOOSTERS",
+    coversLines: ["box_set"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "spellbook_vault",
+    label: "From the Vault / Signature Spellbook",
+    retailBadge: "SIGNATURE SPELLBOOK",
+    contentsLine: "HARDCOVER FOIL COLLECTOR'S VAULT",
+    coversLines: ["box_set", "anthology_box"],
+    supportsLidReveal: true,
+  },
+  {
     kind: "collector_vault_box",
     label: "Collector Vault / Anthology",
     retailBadge: "COLLECTOR VAULT",
     contentsLine: "CURATED COLLECTOR EDITION · FOIL BOX",
-    coversLines: ["gift_bundle", "box_set", "anthology_box"],
+    coversLines: ["box_set", "anthology_box"],
     supportsLidReveal: true,
   },
   {

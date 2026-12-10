@@ -66,6 +66,7 @@ export function SealedProduct3D({
     retailBadgeOverride = null,
     contentsLineOverride = null,
     hideInnerBoosterPacks = false,
+    diceId = null,
     legalityScope,
   } = skin;
   const dropCardUrlsKey = dropCardUrls?.filter(Boolean).join("|") ?? "";
@@ -109,16 +110,22 @@ export function SealedProduct3D({
     const openCamOffset =
       kind === "vintage_deck_box" ||
       kind === "commander_precon_box" ||
+      kind === "planeswalker_window_box" ||
+      kind === "theme_booster" ||
+      kind === "scene_box" ||
       kind === "starter_kit_box"
         ? { pos: new THREE.Vector3(0.08, 0.44, 1.68), lookY: 0.28 }
-        : kind === "multiplayer_board_box" ||
-            kind === "booster_box" ||
-            kind === "bundle_box" ||
-            kind === "prerelease_pack" ||
-            kind === "collector_vault_box" ||
-            kind === "master_carton"
-          ? { pos: new THREE.Vector3(0.05, 0.32, 0.85), lookY: 0.22 }
-          : { pos: new THREE.Vector3(0, 0, 0), lookY: 0 };
+        : kind === "secret_lair_sleeve" || kind === "spellbook_vault"
+          ? { pos: new THREE.Vector3(0.04, 0.26, 1.15), lookY: 0.18 }
+          : kind === "multiplayer_board_box" ||
+              kind === "booster_box" ||
+              kind === "collector_display_box" ||
+              kind === "bundle_box" ||
+              kind === "prerelease_pack" ||
+              kind === "collector_vault_box" ||
+              kind === "master_carton"
+            ? { pos: new THREE.Vector3(0.05, 0.32, 0.85), lookY: 0.22 }
+            : { pos: new THREE.Vector3(0, 0, 0), lookY: 0 };
 
     const updateCameraForProgress = (progress: number) => {
       const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
@@ -149,6 +156,7 @@ export function SealedProduct3D({
       retailBadgeOverride,
       contentsLineOverride,
       ...(hideInnerBoosterPacks ? { hideInnerBoosterPacks: true } : {}),
+      ...(diceId ? { diceId } : {}),
       ...(legalityScope ? { legalityScope } : {}),
     });
     model.setOpenProgress(openProgressRef.current);
@@ -275,6 +283,7 @@ export function SealedProduct3D({
     retailBadgeOverride,
     contentsLineOverride,
     hideInnerBoosterPacks,
+    diceId,
     legalityScope,
     size,
     interactive,

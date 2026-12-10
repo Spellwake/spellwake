@@ -12,6 +12,7 @@ import {
   computeSurgeWindowStarting,
   generateCatalogSqlSeed,
   openSealedProduct,
+  productLineToModelKind,
   quoteSmoothV2SealedProduct,
   resolveMtgjsonCardFinish,
   windowUnitPriceCoins,
@@ -403,5 +404,33 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     expect(byTitle("Foundations Play Booster Box")?.packEquivalentUnits).toBe(36);
     expect(byTitle("Foundations Collector Booster Box")?.basePriceCoins).toBe(54000); // 10% off 60,000
     expect(byTitle("Foundations Collector Booster Box")?.packEquivalentUnits).toBe(60);
+    expect(byTitle("Foundations Gift Bundle")?.physicalModelKind).toBe("bundle_box");
+  });
+
+  test("routes classic Starter Decks, Secret Lair Bundles, Commander/Precon Decks, Toolkits, and Draft Nights accurately with title-only input", () => {
+    const cases: readonly [string, string, string][] = [
+      ["Alpha Starter Deck", "tournament_pack", "vintage_deck_box"],
+      ["Ravnica Tournament Pack", "tournament_pack", "vintage_deck_box"],
+      ["Secret Lair Bundle April Superdrop Full of Foils", "secret_lair", "secret_lair_sleeve"],
+      ["Secret Lair Drop Dandân Deck", "secret_lair", "secret_lair_sleeve"],
+      ["Secret Lair Commander Deck Angels They're Just Like Us", "commander_deck", "commander_precon_box"],
+      ["Warhammer 40,000 Commander Deck Forces of the Imperium", "commander_deck", "commander_precon_box"],
+      ["Tenth Edition Theme Deck Arcanis's Guile", "precon_deck", "vintage_deck_box"],
+      ["Duel Decks: Elves vs. Goblins", "duel_deck", "starter_kit_box"],
+      ["Amonkhet Deck Builder's Toolkit", "bundle", "bundle_box"],
+      ["Foundations Gift Bundle", "gift_bundle", "bundle_box"],
+      ["Lorwyn Eclipsed Draft Night", "multiplayer_box", "multiplayer_board_box"],
+      ["Planechase Anthology", "multiplayer_box", "multiplayer_board_box"],
+      ["Ravnica: Clue Edition", "multiplayer_box", "multiplayer_board_box"],
+      ["Amonkhet Booster Battle Pack", "starter_kit", "starter_kit_box"],
+      ["Double Masters Box Topper Pack", "promo_pack", "booster_pack"],
+      ["Tarkir: Dragonstorm Prerelease Booster Abzan", "play_booster", "booster_pack"],
+      ["Ravnica Allegiance Mythic Edition", "booster_box", "booster_box"],
+    ];
+    for (const [title, expectedLine, expectedModel] of cases) {
+      const line = classifyMtgjsonProductLine(undefined, undefined, title);
+      expect(line, `productLine for "${title}"`).toBe(expectedLine);
+      expect(productLineToModelKind(line), `modelKind for "${title}"`).toBe(expectedModel);
+    }
   });
 });

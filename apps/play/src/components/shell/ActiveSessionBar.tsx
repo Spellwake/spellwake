@@ -120,7 +120,13 @@ export function ActiveSessionBar(): ReactElement | null {
 
   if (activeSyncEvent) {
     const targetPath = routeForEvent(activeSyncEvent);
-    if (location.pathname === targetPath) return null;
+    const eventPrefix = `/events/${activeSyncEvent.eventId}`;
+    if (
+      location.pathname === targetPath ||
+      location.pathname.startsWith(`${eventPrefix}/`)
+    ) {
+      return null;
+    }
     const isLockedInPhase = activeSyncEvent.state !== "lobby";
     const key = `event:${activeSyncEvent.eventId}:${activeSyncEvent.state}`;
     const showModal = isLockedInPhase && dismissedKey !== key;

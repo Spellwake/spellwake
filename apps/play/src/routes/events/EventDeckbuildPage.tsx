@@ -245,6 +245,7 @@ export function EventDeckbuildPage(): ReactElement {
   const { eventId } = useParams();
   const [searchParams] = useSearchParams();
   const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
+  const isBetweenRounds = searchParams.get("betweenRounds") === "1";
   const mode: DeckbuildMode =
     searchParams.get("mode") === "sideboard" ? "bo3_sideboard" : "post_draft";
   const { state: accountState, services } = useAccount();
@@ -724,9 +725,9 @@ export function EventDeckbuildPage(): ReactElement {
     setIsSubmitting(true);
     try {
       if (mode === "bo3_sideboard") {
-        toast.success("Sideboard locked — entering Game 2");
+        toast.success("Sideboard locked");
       } else {
-        toast.success("Deck submitted — opening Tournament Hub");
+        toast.success("Deck submitted");
         void navigate(
           `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
         );
@@ -847,9 +848,9 @@ export function EventDeckbuildPage(): ReactElement {
     autoSubmittedRef.current = true;
     if (mode === "bo3_sideboard") {
       if (isLegalCount) {
-        toast("Time expired — sideboard auto-locked");
+        toast("Time expired. Sideboard locked.");
       } else {
-        toast("Time expired — reverted to registered Game 1 deck");
+        toast("Time expired. Reverted to Game 1 deck.");
       }
       return;
     }
@@ -864,10 +865,10 @@ export function EventDeckbuildPage(): ReactElement {
       setSideboard(completed.sideboard);
       setBasics(completed.basics);
       toast(
-        `Time expired — auto-filled ${completed.addedCount} card${completed.addedCount === 1 ? "" : "s"} to reach ${minDeckSize} and submitted`,
+        `Time expired. Added ${completed.addedCount} card${completed.addedCount === 1 ? "" : "s"} to reach ${minDeckSize} and submitted.`,
       );
     } else {
-      toast("Time expired — deck auto-submitted");
+      toast("Time expired. Deck auto-submitted.");
     }
     void navigate(
       `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
@@ -886,6 +887,7 @@ export function EventDeckbuildPage(): ReactElement {
   ]);
 
   // Auto-navigate when the live event advances out of deckbuilding.
+  // When editing a Limited deck between rounds (`betweenRounds=1`), stay open while `running`.
   useEffect(() => {
     if (isDemo || !eventId || !liveEventState) return;
     if (liveEventState === "cancelled") {
@@ -896,10 +898,13 @@ export function EventDeckbuildPage(): ReactElement {
       );
       return;
     }
-    if (liveEventState === "running" || liveEventState === "completed") {
+    if (
+      liveEventState === "completed" ||
+      (liveEventState === "running" && !isBetweenRounds)
+    ) {
       void navigate(`/events/${eventId}/hub`, { replace: true });
     }
-  }, [eventId, isDemo, liveEventState, navigate, playMode]);
+  }, [eventId, isBetweenRounds, isDemo, liveEventState, navigate, playMode]);
 
   const pageTitle =
     mode === "bo3_sideboard"
@@ -920,7 +925,13 @@ export function EventDeckbuildPage(): ReactElement {
       isDirty={false}
       isEmpty={totalMainboard === 0 && sideboard.length === 0}
       isSaving={isSubmitting}
-      saveLabel={mode === "bo3_sideboard" ? "Lock" : "Submit"}
+      saveLabel={
+        mode === "bo3_sideboard"
+          ? "Lock"
+          : isBetweenRounds
+            ? "Save Deck"
+            : "Submit"
+      }
       canSave={isLegalCount}
       paneLabels={{
         deck: "Deck",
