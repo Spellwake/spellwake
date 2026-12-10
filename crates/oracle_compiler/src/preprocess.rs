@@ -739,6 +739,9 @@ pub fn strip_ability_word(norm: &str) -> (Option<String>, &str) {
     if tail.contains(':') {
         return (Some(head.to_string()), tail.trim());
     }
+    if hlow.ends_with("cycling") && hlow.len() > "cycling".len() {
+        return (None, norm);
+    }
     for dkw in DASH_COST_KEYWORDS {
         if hlow == *dkw || hlow.starts_with(&format!("{dkw} ")) {
             return (None, norm);

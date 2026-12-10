@@ -29345,7 +29345,10 @@ fn try_lower_granted_spell_keyword(
         | v2::KeywordKind::FourFaced
         | v2::KeywordKind::Legacy
         | v2::KeywordKind::LandwalkOfChoice
-        | v2::KeywordKind::ProtectionFromColorOfChoice => Ok(None),
+        | v2::KeywordKind::ProtectionFromColorOfChoice
+        | v2::KeywordKind::DoubleTeam
+        | v2::KeywordKind::Intensity
+        | v2::KeywordKind::Specialize => Ok(None),
     }
 }
 

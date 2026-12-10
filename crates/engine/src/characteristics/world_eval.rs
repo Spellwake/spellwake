@@ -1303,7 +1303,7 @@ pub(crate) fn objects_share_producible_mana_type(
     })
 }
 
-pub(super) fn object_has_keyword_tag(
+pub(crate) fn object_has_keyword_tag(
     p: &ObjectCharacteristics,
     tag: crate::program::KeywordTag,
 ) -> bool {
@@ -1518,6 +1518,10 @@ pub(super) fn object_has_keyword_tag(
                     .iter()
                     .any(|r| matches!(r, CastReduction::Affinity(_)))
         }
+        KeywordTag::DoubleTeam => {
+            has_combat_kw(&|kw| matches!(kw, CombatTriggerKeyword::DoubleTeam))
+        }
+        KeywordTag::Intensity => p.intensity > 0,
         KeywordTag::Undaunted => {
             cast_ok
                 && p.printed_text
@@ -5022,6 +5026,7 @@ fn eval_world_object_stat(
         ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
             ctx.cards.get(o.object).map_or(0, |c| c.times_mutated()),
         )),
+        ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(o.intensity))),
         ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
             ctx.state.times_attacked_this_turn(o.object),
         ))),

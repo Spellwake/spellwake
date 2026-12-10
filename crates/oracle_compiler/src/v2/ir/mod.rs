@@ -1897,6 +1897,12 @@ pub enum Effect {
         attached_to: Option<Box<SubjectRef>>,
         reveal: bool,
     },
+    /// Alchemy (`Intensity`): perpetually increase, decrease, or set `subject`'s intensity.
+    AdjustIntensity {
+        subject: Box<SubjectRef>,
+        op: IntensityOp,
+        amount: ValueExpr,
+    },
     /// CR 725: Play a Magic subgame (`Shahrazad`, `Enter the Dungeon`, `The Countdown Is at One`, `Tug of War`).
     PlaySubgame {
         starting_life: Option<ValueExpr>,
@@ -2930,6 +2936,14 @@ pub enum RandomCardListAction {
         optional: bool,
     },
     CreateTokenCopy,
+}
+
+/// Operation for Alchemy `Effect::AdjustIntensity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IntensityOp {
+    Increase,
+    Decrease,
+    Set,
 }
 
 /// Named card set for `Effect::ConjureNamedSet` (`Oracle of the Alpha`).

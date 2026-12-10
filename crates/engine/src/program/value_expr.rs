@@ -185,6 +185,8 @@ pub enum ObjectStatKind {
     BingoRowsCompleted,
     /// `1` if the object's printed rarity matches any bit in the [`crate::program::CardRarity::mask_bit`] mask (`Well Done`), else `0`.
     HasRarityMask(u8),
+    /// Alchemy persistent numeric intensity on the object (persists across zone changes by physical card).
+    Intensity,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -4203,7 +4205,8 @@ impl ValueExpr {
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution
-                    | ObjectStatKind::MarkedDamage => {
+                    | ObjectStatKind::MarkedDamage
+                    | ObjectStatKind::Intensity => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {

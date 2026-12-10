@@ -56,6 +56,7 @@ impl EffectWindow {
             ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
                 self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
             )),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(live.intensity))),
             ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.times_attacked_this_turn(id),
             ))),
@@ -190,6 +191,7 @@ impl EffectWindow {
             ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
                 crate::program::count_unique_vowels_in_names(&lki.current_names),
             )),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(lki.intensity))),
             ObjectStatKind::MutatedCount
             | ObjectStatKind::TimesAttackedThisTurn
             | ObjectStatKind::EntryChosenNumber
@@ -308,6 +310,7 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(app.colors.len())),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(app.intensity))),
             ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
                 self.window
                     .cards()
@@ -2049,6 +2052,23 @@ impl EffectWindow {
                                     .get(source_id)
                                     .map_or(0, |c| c.times_mutated()),
                             ),
+                            ObjectStatKind::Intensity => {
+                                let intensity = self
+                                    .window
+                                    .cards()
+                                    .get(source_id)
+                                    .map_or(0, |obj| {
+                                        let starting = self
+                                            .copiable_program(source_id)
+                                            .map_or(0, |p| p.starting_intensity);
+                                        self.characteristics.intensity_for(
+                                            obj.origin(),
+                                            source_id,
+                                            starting,
+                                        )
+                                    });
+                                RulesInteger::from(i64::from(intensity))
+                            }
                             ObjectStatKind::ModesChosen => RulesInteger::from_usize(
                                 self.characteristics
                                     .spell_chosen_mode_counts
@@ -2339,6 +2359,16 @@ impl EffectWindow {
                         ObjectStatKind::MutatedCount => Ok(RulesInteger::from_usize(
                             self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
                         )),
+                        ObjectStatKind::Intensity => {
+                            let intensity = self.window.cards().get(id).map_or(0, |obj| {
+                                let starting = self
+                                    .copiable_program(id)
+                                    .map_or(0, |p| p.starting_intensity);
+                                self.characteristics
+                                    .intensity_for(obj.origin(), id, starting)
+                            });
+                            Ok(RulesInteger::from(i64::from(intensity)))
+                        }
                         ObjectStatKind::TimesAttackedThisTurn => Ok(RulesInteger::from(i64::from(
                             self.characteristics.times_attacked_this_turn(id),
                         ))),

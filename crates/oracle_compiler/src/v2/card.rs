@@ -4062,6 +4062,7 @@ fn strip_ability_word_prefix(line: &str) -> String {
                 | "ward"
         )
         || low.contains("i, ")
+        || low.ends_with("cycling")
     {
         return line.to_string();
     }

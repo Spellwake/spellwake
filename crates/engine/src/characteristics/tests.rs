@@ -192,6 +192,7 @@ fn permanent(
         adventure: None,
         prepare_spell: None,
         enters_prepared: false,
+        starting_intensity: 0,
         splice: None,
         entry_copy: None,
         entry_tap_unless: None,

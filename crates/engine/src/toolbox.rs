@@ -38,8 +38,8 @@ pub use life_damage::{
 };
 pub use mutate::{
     AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,
-    GraveyardGrantedKeyword, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp, ObjectMutation,
-    ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
+    GraveyardGrantedKeyword, IntensityAdjustment, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp,
+    ObjectMutation, ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
     TokenCopyModification, TokenCopySpec,
 };
 pub use query::{

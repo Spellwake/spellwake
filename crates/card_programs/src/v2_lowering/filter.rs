@@ -9672,6 +9672,8 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         v2::KeywordKind::Flashback => Some(KeywordTag::Flashback),
         v2::KeywordKind::Cascade => Some(KeywordTag::Cascade),
         v2::KeywordKind::Affinity => Some(KeywordTag::Affinity),
+        v2::KeywordKind::DoubleTeam => Some(KeywordTag::DoubleTeam),
+        v2::KeywordKind::Intensity => Some(KeywordTag::Intensity),
         v2::KeywordKind::Dredge => Some(KeywordTag::Dredge),
         v2::KeywordKind::Exalted => Some(KeywordTag::Exalted),
         v2::KeywordKind::Persist => Some(KeywordTag::Persist),
@@ -9928,7 +9930,8 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         | v2::KeywordKind::FourFaced
         | v2::KeywordKind::Legacy
         | v2::KeywordKind::LandwalkOfChoice
-        | v2::KeywordKind::ProtectionFromColorOfChoice => None,
+        | v2::KeywordKind::ProtectionFromColorOfChoice
+        | v2::KeywordKind::Specialize => None,
     }
 }
 
