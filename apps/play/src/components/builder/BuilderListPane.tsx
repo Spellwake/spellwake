@@ -49,6 +49,8 @@ export type BuilderListSection = {
 
 export type BuilderListPaneProps<T extends BuilderListItem> = {
   paneAriaLabel: string;
+  /** Optional pane slot class (defaults to `s.deckPane`; pass `s.searchPane` when mounted in the right slot). */
+  paneClassName?: string;
   tabsAriaLabel: string;
   scrollAriaLabel: string;
   layoutIdPrefix: string;
@@ -85,6 +87,7 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
  */
 export function BuilderListPane<T extends BuilderListItem>({
   paneAriaLabel,
+  paneClassName = s.deckPane,
   tabsAriaLabel,
   scrollAriaLabel,
   layoutIdPrefix,
@@ -113,7 +116,7 @@ export function BuilderListPane<T extends BuilderListItem>({
   emptyAction,
 }: BuilderListPaneProps<T>): ReactElement {
   return (
-    <section className={`${s.pane} ${s.deckPane}`} aria-label={paneAriaLabel}>
+    <section className={`${s.pane} ${paneClassName}`} aria-label={paneAriaLabel}>
       <div
         className={s.deckHead}
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {

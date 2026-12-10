@@ -1,3 +1,5 @@
+import { scryfallImage, type ScryfallImage } from "../../data/scryfall-images";
+
 export type LimitedColor = "W" | "U" | "B" | "R" | "G" | "M" | "C" | "L";
 export type CardRarity = "common" | "uncommon" | "rare" | "mythic";
 
@@ -19,6 +21,60 @@ export interface BasicLandSpec {
   id: string;
   symbol: "W" | "U" | "B" | "R" | "G";
   name: string;
+}
+
+/**
+ * Canonical Scryfall printing UUIDs for demo Limited cards and basic lands so
+ * preview routes load directly from `cards.scryfall.io` CDN without hitting
+ * `api.scryfall.com` rate limits.
+ */
+export const DEMO_CARD_SCRYFALL_IDS: Readonly<Record<string, string>> = {
+  Plains: "09ac862f-0a51-44dd-b86f-9412b8218b13",
+  Island: "1335d293-3dd2-4f13-bd2c-22181f4528ee",
+  Swamp: "b233b117-9369-45c1-80c5-cc857386b6be",
+  Mountain: "85177bd7-6c50-48da-b692-ae5fe7bd357c",
+  Forest: "2e781bfd-f8cb-4d20-b977-4359f3a21311",
+  "Maha, Its Feathers Night": "cf3320ec-c4e8-405a-982d-e009c58c9e21",
+  "Kitsa, Otterball Elite": "c8ff751a-ec64-41d5-b22c-2a483ad9a9b2",
+  "Heartfire Hero": "48ace959-66b2-40c8-9bff-fd7ed9c99a82",
+  "Hunter's Talent": "e9a31863-9649-4a4f-99e4-c93729938bd7",
+  "Banishing Light": "d53c7e49-745d-48ba-bc50-240472a4f039",
+  Savor: "1397f689-dca1-4d35-864b-92c5606afb9a",
+  "Pond Prophet": "fb959e74-61ea-453d-bb9f-ad0183c0e1b1",
+  "Take Out the Trash": "7a1c6f00-af4c-4d35-b682-6c0e759df9a5",
+  "Carrot Cake": "eb03bb4f-8b4b-417e-bfc6-294cd2186b2e",
+  "Bakersbane Duo": "5309354f-1ff4-4fa9-9141-01ea2f7588ab",
+  "Pearl of Wisdom": "13cb9575-1138-4f99-8e90-0eaf00bdf4a1",
+  "Fabled Passage": "5ea98881-83bf-4daa-9d53-9e638340ea2e",
+  "Wick's Patrol": "5fa0c53d-fe7b-4b8b-ad81-7967ca318ff7",
+  Fell: "c96ac326-de44-470b-a592-a4c2a052c091",
+  "Corpseberry Cultivator": "c911a759-ed7b-452b-88a3-663478357610",
+  "Camellia, the Seedmiser": "2c16eaec-924c-42f6-9fea-07edd7ed93b9",
+  "Bonecache Overseer": "82defb87-237f-4b77-9673-5bf00607148f",
+  "Vinereap Mentor": "29b615ba-45c4-42a1-8525-1535f0b55300",
+  "Treetop Sentries": "e16d4d6e-1fe5-4ff6-9877-8c849a24f5e0",
+  "Thornvault Forager": "8c2d6b02-a453-40f9-992a-5c5542987cfb",
+  "Nocturnal Hunger": "742c0409-9abd-4559-b52e-932cc90c531a",
+  "Cache Grab": "dfd977dc-a7c3-4d0a-aca7-b25bd154e963",
+  "Honored Dreyleader": "bc5ee537-52e1-474a-9326-dfacc2a758ab",
+  "Curious Forager": "64653b4a-e139-45f9-a915-ab49afb6b795",
+  Polliwallop: "6bc4963c-d90b-4588-bdb7-85956e42a623",
+  "Glidedive Duo": "4831e7ae-54e3-4bd9-b5af-52dc29f81715",
+  "Scales of Shale": "9ae14276-dbbd-4257-80e9-accd6c19f5b2",
+  "Pawpatch Formation": "b82c20ad-0f69-4822-ae76-770832cccdf7",
+  "Thought-Stalker Warlock": "42e80284-d489-493b-ae92-95b742d07cb3",
+  "Heaped Harvest": "3b5349db-0e0a-4b15-886e-0db403ef49cb",
+  "High Stride": "09c8cf4b-8e65-4a1c-b458-28b5ab56b390",
+  "Daggerfang Duo": "cea2bb34-e328-44fb-918a-72208c9457e4",
+};
+
+export function demoCardImage(name: string, version: ScryfallImage): string {
+  const id = DEMO_CARD_SCRYFALL_IDS[name];
+  if (id) {
+    const cdn = scryfallImage(id, version);
+    if (cdn) return cdn;
+  }
+  return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}&format=image&version=${version}`;
 }
 
 export const BASIC_LANDS: readonly BasicLandSpec[] = [

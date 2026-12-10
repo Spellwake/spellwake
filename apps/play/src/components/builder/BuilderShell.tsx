@@ -94,8 +94,8 @@ export type BuilderShellProps = {
   onAppearanceChange?: (next: DefaultSelection) => void;
   /** Optional showcase/face card front art URL for the Appearance preview. */
   showcaseCardFaceUrl?: string | null;
-  /** Plain-text list for the shared Export dialog. Computed only when export opens. */
-  getExportText: () => string;
+  /** Plain-text list for the shared Export dialog. Omit to hide Export. */
+  getExportText?: () => string;
   /** Current active mobile pane. */
   pane: BuilderPane;
   onPaneChange: (next: BuilderPane) => void;
@@ -201,12 +201,16 @@ export function BuilderShell({
     ...(isCompact && appearanceOptions && onAppearanceChange
       ? [{ id: "appearance", label: "Appearance", leading: <Palette /> }]
       : []),
-    {
-      id: "export",
-      label: "Export",
-      leading: <Upload />,
-      disabled: isEmpty,
-    },
+    ...(getExportText
+      ? [
+          {
+            id: "export",
+            label: "Export",
+            leading: <Upload />,
+            disabled: isEmpty,
+          },
+        ]
+      : []),
     ...(canDelete
       ? [
           {
@@ -220,7 +224,7 @@ export function BuilderShell({
       : []),
   ];
 
-  const exportText = dialog === "export" ? getExportText() : "";
+  const exportText = dialog === "export" && getExportText ? getExportText() : "";
   const [isKeyboardNav, setIsKeyboardNav] = useState(false);
   const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -294,33 +298,35 @@ export function BuilderShell({
           {saveLabel}
         </ActionButton>
 
-        <ActionMenu
-          label={`${entityLabel} actions`}
-          commands={menuCommands}
-          onCommand={(command) => {
-            if (command === "appearance") {
-              setDialog("appearance");
-              return;
+        {menuCommands.length > 0 && (
+          <ActionMenu
+            label={`${entityLabel} actions`}
+            commands={menuCommands}
+            onCommand={(command) => {
+              if (command === "appearance") {
+                setDialog("appearance");
+                return;
+              }
+              if (command === "export" || command === "delete") {
+                setDialog(command);
+                return;
+              }
+              if (command === "duplicate") {
+                void onDuplicate?.();
+                return;
+              }
+              onCompactMenuCommand?.(command);
+            }}
+            trigger={
+              <ActionButton
+                treatment="compact-form"
+                className={s.iconOnly}
+                aria-label={`${entityLabel} actions`}
+                icon={<MoreVertical />}
+              />
             }
-            if (command === "export" || command === "delete") {
-              setDialog(command);
-              return;
-            }
-            if (command === "duplicate") {
-              void onDuplicate?.();
-              return;
-            }
-            onCompactMenuCommand?.(command);
-          }}
-          trigger={
-            <ActionButton
-              treatment="compact-form"
-              className={s.iconOnly}
-              aria-label={`${entityLabel} actions`}
-              icon={<MoreVertical />}
-            />
-          }
-        />
+          />
+        )}
       </TaskHeader>
 
       <div className={s.workbench}>

@@ -379,6 +379,20 @@ impl<'a> ScryfallStreamEvaluator<'a> {
                     .and_then(|f| f.get("type_line"))
                     .and_then(Value::as_str)
             });
+            let mana_cost = raw
+                .get("mana_cost")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    raw.get("card_faces")
+                        .and_then(Value::as_array)
+                        .and_then(|faces| faces.first())
+                        .and_then(|f| f.get("mana_cost"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                });
             let mana_value = raw.get("cmc").and_then(Value::as_f64);
             let edhrec_rank = raw.get("edhrec_rank").and_then(Value::as_i64);
             let is_game_changer = raw
@@ -392,6 +406,7 @@ impl<'a> ScryfallStreamEvaluator<'a> {
                 "isGameChanger": is_game_changer,
                 "ubOnlyOracle": is_ub,
                 "typeLine": type_line,
+                "manaCost": mana_cost,
                 "manaValue": mana_value,
                 "colors": colors,
                 "colorIdentity": color_identity,
@@ -2201,6 +2216,16 @@ mod tests {
             batch.definitions.len(),
             2,
             "only Collectible cards enter definitions"
+        );
+        assert_eq!(
+            batch.definitions[0].get("manaCost").and_then(Value::as_str),
+            Some("{1}{W}"),
+            "synced card definitions must preserve printed manaCost"
+        );
+        assert_eq!(
+            batch.definitions[1].get("manaCost").and_then(Value::as_str),
+            Some("{U}"),
+            "synced card definitions must preserve printed manaCost"
         );
         assert_eq!(batch.supported_count, 1);
         assert_eq!(batch.unsupported_count, 1);

@@ -360,12 +360,18 @@ def main() -> int:
         if oracle_ref not in definitions:
             cmc = card.get("cmc")
             mana_val = f"{float(cmc):.2f}" if isinstance(cmc, (int, float)) else ""
+            mana_cost = (card.get("mana_cost") or "").strip()
+            if not mana_cost:
+                card_faces = card.get("card_faces")
+                if isinstance(card_faces, list) and card_faces and isinstance(card_faces[0], dict):
+                    mana_cost = (card_faces[0].get("mana_cost") or "").strip()
             edhrec = card.get("edhrec_rank")
             definitions[oracle_ref] = {
                 "oracle_ref": oracle_ref,
                 "name": name,
                 "is_game_changer": bool(card.get("game_changer")),
                 "type_line": (card.get("type_line") or "").strip(),
+                "mana_cost": mana_cost,
                 "mana_value": mana_val,
                 "colors": extract_colors(card),
                 "color_identity": [c for c in (card.get("color_identity") or []) if isinstance(c, str)],
@@ -473,6 +479,7 @@ def main() -> int:
                     "t" if d["is_game_changer"] else "f",
                     "t" if ub_only else "f",
                     d["type_line"],
+                    d["mana_cost"],
                     d["mana_value"],
                     pg_array(d["colors"]),
                     pg_array(d["color_identity"]),
@@ -506,6 +513,7 @@ def main() -> int:
       is_game_changer boolean,
       ub_only_oracle boolean,
       type_line text,
+      mana_cost text,
       mana_value numeric(10,2),
       colors text[],
       color_identity text[],
@@ -563,20 +571,23 @@ def main() -> int:
     -- Insert new card definitions (1 row per oracle card)
     INSERT INTO app.card_definition (
       oracle_ref, name, is_game_changer, ub_only_oracle,
-      type_line, mana_value, colors, color_identity, edhrec_rank
+      type_line, mana_cost, mana_value, colors, color_identity, edhrec_rank
     )
     SELECT
       d.oracle_ref, d.name, d.is_game_changer, d.ub_only_oracle,
-      d.type_line, d.mana_value, d.colors, d.color_identity, d.edhrec_rank
+      d.type_line, NULLIF(btrim(d.mana_cost), ''), d.mana_value, d.colors, d.color_identity, d.edhrec_rank
     FROM stg_defs d
     ON CONFLICT (oracle_ref) DO NOTHING;
 
     UPDATE app.card_definition e
-    SET edhrec_rank = d.edhrec_rank
+    SET edhrec_rank = COALESCE(d.edhrec_rank, e.edhrec_rank),
+        mana_cost = COALESCE(NULLIF(btrim(d.mana_cost), ''), e.mana_cost)
     FROM stg_defs d
     WHERE e.oracle_ref = d.oracle_ref
-      AND d.edhrec_rank IS NOT NULL
-      AND e.edhrec_rank IS DISTINCT FROM d.edhrec_rank;
+      AND (
+        (d.edhrec_rank IS NOT NULL AND e.edhrec_rank IS DISTINCT FROM d.edhrec_rank)
+        OR (NULLIF(btrim(d.mana_cost), '') IS NOT NULL AND e.mana_cost IS DISTINCT FROM NULLIF(btrim(d.mana_cost), ''))
+      );
 
     -- Insert every exact printing + finish
     INSERT INTO app.printing (
