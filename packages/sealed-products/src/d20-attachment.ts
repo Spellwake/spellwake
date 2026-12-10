@@ -23,7 +23,10 @@ export function replaceWithCosmeticD20(
   placeholderNode: THREE.Object3D,
   diceId?: string | null,
   fallbackRadius = 0.013,
-): AttachedCosmeticD20 {
+): AttachedCosmeticD20 | null {
+  const spec = resolveDice3DSpec(diceId) ?? resolveDice3DSpec("default-dice-classic-cream");
+  if (!spec) return null;
+
   const parent = placeholderNode.parent;
   placeholderNode.updateMatrixWorld(true);
 
@@ -76,7 +79,6 @@ export function replaceWithCosmeticD20(
     }
   });
 
-  const spec = resolveDice3DSpec(diceId ?? undefined);
   const assembly: BuiltDice3DAssembly = buildDice3DAssembly(spec, {
     includeD6: false,
     includeCoin: false,

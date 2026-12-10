@@ -116,8 +116,7 @@ export async function createBakedSceneBoxInstance(
       artUrl: skin.artUrl ?? null,
       serif: 'Georgia, "Times New Roman", serif',
     },
-    512,
-    4,
+    { resolution: 1024, anisotropy: 4 },
   );
   const packMat = createBakedPackFoilMaterial(
     innerPackMaps,
