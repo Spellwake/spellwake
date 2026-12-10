@@ -25,12 +25,20 @@ const TEST_SEED_B =
   "ffeeddccbbaa99887766554433221100908f7e6d5c4b3a291807f6e5d4c3b2a1";
 
 describe("universal MTG sealed product catalog & mint-on-open engine", () => {
-  test("covers every single one of the 22 product lines and all 11 3D models", () => {
+  test("covers every single one of the 22 product lines and all 16 3D models across curated and imported products", () => {
     const linesPresent = new Set(
       UNIVERSAL_SEALED_CATALOG_LIST.map((item) => item.productLine),
     );
+    const imported = compileMtgjsonSetToSealedProducts({
+      code: "TST",
+      name: "Test Expansion",
+      sealedProduct: [
+        { name: "Planeswalker Deck", category: "deck", subtype: "planeswalker" },
+        { name: "Middle-earth Scene Box", category: "box_set" },
+      ],
+    });
     const modelsPresent = new Set(
-      UNIVERSAL_SEALED_CATALOG_LIST.map((item) => item.physicalModelKind),
+      [...UNIVERSAL_SEALED_CATALOG_LIST, ...imported].map((item) => item.physicalModelKind),
     );
     for (const line of SEALED_PRODUCT_LINES) {
       expect(linesPresent.has(line)).toBe(true);

@@ -9,21 +9,30 @@ import {
   defaultFinishForProductLine,
   defaultPackThicknessForProductLine,
   productLineToModelKind,
+  resolveSealedModelKind,
 } from "./index";
 
-describe("sealed-products canonical 11-form 3D product lines", () => {
-  it("maps every one of the 22 Magic product lines cleanly onto the 11 canonical 3D forms", () => {
+describe("sealed-products canonical 16-form 3D product lines", () => {
+  it("maps every one of the 22 Magic product lines cleanly onto the 16 supported 3D forms", () => {
     expect(SEALED_PRODUCT_LINES.length).toBe(22);
-    expect(SEALED_PRODUCT_MODEL_KINDS.length).toBe(11);
-    expect(SEALED_MODEL_CATALOG.length).toBe(11);
+    expect(SEALED_PRODUCT_MODEL_KINDS.length).toBe(16);
+    expect(SEALED_MODEL_CATALOG.length).toBe(16);
 
     const covered = new Set<string>();
     for (const entry of SEALED_MODEL_CATALOG) {
       for (const line of entry.coversLines) {
         covered.add(line);
-        expect(productLineToModelKind(line)).toBe(entry.kind);
+
       }
     }
+    for (const line of SEALED_PRODUCT_LINES) {
+      const defaultKind = productLineToModelKind(line);
+      expect(SEALED_MODEL_CATALOG.find((entry) => entry.kind === defaultKind)?.coversLines).toContain(line);
+    }
+    expect(resolveSealedModelKind("booster_box", "Collector Booster Box")).toBe("collector_display_box");
+    expect(resolveSealedModelKind("precon_deck", "Planeswalker Deck")).toBe("planeswalker_window_box");
+    expect(resolveSealedModelKind("box_set", "Scene Box")).toBe("scene_box");
+    expect(resolveSealedModelKind("anthology_box", "From the Vault")).toBe("spellbook_vault");
     expect(covered.size).toBe(SEALED_PRODUCT_LINES.length);
     expect(defaultFinishForProductLine("collector_booster")).toBe(
       "collector_foil",
