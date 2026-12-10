@@ -1,5 +1,6 @@
 import { useCallback, type ReactElement } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { identifierSchema } from "@spellwake/application-contracts";
 import { useConnectedMessaging } from "../messaging/connected-messaging";
 import { TradePage } from "../routes/trade/TradePage";
 import { useConnectedTrade } from "./connected-trade";
@@ -25,7 +26,9 @@ function AccountTrade({ partnerId }: { partnerId: string }): ReactElement {
   const origin = useOrigin();
   const leave = useCallback(() => void navigate(origin), [navigate, origin]);
   const trade = useConnectedTrade(partnerId);
-  const messaging = useConnectedMessaging(partnerId);
+  const messaging = useConnectedMessaging(
+    identifierSchema.safeParse(partnerId).success ? partnerId : null,
+  );
   return (
     <TradePage
       source={trade}
